@@ -289,6 +289,9 @@ M09/M10/M11 acceptance and physical device evidence remain open.
 
 The language service tests cover normalized regional preferences, unsupported
 values, failed persistence, delayed loading, ordered writes and disposal.
+The language route regression tests also verify that a retry callback from an
+earlier failure cannot affect a pending, successful or later failed selection,
+or act after disposal, in both English and Turkish.
 The app smoke test verifies actual root localization and the Turkish fallback.
 Physical locale and accessibility acceptance remains open.
 

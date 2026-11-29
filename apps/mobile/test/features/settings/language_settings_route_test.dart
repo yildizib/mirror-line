@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -123,6 +124,76 @@ void main() {
         semantics.dispose();
       },
     );
+
+    testWidgets('$initial retry acts only on its original failure', (
+      tester,
+    ) async {
+      final notifier = _ControlledLocaleNotifier();
+      final container = ProviderContainer(
+        overrides: [localeProvider.overrideWith((ref) => notifier)],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _TestApp(fallback: Locale(initial)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      LanguageSettingsScreen screen() => tester.widget<LanguageSettingsScreen>(
+        find.byType(LanguageSettingsScreen),
+      );
+
+      await tester.tap(find.text(target));
+      await tester.pump();
+      notifier.operation!.complete(false);
+      await tester.pumpAndSettle();
+      final oldRetry = screen().onRetry!;
+
+      await tester.tap(find.text(selected));
+      await tester.pump();
+      oldRetry();
+      expect(notifier.calls, 2);
+      expect(screen().pending, isTrue);
+      notifier.operation!.complete(false);
+      await tester.pumpAndSettle();
+      final currentRetry = screen().onRetry!;
+      oldRetry();
+      expect(notifier.calls, 2);
+
+      currentRetry();
+      await tester.pump();
+      expect(notifier.calls, 3);
+      notifier.operation!.complete(true);
+      await tester.pumpAndSettle();
+      expect(screen().onRetry, isNull);
+      expect(screen().language, initial);
+      oldRetry();
+      currentRetry();
+      expect(notifier.calls, 3);
+
+      // Even another failure for the same language has its own retry.
+      await tester.tap(find.text(selected));
+      await tester.pump();
+      notifier.operation!.complete(false);
+      await tester.pumpAndSettle();
+      final lastScreen = screen();
+      currentRetry();
+      expect(notifier.calls, 4);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _TestApp(fallback: Locale(initial), home: const SizedBox()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      lastScreen.onRetry!();
+      lastScreen.onChanged(initial);
+      expect(notifier.calls, 4);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   for (final (locale, back) in [('en', 'Back'), ('tr', 'Geri')]) {
