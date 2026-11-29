@@ -629,6 +629,25 @@ class AppLocalizationsTr extends AppLocalizations {
   String get authWrongCredentials => 'E-posta veya parola doğru değil.';
 
   @override
+  String get authSignInUnavailable =>
+      'Giriş şu anda kullanılamıyor. Tekrar dene.';
+
+  @override
+  String get authRegistrationFailed =>
+      'Kayıt isteği tamamlanamadı. Tekrar dene.';
+
+  @override
+  String get authRegistrationAccepted =>
+      'Kayıt isteğin kabul edildi. E-posta doğrulaması gereklidir; teslimat doğrulanmadı.';
+
+  @override
+  String get authResetRequestFailed =>
+      'Parola sıfırlama isteği tamamlanamadı. Tekrar dene.';
+
+  @override
+  String get authTermsRequired => 'Koşulları kabul etmelisin.';
+
+  @override
   String get authEmailExists => 'Bu e-postayla oluşturulmuş bir hesap var.';
 
   @override
@@ -694,17 +713,17 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get resetBody =>
-      'Parola sıfırlama bağlantısı için e-posta adresini gir.';
+      'Parola sıfırlama yönergeleri istemek için e-posta adresini gir.';
 
   @override
-  String get resetSend => 'Sıfırlama bağlantısı gönder';
+  String get resetSend => 'Sıfırlama yönergelerini iste';
 
   @override
-  String get resetSentTitle => 'E-postanı kontrol et';
+  String get resetSentTitle => 'İstek kabul edildi';
 
   @override
   String get resetSentBody =>
-      'Hesap eşleşiyorsa parola sıfırlama bağlantısını gönderdik.';
+      'İsteğin kabul edildi. Eşleşen bir hesap varsa yönergeler gönderilebilir. Teslimat doğrulanmadı.';
 
   @override
   String get resetNewPassword => 'Yeni parola oluştur';

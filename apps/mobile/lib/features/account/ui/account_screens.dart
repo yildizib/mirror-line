@@ -47,12 +47,14 @@ class SignInViewModel {
     this.state = AccountRequestState.idle,
     this.emailError,
     this.passwordError,
+    this.unavailableFailure = false,
   });
 
   final String email;
   final AccountRequestState state;
   final String? emailError;
   final String? passwordError;
+  final bool unavailableFailure;
 }
 
 class SignInScreen extends StatefulWidget {
@@ -97,7 +99,11 @@ class _SignInScreenState extends State<SignInScreen> {
           InlineMessage(message: l10n.stateOffline, tone: MessageTone.warning),
         if (widget.viewModel.state == AccountRequestState.failed) ...[
           const SizedBox(height: 16),
-          InlineMessage(message: l10n.authWrongCredentials),
+          InlineMessage(
+            message: widget.viewModel.unavailableFailure
+                ? l10n.authSignInUnavailable
+                : l10n.authWrongCredentials,
+          ),
         ],
         const SizedBox(height: 20),
         AuthTextField(
@@ -139,7 +145,7 @@ class _SignInScreenState extends State<SignInScreen> {
         _LinkRow(
           prefix: l10n.authNoAccount,
           action: l10n.authCreateAccount,
-          onPressed: widget.onCreateAccount,
+          onPressed: submitting ? null : widget.onCreateAccount,
         ),
       ],
     );
@@ -197,6 +203,16 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   late bool _termsAccepted = widget.viewModel.termsAccepted;
 
   @override
+  void didUpdateWidget(CreateAccountScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.viewModel.state == AccountRequestState.success &&
+        oldWidget.viewModel.state != AccountRequestState.success) {
+      _password.clear();
+      _confirmation.clear();
+    }
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
@@ -208,6 +224,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final submitting = widget.viewModel.state == AccountRequestState.submitting;
+    final disabled =
+        submitting || widget.viewModel.state == AccountRequestState.success;
     return _AccountPage(
       title: l10n.authCreateAccount,
       children: [
@@ -215,18 +233,21 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           InlineMessage(message: l10n.stateOffline, tone: MessageTone.warning),
         if (widget.viewModel.state == AccountRequestState.failed) ...[
           const SizedBox(height: 16),
-          InlineMessage(message: l10n.authEmailExists),
+          InlineMessage(message: l10n.authRegistrationFailed),
         ],
         if (widget.viewModel.state == AccountRequestState.success) ...[
           const SizedBox(height: 16),
-          InlineMessage(message: l10n.verifySent, tone: MessageTone.success),
+          InlineMessage(
+            message: l10n.authRegistrationAccepted,
+            tone: MessageTone.neutral,
+          ),
         ],
         const SizedBox(height: 20),
         AuthTextField(
           controller: _email,
           label: l10n.authEmail,
           errorText: widget.viewModel.emailError,
-          enabled: !submitting,
+          enabled: !disabled,
           keyboardType: TextInputType.emailAddress,
         ),
         const SizedBox(height: 16),
@@ -234,7 +255,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           controller: _password,
           label: l10n.authPassword,
           errorText: widget.viewModel.passwordError,
-          enabled: !submitting,
+          enabled: !disabled,
           password: true,
           onChanged: (_) => setState(() {}),
         ),
@@ -245,7 +266,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           controller: _confirmation,
           label: l10n.authConfirmPassword,
           errorText: widget.viewModel.confirmPasswordError,
-          enabled: !submitting,
+          enabled: !disabled,
           password: true,
         ),
         const SizedBox(height: 12),
@@ -255,7 +276,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           child: CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: _termsAccepted,
-            onChanged: submitting
+            onChanged: disabled
                 ? null
                 : (value) => setState(() => _termsAccepted = value ?? false),
             title: Text(l10n.authTerms),
@@ -268,7 +289,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           ),
         const SizedBox(height: 12),
         FilledButton(
-          onPressed: submitting
+          onPressed: disabled
               ? null
               : () => widget.onSubmit(
                   _email.text,
@@ -286,7 +307,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         _LinkRow(
           prefix: l10n.authHaveAccount,
           action: l10n.authSignIn,
-          onPressed: widget.onSignIn,
+          onPressed: submitting ? null : widget.onSignIn,
         ),
       ],
     );
@@ -422,12 +443,14 @@ class ForgotPasswordScreen extends StatefulWidget {
     required this.onSubmit,
     this.email = '',
     this.errorText,
+    this.onBack,
     super.key,
   });
   final AccountRequestState state;
   final String email;
   final String? errorText;
   final ValueChanged<String> onSubmit;
+  final VoidCallback? onBack;
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
@@ -446,6 +469,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final loading = widget.state == AccountRequestState.submitting;
+    final accepted = widget.state == AccountRequestState.success;
     return _AccountPage(
       title: l10n.resetTitle,
       children: [
@@ -459,29 +483,36 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ],
         if (widget.state == AccountRequestState.failed) ...[
           const SizedBox(height: 16),
-          InlineMessage(message: widget.errorText ?? l10n.authConnectionFailed),
+          InlineMessage(message: l10n.authResetRequestFailed),
         ],
         if (widget.state == AccountRequestState.success) ...[
           const SizedBox(height: 16),
-          InlineMessage(message: l10n.resetSentBody, tone: MessageTone.success),
+          InlineMessage(message: l10n.resetSentBody, tone: MessageTone.neutral),
         ],
         const SizedBox(height: 20),
         AuthTextField(
           controller: _email,
           label: l10n.authEmail,
           errorText: widget.errorText,
-          enabled: !loading,
+          enabled: !loading && !accepted,
           keyboardType: TextInputType.emailAddress,
         ),
         const SizedBox(height: 20),
         FilledButton(
-          onPressed: loading ? null : () => widget.onSubmit(_email.text),
+          onPressed: loading || accepted
+              ? null
+              : () => widget.onSubmit(_email.text),
           child: _ActionLabel(
             loading: loading,
             label: l10n.resetSend,
             loadingLabel: l10n.stateLoading,
           ),
         ),
+        if (widget.onBack != null)
+          TextButton(
+            onPressed: loading ? null : widget.onBack,
+            child: Text(l10n.actionBack),
+          ),
       ],
     );
   }
@@ -763,7 +794,7 @@ class _LinkRow extends StatelessWidget {
   });
   final String prefix;
   final String action;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   @override
   Widget build(BuildContext context) => Wrap(
     crossAxisAlignment: WrapCrossAlignment.center,

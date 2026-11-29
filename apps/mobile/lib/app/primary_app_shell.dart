@@ -18,6 +18,7 @@ import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
+import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 /// Primary launch composition: account UI talks only to its UI-service.
@@ -30,6 +31,8 @@ class PrimaryAppShell extends ConsumerStatefulWidget {
 
 class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   var _request = AccountRequestState.idle;
+  bool _unavailableFailure = false;
+  bool _accountRouteOpen = false;
   _AccountRoute _route = _AccountRoute.signIn;
   DeviceEnrollmentChallenge? _challenge;
   PhoneRole? _role;
@@ -58,8 +61,14 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   }
 
   Future<void> _login(String email, String password) async {
+    if (!mounted ||
+        _accountRouteOpen ||
+        _request == AccountRequestState.submitting) {
+      return;
+    }
     setState(() {
       _request = AccountRequestState.submitting;
+      _unavailableFailure = false;
     });
     try {
       final result = await ref
@@ -82,7 +91,10 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               _route = _AccountRoute.sourceStatus;
             });
           } else {
-            setState(() => _request = AccountRequestState.failed);
+            setState(() {
+              _request = AccountRequestState.failed;
+              _unavailableFailure = true;
+            });
           }
         case AccountSuccess<LoginOutcome>(
           value: EnrollmentRequiredLogin(challenge: final challenge),
@@ -93,13 +105,20 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
             _request = AccountRequestState.idle;
             _route = _AccountRoute.chooseRole;
           });
-        case AccountFailureResult<LoginOutcome>():
-          setState(() => _request = AccountRequestState.failed);
+        case AccountFailureResult<LoginOutcome>(failure: final failure):
+          setState(() {
+            _request = failure.code == AccountFailureCode.network
+                ? AccountRequestState.offline
+                : AccountRequestState.failed;
+            _unavailableFailure =
+                failure.code != AccountFailureCode.invalidCredentials;
+          });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
-          _request = AccountRequestState.offline;
+          _request = AccountRequestState.failed;
+          _unavailableFailure = true;
         });
       }
     }
@@ -110,6 +129,32 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       MaterialPageRoute(builder: (_) => const AuthenticatedAppShell()),
     );
   }
+
+  Future<void> _openAccountRoute(Widget page) async {
+    if (!mounted ||
+        _request == AccountRequestState.submitting ||
+        _accountRouteOpen) {
+      return;
+    }
+    _accountRouteOpen = true;
+    try {
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => page));
+    } finally {
+      _accountRouteOpen = false;
+    }
+  }
+
+  Widget _signInScreen() => SignInScreen(
+    viewModel: SignInViewModel(
+      state: _request,
+      unavailableFailure: _unavailableFailure,
+    ),
+    onSubmit: _login,
+    onForgotPassword: () => _openAccountRoute(const _ForgotPasswordRoute()),
+    onCreateAccount: () => _openAccountRoute(const _CreateAccountRoute()),
+  );
 
   void _selectRole(PhoneRole role) => setState(() {
     _role = role;
@@ -172,18 +217,7 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   Widget build(BuildContext context) {
     final role = _role;
     return switch (_route) {
-      _AccountRoute.signIn => SignInScreen(
-        viewModel: SignInViewModel(state: _request),
-        onSubmit: _login,
-        onForgotPassword: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const _ForgotPasswordRoute()),
-        ),
-        onCreateAccount: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const _CreateAccountRoute()),
-        ),
-      ),
+      _AccountRoute.signIn => _signInScreen(),
       _AccountRoute.chooseRole => ChooseRoleScreen(onSelect: _selectRole),
       _AccountRoute.confirmRole when role != null => ConfirmRoleScreen(
         role: role,
@@ -281,12 +315,7 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
           context,
         ).push(MaterialPageRoute(builder: (_) => const RelayTestRoute())),
       ),
-      _ => SignInScreen(
-        viewModel: const SignInViewModel(),
-        onSubmit: _login,
-        onForgotPassword: () {},
-        onCreateAccount: () {},
-      ),
+      _ => _signInScreen(),
     };
   }
 }
@@ -374,6 +403,12 @@ class _ForgotPasswordRouteState extends ConsumerState<_ForgotPasswordRoute> {
   var _state = AccountRequestState.idle;
 
   Future<void> _submit(String email) async {
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        _state == AccountRequestState.submitting ||
+        _state == AccountRequestState.success) {
+      return;
+    }
     setState(() => _state = AccountRequestState.submitting);
     try {
       final result = await ref
@@ -381,19 +416,34 @@ class _ForgotPasswordRouteState extends ConsumerState<_ForgotPasswordRoute> {
           .requestPasswordReset(email);
       if (mounted) {
         setState(
-          () => _state = result is AccountSuccess<void>
-              ? AccountRequestState.success
-              : AccountRequestState.failed,
+          () => _state = switch (result) {
+            AccountSuccess<void>() => AccountRequestState.success,
+            AccountFailureResult<void>(
+              failure: AccountFailure(code: AccountFailureCode.network),
+            ) =>
+              AccountRequestState.offline,
+            _ => AccountRequestState.failed,
+          },
         );
       }
     } catch (_) {
-      if (mounted) setState(() => _state = AccountRequestState.offline);
+      if (mounted) setState(() => _state = AccountRequestState.failed);
     }
   }
 
   @override
-  Widget build(BuildContext context) =>
-      ForgotPasswordScreen(state: _state, onSubmit: _submit);
+  Widget build(BuildContext context) => ForgotPasswordScreen(
+    state: _state,
+    onSubmit: _submit,
+    onBack: () {
+      if (!mounted ||
+          ModalRoute.of(context)?.isCurrent == false ||
+          _state == AccountRequestState.submitting) {
+        return;
+      }
+      Navigator.of(context).pop();
+    },
+  );
 }
 
 class _CreateAccountRoute extends ConsumerStatefulWidget {
@@ -406,6 +456,8 @@ class _CreateAccountRoute extends ConsumerStatefulWidget {
 
 class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
   var _state = AccountRequestState.idle;
+  bool _passwordMismatch = false;
+  bool _termsRequired = false;
 
   Future<void> _submit(
     String email,
@@ -413,28 +465,61 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
     String confirmation,
     bool termsAccepted,
   ) async {
-    if (password != confirmation || !termsAccepted) return;
-    setState(() => _state = AccountRequestState.submitting);
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        _state == AccountRequestState.submitting ||
+        _state == AccountRequestState.success) {
+      return;
+    }
+    setState(() {
+      _passwordMismatch = password != confirmation;
+      _termsRequired = !termsAccepted;
+      _state = _passwordMismatch || _termsRequired
+          ? AccountRequestState.idle
+          : AccountRequestState.submitting;
+    });
+    if (_passwordMismatch || _termsRequired) return;
     try {
       final result = await ref
           .read(accountControllerProvider)
           .register(AccountCredentials(email: email, password: password));
       if (mounted) {
         setState(
-          () => _state = result is AccountSuccess<AccountRegistration>
-              ? AccountRequestState.success
-              : AccountRequestState.failed,
+          () => _state = switch (result) {
+            AccountSuccess<AccountRegistration>() =>
+              AccountRequestState.success,
+            AccountFailureResult<AccountRegistration>(
+              failure: AccountFailure(code: AccountFailureCode.network),
+            ) =>
+              AccountRequestState.offline,
+            _ => AccountRequestState.failed,
+          },
         );
       }
     } catch (_) {
-      if (mounted) setState(() => _state = AccountRequestState.offline);
+      if (mounted) setState(() => _state = AccountRequestState.failed);
     }
   }
 
   @override
   Widget build(BuildContext context) => CreateAccountScreen(
-    viewModel: CreateAccountViewModel(state: _state),
+    viewModel: CreateAccountViewModel(
+      state: _state,
+      confirmPasswordError: _passwordMismatch
+          ? AppLocalizations.of(context).authPasswordMismatch
+          : null,
+      termsError: _termsRequired
+          ? AppLocalizations.of(context).authTermsRequired
+          : null,
+    ),
     onSubmit: _submit,
-    onSignIn: () => Navigator.of(context).pop(),
+    onSignIn: () {
+      if (!mounted ||
+          ModalRoute.of(context)?.isCurrent == false ||
+          _state == AccountRequestState.submitting) {
+        return;
+      }
+      Navigator.of(context).pop();
+    },
   );
 }

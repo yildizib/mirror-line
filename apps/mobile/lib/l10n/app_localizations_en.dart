@@ -628,6 +628,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authWrongCredentials => 'The email or password is incorrect.';
 
   @override
+  String get authSignInUnavailable =>
+      'Sign-in is unavailable right now. Try again.';
+
+  @override
+  String get authRegistrationFailed =>
+      'The registration request could not be completed. Try again.';
+
+  @override
+  String get authRegistrationAccepted =>
+      'Your registration request was accepted. Email verification is required; delivery is not confirmed.';
+
+  @override
+  String get authResetRequestFailed =>
+      'The password reset request could not be completed. Try again.';
+
+  @override
+  String get authTermsRequired => 'You must accept the terms.';
+
+  @override
   String get authEmailExists => 'An account already exists for this email.';
 
   @override
@@ -692,17 +711,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get resetTitle => 'Reset your password';
 
   @override
-  String get resetBody => 'Enter your email to receive a password reset link.';
+  String get resetBody =>
+      'Enter your email to request password reset instructions.';
 
   @override
-  String get resetSend => 'Send reset link';
+  String get resetSend => 'Request reset instructions';
 
   @override
-  String get resetSentTitle => 'Check your email';
+  String get resetSentTitle => 'Request accepted';
 
   @override
   String get resetSentBody =>
-      'If an account matches, we sent a password reset link.';
+      'Your request was accepted. If an account matches, instructions may be sent. Delivery is not confirmed.';
 
   @override
   String get resetNewPassword => 'Create new password';

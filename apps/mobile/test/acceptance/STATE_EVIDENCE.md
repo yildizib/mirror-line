@@ -322,3 +322,14 @@ Adapter and facade tests verify package metadata, stable semantic comparison,
 fixed official endpoints, bounded failures, and rejection of invalid tags.
 The route does not download or install releases or verify device compatibility.
 Physical package metadata, public request and external browser acceptance remain open.
+
+### Account request feedback (#169)
+
+| ID | Verified partial production evidence | Suite |
+|---|---|---|
+| A03 / A04 | The sign-in and registration journeys distinguish request failures from accepted registration, disable competing actions while submitting, and display local password-confirmation and required-terms errors before registration. Registration acceptance clears the password fields and does not expose the returned identifier. | [`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart), [`account_screens_test.dart`](../features/account/ui/account_screens_test.dart) |
+| A06 / A07 | Password-reset request acceptance is neutral about account existence and email delivery. Pending controls are disabled, stale callbacks are guarded, and the route provides Back. Late completion after system Back does not replace the sign-in screen. | [`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart), [`remaining_approved_states_test.dart`](remaining_approved_states_test.dart) |
+
+Tests use fake account results and exercise both locales at narrow width and
+large text. Email delivery, verification and reset completion, and physical
+accessibility acceptance remain unverified.

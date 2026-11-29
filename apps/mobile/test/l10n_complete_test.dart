@@ -202,6 +202,11 @@ void main() {
           'authInvalidEmail': locale.authInvalidEmail,
           'authPasswordMismatch': locale.authPasswordMismatch,
           'authWrongCredentials': locale.authWrongCredentials,
+          'authSignInUnavailable': locale.authSignInUnavailable,
+          'authRegistrationFailed': locale.authRegistrationFailed,
+          'authRegistrationAccepted': locale.authRegistrationAccepted,
+          'authResetRequestFailed': locale.authResetRequestFailed,
+          'authTermsRequired': locale.authTermsRequired,
           'authEmailExists': locale.authEmailExists,
           'authConnectionFailed': locale.authConnectionFailed,
           'authSigningIn': locale.authSigningIn,
@@ -248,7 +253,7 @@ void main() {
           'stateOffline': locale.stateOffline,
           'stateLoading': locale.stateLoading,
         };
-        expect(values, hasLength(233));
+        expect(values, hasLength(238));
         for (final entry in values.entries) {
           expect(entry.value.trim(), isNotEmpty, reason: entry.key);
           expect(entry.value, isNot(contains('null')), reason: entry.key);

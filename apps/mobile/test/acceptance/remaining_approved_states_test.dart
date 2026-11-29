@@ -178,6 +178,9 @@ void main() {
       if (state == AccountRequestState.submitting) {
         expect(submit.onPressed, isNull);
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      } else if (state == AccountRequestState.success) {
+        expect(submit.onPressed, isNull);
+        expect(submissions, 0);
       } else {
         expect(submit.onPressed, isNotNull);
         await tester.ensureVisible(find.byType(FilledButton));
@@ -190,7 +193,7 @@ void main() {
       if (state == AccountRequestState.success) {
         expect(
           find.text(
-            'Hesap eşleşiyorsa parola sıfırlama bağlantısını gönderdik.',
+            'İsteğin kabul edildi. Eşleşen bir hesap varsa yönergeler gönderilebilir. Teslimat doğrulanmadı.',
           ),
           findsOneWidget,
         );
