@@ -248,14 +248,54 @@ void main() {
         expect(account.resetEmails, hasLength(1));
         account.reset.complete(const AccountSuccess<void>(null));
         await tester.pumpAndSettle();
+        expect(find.byType(ResetEmailSentScreen), findsOneWidget);
+        expect(find.byType(ForgotPasswordScreen), findsNothing);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text(l.resetSentTitle), findsOneWidget);
         expect(find.text(l.resetSentBody), findsOneWidget);
-        expect(find.byType(ResetEmailSentScreen), findsNothing);
-        await _tap(tester, find.widgetWithText(TextButton, l.actionBack));
+        expect(
+          find.widgetWithText(FilledButton, l.actionContinue),
+          findsOneWidget,
+        );
+        stale.onSubmit('late@example.test');
+        stale.onBack!();
+        await tester.pumpAndSettle();
+        expect(account.resetEmails, ['person@example.test']);
+        expect(find.byType(ResetEmailSentScreen), findsOneWidget);
+        final confirmation = tester.widget<ResetEmailSentScreen>(
+          find.byType(ResetEmailSentScreen),
+        );
+        await _tap(tester, find.widgetWithText(FilledButton, l.actionContinue));
         await tester.pumpAndSettle();
         expect(find.byType(SignInScreen), findsOneWidget);
+        await _openRegistration(tester, l);
+        stale.onSubmit('later@example.test');
+        stale.onBack!();
+        confirmation.onDone();
+        await tester.pumpAndSettle();
+        expect(account.resetEmails, ['person@example.test']);
+        expect(find.byType(CreateAccountScreen), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('confirmation system Back ${locale.languageCode}', (
+      tester,
+    ) async {
+      final account = _Account();
+      final l = await _show(tester, account, locale);
+      await _openReset(tester, l);
+      await tester.enterText(find.byType(TextField), 'person@example.test');
+      await _tap(tester, find.byType(FilledButton));
+      account.reset.complete(const AccountSuccess<void>(null));
+      await tester.pumpAndSettle();
+      expect(find.byType(ResetEmailSentScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(SignInScreen), findsOneWidget);
+      expect(find.byType(ResetEmailSentScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets(
       'registration validation and acceptance ${locale.languageCode}',
