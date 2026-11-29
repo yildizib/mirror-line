@@ -354,3 +354,14 @@ acceptance remain open.
 Narrow English/Turkish layouts and accessible action semantics are
 widget-tested. A01 still requires a real local-session loading contract;
 physical visual and assistive-technology acceptance remain open.
+
+### Accessible form contrast and focus (#175)
+
+| Verified partial accessibility evidence | Suite |
+|---|---|
+| Both themes meet 4.5:1 for measured text/surface pairs, including secondary text on cards, navigation and neutral containers. Enabled field and outlined-button boundaries and button focus rings meet 3:1 against measured adjacent surfaces. | [`theme_contrast_test.dart`](../core/theme/theme_contrast_test.dart) |
+| English/Turkish Welcome, sign-in and language-setting fixtures at 320 logical pixels and 200% text scaling verify selected 48dp minimum control sizes, keyboard traversal through fields, visibility and navigation controls, rendered focus borders, disabled controls and error-label semantics. | [`accessible_form_controls_test.dart`](accessible_form_controls_test.dart) |
+
+These assertions cover the specified palette combinations and controls.
+Full visual contrast, all-screen touch targets and physical assistive-technology
+acceptance remain open.
