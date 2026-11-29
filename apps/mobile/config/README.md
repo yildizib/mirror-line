@@ -8,6 +8,7 @@ From `apps/mobile`, use:
 
 ```sh
 flutter run --dart-define-from-file=config/local.json
+flutter run -d macos --dart-define-from-file=config/local.json
 flutter run --dart-define-from-file=config/local.json --dart-define=SERVER_HOST=10.0.2.2
 flutter build apk --release --dart-define-from-file=config/production.json
 ```
