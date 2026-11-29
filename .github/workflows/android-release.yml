@@ -82,7 +82,7 @@ jobs:
 
       - name: Build release APK
         working-directory: apps/mobile
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define-from-file=config/production.json
 
       - name: Rename APK
         run: |

@@ -1,0 +1,32 @@
+name: mirrorline-local
+
+services:
+  server:
+    image: ${MIRRORLINE_LOCAL_IMAGE:-mirrorline-server:local}
+    build:
+      context: ../../apps/server
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mirrorline
+      SPRING_DATASOURCE_USERNAME: mirrorline
+      SPRING_DATASOURCE_PASSWORD: mirrorline-local-only
+    ports:
+      - "${MIRRORLINE_LOCAL_BIND:-127.0.0.1}:80:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: mirrorline
+      POSTGRES_USER: mirrorline
+      POSTGRES_PASSWORD: mirrorline-local-only
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mirrorline", "-d", "mirrorline"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

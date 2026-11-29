@@ -3,11 +3,41 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/core/config/server_config.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/base/account_http_transport.dart';
 import 'package:mirrorline/features/account/base/io_account_http_transport.dart';
 
 void main() {
+  test('default transport uses shared origin', () async {
+    final client = _DelayedClient();
+    final transport = IoAccountHttpTransport(
+      client: client,
+      requestTimeout: const Duration(milliseconds: 20),
+    );
+    addTearDown(transport.close);
+    await expectLater(
+      transport.send(const AccountHttpRequest(method: 'GET', path: '/v1')),
+      throwsA(isA<AccountApiException>()),
+    );
+    expect(client.lastUrl, ServerConfig.baseUri.resolve('/v1'));
+  });
+
+  test('invalid explicit endpoint preserves typed configuration failure', () {
+    expect(
+      () => IoAccountHttpTransport(
+        baseUri: Uri.parse('https://example.test/api'),
+      ),
+      throwsA(
+        isA<AccountApiException>().having(
+          (error) => error.code,
+          'code',
+          'INVALID_API_CONFIGURATION',
+        ),
+      ),
+    );
+  });
+
   Future<HttpServer> server(Future<void> Function(HttpRequest) handler) async {
     final value = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     value.listen(handler);
@@ -215,9 +245,11 @@ void main() {
 class _DelayedClient implements HttpClient {
   final pending = Completer<HttpClientRequest>();
   int opens = 0;
+  Uri? lastUrl;
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) {
     opens++;
+    lastUrl = url;
     return pending.future;
   }
 
