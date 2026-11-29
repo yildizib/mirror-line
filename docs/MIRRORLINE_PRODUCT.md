@@ -113,12 +113,26 @@ service/facade transaction sınırları ve PostgreSQL constraint'leri kullanır;
 posta kutusu, audit, anahtar yaşam döngüsü ve kota kuralları SQL/concurrency
 yoğun olduğu için JPA kullanılmaz.
 
-**Uygulama durumu (Kasım 2026):** Bu belge onaylanmış hedef ürün sözleşmesini
-tanımlar. Mevcut depo henüz bu sunucu aracılı hesap, cihaz kaydı, eşleştirme,
-relay, anahtar döndürme, audit veya 97 ekranın tamamını uygulamamaktadır. Mevcut
-mobil yol hâlâ geçişteki eski LAN/VPN mekanizmalarını içerebilir; bu, hedef
-ürünün ağ gereksinimi olduğu anlamına gelmez. Eski yol ancak eşdeğerlik ve
-migrasyon kanıtından sonra kaldırılacaktır.
+**Uygulama durumu (29 Kasım 2026):** Sunucu aracılı hesap, cihaz kaydı,
+eşleştirme, anahtar yaşam döngüsü, şifreli posta kutusu, oturum ve güvenlik
+denetimi için yazılım temelleri birleştirilmiştir. Mobilde hesap ve eşleştirme
+akışları, güvenlik/geçmiş ekranları ve belirli ayar ve erişilebilirlik
+iyileştirmeleri otomatik testlerle doğrulanmıştır.
+
+Ön plandaki sabit sentetik ileti testi, gerçek iletişim olaylarının genel
+eşitlenmesini veya arka plan teslimini doğrulamaz. 97 ekranın tamamının
+üretim akışında erişilebilirliği, bağımsız ağlarda fiziksel cihaz kabulü ve
+üretim ortamında işletim/kurtarma kanıtı henüz tamamlanmamıştır. Geçişteki
+eski LAN/VPN mekanizmaları eşdeğerlik ve migrasyon kanıtına kadar kalır.
+
+Son doğrulanan yazılım temeli: [PR #176](https://github.com/yildizib/mirror-line/pull/176),
+[CI](https://github.com/yildizib/mirror-line/actions/runs/46255382550):
+8/8 kontrol, 932 mobil test, sıfır atlanan test ve %86,38 mobil kapsam.
+Bu sonuç sürüm veya fiziksel kabul onayı değildir. Ayrıntılar
+[OpenSpec görevleri](../openspec/changes/add-server-backed-e2e-sync/tasks.md),
+[UI kanıtları](../apps/mobile/test/acceptance/STATE_EVIDENCE.md) ve
+[kabul görevi #138](https://github.com/yildizib/mirror-line/issues/138)
+altında izlenir.
 
 ---
 
@@ -236,9 +250,23 @@ SQL, service/facade transaction boundaries, and PostgreSQL constraints. JPA is
 intentionally not used because mailbox, audit, key-lifecycle, and quota rules
 are SQL- and concurrency-heavy.
 
-**Implementation status (November 2026):** This document describes the
-approved target product contract. The current repository does not yet implement
-the server-mediated accounts, device registration, pairing, relay, key rotation,
-audit, or all 97 screens. The current mobile path may still contain transitional
-legacy LAN/VPN mechanisms; that is not a target-product network requirement.
-The legacy path will be removed only after parity and migration evidence.
+**Implementation status (29 November 2026):** Software foundations for
+server-mediated accounts, device registration, pairing, key lifecycle,
+encrypted mailboxes, sessions, and security audit have been merged. Mobile
+account and pairing journeys, security/history screens, and selected settings
+and accessibility improvements have automated test evidence.
+
+The fixed foreground synthetic-message test does not establish general
+synchronization of real communication events or background delivery. Full
+production reachability of all 97 screens, physical acceptance across
+independent networks, and production operations/recovery evidence are still
+incomplete. Transitional legacy LAN/VPN mechanisms remain until parity and
+migration evidence exists.
+
+Latest verified software baseline: [PR #176](https://github.com/yildizib/mirror-line/pull/176),
+[CI](https://github.com/yildizib/mirror-line/actions/runs/46255382550):
+8/8 checks, 932 mobile tests, zero skips and 86.38% mobile coverage.
+These results do not constitute release or physical acceptance approval.
+See the [OpenSpec tasks](../openspec/changes/add-server-backed-e2e-sync/tasks.md),
+[UI evidence](../apps/mobile/test/acceptance/STATE_EVIDENCE.md) and
+[acceptance issue #138](https://github.com/yildizib/mirror-line/issues/138).
