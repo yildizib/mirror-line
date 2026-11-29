@@ -32,12 +32,27 @@ import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/canonical_json.dart';
 import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/core/services/notification_service.dart';
+import 'package:mirrorline/features/account/ui_service/authenticated_session_controller.dart';
+import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
+import 'package:mirrorline/features/notifications/ui/notification_group_detail_screen.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
+import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
+import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/features/sync/facade/relay_test_facade.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
 
 class _RelayFacadeStub implements RelayTestFacade {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SignOutFailure implements AuthenticatedSessionController {
+  @override
+  Future<SignOutOutcome> confirmLogout() async =>
+      SignOutOutcome.localClearFailed;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -254,9 +269,14 @@ void main() {
     SourceRoleActivator? sourceRoleActivator,
     Future<Map<SourcePermission, bool>> Function()? loadPermissions,
     _RelaySpy Function()? relayFactory,
+    AuthenticatedSessionController? authenticatedSession,
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (authenticatedSession != null)
+          authenticatedSessionControllerProvider.overrideWithValue(
+            authenticatedSession,
+          ),
         if (relayFactory != null)
           relayTestControllerProvider.overrideWith((ref) async {
             final controller = relayFactory();
@@ -301,6 +321,12 @@ void main() {
                 SourcePermission.service: false,
                 SourcePermission.contacts: true,
               }),
+        ),
+        permissionStatusProvider.overrideWith(
+          (ref, isMain) async => {
+            PermissionKind.notifications: PermissionState.denied,
+            if (!isMain) PermissionKind.calls: PermissionState.granted,
+          },
         ),
       ],
       child: MaterialApp(
@@ -415,6 +441,8 @@ void main() {
     await exerciseRelay(tester, spies.single);
     await tester.tap(find.byTooltip('Sign out'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
     response['tokens']!['userId'] = 'second';
     await loginForRelay(tester);
     await tester.tap(find.byTooltip('Relay test'));
@@ -423,6 +451,114 @@ void main() {
     expect(spies.last.consent, isFalse);
     expect(find.text('Old phone'), findsNothing);
     await exerciseRelay(tester, spies.last);
+  });
+
+  for (final isMain in [true, false]) {
+    testWidgets('${isMain ? 'Main' : 'Source'} opens role permissions', (
+      tester,
+    ) async {
+      const response = {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      };
+      final gateway = _Gateway(
+        response,
+        devicesResponse: [
+          {
+            'deviceId': 'd',
+            'role': isMain ? 'MAIN' : 'SOURCE',
+            'status': 'ACTIVE',
+            'displayName': 'Phone',
+            'createdAt': '2026-01-01T00:00:00Z',
+          },
+        ],
+      );
+      await show(tester, response, gateway: gateway);
+      await loginForRelay(tester);
+      await tester.tap(
+        isMain
+            ? find.byTooltip('Permissions')
+            : find.text('Android permissions'),
+      );
+      await tester.pumpAndSettle();
+      final route = tester.widget<RolePermissionsRoute>(
+        find.byType(RolePermissionsRoute),
+      );
+      expect(route.isMain, isMain);
+      expect(find.text('Permissions and privacy'), findsOneWidget);
+      expect(find.text('Denied'), findsOneWidget);
+      expect(find.text('Phone'), isMain ? findsNothing : findsOneWidget);
+      await tester.ensureVisible(find.text('Not now'));
+      await tester.tap(find.text('Not now'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(RolePermissionsRoute), findsNothing);
+    });
+  }
+
+  testWidgets('Main fences notification taps during confirmation and failure', (
+    tester,
+  ) async {
+    const response = {
+      'tokens': {
+        'accessToken': 'a',
+        'refreshToken': 'r',
+        'userId': 'u',
+        'deviceId': 'd',
+      },
+    };
+    addTearDown(NotificationRouter.instance.consume);
+    await show(tester, response, authenticatedSession: _SignOutFailure());
+    await loginForRelay(tester);
+
+    void dispatch() {
+      NotificationRouter.instance.dispatch(
+        const NotificationPayload(type: 'sms', address: 'private-number'),
+      );
+      NotificationRouter.instance.dispatch(
+        const NotificationPayload(type: 'mirrored_notification', id: 'private'),
+      );
+    }
+
+    await tester.tap(find.byTooltip('Sign out'));
+    await tester.pumpAndSettle();
+    dispatch();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(SmsThreadScreen), findsNothing);
+    expect(find.byType(NotificationGroupDetailScreen), findsNothing);
+    expect(find.text('Do you want to sign out?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    NotificationRouter.instance.dispatch(
+      const NotificationPayload(type: 'sms', address: 'private-number'),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.byType(SmsThreadScreen), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.byTooltip('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    dispatch();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(SmsThreadScreen), findsNothing);
+    expect(find.byType(NotificationGroupDetailScreen), findsNothing);
+    expect(
+      find.text('Couldn’t clear the session on this phone. Try again.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('returning Source reaches manual relay test and withdraws', (
@@ -699,6 +835,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byTooltip('Add Source Phone'), findsOneWidget);
       await tester.tap(find.byTooltip('Sign out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
       devices
         ..clear()
@@ -1275,6 +1413,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byTooltip('Sign out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
       expect(gateway.logoutRequests, 1);
       expect(store.value, isNull);

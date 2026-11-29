@@ -1,3 +1,11 @@
+/// Result of a confirmed local sign-out, without exposing credentials.
+enum SignOutOutcome {
+  signedOut,
+  remoteUnconfirmed,
+  localClearFailed,
+  superseded,
+}
+
 class AccountCredentials {
   const AccountCredentials({required this.email, required this.password});
 

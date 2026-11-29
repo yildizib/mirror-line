@@ -20,6 +20,9 @@ class AccountSessionFacade {
   int _tokenGeneration = 0;
   Future<void> _tokenQueue = Future.value();
   Future<AccountResult<AccountTokenSet>>? _refreshInFlight;
+  Future<_SignOutResult>? _signOutInFlight;
+  int? _signOutEpoch;
+  _RevocationLineage _revocationLineage = _RevocationLineage();
   String? _pendingEnrollmentToken;
   String? _pendingEnrollmentEmail;
   int? _pendingEnrollmentEpoch;
@@ -192,18 +195,85 @@ class AccountSessionFacade {
   }
 
   Future<AccountResult<void>> logout() async {
+    final result = await _signOut();
+    return result.failure == null
+        ? const AccountSuccess(null)
+        : AccountFailureResult(result.failure!);
+  }
+
+  Future<SignOutOutcome> confirmLogout() async => (await _signOut()).outcome;
+
+  Future<_SignOutResult> _signOut() {
+    if (_signOutInFlight != null && _signOutEpoch == _authEpoch) {
+      return _signOutInFlight!;
+    }
     final epoch = ++_authEpoch;
+    _signOutEpoch = epoch;
+    final future = _signOutImpl(epoch, _revocationLineage);
+    _signOutInFlight = future;
+    future.whenComplete(() {
+      if (identical(_signOutInFlight, future)) {
+        _signOutInFlight = null;
+        _signOutEpoch = null;
+      }
+    });
+    return future;
+  }
+
+  Future<_SignOutResult> _signOutImpl(
+    int epoch,
+    _RevocationLineage lineage,
+  ) async {
+    AccountTokenSet? saved;
     try {
-      final saved = await _takeTokensForLogout(epoch);
-      if (saved != null) await gateway.logout(saved.accessToken);
-      return const AccountSuccess(null);
-    } on AccountApiException catch (error) {
-      return AccountFailureResult(_failure(error, _AccountOperation.logout));
+      final taken = await _takeTokensForLogout(epoch, lineage);
+      saved = taken.tokens;
+      if (!taken.current && saved == null) {
+        return const _SignOutResult(SignOutOutcome.superseded);
+      }
     } catch (_) {
-      return const AccountFailureResult(
+      lineage.unconfirmed = true;
+      if (epoch != _authEpoch) {
+        return const _SignOutResult(SignOutOutcome.superseded);
+      }
+      return const _SignOutResult(
+        SignOutOutcome.localClearFailed,
         AccountFailure(AccountFailureCode.network),
       );
     }
+    try {
+      if (saved != null) {
+        await gateway.logout(saved.accessToken);
+        lineage.pending--;
+      }
+    } on AccountApiException catch (error) {
+      if (saved != null) lineage.pending--;
+      lineage.unconfirmed = true;
+      if (epoch != _authEpoch) {
+        return const _SignOutResult(SignOutOutcome.superseded);
+      }
+      return _SignOutResult(
+        SignOutOutcome.remoteUnconfirmed,
+        _failure(error, _AccountOperation.logout),
+      );
+    } catch (_) {
+      if (saved != null) lineage.pending--;
+      lineage.unconfirmed = true;
+      if (epoch != _authEpoch) {
+        return const _SignOutResult(SignOutOutcome.superseded);
+      }
+      return const _SignOutResult(
+        SignOutOutcome.remoteUnconfirmed,
+        AccountFailure(AccountFailureCode.network),
+      );
+    }
+    if (epoch != _authEpoch) {
+      return const _SignOutResult(SignOutOutcome.superseded);
+    }
+    if (lineage.unconfirmed || lineage.pending != 0) {
+      return const _SignOutResult(SignOutOutcome.remoteUnconfirmed);
+    }
+    return const _SignOutResult(SignOutOutcome.signedOut);
   }
 
   /// Removes a locally unusable session after post-registration key storage
@@ -679,6 +749,9 @@ class AccountSessionFacade {
     }
     await tokenStore.write(tokens);
     _tokenGeneration++;
+    if (expectedTokenGeneration == null && epoch == _authEpoch) {
+      _revocationLineage = _RevocationLineage();
+    }
     if (epoch != _authEpoch) {
       throw const AccountApiException('AUTH_SESSION_EXPIRED');
     }
@@ -736,14 +809,23 @@ class AccountSessionFacade {
         _tokenGeneration++;
       });
 
-  Future<AccountTokenSet?> _takeTokensForLogout(int epoch) =>
-      _withTokenLock(() async {
-        if (epoch != _authEpoch) return null;
-        final tokens = await tokenStore.read();
-        await tokenStore.clear();
-        _tokenGeneration++;
-        return tokens;
-      });
+  Future<_TakenTokens> _takeTokensForLogout(
+    int epoch,
+    _RevocationLineage lineage,
+  ) => _withTokenLock(() async {
+    if (epoch != _authEpoch) return const _TakenTokens(false, null);
+    final tokens = await tokenStore.read();
+    if (epoch != _authEpoch) return const _TakenTokens(false, null);
+    if (tokens != null) lineage.pending++;
+    try {
+      await tokenStore.clear();
+    } catch (_) {
+      if (tokens != null) lineage.pending--;
+      rethrow;
+    }
+    _tokenGeneration++;
+    return _TakenTokens(epoch == _authEpoch, tokens);
+  });
 
   Future<T> _withTokenLock<T>(Future<T> Function() action) {
     final future = _tokenQueue.then((_) => action());
@@ -777,6 +859,23 @@ class _TokenSnapshot {
   const _TokenSnapshot(this.tokens, this.generation);
   final AccountTokenSet? tokens;
   final int generation;
+}
+
+class _TakenTokens {
+  const _TakenTokens(this.current, this.tokens);
+  final bool current;
+  final AccountTokenSet? tokens;
+}
+
+class _SignOutResult {
+  const _SignOutResult(this.outcome, [this.failure]);
+  final SignOutOutcome outcome;
+  final AccountFailure? failure;
+}
+
+class _RevocationLineage {
+  int pending = 0;
+  bool unconfirmed = false;
 }
 
 enum _AccountOperation {

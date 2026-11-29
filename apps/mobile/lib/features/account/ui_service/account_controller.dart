@@ -76,6 +76,8 @@ class AccountController {
   int _lastLoginGeneration = 0;
   int _detailGeneration = 0;
   bool _disposed = false;
+  Future<SignOutOutcome>? _confirmLogoutInFlight;
+  int? _confirmLogoutGeneration;
 
   Future<AccountResult<LoginOutcome>> login(
     AccountCredentials credentials, {
@@ -145,6 +147,33 @@ class AccountController {
     state = const AccountUiState(isWorking: true);
     final result = await _facade.logout();
     if (_isCurrent(generation)) state = const AccountUiState();
+    return result;
+  }
+
+  Future<SignOutOutcome> confirmLogout() {
+    if (_disposed) return Future.value(SignOutOutcome.superseded);
+    if (_confirmLogoutInFlight != null &&
+        _confirmLogoutGeneration == _generation) {
+      return _confirmLogoutInFlight!;
+    }
+    final generation = _beginAccountTransition();
+    state = const AccountUiState(isWorking: true);
+    _confirmLogoutGeneration = generation;
+    final future = _confirmLogout(generation);
+    _confirmLogoutInFlight = future;
+    future.whenComplete(() {
+      if (identical(_confirmLogoutInFlight, future)) {
+        _confirmLogoutInFlight = null;
+        _confirmLogoutGeneration = null;
+      }
+    });
+    return future;
+  }
+
+  Future<SignOutOutcome> _confirmLogout(int generation) async {
+    final result = await _facade.confirmLogout();
+    if (!_isCurrent(generation)) return SignOutOutcome.superseded;
+    state = const AccountUiState();
     return result;
   }
 

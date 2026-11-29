@@ -642,20 +642,20 @@ class SignOutConfirmationScreen extends StatelessWidget {
               )
             : approvedText(
                 context,
-                'Çıkış yaptıktan sonra bu Kaynak yeni etkinlikleri aktaramaz.',
-                'After signing out, this Source can’t forward new activity.',
+                'Bu telefondaki hesap oturumu kaldırılacak. Mevcut Android izinleri değişmez; bunları Android ayarlarından gözden geçirebilirsin. Aktarım durumu doğrulanmadı.',
+                'The account session on this phone will be removed. Existing Android permissions remain unchanged and can be reviewed in Android settings. Forwarding status is not verified.',
               ),
       ),
       if (failed)
         RecoveryNotice(
           message: approvedText(
             context,
-            'Çıkış yapılamadı. Tekrar dene.',
-            'Couldn’t sign out. Try again.',
+            'Bu telefondaki oturum temizlenemedi. Yeniden dene.',
+            'Couldn’t clear the session on this phone. Try again.',
           ),
         ),
       TextButton(
-        onPressed: processing ? null : onCancel,
+        onPressed: processing || failed ? null : onCancel,
         child: Text(approvedText(context, 'Vazgeç', 'Cancel')),
       ),
       ApprovedAction(

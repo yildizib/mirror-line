@@ -12,12 +12,15 @@ import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
+import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
+import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 /// Primary launch composition: account UI talks only to its UI-service.
 class PrimaryAppShell extends ConsumerStatefulWidget {
-  const PrimaryAppShell({super.key});
+  const PrimaryAppShell({this.remoteSignOutUnconfirmed = false, super.key});
+  final bool remoteSignOutUnconfirmed;
   @override
   ConsumerState<PrimaryAppShell> createState() => _PrimaryAppShellState();
 }
@@ -28,6 +31,28 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   DeviceEnrollmentChallenge? _challenge;
   PhoneRole? _role;
   bool _returningSource = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.remoteSignOutUnconfirmed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              approvedText(
+                context,
+                'Bu telefondaki oturum kapatıldı; sunucudaki çıkış doğrulanamadı.',
+                'Signed out on this phone; server sign-out could not be confirmed.',
+              ),
+            ),
+            duration: const Duration(seconds: 10),
+          ),
+        );
+      });
+    }
+  }
 
   Future<void> _login(String email, String password) async {
     setState(() {
@@ -192,6 +217,12 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
         ],
       ),
       _AccountRoute.sourceStatus => SourceStatusRoute(
+        onSignOut: () => openSignOut(context, SettingsRole.source),
+        onPermissions: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const RolePermissionsRoute(isMain: false),
+          ),
+        ),
         onPairing: () => setState(() => _route = _AccountRoute.sourcePairing),
         onRelayTest: () => Navigator.of(
           context,
