@@ -291,3 +291,12 @@ The language service tests cover normalized regional preferences, unsupported
 values, failed persistence, delayed loading, ordered writes and disposal.
 The app smoke test verifies actual root localization and the Turkish fallback.
 Physical locale and accessibility acceptance remains open.
+
+### Passive diagnostic report (#162)
+
+| ID | Verified partial production evidence | Suite |
+|---|---|---|
+| MS08 / SS07 | Both role settings reach a localized local report with Back and explicit clipboard copy. The report contains only role, effective language, and an explicit statement that forwarding and delivery are unverified. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart), [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart), [`passive_diagnostics_route_test.dart`](../features/settings/passive_diagnostics_route_test.dart) |
+
+The report is intentionally a passive local summary. Full capability status,
+operational diagnostics, visual and physical acceptance remain open.
