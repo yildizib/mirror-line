@@ -3,19 +3,20 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+import 'package:mirrorline/core/config/server_config.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/base/account_http_transport.dart';
 
 /// Real HTTP boundary for account and lifecycle gateways.
 ///
-/// Configure with `--dart-define=MIRRORLINE_API_BASE_URL=https://…`; no
-/// implicit localhost/default endpoint is used in production builds.
+/// Uses the shared build-time server configuration.
 class IoAccountHttpTransport implements AccountHttpTransport {
   IoAccountHttpTransport({
     Uri? baseUri,
     HttpClient? client,
     this.requestTimeout = const Duration(seconds: 15),
-  }) : _baseUri = _validateBaseUri(baseUri ?? _configuredBaseUri()),
+  }) : _baseUri = _resolveBaseUri(baseUri),
        _client = client ?? HttpClient();
 
   final Uri _baseUri;
@@ -23,26 +24,14 @@ class IoAccountHttpTransport implements AccountHttpTransport {
   final Duration requestTimeout;
   var _closed = false;
 
-  static Uri _configuredBaseUri() {
-    const raw = String.fromEnvironment('MIRRORLINE_API_BASE_URL');
-    final value = Uri.tryParse(raw);
-    if (value == null) {
+  static Uri _resolveBaseUri(Uri? value) {
+    try {
+      return value == null
+          ? ServerConfig.baseUri
+          : ServerConfig.validate(value, requireHttps: kReleaseMode);
+    } on FormatException {
       throw const AccountApiException('INVALID_API_CONFIGURATION');
     }
-    return _validateBaseUri(value);
-  }
-
-  static Uri _validateBaseUri(Uri value) {
-    if (!value.hasScheme ||
-        !value.hasAuthority ||
-        value.userInfo.isNotEmpty ||
-        value.hasQuery ||
-        value.hasFragment ||
-        (value.scheme != 'https' && value.scheme != 'http') ||
-        (value.path.isNotEmpty && value.path != '/')) {
-      throw const AccountApiException('INVALID_API_CONFIGURATION');
-    }
-    return value.replace(path: '/');
   }
 
   @override

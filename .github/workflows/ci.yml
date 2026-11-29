@@ -96,6 +96,12 @@ jobs:
       - run: flutter pub get
       - name: Test mobile quality checker
         run: python3 -m unittest discover -s ../../tools/mobile-quality
+      - name: Verify local and production build configuration
+        run: |
+          flutter test --no-pub test/core/config/server_config_test.dart --dart-define-from-file=config/local.json --dart-define=EXPECTED_API_URL=http://localhost/
+          flutter test --no-pub test/core/config/server_config_test.dart --dart-define-from-file=config/local.json --dart-define=SERVER_HOST=10.0.2.2 --dart-define=EXPECTED_API_URL=http://10.0.2.2/
+          flutter test --no-pub test/core/config/server_config_test.dart --dart-define-from-file=config/production.json
+          flutter test --no-pub test/core/config/server_config_test.dart --dart-define-from-file=config/local.json --dart-define=MIRRORLINE_API_BASE_URL=https://example.test:8443 --dart-define=EXPECTED_API_URL=https://example.test:8443/
       - name: Collect mobile-quality tooling coverage
         run: |
           mkdir -p coverage/tooling-python-trace-interim
@@ -353,7 +359,9 @@ jobs:
           flutter-version: "3.47.1"
       - run: flutter pub get
       - name: Build APK
-        run: flutter build apk --debug
+        run: flutter build apk --debug --dart-define-from-file=config/production.json
+      - name: Compile production release APK
+        run: flutter build apk --release --dart-define-from-file=config/production.json
 
   server:
     name: Server / Build
@@ -387,6 +395,14 @@ jobs:
           test "$(docker image inspect mirrorline-server:ci --format '{{.Config.User}}')" = "mirrorline"
           docker run --rm --entrypoint /bin/sh mirrorline-server:ci \
             -c 'test "$(id -u)" -ne 0 && test -r /app/app.jar'
+      - name: Verify local HTTP on port 80
+        env:
+          MIRRORLINE_LOCAL_IMAGE: mirrorline-server:ci
+        run: |
+          trap 'docker compose -f infra/local/compose.yml down --volumes' EXIT
+          docker compose -f infra/local/compose.yml up --no-build -d
+          curl --fail --silent --show-error --retry 30 --retry-all-errors \
+            --retry-delay 2 --max-time 5 http://127.0.0.1:80/actuator/health/readiness
       - name: Exercise production Compose and TLS with synthetic settings
         run: sh infra/vps/tests/production-smoke.sh mirrorline-server:ci
       - name: Exercise encrypted backup and isolated recovery
@@ -408,6 +424,8 @@ jobs:
           POSTGRES_PASSWORD: ci-only-password
           MIRRORLINE_PAIRING_CODE_HMAC_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
         run: docker compose config --quiet
+      - name: Validate local Compose model
+        run: docker compose -f infra/local/compose.yml config --quiet
       - name: Test local builder and recovery scripts
         run: |
           python3 apps/server/scripts/test_docker_build_local.py
