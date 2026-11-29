@@ -206,6 +206,7 @@ void main() {
     testWidgets('$locale narrow screen renders check, offer and failure', (
       tester,
     ) async {
+      final semantics = tester.ensureSemantics();
       tester.view.physicalSize = const Size(320, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -241,14 +242,16 @@ void main() {
       await tester.tap(open);
       await tester.pumpAndSettle();
       expect(facade.opened, '1.1.0');
-      expect(
-        find.text(
-          tr
-              ? 'Sürüm sayfası açılamadı. Yeniden dene.'
-              : 'Couldn’t open the release page. Try again.',
-        ),
-        findsOneWidget,
+      final failure = find.text(
+        tr
+            ? 'Sürüm sayfası açılamadı. Yeniden dene.'
+            : 'Couldn’t open the release page. Try again.',
       );
+      expect(failure, findsOneWidget);
+      await tester.ensureVisible(failure);
+      await tester.pumpAndSettle();
+      final failureSemantics = tester.getSemantics(failure).getSemanticsData();
+      expect(failureSemantics.flagsCollection.isLiveRegion, isTrue);
       facade.results.add(const ReleaseCheckResult(ReleaseRelation.failed));
       await tester.ensureVisible(check);
       await tester.tap(check);
@@ -256,6 +259,7 @@ void main() {
       expect(find.textContaining('1.1.0'), findsNothing);
       expect(find.text(tr ? 'Yeniden dene' : 'Retry'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      semantics.dispose();
     });
 
     testWidgets('$locale narrow screen reports unavailable metadata', (

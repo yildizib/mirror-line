@@ -187,6 +187,7 @@ class InlineMessage extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       label: message,
+      excludeSemantics: true,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(12),

@@ -500,3 +500,25 @@ narrow 200% text-size viewport. The copy describes preparation rather than
 session reading. This advances A01 beyond fixture-only evidence, but the
 approved local-session-read contract and physical startup acceptance remain
 unverified.
+
+### Settings and security accessibility follow-up
+
+Session rows group their visible name, status, date and detail action into
+one actionable accessibility node. The shared inline message exposes its
+text exactly once in a live region, and the release-page open failure has
+live-region semantics in both supported locales.
+
+- [`session_accessibility_test.dart`](session_accessibility_test.dart):
+  EN/TR at 200% text in narrow portrait and short landscape viewports;
+  distinct row semantics, semantic action selection, scrolling and 48dp
+  detail buttons.
+- [`inline_message_semantics_test.dart`](inline_message_semantics_test.dart):
+  rendered message remains visible and occurs once in its live-region label.
+- [`settings_landscape_test.dart`](settings_landscape_test.dart):
+  both roles and locales, 640×320 at 200% text; selected fixture navigation
+  actions and Back remain scroll-reachable and meet 48dp dimensions.
+- [`release_information_route_test.dart`](../features/settings/release_information_route_test.dart):
+  EN/TR rendered release-page open failure has live-region semantics.
+
+These assertions use local fixtures or fake results, and do not prove
+physical TalkBack behavior or full production screen acceptance.
