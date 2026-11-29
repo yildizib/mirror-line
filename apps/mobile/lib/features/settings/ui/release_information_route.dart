@@ -122,11 +122,14 @@ class _ReleaseInformationRouteState
           ),
           if (state == ReleaseInformationStatus.available) ...[
             if (_controller.openFailed)
-              Text(
-                approvedText(
-                  context,
-                  'Sürüm sayfası açılamadı. Yeniden dene.',
-                  'Couldn’t open the release page. Try again.',
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  approvedText(
+                    context,
+                    'Sürüm sayfası açılamadı. Yeniden dene.',
+                    'Couldn’t open the release page. Try again.',
+                  ),
                 ),
               ),
             ApprovedAction(

@@ -94,13 +94,18 @@ class ActiveSessionsScreen extends StatelessWidget {
             ),
           ),
         for (var index = 0; index < sessions.length; index++)
-          ApprovedRow(
-            title: sessions[index].label,
-            icon: Icons.phone_android,
-            description: localActivityTime(context, sessions[index].lastLogin),
-            status: Text(_sessionStatus(context, sessions[index].status)),
-            action: approvedText(context, 'Ayrıntıları gör', 'View details'),
-            onAction: () => onSession(index),
+          MergeSemantics(
+            child: ApprovedRow(
+              title: sessions[index].label,
+              icon: Icons.phone_android,
+              description: localActivityTime(
+                context,
+                sessions[index].lastLogin,
+              ),
+              status: Text(_sessionStatus(context, sessions[index].status)),
+              action: approvedText(context, 'Ayrıntıları gör', 'View details'),
+              onAction: () => onSession(index),
+            ),
           ),
         if (onMore != null)
           ApprovedAction(
