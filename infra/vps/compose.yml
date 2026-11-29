@@ -1,14 +1,30 @@
 name: mirrorline
 
+x-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   caddy:
     image: caddy:2.10-alpine
+    logging: *bounded-logging
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       server:
         condition: service_healthy
     environment:
-      MIRRORLINE_DOMAIN: ${MIRRORLINE_DOMAIN:-localhost}
+      MIRRORLINE_DOMAIN: ${MIRRORLINE_DOMAIN:?MIRRORLINE_DOMAIN is required}
     ports:
       - "80:80"
       - "443:443"
@@ -24,6 +40,17 @@ services:
     build:
       context: ../../apps/server
     restart: unless-stopped
+    logging: *bounded-logging
+    env_file:
+      - path: ./.env.smtp
+        required: false
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
@@ -36,7 +63,8 @@ services:
       MIRRORLINE_PAIRING_CODE_HMAC_KEY: ${MIRRORLINE_PAIRING_CODE_HMAC_KEY:?MIRRORLINE_PAIRING_CODE_HMAC_KEY is required}
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-service-account.json
     secrets:
-      - firebase_service_account
+      - source: firebase_service_account
+        target: firebase-service-account.json
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"]
       interval: 15s
@@ -49,7 +77,10 @@ services:
 
   postgres:
     image: postgres:18-alpine
+    logging: *bounded-logging
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mirrorline}
       POSTGRES_USER: ${POSTGRES_USER:-mirrorline}

@@ -4,6 +4,7 @@ import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.ConstraintViolationException
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
@@ -78,14 +79,31 @@ class ApiExceptionHandler {
         )
 
     @ExceptionHandler(ApiException::class)
-    fun apiException(exception: ApiException): ResponseEntity<ApiError> =
-        ResponseEntity.status(exception.status).body(
-            ApiError(exception.code, exception.message, CorrelationIds.current(), exception.fields),
+    fun apiException(exception: ApiException): ResponseEntity<ApiError> {
+        val correlation = CorrelationIds.current()
+        if (exception.status.is5xxServerError) logFailure(exception.status, correlation)
+        return ResponseEntity.status(exception.status).body(
+            ApiError(exception.code, exception.message, correlation, exception.fields),
         )
+    }
 
     @ExceptionHandler(Exception::class)
-    fun unknown(): ResponseEntity<ApiError> =
-        ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
-            ApiError("SERVICE_UNAVAILABLE", "The service could not complete the request.", CorrelationIds.current()),
+    fun unknown(): ResponseEntity<ApiError> {
+        val correlation = CorrelationIds.current()
+        logFailure(HttpStatus.INTERNAL_SERVER_ERROR, correlation)
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
+            ApiError("SERVICE_UNAVAILABLE", "The service could not complete the request.", correlation),
         )
+    }
+
+    private fun logFailure(
+        status: HttpStatus,
+        correlation: UUID,
+    ) {
+        logger.warn("code=API_REQUEST_FAILED status={} correlation_id={}", status.value(), correlation)
+    }
+
+    private companion object {
+        val logger = LoggerFactory.getLogger(ApiExceptionHandler::class.java)
+    }
 }

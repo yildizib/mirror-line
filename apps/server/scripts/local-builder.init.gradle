@@ -1,0 +1,35 @@
+import java.util.zip.ZipFile
+
+gradle.rootProject {
+    tasks.register("verifyLocalBootJar") {
+        dependsOn("bootJar")
+        doLast {
+            def jar = tasks.named("bootJar").get().archiveFile.get().asFile
+            if (!jar.isFile()) {
+                throw new GradleException("bootJar did not produce an archive")
+            }
+            ZipFile zip = new ZipFile(jar)
+            try {
+                def manifestEntry = zip.getEntry("META-INF/MANIFEST.MF")
+                if (manifestEntry == null) {
+                    throw new GradleException("bootJar has no manifest")
+                }
+                def manifest = new java.util.jar.Manifest(zip.getInputStream(manifestEntry))
+                def mainClass = manifest.mainAttributes.getValue("Main-Class")
+                def startClass = manifest.mainAttributes.getValue("Start-Class")
+                if (!(mainClass in [
+                    "org.springframework.boot.loader.launch.JarLauncher",
+                    "org.springframework.boot.loader.JarLauncher"
+                ]) || !startClass ||
+                    zip.getEntry(mainClass.replace('.', '/') + ".class") == null ||
+                    zip.getEntry("BOOT-INF/classes/" + startClass.replace('.', '/') + ".class") == null) {
+                    throw new GradleException("bootJar is missing its launcher or application entry point")
+                }
+            } finally {
+                zip.close()
+            }
+            def relative = project.projectDir.toPath().relativize(jar.toPath()).toString()
+            println("Verified bootable JAR: apps/server/${relative}")
+        }
+    }
+}
