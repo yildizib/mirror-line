@@ -1,10 +1,8 @@
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/app/localization/locale_preference_facade.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-const _kLocaleKey = 'app_locale';
 
 /// Holds the app's current locale and lets the user override the system
 /// language from Settings. Persists the choice in SharedPreferences.
@@ -20,12 +18,13 @@ class LocaleNotifier extends StateNotifier<Locale?> {
   LocaleNotifier({
     Future<String?> Function()? readLocale,
     Future<bool> Function(String?)? writeLocale,
-  }) : _readLocale = readLocale ?? _readPreference,
-       _writeLocale = writeLocale ?? _writePreference,
+  }) : _readLocale = readLocale ?? _preferences.read,
+       _writeLocale = writeLocale ?? _preferences.write,
        super(null) {
     _load();
   }
 
+  static final _preferences = LocalePreferenceFacade();
   final Future<String?> Function() _readLocale;
   final Future<bool> Function(String?) _writeLocale;
   Future<void> _writes = Future.value();
@@ -41,29 +40,6 @@ class LocaleNotifier extends StateNotifier<Locale?> {
   /// Default fallback when neither the saved preference nor the platform
   /// locale is in [supportedLocales].
   static const fallback = Locale('tr');
-
-  static Future<String?> _readPreference() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kLocaleKey);
-  }
-
-  static Future<bool> _writePreference(String? tag) async {
-    final prefs = await SharedPreferences.getInstance();
-    try {
-      final saved = await (tag == null
-          ? prefs.remove(_kLocaleKey)
-          : prefs.setString(_kLocaleKey, tag));
-      if (saved) return true;
-    } catch (_) {
-      // SharedPreferences updates its cache before the platform write.
-    }
-    try {
-      await prefs.reload();
-    } catch (_) {
-      // Recovery is best effort; the platform may also reject reads.
-    }
-    return false;
-  }
 
   Future<void> _load() async {
     try {

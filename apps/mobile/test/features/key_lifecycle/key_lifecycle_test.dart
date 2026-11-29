@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/account/base/account_http_transport.dart';
 import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_lifecycle_gateway.dart';
@@ -698,7 +698,7 @@ Map<String, Object?> map(Object? v) => Map<String, Object?>.from(v! as Map);
 String hex(List<int> b) =>
     b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
 
-class MemoryStorage implements AccountSecureKeyValueStore {
+class MemoryStorage implements SecureKeyValueStore {
   final values = <String, String>{};
   @override
   Future<String?> read(String key) async => values[key];

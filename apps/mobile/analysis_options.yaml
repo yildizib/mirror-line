@@ -10,6 +10,8 @@
 analyzer:
   exclude:
     - build/**
+    # Generated coverage reports and archived QA evidence are not app sources.
+    - coverage/**
     - android/**
     - ios/**
     - web/**

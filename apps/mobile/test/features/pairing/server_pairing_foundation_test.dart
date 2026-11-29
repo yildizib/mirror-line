@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
@@ -1659,7 +1659,7 @@ class _RecoveredFacade implements ServerPairingFacade {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _MemoryStorage implements AccountSecureKeyValueStore {
+class _MemoryStorage implements SecureKeyValueStore {
   final values = <String, String>{};
   @override
   Future<void> delete(String key) async => values.remove(key);
