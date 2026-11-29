@@ -1,0 +1,137 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart' as platform;
+
+enum PermissionKind { notifications, calls, sms, contacts, battery, appAccess }
+
+enum PermissionState {
+  granted,
+  denied,
+  permanentlyDenied,
+  unknown,
+  unavailable,
+}
+
+abstract interface class PermissionStatusGateway {
+  Future<PermissionState> status(PermissionKind kind);
+  Future<void> requestNotifications();
+  Future<bool> openSettings();
+  Future<bool> openNotificationAccessSettings();
+}
+
+class SystemPermissionStatusGateway implements PermissionStatusGateway {
+  const SystemPermissionStatusGateway();
+
+  static const _channel = MethodChannel(
+    'io.github.yildizib.mirrorline/telephony',
+  );
+
+  @override
+  Future<PermissionState> status(PermissionKind kind) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return PermissionState.unavailable;
+    }
+    if (kind == PermissionKind.appAccess) {
+      try {
+        final enabled = await _channel.invokeMethod<bool>(
+          'isNotificationListenerEnabled',
+        );
+        return enabled == null
+            ? PermissionState.unknown
+            : enabled
+            ? PermissionState.granted
+            : PermissionState.denied;
+      } catch (_) {
+        return PermissionState.unknown;
+      }
+    }
+    final permission = switch (kind) {
+      PermissionKind.notifications => platform.Permission.notification,
+      PermissionKind.calls => platform.Permission.phone,
+      PermissionKind.sms => platform.Permission.sms,
+      PermissionKind.contacts => platform.Permission.contacts,
+      PermissionKind.battery => platform.Permission.ignoreBatteryOptimizations,
+      PermissionKind.appAccess => throw StateError('handled above'),
+    };
+    try {
+      final result = await permission.status;
+      if (result.isGranted) return PermissionState.granted;
+      if (result.isPermanentlyDenied) return PermissionState.permanentlyDenied;
+      if (result.isDenied) return PermissionState.denied;
+      return PermissionState.unknown;
+    } catch (_) {
+      return PermissionState.unknown;
+    }
+  }
+
+  @override
+  Future<void> requestNotifications() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await platform.Permission.notification.request();
+    }
+  }
+
+  @override
+  Future<bool> openSettings() => platform.openAppSettings();
+
+  @override
+  Future<bool> openNotificationAccessSettings() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      await _channel.invokeMethod<void>('openNotificationListenerSettings');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+final permissionStatusFacadeProvider = Provider<PermissionStatusFacade>(
+  (ref) => const PermissionStatusFacade(SystemPermissionStatusGateway()),
+);
+
+class PermissionStatusFacade {
+  const PermissionStatusFacade(this.gateway);
+  final PermissionStatusGateway gateway;
+
+  Future<Map<PermissionKind, PermissionState>> check(bool isMain) async {
+    final kinds = isMain
+        ? [PermissionKind.notifications]
+        : PermissionKind.values;
+    final entries = await Future.wait(
+      kinds.map((kind) async {
+        try {
+          return MapEntry(kind, await gateway.status(kind));
+        } catch (_) {
+          return MapEntry(kind, PermissionState.unknown);
+        }
+      }),
+    );
+    return Map.fromEntries(entries);
+  }
+
+  Future<void> requestNotifications() async {
+    try {
+      await gateway.requestNotifications();
+    } catch (_) {
+      // Refresh will report the actual state, or unknown if it cannot be read.
+    }
+  }
+
+  Future<bool> openSettings() async {
+    try {
+      return await gateway.openSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openNotificationAccessSettings() async {
+    try {
+      return await gateway.openNotificationAccessSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+}

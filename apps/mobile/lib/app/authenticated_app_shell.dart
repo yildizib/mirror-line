@@ -11,6 +11,8 @@ import 'package:mirrorline/features/home/ui/home_screen.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
 import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
+import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
+import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
@@ -54,16 +56,79 @@ class AuthenticatedAppShell extends ConsumerWidget {
       onSecurity: () => Navigator.of(
         context,
       ).push(MaterialPageRoute(builder: (_) => const SecurityHubScreen())),
-      onLogout: () async {
-        await ref.read(authenticatedSessionControllerProvider).logout();
-        if (!context.mounted) return;
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const PrimaryAppShell()),
-          (_) => false,
-        );
-      },
+      onPermissions: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => const RolePermissionsRoute(isMain: true),
+        ),
+      ),
+      onLogout: () async => openSignOut(context, SettingsRole.main),
     );
   }
+}
+
+Future<void> openSignOut(BuildContext context, SettingsRole role) async {
+  await Navigator.of(
+    context,
+  ).push<void>(MaterialPageRoute(builder: (_) => SignOutRoute(role: role)));
+}
+
+class SignOutRoute extends ConsumerStatefulWidget {
+  const SignOutRoute({required this.role, super.key});
+  final SettingsRole role;
+
+  @override
+  ConsumerState<SignOutRoute> createState() => _SignOutRouteState();
+}
+
+class _SignOutRouteState extends ConsumerState<SignOutRoute> {
+  bool _busy = false;
+  bool _failed = false;
+
+  Future<void> _confirm() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    SignOutOutcome outcome;
+    try {
+      outcome = await ref
+          .read(authenticatedSessionControllerProvider)
+          .confirmLogout();
+    } catch (_) {
+      outcome = SignOutOutcome.localClearFailed;
+    }
+    if (!mounted) return;
+    switch (outcome) {
+      case SignOutOutcome.signedOut:
+      case SignOutOutcome.remoteUnconfirmed:
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (_) => PrimaryAppShell(
+              remoteSignOutUnconfirmed:
+                  outcome == SignOutOutcome.remoteUnconfirmed,
+            ),
+          ),
+          (_) => false,
+        );
+      case SignOutOutcome.localClearFailed:
+        setState(() {
+          _busy = false;
+          _failed = true;
+        });
+      case SignOutOutcome.superseded:
+        Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy && !_failed,
+    child: SignOutConfirmationScreen(
+      role: widget.role,
+      processing: _busy,
+      failed: _failed,
+      onCancel: () => Navigator.of(context).pop(),
+      onConfirm: _confirm,
+    ),
+  );
 }
 
 class _MainPairingRoute extends ConsumerWidget {

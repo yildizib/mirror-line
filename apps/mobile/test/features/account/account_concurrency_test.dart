@@ -25,6 +25,149 @@ void main() {
   AccountSessionFacade facade(_Gateway gateway, _Store store) =>
       AccountSessionFacade(gateway: gateway, tokenStore: store);
 
+  test('confirmed logout reports local and remote outcomes', () async {
+    final store = _Store(first);
+    final gateway = _Gateway();
+    final subject = facade(gateway, store);
+    expect(await subject.confirmLogout(), SignOutOutcome.signedOut);
+    expect(store.value, isNull);
+    expect(await subject.confirmLogout(), SignOutOutcome.signedOut);
+
+    store.value = first;
+    store.clearError = StateError('unavailable');
+    expect(await subject.confirmLogout(), SignOutOutcome.localClearFailed);
+    expect(store.value, same(first));
+    store.clearError = null;
+    gateway.logoutError = StateError('offline');
+    expect(await subject.confirmLogout(), SignOutOutcome.remoteUnconfirmed);
+    expect(store.value, isNull);
+    expect(await subject.confirmLogout(), SignOutOutcome.remoteUnconfirmed);
+  });
+
+  test('late confirmed logout is superseded by same-device login', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()
+      ..logoutGate = Completer<void>()
+      ..loginResponses.add({
+        'tokens': {
+          ..._flat(first),
+          'accessToken': 'new-access',
+          'refreshToken': 'new-refresh',
+        },
+      });
+    final subject = facade(gateway, store);
+    final pending = subject.confirmLogout();
+    await gateway.logoutStarted.future;
+    await subject.login(_credentials);
+    gateway.logoutGate!.complete();
+    expect(await pending, SignOutOutcome.superseded);
+    expect(store.value?.accessToken, 'new-access');
+  });
+
+  test('duplicate confirmed logouts share a delayed read', () async {
+    final readGate = Completer<AccountTokenSet?>();
+    final store = _Store(first)..readGates = [readGate];
+    final gateway = _Gateway();
+    final subject = facade(gateway, store);
+    final old = subject.confirmLogout();
+    await store.readStarted.future;
+    final current = subject.confirmLogout();
+    readGate.complete(first);
+    expect(await old, SignOutOutcome.signedOut);
+    expect(await current, SignOutOutcome.signedOut);
+    expect(store.value, isNull);
+  });
+
+  test('duplicate logout shares delayed clear and remote revocation', () async {
+    final store = _Store(first)..clearGate = Completer<void>();
+    final gateway = _Gateway()..logoutGate = Completer<void>();
+    final subject = facade(gateway, store);
+    final firstCall = subject.confirmLogout();
+    await store.clearStarted.future;
+    final duringClear = subject.confirmLogout();
+    store.clearGate!.complete();
+    await gateway.logoutStarted.future;
+    final duringRemote = subject.confirmLogout();
+    gateway.logoutGate!.complete();
+    expect(
+      await Future.wait([firstCall, duringClear, duringRemote]),
+      everyElement(SignOutOutcome.signedOut),
+    );
+    expect(gateway.calls, 1);
+  });
+
+  test('new login and logout do not join an old delayed revocation', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()
+      ..logoutGate = Completer<void>()
+      ..loginResponses.add(_tokens(second));
+    final subject = facade(gateway, store);
+    final old = subject.confirmLogout();
+    await gateway.logoutStarted.future;
+    await subject.login(_credentials);
+    final current = subject.confirmLogout();
+    gateway.logoutGate!.complete();
+    expect(await old, SignOutOutcome.superseded);
+    expect(await current, SignOutOutcome.signedOut);
+    expect(gateway.calls, 3);
+    expect(store.value, isNull);
+  });
+
+  test(
+    'new login during delayed clear keeps new tokens and revokes old',
+    () async {
+      final store = _Store(first)..clearGate = Completer<void>();
+      final gateway = _Gateway()..loginResponses.add(_tokens(second));
+      final subject = facade(gateway, store);
+      final old = subject.confirmLogout();
+      await store.clearStarted.future;
+      final login = subject.login(_credentials);
+      store.clearGate!.complete();
+      await login;
+      expect(await old, SignOutOutcome.superseded);
+      expect(store.value?.accessToken, second.accessToken);
+      expect(gateway.logoutBearer, first.accessToken);
+    },
+  );
+
+  test('partial storage removal cannot become confirmed on retry', () async {
+    final store = _Store(first)..partialClearError = true;
+    final subject = facade(_Gateway(), store);
+    expect(await subject.confirmLogout(), SignOutOutcome.localClearFailed);
+    expect(store.value, isNull);
+    store.partialClearError = false;
+    expect(await subject.confirmLogout(), SignOutOutcome.remoteUnconfirmed);
+  });
+
+  test('a successful new login starts a fresh sign-out lineage', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()..logoutError = StateError('offline');
+    final subject = facade(gateway, store);
+    expect(await subject.confirmLogout(), SignOutOutcome.remoteUnconfirmed);
+    expect(await subject.confirmLogout(), SignOutOutcome.remoteUnconfirmed);
+    gateway.logoutError = null;
+    gateway.loginResponses.add(_tokens(second));
+    await subject.login(_credentials);
+    expect(await subject.confirmLogout(), SignOutOutcome.signedOut);
+  });
+
+  test('stale remote failure cannot contaminate a newer sign-out', () async {
+    final store = _Store(first);
+    final oldRemote = Completer<void>();
+    final gateway = _Gateway()
+      ..logoutGate = oldRemote
+      ..loginResponses.add(_tokens(second));
+    final subject = facade(gateway, store);
+    final old = subject.confirmLogout();
+    await gateway.logoutStarted.future;
+    await subject.login(_credentials);
+    gateway.logoutGate = null;
+    expect(await subject.confirmLogout(), SignOutOutcome.signedOut);
+    oldRemote.completeError(StateError('offline'));
+    expect(await old, SignOutOutcome.superseded);
+    expect(await subject.confirmLogout(), SignOutOutcome.signedOut);
+  });
+
   test(
     'login write delayed then logout leaves no resurrected tokens',
     () async {
@@ -519,6 +662,7 @@ class _Store implements AccountTokenStore {
   Object? readError;
   Object? writeError;
   Object? clearError;
+  bool partialClearError = false;
   List<Completer<AccountTokenSet?>> readGates = [];
   final writeStarted = Completer<void>();
   final readStarted = Completer<void>();
@@ -528,6 +672,10 @@ class _Store implements AccountTokenStore {
   Future<void> clear() async {
     calls++;
     if (clearError != null) throw clearError!;
+    if (partialClearError) {
+      value = null;
+      throw StateError('partial clear');
+    }
     if (!clearStarted.isCompleted) clearStarted.complete();
     await clearGate?.future;
     value = null;
@@ -556,6 +704,7 @@ class _Gateway implements AccountApiGateway {
   final loginResponses = <Map<String, Object?>>[];
   List<Completer<Map<String, Object?>>> loginGates = [];
   Completer<void>? logoutGate;
+  Object? logoutError;
   final logoutStarted = Completer<void>();
   String? logoutBearer;
   Completer<List<Map<String, Object?>>>? sessionsGate;
@@ -583,6 +732,7 @@ class _Gateway implements AccountApiGateway {
     logoutBearer = a;
     if (!logoutStarted.isCompleted) logoutStarted.complete();
     await logoutGate?.future;
+    if (logoutError != null) throw logoutError!;
   }
 
   @override

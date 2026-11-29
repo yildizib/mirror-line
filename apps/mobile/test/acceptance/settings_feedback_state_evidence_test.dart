@@ -288,7 +288,7 @@ void main() {
         find.text(
           role == SettingsRole.main
               ? 'You won’t see new activity on this Main Phone.'
-              : 'After signing out, this Source can’t forward new activity.',
+              : 'The account session on this phone will be removed. Existing Android permissions remain unchanged and can be reviewed in Android settings. Forwarding status is not verified.',
         ),
         findsOneWidget,
       );

@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:logger/logger.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/calls/ui/calls_screen.dart';
 import 'package:mirrorline/features/sync/ui/widgets/connection_banner.dart';
 import 'package:mirrorline/features/home/ui/home_feed_screen.dart';
+import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart'
+    show homeConnectionStatusProvider;
 import 'package:mirrorline/features/notifications/ui_service/notification_group_provider.dart';
 import 'package:mirrorline/features/notifications/ui/notification_group_detail_screen.dart';
 import 'package:mirrorline/features/notifications/ui/notifications_screen.dart';
 import 'package:mirrorline/features/settings/ui/settings_screen.dart';
 import 'package:mirrorline/features/sms/ui/sms_screen.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
-import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/notifications/ui_service/notification_navigation_service.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
@@ -23,6 +23,7 @@ class HomeScreen extends ConsumerStatefulWidget {
     this.onLogout,
     this.onAddSource,
     this.onRelayTest,
+    this.onPermissions,
     super.key,
   });
 
@@ -30,6 +31,7 @@ class HomeScreen extends ConsumerStatefulWidget {
   final Future<void> Function()? onLogout;
   final VoidCallback? onAddSource;
   final VoidCallback? onRelayTest;
+  final VoidCallback? onPermissions;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -37,7 +39,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _selectedIndex = 0;
-  final PermissionGateway _permissions = const SystemPermissionGateway();
+  bool _signingOut = false;
+  int _navigationGeneration = 0;
   final NotificationNavigationGateway _navigation =
       const NotificationRouterGateway();
 
@@ -52,15 +55,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    // Requested here (after the home page's first frame), not at app
-    // launch, so the splash screen and home UI are visible before any
-    // system permission dialog appears.
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        await _permissions.requestNotifications();
-      } catch (e) {
-        Logger().e('Notification permission request failed: $e');
-      }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _consumePendingNavRequest();
     });
     // A notification tap may arrive at any time, not just during the first
@@ -78,8 +74,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final req = _navigation.requests.value;
     if (req == null) return;
     _navigation.consume();
+    if (_signingOut) return;
 
     final payload = req.payload;
+    final generation = _navigationGeneration;
     switch (payload.type) {
       case 'call':
         setState(() => _selectedIndex = 1);
@@ -88,7 +86,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         setState(() => _selectedIndex = 2);
         if (payload.address != null && payload.address!.isNotEmpty) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
+            if (!mounted ||
+                _signingOut ||
+                generation != _navigationGeneration) {
+              return;
+            }
             Navigator.push(
               context,
               MaterialPageRoute(
@@ -103,7 +105,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final eventId = payload.id;
         if (eventId != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
+            if (!mounted ||
+                _signingOut ||
+                generation != _navigationGeneration) {
+              return;
+            }
             final events = ref.read(notificationFacadeProvider);
             NotificationEvent? match;
             for (final e in events) {
@@ -135,6 +141,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
+  Future<void> _logout() async {
+    if (_signingOut || widget.onLogout == null) return;
+    setState(() {
+      _signingOut = true;
+      _navigationGeneration++;
+    });
+    try {
+      await widget.onLogout!();
+    } finally {
+      // Discard requests received while signing out, even after cancellation.
+      // They must never be replayed against a subsequent account.
+      if (_navigation.requests.value != null) _navigation.consume();
+      if (mounted) setState(() => _signingOut = false);
+    }
+  }
+
   /// Localized title for the active tab, shown in the shared AppBar
   /// instead of a generic app title for every tab.
   String _tabTitle(AppLocalizations l, int index) => switch (index) {
@@ -148,7 +170,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isConnected = ref.watch(syncFacadeProvider);
+    final isConnected = ref.watch(homeConnectionStatusProvider);
     final theme = Theme.of(context);
     final status = theme.status;
     final l = AppLocalizations.of(context);
@@ -158,22 +180,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_tabTitle(l, _selectedIndex)),
+            Flexible(
+              child: Text(
+                _tabTitle(l, _selectedIndex),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             const SizedBox(width: AppSpacing.sm),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isConnected
-                    ? status.success
-                    : theme.colorScheme.outlineVariant,
+            Semantics(
+              label: isConnected
+                  ? approvedText(
+                      context,
+                      'Mevcut cihaz bağlantısı: bağlı',
+                      'Existing device connection: connected',
+                    )
+                  : approvedText(
+                      context,
+                      'Mevcut cihaz bağlantısı: bağlı değil',
+                      'Existing device connection: disconnected',
+                    ),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isConnected
+                      ? status.success
+                      : theme.colorScheme.outlineVariant,
+                ),
               ),
             ),
           ],
         ),
         actions: [
+          if (widget.onPermissions != null)
+            IconButton(
+              tooltip: approvedText(context, 'İzinler', 'Permissions'),
+              onPressed: widget.onPermissions,
+              icon: const Icon(Icons.privacy_tip_outlined),
+            ),
           if (widget.onRelayTest != null)
             IconButton(
               tooltip: approvedText(context, 'Bağlantı testi', 'Relay test'),
@@ -199,7 +246,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           if (widget.onLogout != null)
             IconButton(
               tooltip: l.actionSignOut,
-              onPressed: () => widget.onLogout!(),
+              onPressed: _signingOut ? null : _logout,
               icon: const Icon(Icons.logout),
             ),
         ],

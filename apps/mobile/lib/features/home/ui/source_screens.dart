@@ -15,6 +15,8 @@ class SourceStatusScreen extends StatelessWidget {
     this.onRetry,
     this.onPairing,
     this.onRelayTest,
+    this.onPermissions,
+    this.onSignOut,
     super.key,
   });
   final SourceProtection state;
@@ -26,6 +28,8 @@ class SourceStatusScreen extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onPairing;
   final VoidCallback? onRelayTest;
+  final VoidCallback? onPermissions;
+  final VoidCallback? onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +55,18 @@ class SourceStatusScreen extends StatelessWidget {
       title: approvedText(context, 'Durum', 'Status'),
       children: [
         Text(approvedText(context, tr, en)),
+        if (onPermissions != null)
+          TextButton(
+            onPressed: onPermissions,
+            child: Text(
+              approvedText(context, 'Android izinleri', 'Android permissions'),
+            ),
+          ),
+        if (onSignOut != null)
+          TextButton(
+            onPressed: onSignOut,
+            child: Text(approvedText(context, 'Çıkış yap', 'Sign out')),
+          ),
         if (onRelayTest != null)
           TextButton(
             onPressed: onRelayTest,
