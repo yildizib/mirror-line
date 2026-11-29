@@ -30,6 +30,7 @@ import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/canonical_json.dart';
 import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
 
 class _Store implements AccountTokenStore {
   AccountTokenSet? value;
@@ -53,11 +54,21 @@ class _Gateway implements AccountApiGateway {
     this.sessionsResponse = const [],
     this.enrollResponse = const {},
     this.enrollFails = false,
+    this.devicesResponse = const [
+      {
+        'deviceId': 'd',
+        'role': 'MAIN',
+        'status': 'ACTIVE',
+        'displayName': 'Main phone',
+        'createdAt': '2026-01-01T00:00:00Z',
+      },
+    ],
   });
   final Map<String, Object?> response;
   final List<Map<String, Object?>> sessionsResponse;
   final Map<String, Object?> enrollResponse;
   final bool enrollFails;
+  final List<Map<String, Object?>> devicesResponse;
   var sessionRequests = 0;
   var logoutRequests = 0;
   Map<String, Object?>? enrollRequest;
@@ -65,6 +76,10 @@ class _Gateway implements AccountApiGateway {
   @override
   Future<Map<String, Object?>> login(Map<String, Object?> request) async =>
       response;
+
+  @override
+  Future<List<Map<String, Object?>>> devices(String accessToken) async =>
+      devicesResponse;
 
   @override
   Future<List<Map<String, Object?>>> sessions(
@@ -181,6 +196,7 @@ void main() {
     DeviceEnrollmentFacade? enrollmentFacade,
     PairingFlowPresenter? sourcePairingPresenter,
     SourceRoleActivator? sourceRoleActivator,
+    Future<Map<SourcePermission, bool>> Function()? loadPermissions,
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -205,6 +221,16 @@ void main() {
           sourceRoleActivationControllerProvider.overrideWithValue(
             sourceRoleActivator,
           ),
+        sourcePermissionStatusProvider.overrideWith(
+          (ref) =>
+              loadPermissions?.call() ??
+              Future.value({
+                SourcePermission.calls: false,
+                SourcePermission.sms: true,
+                SourcePermission.service: false,
+                SourcePermission.contacts: true,
+              }),
+        ),
       ],
       child: MaterialApp(
         theme: buildMirrorLineTheme(Brightness.light),
@@ -319,6 +345,116 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(PrimaryAppShell), findsNothing);
+  });
+
+  testWidgets('authenticated source returns to source status', (tester) async {
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source phone',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+        {
+          'deviceId': 'private-main-id',
+          'role': 'MAIN',
+          'status': 'ACTIVE',
+          'displayName': 'Family phone',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    await show(tester, gateway.response, gateway: gateway);
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Some features need setup'), findsOneWidget);
+    expect(find.text('Source protection is active'), findsNothing);
+    expect(find.text('Family phone'), findsOneWidget);
+    expect(find.text('private-main-id'), findsNothing);
+    await tester.tap(find.text('View connection'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connection status unknown.'), findsOneWidget);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review missing features'));
+    await tester.pumpAndSettle();
+    expect(find.text('Call monitoring'), findsOneWidget);
+    expect(find.text('SMS viewing and replies'), findsOneWidget);
+    expect(find.text('Open Settings'), findsWidgets);
+  });
+
+  testWidgets('unknown authenticated role never opens Main', (tester) async {
+    final gateway = _Gateway(const {
+      'tokens': {
+        'accessToken': 'a',
+        'refreshToken': 'r',
+        'userId': 'u',
+        'deviceId': 'd',
+      },
+    }, devicesResponse: const []);
+    await show(tester, gateway.response, gateway: gateway);
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrimaryAppShell), findsOneWidget);
+    expect(find.text('Home'), findsNothing);
+  });
+
+  testWidgets('permission check failure offers a working retry', (
+    tester,
+  ) async {
+    var checks = 0;
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      loadPermissions: () async {
+        if (++checks == 1) throw StateError('unavailable');
+        return {SourcePermission.calls: false};
+      },
+    );
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(checks, 2);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Source protection is active'), findsNothing);
   });
   testWidgets('enrollment result opens role selection', (tester) async {
     await show(tester, {
@@ -537,7 +673,7 @@ void main() {
         sessionsResponse: [
           {
             'sessionId': 'session-1',
-            'deviceId': 'Main phone',
+            'deviceId': 'd',
             'issuedAt': '2026-11-24T00:00:00Z',
             'lastUsedAt': '2026-11-24T01:00:00Z',
             'expiresAt': '2026-12-24T00:00:00Z',

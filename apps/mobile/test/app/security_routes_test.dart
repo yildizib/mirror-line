@@ -48,10 +48,16 @@ void main() {
       await tester.tap(find.text('Active sessions'));
       await tester.pumpAndSettle();
       expect(gateway.listCalls, 1);
+      expect(find.text('Phone'), findsOneWidget);
+      expect(find.textContaining('device-other'), findsNothing);
+      expect(find.textContaining('session-one'), findsNothing);
       await tester.tap(find.text('View details'));
       await tester.pumpAndSettle();
       expect(gateway.detailIds, ['session-one']);
       expect(find.text('Session detail'), findsOneWidget);
+      expect(find.text('Phone'), findsOneWidget);
+      expect(find.textContaining('device-other'), findsNothing);
+      expect(find.textContaining('session-one'), findsNothing);
       await tester.tap(find.text('Revoke session'));
       await tester.pumpAndSettle();
       expect(gateway.revokedIds, isEmpty);
@@ -146,6 +152,9 @@ class _Gateway implements AccountApiGateway {
     'status': revokedIds.isEmpty ? 'ACTIVE' : 'REVOKED',
     'endedAt': revokedIds.isEmpty ? null : '2026-11-29T00:00:00Z',
   };
+
+  @override
+  Future<List<Map<String, Object?>>> devices(String accessToken) async => [];
 
   @override
   Future<List<Map<String, Object?>>> sessions(

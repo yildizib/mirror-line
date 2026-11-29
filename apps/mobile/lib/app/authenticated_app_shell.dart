@@ -102,6 +102,7 @@ class SessionHistoryRoute extends ConsumerStatefulWidget {
 class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
   var _loading = true;
   var _failed = false;
+  Map<String, String> _deviceLabels = const {};
 
   @override
   void initState() {
@@ -119,7 +120,17 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
         .loadSessionHistory(activeOnly: false);
     if (!mounted) return;
     if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
+    final devices = result is AccountSuccess<AccountPage<AccountSession>>
+        ? await ref.read(accountControllerProvider).accountDevices()
+        : null;
+    if (!mounted) return;
     setState(() {
+      _deviceLabels = {
+        for (final device in devices ?? const <AccountDevice>[])
+          if (device.displayName.trim().isNotEmpty &&
+              device.displayName != device.deviceId)
+            device.deviceId: device.displayName,
+      };
       _loading = false;
       _failed = result is! AccountSuccess<AccountPage<AccountSession>>;
     });
@@ -137,13 +148,22 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
           ? SecurityListState.empty
           : SecurityListState.populated,
       sessions: state.sessions
-          .map(_sessionPresentation)
+          .map(
+            (session) => _sessionPresentation(
+              context,
+              session,
+              _deviceLabels[session.deviceId],
+            ),
+          )
           .toList(growable: false),
       onSession: (index) async {
         final session = state.sessions[index];
         await Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => SessionDetailRoute(session: session),
+            builder: (_) => SessionDetailRoute(
+              session: session,
+              deviceLabel: _deviceLabels[session.deviceId],
+            ),
           ),
         );
         if (mounted) await _load();
@@ -154,20 +174,28 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
   }
 }
 
-SessionPresentation _sessionPresentation(AccountSession session) =>
-    SessionPresentation(
-      label: session.deviceId,
-      lastLogin: session.lastUsedAt ?? session.issuedAt,
-      status: switch (session.status.toUpperCase()) {
-        'CURRENT' => SessionPresentationStatus.current,
-        'REVOKED' || 'ENDED' || 'EXPIRED' => SessionPresentationStatus.revoked,
-        _ => SessionPresentationStatus.active,
-      },
-    );
+SessionPresentation _sessionPresentation(
+  BuildContext context,
+  AccountSession session,
+  String? deviceLabel,
+) => SessionPresentation(
+  label: deviceLabel ?? approvedText(context, 'Telefon', 'Phone'),
+  lastLogin: session.lastUsedAt ?? session.issuedAt,
+  status: switch (session.status.toUpperCase()) {
+    'CURRENT' => SessionPresentationStatus.current,
+    'REVOKED' || 'ENDED' || 'EXPIRED' => SessionPresentationStatus.revoked,
+    _ => SessionPresentationStatus.active,
+  },
+);
 
 class SessionDetailRoute extends ConsumerStatefulWidget {
-  const SessionDetailRoute({required this.session, super.key});
+  const SessionDetailRoute({
+    required this.session,
+    this.deviceLabel,
+    super.key,
+  });
   final AccountSession session;
+  final String? deviceLabel;
 
   @override
   ConsumerState<SessionDetailRoute> createState() => _SessionDetailRouteState();
@@ -222,7 +250,7 @@ class _SessionDetailRouteState extends ConsumerState<SessionDetailRoute> {
 
   @override
   Widget build(BuildContext context) => SessionDetailScreen(
-    session: _sessionPresentation(_session),
+    session: _sessionPresentation(context, _session, widget.deviceLabel),
     processing: _busy,
     failed: _failed,
     onRevoke: _revoke,

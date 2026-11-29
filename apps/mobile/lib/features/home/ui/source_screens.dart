@@ -12,6 +12,7 @@ class SourceStatusScreen extends StatelessWidget {
     required this.onMain,
     required this.onResume,
     this.mainName,
+    this.onRetry,
     super.key,
   });
   final SourceProtection state;
@@ -19,7 +20,8 @@ class SourceStatusScreen extends StatelessWidget {
   final String? mainName;
   final VoidCallback onAttention;
   final VoidCallback? onMain;
-  final VoidCallback onResume;
+  final VoidCallback? onResume;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +47,11 @@ class SourceStatusScreen extends StatelessWidget {
       title: approvedText(context, 'Durum', 'Status'),
       children: [
         Text(approvedText(context, tr, en)),
+        if (onRetry != null)
+          TextButton(
+            onPressed: onRetry,
+            child: Text(approvedText(context, 'Yeniden dene', 'Retry')),
+          ),
         if (state == SourceProtection.needsAttention)
           TextButton(
             onPressed: onAttention,
@@ -64,13 +71,7 @@ class SourceStatusScreen extends StatelessWidget {
         ApprovedRow(
           title: mainName ?? approvedText(context, 'Ana Telefon', 'Main Phone'),
           icon: Icons.phone_android,
-          status: FeatureStatusLabel(
-            state == SourceProtection.disconnected
-                ? ApprovedStatus.unavailable
-                : mainName == null
-                ? ApprovedStatus.unavailable
-                : ApprovedStatus.active,
-          ),
+          status: const FeatureStatusLabel(ApprovedStatus.unavailable),
           action: onMain == null
               ? null
               : approvedText(context, 'Bağlantıyı gör', 'View connection'),

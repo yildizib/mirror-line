@@ -8,11 +8,10 @@ import 'package:mirrorline/features/account/ui/account_screens.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
 import 'package:mirrorline/features/account/ui_service/device_enrollment_controller.dart';
 import 'package:mirrorline/app/authenticated_app_shell.dart';
-import 'package:mirrorline/features/home/ui/source_screens.dart';
 import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
-import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
+import 'package:mirrorline/features/home/ui/source_status_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 /// Primary launch composition: account UI talks only to its UI-service.
@@ -38,8 +37,20 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
           .login(AccountCredentials(email: email, password: password));
       if (!mounted) return;
       switch (result) {
-        case AccountSuccess<LoginOutcome>(value: AuthenticatedLogin()):
-          _showAuthenticatedHome();
+        case AccountSuccess<LoginOutcome>(
+          value: AuthenticatedLogin(tokens: final tokens),
+        ):
+          final role = await ref
+              .read(accountControllerProvider)
+              .authenticatedDeviceRole(tokens.deviceId);
+          if (!mounted) return;
+          if (role == 'MAIN') {
+            _showAuthenticatedHome();
+          } else if (role == 'SOURCE') {
+            setState(() => _route = _AccountRoute.sourceStatus);
+          } else {
+            setState(() => _request = AccountRequestState.failed);
+          }
         case AccountSuccess<LoginOutcome>(
           value: EnrollmentRequiredLogin(challenge: final challenge),
         ):
@@ -168,26 +179,7 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
           ),
         ],
       ),
-      _AccountRoute.sourceStatus => SourceStatusScreen(
-        // Pairing completion establishes membership, not permission grants
-        // or the current forwarding connection.
-        state: SourceProtection.needsAttention,
-        features: const {},
-        onAttention: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => SourceAttentionScreen(
-              features: {
-                for (final capability in SourceCapability.values.take(5))
-                  capability: ApprovedStatus.unavailable,
-              },
-              onResolve: (_) {},
-              onBack: () => Navigator.of(context).pop(),
-            ),
-          ),
-        ),
-        onMain: null,
-        onResume: () {},
-      ),
+      _AccountRoute.sourceStatus => const SourceStatusRoute(),
       _ => SignInScreen(
         viewModel: const SignInViewModel(),
         onSubmit: _login,

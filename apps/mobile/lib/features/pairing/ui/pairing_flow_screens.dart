@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
 import 'package:flutter/services.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -197,6 +198,7 @@ class SourceListScreen extends StatelessWidget {
     required this.phase,
     required this.onAdd,
     required this.onManage,
+    this.sourceNames = const [],
     super.key,
   });
   final int current;
@@ -204,6 +206,7 @@ class SourceListScreen extends StatelessWidget {
   final PairingPhase phase;
   final VoidCallback onAdd;
   final VoidCallback onManage;
+  final List<String> sourceNames;
   @override
   Widget build(BuildContext context) {
     final c = PairingCopy.of(context);
@@ -219,6 +222,8 @@ class SourceListScreen extends StatelessWidget {
         if (phase == PairingPhase.unavailable)
           PairingMessage(text: c.unavailable, warning: true),
         if (limited) PairingMessage(text: c.limitBody, warning: true),
+        for (final name in sourceNames)
+          ApprovedRow(title: name, icon: Icons.phone_android_outlined),
         const SizedBox(height: 16),
         FilledButton(
           onPressed: phase == PairingPhase.unavailable || limited
@@ -730,10 +735,14 @@ class AlreadyPairedScreen extends StatelessWidget {
   const AlreadyPairedScreen({
     required this.phase,
     required this.onRemove,
+    this.mainName,
     super.key,
   });
   final PairingPhase phase;
   final VoidCallback onRemove;
+
+  /// A trusted display name, never a protocol or device identifier.
+  final String? mainName;
   @override
   Widget build(BuildContext context) {
     final c = PairingCopy.of(context);
@@ -746,6 +755,17 @@ class AlreadyPairedScreen extends StatelessWidget {
       title: c.already,
       children: [
         Text(body),
+        ApprovedRow(
+          title: mainName?.trim().isNotEmpty == true
+              ? mainName!.trim()
+              : (c.tr ? 'Ana Telefon' : 'Main Phone'),
+          icon: Icons.phone_android,
+          status: FeatureStatusLabel(
+            phase == PairingPhase.mainUnavailable
+                ? ApprovedStatus.unavailable
+                : ApprovedStatus.active,
+          ),
+        ),
         const SizedBox(height: 20),
         FilledButton(onPressed: onRemove, child: Text(c.remove)),
       ],

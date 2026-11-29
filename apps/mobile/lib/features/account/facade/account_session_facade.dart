@@ -1,22 +1,30 @@
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_device_association_store.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 
 class AccountSessionFacade {
   AccountSessionFacade({
     required this.gateway,
     required this.tokenStore,
+    this.associationStore,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
   final AccountApiGateway gateway;
   final AccountTokenStore tokenStore;
+  final AccountDeviceAssociationStore? associationStore;
   final DateTime Function() _clock;
   int _authEpoch = 0;
   int _tokenGeneration = 0;
   Future<void> _tokenQueue = Future.value();
   Future<AccountResult<AccountTokenSet>>? _refreshInFlight;
+  String? _pendingEnrollmentToken;
+  String? _pendingEnrollmentEmail;
+  int? _pendingEnrollmentEpoch;
+  String? _enrollmentEmail;
+  int? _enrollmentEpoch;
 
   /// Injectable time source reserved for expiry-aware UI refresh policies.
   DateTime now() => _clock();
@@ -40,23 +48,51 @@ class AccountSessionFacade {
   }) {
     final epoch = ++_authEpoch;
     return _guard(_AccountOperation.login, () async {
+      final email = credentials.email.trim().toLowerCase();
+      final store = associationStore;
+      final association = store == null ? null : await store.read();
+      if (epoch != _authEpoch) {
+        throw const AccountApiException('AUTH_SESSION_EXPIRED');
+      }
+      final matched = association?.email == email ? association : null;
+      final requestedDevice = deviceId ?? matched?.deviceId;
       final body = await gateway.login({
         'email': credentials.email,
         'password': credentials.password,
-        'deviceId': ?deviceId,
+        'deviceId': ?requestedDevice,
       });
+      if (epoch != _authEpoch) {
+        throw const AccountApiException('AUTH_SESSION_EXPIRED');
+      }
       final tokens = body['tokens'];
       if (tokens is Map) {
         final tokenSet = _tokens(Map<String, Object?>.from(tokens));
+        if ((requestedDevice != null && tokenSet.deviceId != requestedDevice) ||
+            (matched != null && tokenSet.userId != matched.userId)) {
+          throw const AccountApiException('MALFORMED_RESPONSE');
+        }
         await _writeIfCurrent(epoch, tokenSet);
+        if (requestedDevice != null) {
+          await _saveAssociationIfCurrent(
+            epoch,
+            AccountDeviceAssociation(email, tokenSet.userId, tokenSet.deviceId),
+          );
+        }
         return AuthenticatedLogin(tokenSet);
       }
       final enrollment = body['enrollment'];
       if (enrollment is Map) {
+        if (requestedDevice != null) {
+          throw const AccountApiException('DEVICE_REVOKED');
+        }
         final value = Map<String, Object?>.from(enrollment);
+        final enrollmentToken = _requiredString(value, 'enrollmentToken');
+        _pendingEnrollmentToken = enrollmentToken;
+        _pendingEnrollmentEmail = email;
+        _pendingEnrollmentEpoch = epoch;
         return EnrollmentRequiredLogin(
           DeviceEnrollmentChallenge(
-            enrollmentToken: _requiredString(value, 'enrollmentToken'),
+            enrollmentToken: enrollmentToken,
             challenge: _requiredString(value, 'enrollmentChallenge'),
           ),
         );
@@ -83,8 +119,23 @@ class AccountSessionFacade {
   Future<AccountResult<AccountTokenSet>> enroll(
     DeviceEnrollmentRequest request,
   ) {
+    final previousEpoch = _authEpoch;
     final epoch = ++_authEpoch;
+    final staleChallenge =
+        request.enrollmentToken == _pendingEnrollmentToken &&
+        _pendingEnrollmentEpoch != previousEpoch;
+    _enrollmentEpoch = epoch;
+    _enrollmentEmail =
+        request.enrollmentToken == _pendingEnrollmentToken &&
+            _pendingEnrollmentEpoch == previousEpoch
+        ? _pendingEnrollmentEmail
+        : null;
+    _pendingEnrollmentToken = null;
+    _pendingEnrollmentEmail = null;
     return _guard(_AccountOperation.enrollment, () async {
+      if (staleChallenge) {
+        throw const AccountApiException('AUTH_SESSION_EXPIRED');
+      }
       final body = await gateway.enroll({
         'enrollmentToken': request.enrollmentToken,
         'role': request.role,
@@ -168,8 +219,38 @@ class AccountSessionFacade {
   Future<AccountSessionLease?> leaseFor(AccountTokenSet tokens) =>
       _withTokenLock(() async {
         final current = await tokenStore.read();
-        if (!_sameTokens(current, tokens)) return null;
-        return AccountSessionLease._(tokens, _tokenGeneration);
+        if (_enrollmentEpoch != _authEpoch || !_sameTokens(current, tokens)) {
+          return null;
+        }
+        return AccountSessionLease._(
+          tokens,
+          _tokenGeneration,
+          _authEpoch,
+          _enrollmentEmail,
+        );
+      });
+
+  Future<void> completeEnrollment(AccountSessionLease lease) =>
+      _withTokenLock(() async {
+        if (lease._epoch != _authEpoch ||
+            lease._generation != _tokenGeneration ||
+            !_sameTokens(await tokenStore.read(), lease._tokens)) {
+          throw const AccountApiException('AUTH_SESSION_EXPIRED');
+        }
+        final email = lease._email;
+        if (email != null) {
+          await _writeAssociation(
+            lease._epoch,
+            AccountDeviceAssociation(
+              email,
+              lease._tokens.userId,
+              lease._tokens.deviceId,
+            ),
+          );
+        }
+        if (lease._epoch != _authEpoch) {
+          throw const AccountApiException('AUTH_SESSION_EXPIRED');
+        }
       });
 
   /// Clears only the session written by the enrollment that owns [lease].
@@ -526,6 +607,37 @@ class AccountSessionFacade {
     _tokenGeneration++;
   });
 
+  Future<void> _saveAssociationIfCurrent(
+    int epoch,
+    AccountDeviceAssociation association,
+  ) => _withTokenLock(() async {
+    if (epoch != _authEpoch) {
+      throw const AccountApiException('AUTH_SESSION_EXPIRED');
+    }
+    await _writeAssociation(epoch, association);
+  });
+
+  Future<void> _writeAssociation(
+    int epoch,
+    AccountDeviceAssociation association,
+  ) async {
+    final store = associationStore;
+    if (store == null) return;
+    final previous = await store.read();
+    if (epoch != _authEpoch) {
+      throw const AccountApiException('AUTH_SESSION_EXPIRED');
+    }
+    await store.write(association);
+    if (epoch != _authEpoch) {
+      if (previous == null) {
+        await store.clear();
+      } else {
+        await store.write(previous);
+      }
+      throw const AccountApiException('AUTH_SESSION_EXPIRED');
+    }
+  }
+
   Future<void> _clearRevokedDevice(AccountTokenSet revoked, int epoch) =>
       _withTokenLock(() async {
         if (epoch != _authEpoch) return;
@@ -565,10 +677,17 @@ class AccountSessionFacade {
 
 /// Opaque ownership marker for a specific persisted account session.
 class AccountSessionLease {
-  const AccountSessionLease._(this._tokens, this._generation);
+  const AccountSessionLease._(
+    this._tokens,
+    this._generation,
+    this._epoch,
+    this._email,
+  );
 
   final AccountTokenSet _tokens;
   final int _generation;
+  final int _epoch;
+  final String? _email;
 }
 
 class _TokenSnapshot {

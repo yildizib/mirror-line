@@ -75,11 +75,13 @@ class DeviceEnrollmentFacade {
     }
     final lease = await _account.leaseFor(result.value);
     try {
+      if (lease == null) throw StateError('Enrollment session superseded');
       await _vaultFor(result.value).installRegisteredKeys(
         signing: signing,
         encryption: encryption,
         activatedAt: _clock().toUtc(),
       );
+      await _account.completeEnrollment(lease);
       return const AccountSuccess(null);
     } catch (_) {
       // A server-registered identity without its local private keys must never

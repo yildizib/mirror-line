@@ -12,6 +12,7 @@ final accountSessionFacadeProvider = Provider<AccountSessionFacade>((ref) {
   return AccountSessionFacade(
     gateway: HttpAccountApiGateway(transport),
     tokenStore: SecureAccountTokenStore(),
+    associationStore: SecureAccountDeviceAssociationStore(),
   );
 });
 

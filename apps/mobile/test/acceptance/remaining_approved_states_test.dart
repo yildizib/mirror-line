@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';
+import 'package:mirrorline/features/account/ui/startup_screens.dart';
 import 'package:mirrorline/features/account/ui/widgets/auth_widgets.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
@@ -25,6 +26,30 @@ void main() {
     ),
     home: child,
   );
+
+  testWidgets('A01 startup states and A06 invalid show distinct feedback', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app(const AccountLaunchScreen()));
+    expect(find.text('Reading your session…'), findsOneWidget);
+    expect(find.text('Startup is taking longer than expected.'), findsNothing);
+    await tester.pumpWidget(app(const AccountLaunchScreen(slow: true)));
+    expect(
+      find.text('Startup is taking longer than expected.'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(
+      app(
+        ChangeRegistrationEmailScreen(
+          state: ChangeEmailPresentation.invalid,
+          onSubmit: (_) {},
+          onBack: () {},
+        ),
+      ),
+    );
+    expect(find.text('Enter a valid email address.'), findsOneWidget);
+  });
 
   testWidgets(
     'A03/A04 retain required submitting offline and validation states',

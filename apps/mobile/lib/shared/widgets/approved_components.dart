@@ -221,7 +221,11 @@ class ApprovedSkeleton extends StatelessWidget {
               child: FractionallySizedBox(
                 widthFactor: shape == SkeletonShape.conversation ? .75 : 1,
                 child: Container(
-                  height: shape == SkeletonShape.form ? 52 : 88,
+                  height: switch (shape) {
+                    SkeletonShape.form => 52,
+                    SkeletonShape.devices => 72,
+                    SkeletonShape.events || SkeletonShape.conversation => 88,
+                  },
                   decoration: BoxDecoration(
                     color: Theme.of(
                       context,

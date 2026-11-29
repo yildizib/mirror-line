@@ -89,6 +89,25 @@ class AccountController {
     return result;
   }
 
+  /// Resolve only the authenticated device, never a different account device.
+  Future<String?> authenticatedDeviceRole(String deviceId) async {
+    final result = await _facade.listDevices();
+    if (result is! AccountSuccess<List<AccountDevice>>) return null;
+    final matches = result.value.where(
+      (device) =>
+          device.deviceId == deviceId &&
+          device.status.toUpperCase() == 'ACTIVE',
+    );
+    if (matches.length != 1) return null;
+    final role = matches.single.role.toUpperCase();
+    return role == 'MAIN' || role == 'SOURCE' ? role : null;
+  }
+
+  Future<List<AccountDevice>?> accountDevices() async {
+    final result = await _facade.listDevices();
+    return result is AccountSuccess<List<AccountDevice>> ? result.value : null;
+  }
+
   Future<AccountResult<AccountRegistration>> register(
     AccountCredentials credentials,
   ) => _run(() => _facade.register(credentials));
