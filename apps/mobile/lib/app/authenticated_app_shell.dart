@@ -21,6 +21,7 @@ import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
+import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
@@ -92,6 +93,7 @@ class _MainSettingsRoute extends StatelessWidget {
       SettingsDestination.notifications,
       SettingsDestination.history,
       SettingsDestination.language,
+      SettingsDestination.updates,
       SettingsDestination.security,
       SettingsDestination.diagnostics,
       SettingsDestination.signOut,
@@ -116,6 +118,7 @@ class _MainSettingsRoute extends StatelessWidget {
         ),
         SettingsDestination.history => const HistorySettingsRoute(),
         SettingsDestination.language => const LanguageSettingsRoute(),
+        SettingsDestination.updates => const ReleaseInformationRoute(),
         SettingsDestination.security => const KeyLifecycleRoute(),
         SettingsDestination.diagnostics => const PassiveDiagnosticsRoute(
           role: SettingsRole.main,

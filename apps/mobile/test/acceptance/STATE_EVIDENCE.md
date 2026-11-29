@@ -311,3 +311,14 @@ operational diagnostics, visual and physical acceptance remain open.
 
 Focused widget assertions include both locales, narrow layouts and large text.
 Physical assistive-technology acceptance remains open.
+
+### Manual official release information (#167)
+
+| ID | Verified partial production evidence | Suite |
+|---|---|---|
+| MS07 / SS06 | Both role settings open installed-version information from a shared route. Opening the route reads local metadata only; a public release check requires explicit selection. Local lookup retry, checking, equal/newer/available/failed status, exact-version page opening and visit-scoped Later are rendered or controller-tested. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart), [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart), [`release_information_route_test.dart`](../features/settings/release_information_route_test.dart) |
+
+Adapter and facade tests verify package metadata, stable semantic comparison,
+fixed official endpoints, bounded failures, and rejection of invalid tags.
+The route does not download or install releases or verify device compatibility.
+Physical package metadata, public request and external browser acceptance remain open.

@@ -45,11 +45,38 @@ import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
+import 'package:mirrorline/features/settings/facade/release_information_facade.dart';
+import 'package:mirrorline/features/settings/ui/release_information_route.dart';
+import 'package:mirrorline/features/settings/ui_service/release_information_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _RelayFacadeStub implements RelayTestFacade {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ReleaseInformation implements ReleaseInformationFacade {
+  int reads = 0;
+  final checks = <String>[];
+
+  @override
+  Future<String?> readInstalledVersion() async {
+    reads++;
+    return '1.2.3+45';
+  }
+
+  @override
+  Future<ReleaseCheckResult> check(String installedVersion) async {
+    checks.add(installedVersion);
+    return const ReleaseCheckResult(
+      ReleaseRelation.current,
+      latestVersion: '1.2.3',
+    );
+  }
+
+  @override
+  Future<bool> openRelease(String stableVersion) async =>
+      throw StateError('Unexpected release opening');
 }
 
 class _SignOutFailure implements AuthenticatedSessionController {
@@ -274,12 +301,17 @@ void main() {
     Future<Map<SourcePermission, bool>> Function()? loadPermissions,
     _RelaySpy Function()? relayFactory,
     AuthenticatedSessionController? authenticatedSession,
+    ReleaseInformationFacade? releaseInformation,
     Locale locale = const Locale('en'),
     bool useLocaleProvider = false,
     double textScale = 1,
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (releaseInformation != null)
+          releaseInformationFacadeProvider.overrideWithValue(
+            releaseInformation,
+          ),
         if (authenticatedSession != null)
           authenticatedSessionControllerProvider.overrideWithValue(
             authenticatedSession,
@@ -453,6 +485,7 @@ void main() {
         ],
       );
       final store = _Store();
+      final release = _ReleaseInformation();
       await show(
         tester,
         gateway.response,
@@ -460,11 +493,45 @@ void main() {
         store: store,
         locale: locale,
         textScale: 2,
+        releaseInformation: release,
       );
       await loginForRelay(tester);
       final settings = tr ? 'Ayarlar' : 'Settings';
       await tester.ensureVisible(find.text(settings));
       await tester.tap(find.text(settings));
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+      final updates = find.text(
+        tr ? 'Güncellemeleri kontrol et' : 'Check for updates',
+      );
+      await tester.ensureVisible(updates);
+      await tester.tap(updates);
+      await tester.pumpAndSettle();
+      final releaseRoute = find.byType(ReleaseInformationRoute);
+      expect(releaseRoute, findsOneWidget);
+      expect(find.textContaining('1.2.3+45'), findsOneWidget);
+      expect(release.reads, 1);
+      expect(release.checks, isEmpty);
+      final back = find.descendant(
+        of: releaseRoute,
+        matching: find.text(tr ? 'Geri' : 'Back'),
+      );
+      expect(back, findsOneWidget);
+      final check = find.descendant(of: releaseRoute, matching: updates).last;
+      await tester.ensureVisible(check);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(release.checks, ['1.2.3+45']);
+      expect(
+        find.text(
+          tr
+              ? 'Yüklü sürüm, kontrol edilen en son kararlı sürümle aynı.'
+              : 'The installed version matches the latest checked stable release.',
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(back);
+      await tester.tap(back);
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
       for (final destination in [
