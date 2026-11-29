@@ -326,6 +326,17 @@ fixed official endpoints, bounded failures, and rejection of invalid tags.
 The route does not download or install releases or verify device compatibility.
 Physical package metadata, public request and external browser acceptance remain open.
 
+The A11/MS07/SS06 release status follow-up shows the exact checked stable
+version for current and installed-newer results, alongside the installed
+version/build. Both role-settings journeys assert the current-version
+result and checked version. The shared route tests verify in English and
+Turkish at 320 pixels and 200% text scale that the relation and checked
+version share a live semantic announcement, and that stale checked versions
+disappear during a new check and after a failed check. Local metadata
+loading and failure are also live regions with a loading skeleton during
+pending reads. No automatic release check or cross-route update banner
+is established by this follow-up.
+
 ### Account request feedback (#169)
 
 | ID | Verified partial production evidence | Suite |
@@ -500,6 +511,11 @@ narrow 200% text-size viewport. The copy describes preparation rather than
 session reading. This advances A01 beyond fixture-only evidence, but the
 approved local-session-read contract and physical startup acceptance remain
 unverified.
+
+Two additional root tests verify that an initialization error still follows
+the existing best-effort Welcome journey, and that delayed saved locale and
+appearance preferences update the pending startup presentation and remain
+applied when Welcome appears. These tests use controlled local futures.
 
 ### Settings and security accessibility follow-up
 
