@@ -44,6 +44,7 @@ void main() {
     Future<List<Peer>>? peers,
     List<TestRunRecord>? diagnosticRecords,
     LocaleNotifier? localeNotifier,
+    Future<String?>? deviceName,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(600, 3000);
@@ -63,7 +64,7 @@ void main() {
         ConnectionErrorCode.connectFailed,
         errorDetail: '192.168.1.9:45678',
       );
-    controller = _Settings();
+    controller = _Settings(deviceName);
     sync = _Sync(connected, status);
     final peer = _peer.copyWith(
       role: role,
@@ -166,6 +167,7 @@ void main() {
     await show(tester);
     final l = AppLocalizations.of(tester.element(find.byType(SettingsScreen)));
     expect(find.text('Local phone'), findsOneWidget);
+    expect(controller.deviceNameReads, 1);
     expect(find.text('Remote phone'), findsNWidgets(2));
     expect(find.textContaining('192.168.1.'), findsNothing);
     expect(find.textContaining('45678'), findsNothing);
@@ -180,6 +182,22 @@ void main() {
     await tester.tap(find.byIcon(Icons.delete_outline_rounded));
     await tester.pump();
     expect(controller.deleted, ['remote']);
+  });
+
+  testWidgets('device name uses controller and preserves loading fallback', (
+    tester,
+  ) async {
+    final pending = Completer<String?>();
+    await show(tester, deviceName: pending.future);
+    expect(controller.deviceNameReads, 1);
+    expect(find.text('Remote phone'), findsNWidgets(3));
+    expect(find.text('Synthetic phone'), findsNothing);
+
+    pending.complete('Synthetic phone');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Synthetic phone'), findsOneWidget);
+    expect(find.text('Remote phone'), findsNWidgets(2));
   });
 
   for (final connecting in [false, true]) {
@@ -307,7 +325,16 @@ class _Peer extends StateNotifier<Peer?> implements PeerFacade {
 }
 
 class _Settings implements SettingsController {
+  _Settings([this.deviceName]);
+  final Future<String?>? deviceName;
   final deleted = <String>[];
+  int deviceNameReads = 0;
+  @override
+  Future<String?> getDeviceName() async {
+    deviceNameReads++;
+    return deviceName ?? Future.value('Local phone');
+  }
+
   @override
   Future<bool> hasKnownAutoStartSettings() async => true;
   @override

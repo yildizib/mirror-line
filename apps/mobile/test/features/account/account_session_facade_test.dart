@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
+import 'package:mirrorline/features/account/base/secure_account_token_store.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
@@ -1034,7 +1035,7 @@ class _MemoryTokenStore implements AccountTokenStore {
   Future<void> write(AccountTokenSet tokens) async => value = tokens;
 }
 
-class _MemorySecureStore implements AccountSecureKeyValueStore {
+class _MemorySecureStore implements SecureKeyValueStore {
   final Map<String, String> values = {};
   int writeCount = 0;
 

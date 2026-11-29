@@ -801,9 +801,17 @@ void main() {
   test('full reset restores the default history retention policy', () async {
     await dao.setHistoryPolicy(LocalHistoryRetention.days7);
     await dao.addEncryptedLocalHistory('v1:opaque');
+    await db.insert('known_network', {
+      'peer_id': 'synthetic-peer',
+      'subnet_prefix': '192.0.2',
+      'ip': '192.0.2.1',
+      'port': 1,
+      'last_seen_at': now.millisecondsSinceEpoch,
+    });
     await AppDatabase.instance.resetDatabase(db);
     expect(await dao.historyPolicy(), LocalHistoryRetention.days30);
     expect(await dao.encryptedLocalHistory(), isEmpty);
+    expect(await db.query('known_network'), isEmpty);
   });
 
   test('full reset rolls back all data when one delete fails', () async {
@@ -828,9 +836,25 @@ void main() {
       'status': 'received',
       'created_at': now.millisecondsSinceEpoch,
     });
+    final legacyNetwork = <String, Object>{
+      'peer_id': 'reset-peer',
+      'subnet_prefix': '192.0.2',
+      'ip': '192.0.2.1',
+      'port': 1,
+      'last_seen_at': now.millisecondsSinceEpoch,
+    };
+    await db.insert('known_network', legacyNetwork);
+    await db.insert('notification_event', {
+      'id': 'synthetic-notification',
+      'native_id': 'synthetic',
+      'package_name': 'example.invalid',
+      'encrypted': 'v1:opaque',
+      'timestamp': now.millisecondsSinceEpoch,
+      'created_at': now.millisecondsSinceEpoch,
+    });
     await db.execute('''
-      CREATE TRIGGER abort_call_event_reset
-      BEFORE DELETE ON call_event
+      CREATE TRIGGER abort_notification_event_reset
+      BEFORE DELETE ON notification_event
       BEGIN
         SELECT RAISE(ABORT, 'reset failure');
       END
@@ -843,5 +867,7 @@ void main() {
     expect(await dao.historyPolicy(), LocalHistoryRetention.days7);
     expect(await db.query('peer'), hasLength(1));
     expect(await db.query('call_event'), hasLength(1));
+    expect(await db.query('known_network'), [legacyNetwork]);
+    expect(await db.query('notification_event'), hasLength(1));
   });
 }

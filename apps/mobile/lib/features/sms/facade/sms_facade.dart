@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart';
 import 'package:mirrorline/features/sms/base/sms_message_dao.dart';
 import 'package:mirrorline/features/sms/domain/sms_message.dart';
-import 'package:mirrorline/core/presentation/message_presentation_extensions.dart';
+import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/services/notification_service.dart';

@@ -43,9 +43,20 @@ void main() {
     expect(notifier.state, const Locale('en'));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('app_locale'), 'en');
+
+    final recreated = LocaleNotifier();
+    addTearDown(recreated.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(recreated.state, const Locale('en'));
+
     expect(await notifier.set(null), isTrue);
     expect(notifier.state, isNull);
     expect(prefs.containsKey('app_locale'), isFalse);
+
+    final afterClear = LocaleNotifier();
+    addTearDown(afterClear.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(afterClear.state, isNull);
   });
 
   test(
@@ -92,6 +103,16 @@ void main() {
       }
     },
   );
+
+  test('unreadable preference falls back to the system locale', () async {
+    final notifier = LocaleNotifier(
+      readLocale: () async => throw StateError('read failed'),
+    );
+    addTearDown(notifier.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(notifier.state, isNull);
+    expect(notifier.resolve([const Locale('en', 'GB')]), const Locale('en'));
+  });
 
   test(
     'rejects unsupported choices and preserves state on write errors',

@@ -348,7 +348,7 @@ void main() {
     await db.close();
   });
 
-  test('upgrading from v4 adds the known_network table', () async {
+  test('upgrading from v4 preserves the legacy network schema', () async {
     final db = await databaseFactory.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(version: 4),
@@ -381,7 +381,20 @@ void main() {
     // confirm the real v4->v5 upgrade path creates it.
     expect(await _columnNames(db, 'known_network'), isEmpty);
 
+    final existingHistory = <String, Object>{
+      'id': 'synthetic-history',
+      'direction': 'incoming',
+      'number': '',
+      'contact_name': '',
+      'timestamp': 1,
+      'encrypted': 'synthetic',
+      'status': 'completed',
+      'created_at': 1,
+    };
+    await db.insert('call_event', existingHistory);
+
     await AppDatabase.instance.upgradeTables(db, 4, AppDatabase.schemaVersion);
+    expect(await db.query('call_event'), [existingHistory]);
 
     final knownNetworkColumns = await _columnNames(db, 'known_network');
     expect(
@@ -400,7 +413,23 @@ void main() {
     expect(rows, hasLength(1));
     expect(rows.first['ip'], '192.168.1.42');
 
+    final upgradedSchema = await db.rawQuery(
+      'PRAGMA table_info(known_network)',
+    );
     await db.close();
+
+    final fresh = await databaseFactory.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        version: AppDatabase.schemaVersion,
+        onCreate: AppDatabase.instance.createTables,
+      ),
+    );
+    addTearDown(fresh.close);
+    expect(
+      await fresh.rawQuery('PRAGMA table_info(known_network)'),
+      upgradedSchema,
+    );
   });
 
   test('upgrading from v5 adds the notification_event table', () async {

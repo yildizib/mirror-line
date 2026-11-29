@@ -1,6 +1,6 @@
 import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/features/sms/domain/sms_message.dart';
-import 'package:mirrorline/core/presentation/message_presentation_mapper.dart';
+import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 
 extension CallEventPresentation on CallEvent {

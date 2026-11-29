@@ -2,7 +2,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/account/base/account_http_transport.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
@@ -356,7 +356,7 @@ void main() {
   );
 }
 
-class _Storage implements AccountSecureKeyValueStore {
+class _Storage implements SecureKeyValueStore {
   final values = <String, String>{};
   @override
   Future<void> delete(String key) async => values.remove(key);

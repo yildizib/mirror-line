@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
 
@@ -13,12 +13,12 @@ class DeviceKeyVault {
   DeviceKeyVault({
     required String userId,
     required String deviceId,
-    AccountSecureKeyValueStore? storage,
+    SecureKeyValueStore? storage,
   }) : _key = 'device_key_lifecycle_v1_${userId}_$deviceId',
        _storage = storage ?? _PlatformKeyStorage();
 
   final String _key;
-  final AccountSecureKeyValueStore _storage;
+  final SecureKeyValueStore _storage;
   static final _operations = <String, Future<void>>{};
 
   /// Serialize all facades for this identity in the application isolate.
@@ -115,7 +115,7 @@ class DeviceKeyVault {
   };
 }
 
-class _PlatformKeyStorage implements AccountSecureKeyValueStore {
+class _PlatformKeyStorage implements SecureKeyValueStore {
   final _storage = const FlutterSecureStorage(
     aOptions: AndroidOptions(),
     iOptions: IOSOptions(

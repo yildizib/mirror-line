@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
-import 'package:mirrorline/core/presentation/message_presentation_extensions.dart';
+import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
