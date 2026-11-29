@@ -18,6 +18,11 @@ abstract interface class ServerPairingGateway {
     String code,
     String idempotencyKey,
   );
+  Future<Map<String, Object?>> redeemCode(
+    String accessToken,
+    String code,
+    String idempotencyKey,
+  );
   Future<Map<String, Object?>> status(String accessToken, String pairingId);
   Future<Map<String, Object?>> submitProof(
     String accessToken,
@@ -72,6 +77,19 @@ class HttpServerPairingGateway implements ServerPairingGateway {
       body: {'code': code},
     );
   }
+
+  @override
+  Future<Map<String, Object?>> redeemCode(
+    String accessToken,
+    String code,
+    String idempotencyKey,
+  ) => _map(
+    'POST',
+    '/v1/pairings/redeem',
+    accessToken,
+    idempotencyKey: idempotencyKey,
+    body: {'code': code},
+  );
 
   @override
   Future<Map<String, Object?>> status(String accessToken, String pairingId) {

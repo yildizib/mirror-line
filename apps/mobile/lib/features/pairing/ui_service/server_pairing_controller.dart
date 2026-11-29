@@ -63,6 +63,13 @@ class ServerPairingController {
     return _applyTransaction(generation, code.pairingId, _facade.redeem(code));
   }
 
+  Future<ServerPairingResult<ServerPairingTransaction>> redeemCode(
+    String code,
+  ) {
+    final generation = _startNewTransaction();
+    return _applyTransaction(generation, null, _facade.redeemCode(code));
+  }
+
   Future<ServerPairingResult<ServerPairingTransaction>> refresh() {
     final transaction = state.transaction;
     if (transaction == null) return _missingTransaction();
