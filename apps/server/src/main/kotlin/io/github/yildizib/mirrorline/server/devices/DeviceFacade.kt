@@ -5,6 +5,7 @@ import io.github.yildizib.mirrorline.server.identity.AccountFacade
 import io.github.yildizib.mirrorline.server.identity.AccountFacade.Companion.encode
 import io.github.yildizib.mirrorline.server.identity.AccountFacade.Companion.hash
 import io.github.yildizib.mirrorline.server.identity.SessionRepository
+import io.github.yildizib.mirrorline.server.push.PushWakeRepository
 import io.github.yildizib.mirrorline.server.shared.ApiException
 import io.github.yildizib.mirrorline.server.shared.CorrelationIds
 import io.github.yildizib.mirrorline.server.shared.FailureSecurityAuditService
@@ -47,6 +48,7 @@ class DeviceFacade(
     private val sessions: SessionRepository,
     private val audit: SecurityAuditPersistenceRepository,
     private val failureAudit: FailureSecurityAuditService,
+    private val push: PushWakeRepository,
 ) {
     @Transactional
     fun enroll(input: DeviceEnrollment): DeviceEnrollmentResult {
@@ -110,6 +112,7 @@ class DeviceFacade(
             )
             throw ApiException(HttpStatus.NOT_FOUND, "DEVICE_NOT_FOUND", "Device was not found.")
         }
+        if (!fcmToken.isNullOrBlank()) push.enqueue(userId, deviceId)
     }
 
     @Transactional

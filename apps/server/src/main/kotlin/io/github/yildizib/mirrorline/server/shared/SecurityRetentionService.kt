@@ -16,7 +16,6 @@ class SecuritySchedulingConfiguration
 class SecurityRetentionService(
     private val jdbc: JdbcTemplate,
 ) {
-    @Scheduled(fixedDelayString = "\${mirrorline.security-retention-delay-ms:60000}")
     @Transactional
     fun maintain(): Int {
         jdbc.update(
@@ -55,5 +54,16 @@ class SecurityRetentionService(
             DELETE FROM security_audit_events WHERE audit_event_id IN (SELECT audit_event_id FROM due)
             """.trimIndent(),
         )
+    }
+}
+
+@Service
+class SecurityRetentionScheduler(
+    private val retention: SecurityRetentionService,
+    private val metrics: MaintenanceMetrics,
+) {
+    @Scheduled(fixedDelayString = "\${mirrorline.security-retention-delay-ms:60000}")
+    fun sweep() {
+        metrics.run("security_retention") { retention.maintain() }
     }
 }

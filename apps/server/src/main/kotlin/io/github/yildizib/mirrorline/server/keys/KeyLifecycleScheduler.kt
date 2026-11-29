@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline.server.keys
 
+import io.github.yildizib.mirrorline.server.shared.MaintenanceMetrics
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.scheduling.annotation.EnableScheduling
@@ -18,9 +19,14 @@ class KeyLifecycleConfiguration {
 class KeyLifecycleScheduler(
     private val repository: KeyLifecycleRepository,
     private val facade: KeyLifecycleFacade,
+    private val metrics: MaintenanceMetrics,
 ) {
     @Scheduled(fixedDelayString = "\${mirrorline.key-lifecycle-sweep-ms:60000}")
     fun sweep() {
-        repository.pendingAccounts().forEach(facade::advance)
+        metrics.run("key_overlap_scan") {
+            repository.pendingAccounts().forEach { userId ->
+                metrics.run("key_overlap") { facade.advance(userId) }
+            }
+        }
     }
 }

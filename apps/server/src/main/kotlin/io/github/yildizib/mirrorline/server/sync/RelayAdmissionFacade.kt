@@ -154,6 +154,8 @@ class RelayAdmissionFacade(
                 )
             } catch (_: RelayReplayConflictException) {
                 throw ApiException(HttpStatus.CONFLICT, "ENVELOPE_REPLAYED", "The envelope was rejected.")
+            } catch (_: RelayEnvelopeExpiredException) {
+                reject(actor, "ENVELOPE_EXPIRED", HttpStatus.CONFLICT)
             }
         if (accepted.expired) {
             reject(actor, "ENVELOPE_EXPIRED", HttpStatus.CONFLICT)

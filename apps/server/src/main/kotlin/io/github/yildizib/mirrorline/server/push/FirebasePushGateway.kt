@@ -19,7 +19,9 @@ class FirebasePushGateway(
                 .setAndroidConfig(
                     AndroidConfig
                         .builder()
-                        .setPriority(AndroidConfig.Priority.HIGH)
+                        .setPriority(AndroidConfig.Priority.NORMAL)
+                        .setCollapseKey("mirrorline-sync")
+                        .setTtl(60_000)
                         .build(),
                 ).putData("signal", "sync")
                 .build()

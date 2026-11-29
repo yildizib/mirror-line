@@ -18,6 +18,8 @@ class FirebaseConfiguration {
             FirebaseOptions
                 .builder()
                 .setCredentials(GoogleCredentials.getApplicationDefault())
+                .setConnectTimeout(10_000)
+                .setReadTimeout(10_000)
                 .build()
         return FirebaseApp.initializeApp(options)
     }
