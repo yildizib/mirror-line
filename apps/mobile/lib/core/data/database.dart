@@ -292,10 +292,6 @@ class AppDatabase {
     _database = null;
   }
 
-  Future<void> reset() async {
-    await resetDatabase(await database);
-  }
-
   /// Clears user data and restores the default local-history retention.
   @visibleForTesting
   Future<void> resetDatabase(Database db) => db.transaction((txn) async {
