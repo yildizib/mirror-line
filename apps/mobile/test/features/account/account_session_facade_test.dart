@@ -381,10 +381,88 @@ void main() {
 
       expect(deviceResult, isA<AccountFailureResult<List<AccountDevice>>>());
       expect(fcmResult, isA<AccountFailureResult<void>>());
+      expect(
+        (fcmResult as AccountFailureResult<void>).failure.code,
+        AccountFailureCode.sessionExpired,
+      );
       expect(deviceStore.value, isNull);
       expect(fcmStore.value, isNull);
     },
   );
+
+  test('FCM update without a session never reaches the gateway', () async {
+    final gateway = _FakeGateway();
+    final result = await AccountSessionFacade(
+      gateway: gateway,
+      tokenStore: _MemoryTokenStore(),
+    ).updateOwnFcmToken('synthetic-registration-token');
+
+    expect(
+      (result as AccountFailureResult<void>).failure.code,
+      AccountFailureCode.sessionExpired,
+    );
+    expect(gateway.fcmCalls, 0);
+  });
+
+  test('FCM gateway error does not expose its token in UI failure', () async {
+    const token = 'synthetic-registration-token';
+    final gateway = _FakeGateway()
+      ..fcmError = const AccountApiException('gateway rejected $token');
+    final controller = AccountController(
+      AccountSessionFacade(
+        gateway: gateway,
+        tokenStore: _MemoryTokenStore(_tokens()),
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    final result = await controller.updateOwnFcmToken(token);
+
+    expect(gateway.fcmCalls, 1);
+    expect(
+      (result as AccountFailureResult<void>).failure.code,
+      AccountFailureCode.unavailable,
+    );
+    expect(controller.state.failure?.code, AccountFailureCode.unavailable);
+    expect(controller.state.failure.toString(), isNot(contains(token)));
+    expect(controller.state.failure!.code.toString(), isNot(contains(token)));
+  });
+
+  test('expired FCM update does not clear a newer login', () async {
+    final started = Completer<void>();
+    final response = Completer<void>();
+    final gateway = _FakeGateway()
+      ..fcmStarted = started
+      ..fcmCompleter = response;
+    final store = _MemoryTokenStore(
+      const AccountTokenSet(
+        accessToken: 'old-access',
+        refreshToken: 'old-refresh',
+        userId: 'old-user',
+        deviceId: 'old-device',
+      ),
+    );
+    final facade = AccountSessionFacade(gateway: gateway, tokenStore: store);
+
+    final pending = facade.updateOwnFcmToken('synthetic-registration-token');
+    await started.future;
+    final login = await facade.login(
+      const AccountCredentials(email: 'new@example.com', password: 'password'),
+    );
+    expect(login, isA<AccountSuccess<LoginOutcome>>());
+    final newSession = store.value;
+    expect(newSession?.accessToken, 'access-token');
+
+    response.completeError(const AccountApiException('AUTH_SESSION_EXPIRED'));
+    final result = await pending;
+
+    expect(
+      (result as AccountFailureResult<void>).failure.code,
+      AccountFailureCode.sessionExpired,
+    );
+    expect(gateway.updatedFcmDeviceId, 'old-device');
+    expect(store.value, same(newSession));
+  });
 
   test('forgot and reset password remain neutral facade operations', () async {
     final gateway = _FakeGateway();
@@ -1010,6 +1088,9 @@ class _FakeGateway implements AccountApiGateway {
   int? auditLimit;
   int? auditBefore;
   int sessionCalls = 0;
+  int fcmCalls = 0;
+  Completer<void>? fcmStarted;
+  Completer<void>? fcmCompleter;
   Completer<List<Map<String, Object?>>>? sessionsCompleter;
   List<Completer<List<Map<String, Object?>>>> sessionCompleters = [];
   Completer<Map<String, Object?>>? loginCompleter;
@@ -1123,8 +1204,11 @@ class _FakeGateway implements AccountApiGateway {
     String deviceId,
     String? fcmToken,
   ) async {
-    if (fcmError != null) throw fcmError!;
+    fcmCalls++;
     updatedFcmDeviceId = deviceId;
+    fcmStarted?.complete();
+    if (fcmCompleter != null) await fcmCompleter!.future;
+    if (fcmError != null) throw fcmError!;
   }
 
   @override

@@ -283,6 +283,59 @@ void main() {
     expect(gateway.sessionsBearer, 'first-access');
   });
 
+  test('stale FCM authorization failure cannot affect a newer login', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()
+      ..fcmGate = Completer<void>()
+      ..loginResponses.add(_tokens(second));
+    final controller = AccountController(facade(gateway, store));
+    addTearDown(controller.dispose);
+
+    final pending = controller.updateOwnFcmToken('synthetic-fcm-token');
+    await gateway.fcmStarted.future;
+    expect(gateway.fcmBearer, first.accessToken);
+    expect(gateway.fcmDeviceId, first.deviceId);
+    expect(gateway.fcmToken, 'synthetic-fcm-token');
+    expect(await controller.login(_credentials), isA<AccountSuccess>());
+    controller.state = AccountUiState(sessions: [_session('new-session')]);
+
+    gateway.fcmGate!.completeError(
+      const AccountApiException('AUTH_SESSION_EXPIRED'),
+    );
+    expect(
+      await pending,
+      isA<AccountFailureResult<void>>().having(
+        (result) => result.failure.code,
+        'failure code',
+        AccountFailureCode.sessionExpired,
+      ),
+    );
+    expect(store.value?.accessToken, second.accessToken);
+    expect(store.value?.refreshToken, second.refreshToken);
+    expect(controller.state.failure, isNull);
+    expect(controller.state.sessions.single.sessionId, 'new-session');
+  });
+
+  test(
+    'controller FCM update without a session does not reach the gateway',
+    () async {
+      final gateway = _Gateway();
+      final controller = AccountController(facade(gateway, _Store()));
+      addTearDown(controller.dispose);
+
+      expect(
+        await controller.updateOwnFcmToken('synthetic-fcm-token'),
+        isA<AccountFailureResult<void>>().having(
+          (result) => result.failure.code,
+          'failure code',
+          AccountFailureCode.sessionExpired,
+        ),
+      );
+      expect(gateway.calls, 0);
+      expect(controller.state.failure?.code, AccountFailureCode.sessionExpired);
+    },
+  );
+
   test('device list crossing an account change is discarded', () async {
     final store = _Store(first);
     final gateway = _Gateway()
@@ -810,6 +863,11 @@ class _Gateway implements AccountApiGateway {
   final refreshStarted = Completer<void>();
   Completer<void>? revokeGate;
   final revokeStarted = Completer<void>();
+  Completer<void>? fcmGate;
+  final fcmStarted = Completer<void>();
+  String? fcmBearer;
+  String? fcmDeviceId;
+  String? fcmToken;
   int refreshCalls = 0;
   int revokeCalls = 0;
   int calls = 0;
@@ -872,6 +930,20 @@ class _Gateway implements AccountApiGateway {
     revokeCalls++;
     if (!revokeStarted.isCompleted) revokeStarted.complete();
     await revokeGate?.future;
+  }
+
+  @override
+  Future<void> updateFcmToken(
+    String accessToken,
+    String deviceId,
+    String? token,
+  ) async {
+    calls++;
+    fcmBearer = accessToken;
+    fcmDeviceId = deviceId;
+    fcmToken = token;
+    if (!fcmStarted.isCompleted) fcmStarted.complete();
+    await fcmGate?.future;
   }
 
   @override
