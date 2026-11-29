@@ -159,3 +159,24 @@ class AccountDevice {
   final String displayName;
   final DateTime createdAt;
 }
+
+enum RegisteredDeviceRole { main, source, unknown }
+
+enum RegisteredDeviceStatus { active, pending, retired, revoked, unknown }
+
+/// Presentation-only device information; it deliberately contains no ID.
+class RegisteredDeviceView {
+  const RegisteredDeviceView({
+    required this.displayName,
+    required this.role,
+    required this.status,
+    required this.createdAt,
+    required this.isCurrentDevice,
+  });
+
+  final String? displayName;
+  final RegisteredDeviceRole role;
+  final RegisteredDeviceStatus status;
+  final DateTime createdAt;
+  final bool isCurrentDevice;
+}

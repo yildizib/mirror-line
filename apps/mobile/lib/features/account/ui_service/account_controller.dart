@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
@@ -76,8 +78,14 @@ class AccountController {
   int _lastLoginGeneration = 0;
   int _detailGeneration = 0;
   bool _disposed = false;
+  bool _registeredDevicesBlocked = false;
   Future<SignOutOutcome>? _confirmLogoutInFlight;
   int? _confirmLogoutGeneration;
+  final StreamController<int> _accountTransitions =
+      StreamController<int>.broadcast(sync: true);
+
+  Stream<int> get accountTransitions => _accountTransitions.stream;
+  int get accountGeneration => _generation;
 
   Future<AccountResult<LoginOutcome>> login(
     AccountCredentials credentials, {
@@ -87,7 +95,12 @@ class AccountController {
     final generation = _beginAccountTransition();
     state = const AccountUiState(isWorking: true);
     final result = await _facade.login(credentials, deviceId: deviceId);
-    if (_isCurrent(generation)) state = _withResult(result);
+    if (_isCurrent(generation)) {
+      _registeredDevicesBlocked =
+          result is! AccountSuccess<LoginOutcome> ||
+          result.value is! AuthenticatedLogin;
+      state = _withResult(result);
+    }
     return result;
   }
 
@@ -115,6 +128,20 @@ class AccountController {
         : null;
   }
 
+  Future<List<RegisteredDeviceView>?> registeredDevices() async {
+    if (_disposed || _registeredDevicesBlocked) return null;
+    final generation = _generation;
+    final result = await _facade.registeredDevices();
+    if (!_isCurrent(generation) || _registeredDevicesBlocked) return null;
+    if (_invalidatesAccount(result)) {
+      _clearSensitiveState(_failureOf(result));
+      return null;
+    }
+    return result is AccountSuccess<List<RegisteredDeviceView>>
+        ? result.value
+        : null;
+  }
+
   Future<AccountResult<AccountRegistration>> register(
     AccountCredentials credentials,
   ) => _run(() => _facade.register(credentials));
@@ -124,7 +151,15 @@ class AccountController {
 
   Future<AccountResult<AccountTokenSet>> enroll(
     DeviceEnrollmentRequest request,
-  ) => _run(() => _facade.enroll(request));
+  ) async {
+    if (_disposed) return _disposedFailure();
+    final generation = _beginAccountTransition();
+    final result = await _run(() => _facade.enroll(request));
+    if (_isCurrent(generation) && result is AccountSuccess<AccountTokenSet>) {
+      _registeredDevicesBlocked = false;
+    }
+    return result;
+  }
 
   Future<AccountResult<AccountTokenSet>> refresh() async {
     if (_disposed) return _disposedFailure();
@@ -423,7 +458,12 @@ class AccountController {
     AccountSuccess<T>() => null,
   };
 
-  int _beginAccountTransition() => ++_generation;
+  int _beginAccountTransition() {
+    _registeredDevicesBlocked = true;
+    final generation = ++_generation;
+    _accountTransitions.add(generation);
+    return generation;
+  }
 
   bool _isCurrent(int generation) => !_disposed && generation == _generation;
 
@@ -432,7 +472,7 @@ class AccountController {
       _failureOf(result)?.code == AccountFailureCode.deviceRevoked;
 
   void _clearSensitiveState([AccountFailure? failure]) {
-    _generation++;
+    _beginAccountTransition();
     _sessionGeneration++;
     _auditGeneration++;
     _lastLoginGeneration++;
@@ -441,12 +481,14 @@ class AccountController {
   }
 
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
-    _generation++;
+    _beginAccountTransition();
     _sessionGeneration++;
     _auditGeneration++;
     _lastLoginGeneration++;
     _detailGeneration++;
+    _accountTransitions.close();
   }
 
   AccountFailureResult<T> _disposedFailure<T>() => const AccountFailureResult(

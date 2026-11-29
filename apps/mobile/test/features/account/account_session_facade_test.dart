@@ -11,6 +11,82 @@ import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 
 void main() {
+  test(
+    'registered devices project safe names and allowlisted values',
+    () async {
+      Map<String, Object?> device(
+        String id,
+        String name,
+        String role,
+        String status,
+      ) => {
+        'deviceId': id,
+        'displayName': name,
+        'role': role,
+        'status': status,
+        'createdAt': '2026-01-01T00:00:00Z',
+      };
+      final gateway = _FakeGateway()
+        ..devicesResponse = [
+          device('server-device', '  My phone  ', 'MAIN', 'ACTIVE'),
+          device('other-device', 'Tablet other-device', 'SOURCE', 'PENDING'),
+          device(
+            'third',
+            'Phone 11111111-1111-4111-8111-111111111111',
+            'future',
+            'RETIRED',
+          ),
+          device('fourth', 'unsafe\u202ename', 'MAIN', 'REVOKED'),
+          device('fifth', '   ', 'SOURCE', 'unknown'),
+        ];
+      final facade = AccountSessionFacade(
+        gateway: gateway,
+        tokenStore: _MemoryTokenStore(_tokens()),
+      );
+      final result = await facade.registeredDevices();
+      final views =
+          (result as AccountSuccess<List<RegisteredDeviceView>>).value;
+      expect(views.first.displayName, 'My phone');
+      expect(views.first.role, RegisteredDeviceRole.main);
+      expect(views.first.status, RegisteredDeviceStatus.active);
+      expect(views.first.isCurrentDevice, isTrue);
+      expect(views[1].displayName, isNull);
+      expect(views[1].role, RegisteredDeviceRole.source);
+      expect(views[1].status, RegisteredDeviceStatus.pending);
+      expect(views[2].displayName, isNull);
+      expect(views[2].role, RegisteredDeviceRole.unknown);
+      expect(views[2].status, RegisteredDeviceStatus.retired);
+      expect(views[3].displayName, isNull);
+      expect(views[3].status, RegisteredDeviceStatus.revoked);
+      expect(views[4].displayName, isNull);
+      expect(views[4].status, RegisteredDeviceStatus.unknown);
+      expect(views.skip(1).every((view) => !view.isCurrentDevice), isTrue);
+    },
+  );
+
+  test(
+    'registered devices fail closed without auth or on gateway failure',
+    () async {
+      final gateway = _FakeGateway();
+      final noAuth = AccountSessionFacade(
+        gateway: gateway,
+        tokenStore: _MemoryTokenStore(),
+      );
+      expect(
+        await noAuth.registeredDevices(),
+        isA<AccountFailureResult<List<RegisteredDeviceView>>>(),
+      );
+      gateway.devicesError = const AccountApiException('NETWORK_ERROR');
+      final controller = AccountController(
+        AccountSessionFacade(
+          gateway: gateway,
+          tokenStore: _MemoryTokenStore(_tokens()),
+        ),
+      );
+      expect(await controller.registeredDevices(), isNull);
+      controller.dispose();
+    },
+  );
   test('register returns only the server-generated user identifier', () async {
     final gateway = _FakeGateway()
       ..registerResponse = {'userId': 'server-user'};
@@ -30,6 +106,28 @@ void main() {
     expect(
       (result as AccountSuccess<AccountRegistration>).value.userId,
       'server-user',
+    );
+  });
+
+  test('registered devices reject duplicate device identifiers', () async {
+    final gateway = _FakeGateway()
+      ..devicesResponse = List.generate(
+        2,
+        (_) => {
+          'deviceId': 'server-device',
+          'displayName': 'Phone',
+          'role': 'MAIN',
+          'status': 'ACTIVE',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      );
+    final result = await AccountSessionFacade(
+      gateway: gateway,
+      tokenStore: _MemoryTokenStore(_tokens()),
+    ).registeredDevices();
+    expect(
+      (result as AccountFailureResult<List<RegisteredDeviceView>>).failure.code,
+      AccountFailureCode.malformedResponse,
     );
   });
 
