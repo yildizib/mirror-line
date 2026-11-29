@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show CheckedState, Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,6 +54,76 @@ class _TestApp extends ConsumerWidget {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  void expectChoices(
+    WidgetTester tester,
+    String selected, {
+    bool pending = false,
+  }) {
+    for (final label in ['English', 'Türkçe']) {
+      final node = tester
+          .getSemantics(find.bySemanticsLabel(label))
+          .getSemanticsData();
+      expect(node.label, label);
+      expect(
+        node.flagsCollection.isChecked,
+        label == selected ? CheckedState.isTrue : CheckedState.isFalse,
+      );
+      expect(node.flagsCollection.isInMutuallyExclusiveGroup, isTrue);
+      expect(
+        node.flagsCollection.isEnabled,
+        pending ? Tristate.isFalse : Tristate.isTrue,
+      );
+      expect(node.hasAction(SemanticsAction.tap), !pending);
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+  }
+
+  for (final (initial, selected, target) in [
+    ('en', 'English', 'Türkçe'),
+    ('tr', 'Türkçe', 'English'),
+  ]) {
+    testWidgets(
+      '$initial choice semantics follow pending, failure and success',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final semantics = tester.ensureSemantics();
+        final notifier = _ControlledLocaleNotifier();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [localeProvider.overrideWith((ref) => notifier)],
+            child: _TestApp(fallback: Locale(initial)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expectChoices(tester, selected);
+        final targetNode = tester.getSemantics(find.bySemanticsLabel(target));
+        // The test view's pipeline owns this node; the root pipeline does not.
+        // ignore: deprecated_member_use
+        tester.binding.pipelineOwner.semanticsOwner!.performAction(
+          targetNode.id,
+          SemanticsAction.tap,
+        );
+        await tester.pump();
+        expect(notifier.calls, 1);
+        expectChoices(tester, selected, pending: true);
+        notifier.operation!.complete(false);
+        await tester.pumpAndSettle();
+        expectChoices(tester, selected);
+        await tester.tap(find.text(target));
+        await tester.pump();
+        expectChoices(tester, selected, pending: true);
+        notifier.operation!.complete(true);
+        await tester.pumpAndSettle();
+        expectChoices(tester, target);
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      },
+    );
+  }
 
   for (final (locale, back) in [('en', 'Back'), ('tr', 'Geri')]) {
     testWidgets('localized $back returns to the previous route', (

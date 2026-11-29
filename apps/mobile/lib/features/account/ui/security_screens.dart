@@ -278,7 +278,7 @@ class SecurityActivityScreen extends StatelessWidget {
             description: [
               if (event.deviceLabel != null) event.deviceLabel!,
               localActivityTime(context, event.occurredAt),
-              if (event.reasonCode != null) event.reasonCode!,
+              if (event.reasonCode != null) _reason(context, event.reasonCode!),
               if (event.correlationId != null) event.correlationId!,
             ].join('\n'),
           ),
@@ -290,6 +290,99 @@ class SecurityActivityScreen extends StatelessWidget {
       ],
     ],
   );
+
+  String _reason(BuildContext context, String code) {
+    final (tr, en) = switch (code) {
+      'VALIDATION_FAILED' => ('Doğrulama başarısız', 'Validation failed'),
+      'AUTH_INVALID_CREDENTIALS' => (
+        'Giriş bilgileri geçersiz',
+        'Invalid credentials',
+      ),
+      'AUTH_FORBIDDEN' => ('İşleme izin verilmedi', 'Action not permitted'),
+      'AUTH_SESSION_EXPIRED' => ('Oturumun süresi doldu', 'Session expired'),
+      'DEVICE_REVOKED' => ('Cihaz erişimi kaldırıldı', 'Device access revoked'),
+      'DEVICE_NOT_FOUND' => ('Cihaz bulunamadı', 'Device not found'),
+      'DEVICE_LIMIT_REACHED' => (
+        'Cihaz sınırına ulaşıldı',
+        'Device limit reached',
+      ),
+      'DEVICE_ROLE_CONFLICT' => (
+        'Cihaz rolü uyuşmazlığı',
+        'Device role conflict',
+      ),
+      'PAIRING_STATE_INVALID' => (
+        'Eşleştirme durumu geçersiz',
+        'Invalid pairing state',
+      ),
+      'PAIRING_CODE_USED' => (
+        'Eşleştirme kodu kullanılmış',
+        'Pairing code already used',
+      ),
+      'PAIRING_CODE_INVALID' => (
+        'Eşleştirme kodu geçersiz',
+        'Invalid pairing code',
+      ),
+      'PAIRING_CODE_EXPIRED' => (
+        'Eşleştirme kodunun süresi doldu',
+        'Pairing code expired',
+      ),
+      'PAIRING_PROOF_INVALID' => (
+        'Eşleştirme doğrulaması geçersiz',
+        'Invalid pairing proof',
+      ),
+      'PAIRING_NOT_FOUND' => ('Eşleştirme bulunamadı', 'Pairing not found'),
+      'SERVICE_UNAVAILABLE' => ('Hizmet kullanılamıyor', 'Service unavailable'),
+      'SIGN_OUT' => ('Çıkış yapıldı', 'Signed out'),
+      'USER_REVOKED' => (
+        'Kullanıcı tarafından sonlandırıldı',
+        'Revoked by user',
+      ),
+      'SECURITY_INVALIDATION' => (
+        'Güvenlik nedeniyle geçersiz kılındı',
+        'Invalidated for security',
+      ),
+      'EXPIRED' => ('Süresi doldu', 'Expired'),
+      'RELAY_POLICY_REJECTED' => (
+        'İletim politikası reddetti',
+        'Rejected by relay policy',
+      ),
+      'REPLAY_CONFLICT' => ('Tekrar isteği uyuşmazlığı', 'Replay conflict'),
+      'KEY_VERSION_INVALID' => (
+        'Anahtar sürümü geçersiz',
+        'Invalid key version',
+      ),
+      'KEY_ROTATION_CONFLICT' => (
+        'Anahtar yenileme uyuşmazlığı',
+        'Key rotation conflict',
+      ),
+      'KEY_ROTATION_NOT_DUE' => (
+        'Anahtar yenileme zamanı gelmedi',
+        'Key rotation not due',
+      ),
+      'KEY_CONTINUITY_INVALID' => (
+        'Anahtar sürekliliği geçersiz',
+        'Invalid key continuity',
+      ),
+      'KEY_ACK_NOT_REQUIRED' => (
+        'Anahtar onayı gerekmiyor',
+        'Key acknowledgment not required',
+      ),
+      'KEY_RECOVERY_REQUIRED' => (
+        'Anahtar kurtarma gerekiyor',
+        'Key recovery required',
+      ),
+      'KEY_ACK_INVALID' => (
+        'Anahtar onayı geçersiz',
+        'Invalid key acknowledgment',
+      ),
+      'KEY_ROTATION_NOT_FOUND' => (
+        'Anahtar yenileme bulunamadı',
+        'Key rotation not found',
+      ),
+      _ => ('Neden kullanılamıyor', 'Reason unavailable'),
+    };
+    return approvedText(context, tr, en);
+  }
 
   String _title(BuildContext context, SecurityActivityKind kind) {
     final (tr, en) = switch (kind) {

@@ -284,7 +284,7 @@ void main() {
     expect(find.text('Pairing rejected'), findsOneWidget);
     expect(find.text('Security keys updated'), findsOneWidget);
     expect(find.text('Security check'), findsOneWidget);
-    expect(find.textContaining('PAIRING_PROOF_INVALID'), findsOneWidget);
+    expect(find.textContaining('Invalid pairing proof'), findsOneWidget);
     expect(
       find.textContaining('11111111-1111-4111-8111-111111111111'),
       findsOneWidget,

@@ -300,3 +300,14 @@ Physical locale and accessibility acceptance remains open.
 
 The report is intentionally a passive local summary. Full capability status,
 operational diagnostics, visual and physical acceptance remain open.
+
+### Localized accessibility refinements (#164)
+
+| ID | Verified partial production evidence | Suite |
+|---|---|---|
+| A03 / A04 | Shared account form fields expose their localized labels on editable semantic nodes, with accessible errors and a separate password visibility control. | [`auth_text_field_test.dart`](../features/account/ui/auth_text_field_test.dart) |
+| A14 | Security activity displays localized explanations for all 29 allowlisted reason codes, retains permitted event context, and never echoes unrecognized reason text. | [`security_activity_reason_test.dart`](../features/account/ui/security_activity_reason_test.dart), [`security_routes_test.dart`](../features/account/ui/security_routes_test.dart) |
+| MS06 / SS05 | English and Turkish choices expose mutually exclusive checked states and accessible activation, including disabled saving and failure/retry transitions. | [`language_settings_route_test.dart`](../features/settings/language_settings_route_test.dart) |
+
+Focused widget assertions include both locales, narrow layouts and large text.
+Physical assistive-technology acceptance remains open.

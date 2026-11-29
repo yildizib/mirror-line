@@ -460,12 +460,25 @@ class LanguageSettingsScreen extends StatelessWidget {
     onBack: onBack,
     children: [
       for (final entry in {'tr': 'Türkçe', 'en': 'English'}.entries)
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-          title: Text(entry.value),
-          selected: language == entry.key,
-          trailing: language == entry.key ? const Icon(Icons.check) : null,
-          onTap: pending ? null : () => onChanged(entry.key),
+        MergeSemantics(
+          child: Semantics(
+            label: pending ? entry.value : null,
+            checked: language == entry.key,
+            inMutuallyExclusiveGroup: true,
+            enabled: pending ? false : null,
+            child: ExcludeSemantics(
+              excluding: pending,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                title: Text(entry.value),
+                selected: language == entry.key,
+                trailing: language == entry.key
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: pending ? null : () => onChanged(entry.key),
+              ),
+            ),
+          ),
         ),
       if (pending)
         Semantics(

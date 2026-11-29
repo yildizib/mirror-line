@@ -38,34 +38,42 @@ class _AuthTextFieldState extends State<AuthTextField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.label, style: Theme.of(context).textTheme.labelLarge),
+        ExcludeSemantics(
+          child: Text(
+            widget.label,
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+        ),
         const SizedBox(height: 6),
-        TextField(
-          controller: widget.controller,
-          enabled: widget.enabled,
-          obscureText: widget.password && _obscured,
-          keyboardType: widget.keyboardType,
-          autofillHints: widget.autofillHints,
-          onChanged: widget.onChanged,
-          minLines: 1,
-          maxLines: 1,
-          decoration: InputDecoration(
-            errorText: widget.errorText,
-            suffixIcon: widget.password
-                ? IconButton(
-                    tooltip: showPassword
-                        ? l10n.authShowPassword
-                        : l10n.authHidePassword,
-                    onPressed: widget.enabled
-                        ? () => setState(() => _obscured = !_obscured)
-                        : null,
-                    icon: Icon(
-                      showPassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                  )
-                : null,
+        Semantics(
+          label: widget.label,
+          child: TextField(
+            controller: widget.controller,
+            enabled: widget.enabled,
+            obscureText: widget.password && _obscured,
+            keyboardType: widget.keyboardType,
+            autofillHints: widget.autofillHints,
+            onChanged: widget.onChanged,
+            minLines: 1,
+            maxLines: 1,
+            decoration: InputDecoration(
+              errorText: widget.errorText,
+              suffixIcon: widget.password
+                  ? IconButton(
+                      tooltip: showPassword
+                          ? l10n.authShowPassword
+                          : l10n.authHidePassword,
+                      onPressed: widget.enabled
+                          ? () => setState(() => _obscured = !_obscured)
+                          : null,
+                      icon: Icon(
+                        showPassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    )
+                  : null,
+            ),
           ),
         ),
       ],
