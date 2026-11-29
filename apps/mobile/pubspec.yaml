@@ -63,6 +63,8 @@ dependencies:
 
   # Device info
   device_info_plus: ^13.2.0
+  package_info_plus: ^10.2.2
+  pub_semver: ^2.2.0
 
   # UUID
   uuid: ^4.4.2

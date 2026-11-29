@@ -15,9 +15,12 @@ import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_contr
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/settings/facade/release_information_facade.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
+import 'package:mirrorline/features/settings/ui/release_information_route.dart';
+import 'package:mirrorline/features/settings/ui_service/release_information_controller.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,6 +49,30 @@ class _History implements LocalHistoryFacade {
       throw StateError('Unexpected write');
   @override
   Future<void> sweep() async {}
+}
+
+class _ReleaseInformation implements ReleaseInformationFacade {
+  int reads = 0;
+  final checks = <String>[];
+
+  @override
+  Future<String?> readInstalledVersion() async {
+    reads++;
+    return '1.2.3+45';
+  }
+
+  @override
+  Future<ReleaseCheckResult> check(String installedVersion) async {
+    checks.add(installedVersion);
+    return const ReleaseCheckResult(
+      ReleaseRelation.current,
+      latestVersion: '1.2.3',
+    );
+  }
+
+  @override
+  Future<bool> openRelease(String stableVersion) async =>
+      throw StateError('Unexpected release opening');
 }
 
 void main() {
@@ -132,11 +159,13 @@ void main() {
       tester,
     ) async {
       final session = _Session();
+      final release = _ReleaseInformation();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             authenticatedSessionControllerProvider.overrideWithValue(session),
             localHistoryFacadeProvider.overrideWithValue(_History()),
+            releaseInformationFacadeProvider.overrideWithValue(release),
             keyLifecycleControllerProvider.overrideWith((ref) async => null),
             permissionStatusProvider(true).overrideWith(
               (ref) async => {
@@ -166,6 +195,40 @@ void main() {
               : 'Hesap ve uygulama ayarları',
         ),
       );
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+
+      final updates = find.text(
+        locale == 'en' ? 'Check for updates' : 'Güncellemeleri kontrol et',
+      );
+      await tester.ensureVisible(updates);
+      await tester.tap(updates);
+      await tester.pumpAndSettle();
+      final releaseRoute = find.byType(ReleaseInformationRoute);
+      expect(releaseRoute, findsOneWidget);
+      expect(find.textContaining('1.2.3+45'), findsOneWidget);
+      expect(release.reads, 1);
+      expect(release.checks, isEmpty);
+      final back = find.descendant(
+        of: releaseRoute,
+        matching: find.text(locale == 'en' ? 'Back' : 'Geri'),
+      );
+      expect(back, findsOneWidget);
+      final check = find.descendant(of: releaseRoute, matching: updates).last;
+      await tester.ensureVisible(check);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(release.checks, ['1.2.3+45']);
+      expect(
+        find.text(
+          locale == 'en'
+              ? 'The installed version matches the latest checked stable release.'
+              : 'Yüklü sürüm, kontrol edilen en son kararlı sürümle aynı.',
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(back);
+      await tester.tap(back);
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
       expect(
