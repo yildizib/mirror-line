@@ -5,9 +5,12 @@ import 'package:mirrorline/app/app.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  runApp(ProviderScope(child: MirrorLineApp(initialization: _initialize())));
+}
 
+Future<void> _initialize() async {
   try {
     await AppDatabase.instance.database;
   } catch (e) {
@@ -19,9 +22,4 @@ void main() async {
   } catch (e) {
     Logger().e('NotificationService init failed: $e');
   }
-
-  // Notification permission is requested from HomeScreen after its first
-  // frame, not here -- so the user sees the splash screen and app UI
-  // before any system permission dialog pops up.
-  runApp(const ProviderScope(child: MirrorLineApp()));
 }

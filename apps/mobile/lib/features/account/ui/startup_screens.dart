@@ -13,7 +13,11 @@ class AccountLaunchScreen extends StatelessWidget {
       Semantics(
         liveRegion: true,
         child: Text(
-          approvedText(context, 'Oturumun okunuyor…', 'Reading your session…'),
+          approvedText(
+            context,
+            'MirrorLine hazırlanıyor…',
+            'Preparing MirrorLine…',
+          ),
         ),
       ),
       const SizedBox(height: 24),

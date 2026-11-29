@@ -483,3 +483,20 @@ request controls are no longer shown. The production journey assertions are in
 [`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart).
 This supersedes the partial A08 reachability classification at baseline;
 verification, delivery, A09 completion and physical acceptance remain open.
+
+### A01 production follow-up
+
+The normal entry point passes the existing local initialization future to
+`MirrorLineApp`. While that work is pending, the app displays the localized
+startup presentation, with a slow-startup message after three seconds of
+visible waiting. Completion opens the existing Welcome journey without an
+artificial minimum delay. The existing best-effort initialization order and
+post-initialization root behavior are preserved.
+
+[`startup_presentation_test.dart`](../app/startup_presentation_test.dart)
+exercises the actual app root with a controlled completion future: immediate
+and delayed completion, EN/TR feedback, the slow threshold, disposal, and a
+narrow 200% text-size viewport. The copy describes preparation rather than
+session reading. This advances A01 beyond fixture-only evidence, but the
+approved local-session-read contract and physical startup acceptance remain
+unverified.
