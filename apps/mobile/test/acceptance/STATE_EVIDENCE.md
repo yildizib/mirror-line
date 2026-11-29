@@ -556,3 +556,19 @@ EN/TR read failure and recovery, pending reads with Back and late completion,
 and a failed refresh after a successful fake revocation. The assertions
 establish read-only retry and disappearance of stale detail controls, using
 a fake gateway; physical acceptance remains open.
+
+### A12/A14 list recovery follow-up
+
+The existing session history and security activity routes distinguish failed
+first-page loads from failed continuation reads. A failed first read does
+not render previous rows or a continuation action. A failed continuation
+retains the already loaded rows with a localized continuation-specific notice
+and Retry using the existing cursor. Pending reads retain the existing
+loading presentation and suppress duplicate load requests. The session
+list also suppresses the previously read last-login date while reloading it.
+
+The route tests in
+[`security_routes_test.dart`](../features/account/ui/security_routes_test.dart)
+use a fake account gateway to verify stale-row suppression, retained rows,
+cursor reuse and successful final pages. No live account or physical-device
+acceptance is established by these fixtures.
