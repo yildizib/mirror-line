@@ -30,7 +30,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   String? _selfDeviceName;
   bool _hasKnownAutoStartScreen = false;
   bool _hasKnownBatterySaverScreen = false;
-  final DeviceIdentityGateway _identity = const KeyStoreDeviceIdentityGateway();
 
   @override
   void initState() {
@@ -41,7 +40,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _loadSelfIdentity() async {
-    final name = await _identity.getDeviceName();
+    final name = await ref.read(settingsControllerProvider).getDeviceName();
     if (!mounted) return;
     setState(() {
       _selfDeviceName = name;

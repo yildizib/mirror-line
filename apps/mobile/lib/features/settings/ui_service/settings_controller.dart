@@ -36,16 +36,22 @@ class SettingsController {
   final Ref _ref;
   final SettingsNativeOperations _native;
   final SettingsIdentityGateway _identity;
+  final DeviceIdentityGateway _deviceIdentity;
   final PermissionGateway _permissions;
 
   SettingsController(
     this._ref, {
     SettingsNativeOperations? native,
     SettingsIdentityGateway? identity,
+    DeviceIdentityGateway? deviceIdentity,
     PermissionGateway? permissions,
   }) : _native = native ?? const SettingsPlatformFacade(),
        _identity = identity ?? const KeyStoreSettingsIdentityGateway(),
+       _deviceIdentity =
+           deviceIdentity ?? const KeyStoreDeviceIdentityGateway(),
        _permissions = permissions ?? const SystemPermissionGateway();
+
+  Future<String?> getDeviceName() => _deviceIdentity.getDeviceName();
 
   Future<bool> isBatteryOptimizationIgnored() =>
       _permissions.isBatteryOptimizationIgnored();

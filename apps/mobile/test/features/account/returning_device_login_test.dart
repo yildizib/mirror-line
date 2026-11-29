@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
+import 'package:mirrorline/features/account/base/secure_account_token_store.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
@@ -162,7 +163,7 @@ AccountSessionFacade _account(_Gateway gateway, _Storage storage) =>
       associationStore: SecureAccountDeviceAssociationStore(storage: storage),
     );
 
-class _Storage implements AccountSecureKeyValueStore {
+class _Storage implements SecureKeyValueStore {
   final values = <String, String>{};
   bool failVaultWrites = false;
   @override

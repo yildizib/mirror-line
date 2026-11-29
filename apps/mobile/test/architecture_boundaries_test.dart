@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/presentation/message_presentation_mapper.dart';
 import 'package:mirrorline/core/services/verification_code_service.dart';
+import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart';
 
 void main() {
   test('domain models do not depend on localization or crypto', () {
@@ -26,6 +26,33 @@ void main() {
       const CryptoVerificationCodeService(),
       isA<VerificationCodeService>(),
     );
+  });
+
+  test('core source files do not depend on feature modules', () {
+    final directives = RegExp(
+      r'^\s*(?:import|export)\s+[^;]*;',
+      multiLine: true,
+    );
+    final urls = RegExp(r'''['"]([^'"]+)['"]''');
+    final violations = <String>[];
+
+    for (final file in _dartFilesBelow('lib/core', '/core/')) {
+      for (final directive in directives.allMatches(file.readAsStringSync())) {
+        for (final url in urls.allMatches(directive.group(0)!)) {
+          final uri = Uri.parse(url.group(1)!);
+          if (uri.toString().startsWith('package:mirrorline/features/') ||
+              (uri.scheme.isEmpty &&
+                  file.absolute.uri
+                      .resolveUri(uri)
+                      .path
+                      .contains('/lib/features/'))) {
+            violations.add('${file.path}: ${uri.toString()}');
+          }
+        }
+      }
+    }
+
+    expect(violations, isEmpty, reason: 'Forbidden core dependencies');
   });
 
   test(

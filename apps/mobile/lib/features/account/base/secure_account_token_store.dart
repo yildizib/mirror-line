@@ -1,18 +1,18 @@
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mirrorline/core/security/platform_secure_storage.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_device_association_store.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 
 /// Stores only opaque server-issued tokens. Never log values from this store.
 class SecureAccountTokenStore implements AccountTokenStore {
-  SecureAccountTokenStore({AccountSecureKeyValueStore? storage})
-    : _storage = storage ?? _FlutterSecureKeyValueStore(platformSecureStorage);
+  SecureAccountTokenStore({SecureKeyValueStore? storage})
+    : _storage = storage ?? FlutterSecureKeyValueStore(platformSecureStorage);
 
   static const _sessionRecordKey = 'account_session_record_v1';
-  final AccountSecureKeyValueStore _storage;
+  final SecureKeyValueStore _storage;
 
   @override
   Future<AccountTokenSet?> read() async {
@@ -70,11 +70,11 @@ class SecureAccountTokenStore implements AccountTokenStore {
 /// Stored separately from session credentials and retained on logout.
 class SecureAccountDeviceAssociationStore
     implements AccountDeviceAssociationStore {
-  SecureAccountDeviceAssociationStore({AccountSecureKeyValueStore? storage})
-    : _storage = storage ?? _FlutterSecureKeyValueStore(platformSecureStorage);
+  SecureAccountDeviceAssociationStore({SecureKeyValueStore? storage})
+    : _storage = storage ?? FlutterSecureKeyValueStore(platformSecureStorage);
 
   static const _key = 'account_device_association_v1';
-  final AccountSecureKeyValueStore _storage;
+  final SecureKeyValueStore _storage;
 
   @override
   Future<void> clear() => _storage.delete(_key);
@@ -115,26 +115,4 @@ class SecureAccountDeviceAssociationStore
       'deviceId': association.deviceId,
     }),
   );
-}
-
-abstract interface class AccountSecureKeyValueStore {
-  Future<String?> read(String key);
-  Future<void> write(String key, String value);
-  Future<void> delete(String key);
-}
-
-class _FlutterSecureKeyValueStore implements AccountSecureKeyValueStore {
-  _FlutterSecureKeyValueStore(this._storage);
-
-  final FlutterSecureStorage _storage;
-
-  @override
-  Future<void> delete(String key) => _storage.delete(key: key);
-
-  @override
-  Future<String?> read(String key) => _storage.read(key: key);
-
-  @override
-  Future<void> write(String key, String value) =>
-      _storage.write(key: key, value: value);
 }

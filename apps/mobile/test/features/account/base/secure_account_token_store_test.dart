@@ -2,10 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
+import 'package:mirrorline/features/account/base/secure_account_token_store.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 
-class _Storage implements AccountSecureKeyValueStore {
+class _Storage implements SecureKeyValueStore {
   final values = <String, String>{};
   final deleted = <String>[];
   Object? readFailure;

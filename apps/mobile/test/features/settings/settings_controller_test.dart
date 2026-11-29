@@ -2,6 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 
+class _DeviceIdentity implements DeviceIdentityGateway {
+  int reads = 0;
+
+  @override
+  Future<String?> getDeviceName() async {
+    reads++;
+    return 'Synthetic phone';
+  }
+
+  @override
+  Future<String?> getPublicKey() => throw StateError('Unexpected key read');
+}
+
 class _FakeNativeOperations implements SettingsNativeOperations {
   final calls = <String>[];
 
@@ -34,6 +47,24 @@ class _FakeNativeOperations implements SettingsNativeOperations {
 }
 
 void main() {
+  test('reads only the device name through the injected gateway', () async {
+    final identity = _DeviceIdentity();
+    final container = ProviderContainer(
+      overrides: [
+        settingsControllerProvider.overrideWith(
+          (ref) => SettingsController(ref, deviceIdentity: identity),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    expect(
+      await container.read(settingsControllerProvider).getDeviceName(),
+      'Synthetic phone',
+    );
+    expect(identity.reads, 1);
+  });
+
   test('routes native Settings operations through the UI controller', () async {
     final native = _FakeNativeOperations();
     final container = ProviderContainer(

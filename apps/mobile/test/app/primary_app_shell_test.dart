@@ -15,7 +15,7 @@ import 'package:mirrorline/features/account/facade/account_composition_provider.
 import 'package:mirrorline/features/account/facade/device_enrollment_facade.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
@@ -206,7 +206,7 @@ class _Gateway implements AccountApiGateway {
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _KeyStore implements AccountSecureKeyValueStore {
+class _KeyStore implements SecureKeyValueStore {
   final values = <String, String>{};
 
   @override

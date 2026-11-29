@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/features/sms/domain/sms_message.dart';
-import 'package:mirrorline/core/presentation/message_presentation_extensions.dart';
+import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 
 void main() {

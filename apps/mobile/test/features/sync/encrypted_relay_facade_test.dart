@@ -4,7 +4,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/data/database.dart';
-import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/base/account_http_transport.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
@@ -493,7 +493,7 @@ class _Keys implements KeyLifecycleGateway {
   ) => throw UnimplementedError();
 }
 
-class _Storage implements AccountSecureKeyValueStore {
+class _Storage implements SecureKeyValueStore {
   final values = <String, String>{};
   @override
   Future<String?> read(String key) async => values[key];

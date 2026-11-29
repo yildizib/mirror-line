@@ -85,16 +85,7 @@ class AppDatabase {
       );
     }
     if (oldVersion < 5) {
-      await db.execute('''
-        CREATE TABLE known_network (
-          peer_id TEXT NOT NULL,
-          subnet_prefix TEXT NOT NULL,
-          ip TEXT NOT NULL,
-          port INTEGER NOT NULL,
-          last_seen_at INTEGER NOT NULL,
-          PRIMARY KEY (peer_id, subnet_prefix)
-        )
-      ''');
+      await _createLegacyNetworkTable(db);
     }
     if (oldVersion < 6) {
       await db.execute('''
@@ -197,16 +188,7 @@ class AppDatabase {
       )
     ''');
 
-    await db.execute('''
-      CREATE TABLE known_network (
-        peer_id TEXT NOT NULL,
-        subnet_prefix TEXT NOT NULL,
-        ip TEXT NOT NULL,
-        port INTEGER NOT NULL,
-        last_seen_at INTEGER NOT NULL,
-        PRIMARY KEY (peer_id, subnet_prefix)
-      )
-    ''');
+    await _createLegacyNetworkTable(db);
 
     await db.execute('''
       CREATE TABLE notification_event (
@@ -239,6 +221,19 @@ class AppDatabase {
       PRIMARY KEY(user_id, device_id, peer_device_id)
     )''');
   }
+
+  // Historical upgrades must preserve this compatibility schema even when
+  // a future schema version retires legacy network records.
+  Future<void> _createLegacyNetworkTable(Database db) => db.execute('''
+    CREATE TABLE known_network (
+      peer_id TEXT NOT NULL,
+      subnet_prefix TEXT NOT NULL,
+      ip TEXT NOT NULL,
+      port INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      PRIMARY KEY (peer_id, subnet_prefix)
+    )
+  ''');
 
   Future<void> _createSyncPersistenceTables(
     Database db, {
@@ -309,10 +304,6 @@ class AppDatabase {
   Future<void> close() async {
     await _database?.close();
     _database = null;
-  }
-
-  Future<void> reset() async {
-    await resetDatabase(await database);
   }
 
   /// Clears user data and restores the default local-history retention.

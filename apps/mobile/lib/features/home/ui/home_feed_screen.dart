@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/calls/ui/call_group_detail_screen.dart';
 import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart';
-import 'package:mirrorline/core/presentation/message_presentation_extensions.dart';
+import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
 import 'package:mirrorline/features/notifications/ui/notification_group_detail_screen.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/shared/widgets/date_header.dart';
