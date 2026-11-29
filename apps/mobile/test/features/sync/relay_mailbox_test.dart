@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -162,6 +163,46 @@ void main() {
     transport.fail = true;
     await expectLater(client.pull(), throwsA(_error('NETWORK_UNAVAILABLE')));
   });
+
+  test(
+    'withdrawal during token acquisition prevents mailbox requests',
+    () async {
+      for (final operation in ['send', 'pull', 'ack']) {
+        final token = Completer<String>();
+        final tokenStarted = Completer<void>();
+        var consent = true;
+        final client = RelayMailboxFacade(
+          userId: 'user',
+          deviceId: operation == 'send' ? 'sender' : 'recipient',
+          gateway: RelayMailboxGateway(transport),
+          accessToken: () {
+            tokenStarted.complete();
+            return token.future;
+          },
+        );
+        Future<void> guard() async {
+          if (!consent) {
+            throw const RelayMailboxException('CONSENT_REQUIRED');
+          }
+        }
+
+        final pending = switch (operation) {
+          'send' => client.send(_envelope, beforeRequest: guard),
+          'pull' => client.pull(beforeRequest: guard),
+          _ => client.acknowledge(_id, beforeRequest: guard),
+        };
+        final expectation = expectLater(
+          pending,
+          throwsA(_error('CONSENT_REQUIRED')),
+        );
+        await tokenStarted.future;
+        consent = false;
+        token.complete('token');
+        await expectation;
+        expect(transport.requests, isEmpty);
+      }
+    },
+  );
 
   test(
     'composition rejects signed-out and foreign identity sessions',

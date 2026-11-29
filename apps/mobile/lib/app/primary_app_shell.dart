@@ -12,6 +12,7 @@ import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
+import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 /// Primary launch composition: account UI talks only to its UI-service.
@@ -192,6 +193,9 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       ),
       _AccountRoute.sourceStatus => SourceStatusRoute(
         onPairing: () => setState(() => _route = _AccountRoute.sourcePairing),
+        onRelayTest: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const RelayTestRoute())),
       ),
       _ => SignInScreen(
         viewModel: const SignInViewModel(),

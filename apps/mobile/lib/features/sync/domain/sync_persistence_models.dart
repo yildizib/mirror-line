@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 
+const syntheticTestMessageType = 'mirrorline.test.v1';
+const syntheticTestPayload = 'mirrorline synthetic test v1';
+
 enum DeviceKeyStatus { pending, active, retiring, retired, revoked }
 
 enum ReplayDisposition { accepted, idempotent, conflict }

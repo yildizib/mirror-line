@@ -54,15 +54,20 @@ class RelayMailboxFacade {
   final RelayMailboxGateway _gateway;
   final Future<String> Function() _accessToken;
 
-  Future<RelayAcceptance> send(SignedEnvelope envelope) async {
+  Future<RelayAcceptance> send(
+    SignedEnvelope envelope, {
+    Future<void> Function()? beforeRequest,
+  }) async {
     envelope.validate();
     if (envelope.senderUserId != userId ||
         envelope.senderDeviceId != deviceId ||
         envelope.recipientUserId != userId) {
       throw const RelayMailboxException('AUTH_FORBIDDEN');
     }
+    final token = await _accessToken();
+    if (beforeRequest != null) await beforeRequest();
     final body = await _gateway.send(
-      await _accessToken(),
+      token,
       Map<String, Object?>.from(jsonDecode(envelope.encode()) as Map),
     );
     return _parse(() {
@@ -74,15 +79,17 @@ class RelayMailboxFacade {
     });
   }
 
-  Future<RelayMailboxPage> pull({String? cursor, int limit = 50}) async {
+  Future<RelayMailboxPage> pull({
+    String? cursor,
+    int limit = 50,
+    Future<void> Function()? beforeRequest,
+  }) async {
     if (limit < 1 || limit > 50) {
       throw const RelayMailboxException('VALIDATION_FAILED');
     }
-    final body = await _gateway.pull(
-      await _accessToken(),
-      cursor: cursor,
-      limit: limit,
-    );
+    final token = await _accessToken();
+    if (beforeRequest != null) await beforeRequest();
+    final body = await _gateway.pull(token, cursor: cursor, limit: limit);
     return _parse(() {
       final map = body as Map;
       final rows = map['envelopes'] as List;
@@ -105,11 +112,16 @@ class RelayMailboxFacade {
     });
   }
 
-  Future<void> acknowledge(String envelopeId) async {
+  Future<void> acknowledge(
+    String envelopeId, {
+    Future<void> Function()? beforeRequest,
+  }) async {
     if (!_uuid.hasMatch(envelopeId)) {
       throw const RelayMailboxException('ENVELOPE_INVALID');
     }
-    await _gateway.acknowledge(await _accessToken(), envelopeId);
+    final token = await _accessToken();
+    if (beforeRequest != null) await beforeRequest();
+    await _gateway.acknowledge(token, envelopeId);
   }
 
   RelayReceipt _receipt(Map map) {

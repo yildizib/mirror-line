@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/base/account_http_transport.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
+import 'package:mirrorline/features/account/facade/account_session_facade.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_lifecycle_gateway.dart';
@@ -17,10 +20,12 @@ import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_compositi
 import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
 import 'package:mirrorline/features/sync/base/relay_mailbox_gateway.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
+import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart';
 import 'package:mirrorline/features/sync/facade/relay_mailbox_composition_provider.dart';
 import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart';
+import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const _user = '00000000-0000-4000-8000-000000000001';
@@ -35,6 +40,7 @@ void main() {
     () async {
       final now = DateTime.utc(2026, 11, 29);
       var senderClock = now;
+      var persistenceClock = now;
       final storage = _Storage();
       final directory = <String, Map<String, Object?>>{};
       final vaults = <String, DeviceKeyVault>{};
@@ -104,7 +110,10 @@ void main() {
           ),
         );
         addTearDown(db.close);
-        return SyncPersistenceDao.forDatabase(db, clock: () => now);
+        return SyncPersistenceDao.forDatabase(
+          db,
+          clock: () => persistenceClock,
+        );
       }
 
       final senderDao = await dao();
@@ -222,9 +231,138 @@ void main() {
         })).dispatched,
         1,
       );
+      // Synthetic processing ignores generic types and uses its own cursor.
+      final priorAcks = transport.acks;
+      expect(
+        (await restarted.pullTestNext(
+          _sender,
+          consentCurrent: () async => true,
+        )).dispatched,
+        0,
+      );
+      expect(transport.acks, priorAcks);
+      var consentChecks = 0;
+      await expectLater(
+        sender.enqueueTest(
+          _recipient,
+          consentCurrent: () async => ++consentChecks == 1,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect((await sender.testCounts(_recipient)).queued, 0);
+      await expectLater(
+        sender.enqueue(
+          peerDeviceId: _recipient,
+          messageType: syntheticTestMessageType,
+          plaintext: utf8.encode(syntheticTestPayload),
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      await sender.enqueueTest(_recipient, consentCurrent: () async => true);
+      expect((await sender.testCounts(_recipient)).queued, 1);
+      expect(
+        await sender.flushTestOutbox(_sender, consentCurrent: () async => true),
+        0,
+      );
+      await senderDao.setTestCursor(_user, _sender, _recipient, 'old-cursor');
+      persistenceClock = now.add(const Duration(days: 9));
+      await senderDao.cleanupReplay();
+      expect(await senderDao.testCursor(_user, _sender, _recipient), isNull);
+      expect((await sender.testCounts(_recipient)).queued, 1);
+      persistenceClock = now;
+      expect(await sender.flushOutbox(), 0);
+      expect((await sender.testCounts(_recipient)).queued, 1);
+      await expectLater(
+        sender.flushTestOutbox(_recipient, consentCurrent: () async => false),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect((await sender.testCounts(_recipient)).queued, 1);
+      var consent = true;
+      transport.onSend = () => consent = false;
+      expect(
+        await sender.flushTestOutbox(
+          _recipient,
+          consentCurrent: () async => consent,
+        ),
+        1,
+      );
+      transport.onSend = null;
+      expect((await sender.testCounts(_recipient)).accepted, 1);
+      expect((await sender.testCounts(_sender)).accepted, 0);
+      var genericDispatches = 0;
+      expect(
+        (await restarted.pullNext(
+          (_, _, _) async => genericDispatches++,
+        )).dispatched,
+        0,
+      );
+      expect(genericDispatches, 0);
+      expect(transport.acks, priorAcks);
+      expect(
+        (await restarted.pullTestNext(
+          _recipient,
+          consentCurrent: () async => true,
+        )).dispatched,
+        0,
+      );
+      expect(transport.acks, priorAcks);
+      consent = true;
+      transport.onPull = () => consent = false;
+      await expectLater(
+        restarted.pullTestNext(_sender, consentCurrent: () async => consent),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      transport.onPull = null;
+      expect((await restarted.testCounts(_sender)).received, 0);
+      expect(transport.acks, priorAcks);
+      transport.loseAck = true;
+      await expectLater(
+        restarted.pullTestNext(_sender, consentCurrent: () async => true),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect((await restarted.testCounts(_sender)).received, 1);
+      final syntheticRestart = relay(_recipient, receiverGateway, recipientDao);
+      expect(
+        (await syntheticRestart.pullTestNext(
+          _sender,
+          consentCurrent: () async => true,
+        )).dispatched,
+        0,
+      );
+      expect((await syntheticRestart.testCounts(_sender)).received, 1);
+      persistenceClock = now.add(const Duration(days: 9));
+      await recipientDao.cleanupReplay();
+      await senderDao.cleanupReplay();
+      expect((await syntheticRestart.testCounts(_sender)).received, 0);
+      expect((await sender.testCounts(_recipient)).accepted, 0);
+      persistenceClock = now;
+      final invalid = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: syntheticTestMessageType,
+        plaintext: utf8.encode('not the fixed payload'),
+      );
+      final mailbox = RelayMailboxFacade(
+        userId: _user,
+        deviceId: _sender,
+        gateway: RelayMailboxGateway(transport),
+        accessToken: () async => 'qa-token',
+      );
+      await mailbox.send(invalid);
+      final beforeInvalid = transport.acks;
+      expect(
+        (await syntheticRestart.pullTestNext(
+          _sender,
+          consentCurrent: () async => true,
+        )).rejected,
+        1,
+      );
+      expect(transport.acks, beforeInvalid);
       final tokenStore = _TokenStore();
       final container = ProviderContainer(
         overrides: [
+          accountSessionFacadeProvider.overrideWithValue(
+            AccountSessionFacade(gateway: _Devices(), tokenStore: tokenStore),
+          ),
           keyLifecycleFacadeProvider.overrideWith(
             (ref) async => keys(_recipient, receiverGateway),
           ),
@@ -246,6 +384,42 @@ void main() {
         encryptedRelayFacadeProvider.future,
       ))!;
       expect(await composed.flushOutbox(), 0);
+      final subscription = container.listen(
+        relayTestControllerProvider,
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      final controller = (await container.read(
+        relayTestControllerProvider.future,
+      ))!;
+      expect(controller.peers.map((peer) => peer.deviceId), [_sender]);
+      await controller.selectPeer(_sender);
+      expect(controller.consent, isFalse);
+      await controller.sendTest();
+      expect(controller.counts.accepted, 0);
+      controller.setConsent(true);
+      await controller.sendTest();
+      expect(controller.counts.accepted, 1);
+      // A new session on the same enrolled device must require fresh consent.
+      tokenStore.value = const AccountTokenSet(
+        accessToken: 'new-test-token',
+        refreshToken: 'new-test-refresh',
+        userId: _user,
+        deviceId: _recipient,
+      );
+      final acceptedEnvelope = jsonEncode(transport.envelope);
+      await controller.sendTest();
+      expect(controller.consent, isFalse);
+      expect(controller.peers, isEmpty);
+      expect(controller.error, RelayTestError.sessionExpired);
+      expect(jsonEncode(transport.envelope), acceptedEnvelope);
+      container.invalidate(relayTestControllerProvider);
+      final nextController = (await container.read(
+        relayTestControllerProvider.future,
+      ))!;
+      await nextController.selectPeer(_sender);
+      expect(nextController.consent, isFalse);
+      expect(nextController.counts.accepted, 1);
       tokenStore.value = null;
       await expectLater(
         composed.flushOutbox(),
@@ -258,6 +432,26 @@ void main() {
       );
     },
   );
+}
+
+class _Devices implements AccountApiGateway {
+  @override
+  Future<List<Map<String, Object?>>> devices(String accessToken) async => [
+    for (final (device, role, name) in [
+      (_sender, 'MAIN', 'Main phone'),
+      (_recipient, 'SOURCE', 'Source phone'),
+    ])
+      {
+        'deviceId': device,
+        'role': role,
+        'displayName': name,
+        'status': 'ACTIVE',
+        'createdAt': '2026-11-29T00:00:00Z',
+      },
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _TokenStore implements AccountTokenStore {
@@ -317,6 +511,8 @@ class _Mailbox implements AccountHttpTransport {
   bool loseAck = false;
   bool rejectCursor = false;
   int acks = 0;
+  void Function()? onSend;
+  void Function()? onPull;
   @override
   Future<AccountHttpResponse> send(AccountHttpRequest request) async {
     final receipt = {
@@ -333,6 +529,7 @@ class _Mailbox implements AccountHttpTransport {
       return const AccountHttpResponse(statusCode: 200);
     }
     if (request.method == 'POST') {
+      onSend?.call();
       final old = envelope;
       envelope = request.body;
       if (loseSend) {
@@ -352,6 +549,7 @@ class _Mailbox implements AccountHttpTransport {
         body: {'code': 'MAILBOX_CURSOR_INVALID'},
       );
     }
+    onPull?.call();
     return AccountHttpResponse(
       statusCode: 200,
       body: {
