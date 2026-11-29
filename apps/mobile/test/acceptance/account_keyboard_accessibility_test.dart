@@ -84,6 +84,106 @@ void main() {
   });
 
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('new password IME navigation ${locale.languageCode}', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      final submissions = <List<String>>[];
+      await tester.pumpWidget(
+        _app(
+          NewPasswordScreen(
+            state: AccountRequestState.idle,
+            onSubmit: (password, confirmation) =>
+                submissions.add([password, confirmation]),
+          ),
+          locale,
+        ),
+      );
+      final fields = find.byType(TextField);
+      expect(fields, findsNWidgets(2));
+      await _enter(tester, fields.first, 'ValidPass123!');
+      expect(
+        tester.widget<TextField>(fields.first).textInputAction,
+        TextInputAction.next,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      final confirmation = tester.widget<EditableText>(
+        find.descendant(of: fields.last, matching: find.byType(EditableText)),
+      );
+      expect(confirmation.focusNode.hasFocus, isTrue);
+      expect(submissions, isEmpty);
+      await _reveal(tester, fields.last);
+      _targetSize(tester, fields.last);
+      await tester.enterText(fields.last, 'ValidPass123!');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(fields.last).textInputAction,
+        TextInputAction.done,
+      );
+      final buttonSubmit = tester
+          .widget<FilledButton>(find.byType(FilledButton))
+          .onPressed!;
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      buttonSubmit();
+      await tester.pumpAndSettle();
+      expect(submissions, [
+        ['ValidPass123!', 'ValidPass123!'],
+      ]);
+      // A later explicit attempt remains available if the parent is idle.
+      buttonSubmit();
+      await tester.pump();
+      expect(submissions, hasLength(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final blocked in ['expired', 'loading']) {
+      testWidgets(
+        'new password Done suppressed when $blocked ${locale.languageCode}',
+        (tester) async {
+          final submissions = <List<String>>[];
+          Widget page({required bool blockedState}) => _app(
+            NewPasswordScreen(
+              state: blockedState && blocked == 'loading'
+                  ? AccountRequestState.submitting
+                  : AccountRequestState.idle,
+              expired: blockedState && blocked == 'expired',
+              onSubmit: (password, confirmation) =>
+                  submissions.add([password, confirmation]),
+            ),
+            locale,
+          );
+          await tester.pumpWidget(page(blockedState: false));
+          final fields = find.byType(TextField);
+          await _enter(tester, fields.first, 'ValidPass123!');
+          await _enter(tester, fields.last, 'ValidPass123!');
+          final previousSubmit = tester
+              .widget<TextField>(fields.last)
+              .onSubmitted!;
+          await tester.pumpWidget(page(blockedState: true));
+          await tester.pump();
+          expect(
+            tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+            isNull,
+          );
+          // A platform completion may arrive as the screen becomes disabled.
+          tester
+              .widget<TextField>(fields.last)
+              .onSubmitted
+              ?.call('ValidPass123!');
+          previousSubmit('ValidPass123!');
+          await tester.pump();
+          expect(submissions, isEmpty);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
     for (final landscape in [false, true]) {
       final variant =
           '${locale.languageCode} ${landscape ? "landscape" : "portrait"}';

@@ -381,6 +381,18 @@ controls, selected 48dp target sizes and local form callback values. These
 fixture assertions do not establish a production password-reset completion
 contract or actual Android keyboard/assistive-technology acceptance.
 
+The account keyboard follow-up adds explicit Next actions between editable
+fields and Done on the final field, using the same submit callbacks as the
+visible buttons. EN/TR production-route tests verify sign-in, registration
+and reset-request IME actions, focus order, existing registration terms
+validation and pending request suppression. The terms error is merged with
+the actionable checkbox in a live region and disappears when checked.
+The A09 new-password fixture also verifies Next, Done, coalescing a keyboard
+and button submission within one frame, subsequent idle retry, and blocked
+submission (including previous callbacks) when expired or loading.
+Actual password-reset completion and physical
+keyboard/assistive-technology acceptance remain unverified.
+
 ### Accessible form contrast and focus (#175)
 
 | Verified partial accessibility evidence | Suite |

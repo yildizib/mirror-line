@@ -82,11 +82,13 @@ class _SignInScreenState extends State<SignInScreen> {
     text: widget.viewModel.email,
   );
   final TextEditingController _password = TextEditingController();
+  final FocusNode _passwordFocus = FocusNode();
 
   @override
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -94,6 +96,9 @@ class _SignInScreenState extends State<SignInScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final submitting = widget.viewModel.state == AccountRequestState.submitting;
+    final VoidCallback? submit = submitting
+        ? null
+        : () => widget.onSubmit(_email.text, _password.text);
     return _AccountPage(
       title: l10n.authSignIn,
       children: [
@@ -115,6 +120,8 @@ class _SignInScreenState extends State<SignInScreen> {
           enabled: !submitting,
           keyboardType: TextInputType.emailAddress,
           autofillHints: const [AutofillHints.email],
+          textInputAction: TextInputAction.next,
+          onSubmitted: (_) => _passwordFocus.requestFocus(),
         ),
         const SizedBox(height: 16),
         AuthTextField(
@@ -125,6 +132,9 @@ class _SignInScreenState extends State<SignInScreen> {
           password: true,
           onChanged: (_) => setState(() {}),
           autofillHints: const [AutofillHints.password],
+          focusNode: _passwordFocus,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => submit?.call(),
         ),
         Align(
           alignment: Alignment.centerLeft,
@@ -134,9 +144,7 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
         ),
         FilledButton(
-          onPressed: submitting
-              ? null
-              : () => widget.onSubmit(_email.text, _password.text),
+          onPressed: submit,
           child: _ActionLabel(
             loading: submitting,
             label: l10n.authSignIn,
@@ -207,6 +215,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   );
   final TextEditingController _password = TextEditingController();
   final TextEditingController _confirmation = TextEditingController();
+  final FocusNode _passwordFocus = FocusNode();
+  final FocusNode _confirmationFocus = FocusNode();
   late bool _termsAccepted = widget.viewModel.termsAccepted;
 
   @override
@@ -224,6 +234,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     _email.dispose();
     _password.dispose();
     _confirmation.dispose();
+    _passwordFocus.dispose();
+    _confirmationFocus.dispose();
     super.dispose();
   }
 
@@ -233,6 +245,15 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     final submitting = widget.viewModel.state == AccountRequestState.submitting;
     final disabled =
         submitting || widget.viewModel.state == AccountRequestState.success;
+    final VoidCallback? submit = disabled
+        ? null
+        : () => widget.onSubmit(
+            _email.text,
+            _password.text,
+            _confirmation.text,
+            _termsAccepted,
+          );
+    final termsError = _termsAccepted ? null : widget.viewModel.termsError;
     return _AccountPage(
       title: l10n.authCreateAccount,
       children: [
@@ -256,6 +277,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           errorText: widget.viewModel.emailError,
           enabled: !disabled,
           keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          onSubmitted: (_) => _passwordFocus.requestFocus(),
         ),
         const SizedBox(height: 16),
         AuthTextField(
@@ -265,6 +288,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           enabled: !disabled,
           password: true,
           onChanged: (_) => setState(() {}),
+          focusNode: _passwordFocus,
+          textInputAction: TextInputAction.next,
+          onSubmitted: (_) => _confirmationFocus.requestFocus(),
         ),
         const SizedBox(height: 12),
         PasswordRequirements(password: _password.text),
@@ -275,35 +301,35 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           errorText: widget.viewModel.confirmPasswordError,
           enabled: !disabled,
           password: true,
+          focusNode: _confirmationFocus,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => submit?.call(),
         ),
         const SizedBox(height: 12),
-        Semantics(
-          checked: _termsAccepted,
-          label: l10n.authTerms,
-          child: CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _termsAccepted,
-            onChanged: disabled
-                ? null
-                : (value) => setState(() => _termsAccepted = value ?? false),
-            title: Text(l10n.authTerms),
+        MergeSemantics(
+          child: Semantics(
+            liveRegion: termsError != null,
+            child: CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _termsAccepted,
+              onChanged: disabled
+                  ? null
+                  : (value) => setState(() => _termsAccepted = value ?? false),
+              title: Text(l10n.authTerms),
+              subtitle: termsError == null
+                  ? null
+                  : Text(
+                      termsError,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+            ),
           ),
         ),
-        if (widget.viewModel.termsError != null)
-          Text(
-            widget.viewModel.termsError!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
         const SizedBox(height: 12),
         FilledButton(
-          onPressed: disabled
-              ? null
-              : () => widget.onSubmit(
-                  _email.text,
-                  _password.text,
-                  _confirmation.text,
-                  _termsAccepted,
-                ),
+          onPressed: submit,
           child: _ActionLabel(
             loading: submitting,
             label: l10n.authCreateAccount,
@@ -477,6 +503,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final l10n = AppLocalizations.of(context);
     final loading = widget.state == AccountRequestState.submitting;
     final accepted = widget.state == AccountRequestState.success;
+    final VoidCallback? submit = loading || accepted
+        ? null
+        : () => widget.onSubmit(_email.text);
     return _AccountPage(
       title: l10n.resetTitle,
       children: [
@@ -503,12 +532,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           errorText: widget.errorText,
           enabled: !loading && !accepted,
           keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => submit?.call(),
         ),
         const SizedBox(height: 20),
         FilledButton(
-          onPressed: loading || accepted
-              ? null
-              : () => widget.onSubmit(_email.text),
+          onPressed: submit,
           child: _ActionLabel(
             loading: loading,
             label: l10n.resetSend,
@@ -564,10 +593,30 @@ class NewPasswordScreen extends StatefulWidget {
 class _NewPasswordScreenState extends State<NewPasswordScreen> {
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
+  final _confirmationFocus = FocusNode();
+  bool _submittedThisFrame = false;
+
+  void _submit() {
+    if (!mounted ||
+        _submittedThisFrame ||
+        widget.expired ||
+        widget.state == AccountRequestState.submitting) {
+      return;
+    }
+    // Coalesce keyboard and button actions until the parent can rebuild.
+    _submittedThisFrame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _submittedThisFrame = false;
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    widget.onSubmit(_password.text, _confirmation.text);
+  }
+
   @override
   void dispose() {
     _password.dispose();
     _confirmation.dispose();
+    _confirmationFocus.dispose();
     super.dispose();
   }
 
@@ -575,6 +624,7 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final loading = widget.state == AccountRequestState.submitting;
+    final VoidCallback? submit = loading || widget.expired ? null : _submit;
     return _AccountPage(
       title: l10n.resetNewPassword,
       children: [
@@ -597,6 +647,8 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
           password: true,
           enabled: !loading,
           onChanged: (_) => setState(() {}),
+          textInputAction: TextInputAction.next,
+          onSubmitted: (_) => _confirmationFocus.requestFocus(),
         ),
         const SizedBox(height: 12),
         PasswordRequirements(password: _password.text),
@@ -607,12 +659,13 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
           errorText: widget.confirmationError,
           password: true,
           enabled: !loading,
+          focusNode: _confirmationFocus,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => submit?.call(),
         ),
         const SizedBox(height: 20),
         FilledButton(
-          onPressed: loading || widget.expired
-              ? null
-              : () => widget.onSubmit(_password.text, _confirmation.text),
+          onPressed: submit,
           child: _ActionLabel(
             loading: loading,
             label: l10n.actionContinue,

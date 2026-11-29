@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show CheckedState;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,6 +112,159 @@ Future<void> _openReset(WidgetTester tester, AppLocalizations l) async {
 
 void main() {
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('sign-in IME navigation and Done ${locale.languageCode}', (
+      tester,
+    ) async {
+      final account = _Account();
+      await _show(tester, account, locale);
+      final fields = find.byType(TextField);
+      expect(
+        tester.widget<TextField>(fields.at(0)).textInputAction,
+        TextInputAction.next,
+      );
+      expect(
+        tester.widget<TextField>(fields.at(1)).textInputAction,
+        TextInputAction.done,
+      );
+      await tester.enterText(fields.at(0), 'person@example.test');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: fields.at(1),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      await tester.enterText(fields.at(1), 'Password123!');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(account.signIns, 1);
+      expect(tester.widget<TextField>(fields.at(1)).enabled, isFalse);
+      tester.widget<TextField>(fields.at(1)).onSubmitted?.call('Password123!');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(account.signIns, 1);
+    });
+
+    testWidgets('registration IME and terms semantics ${locale.languageCode}', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final account = _Account();
+      final l = await _show(tester, account, locale);
+      await _openRegistration(tester, l);
+      final fields = find.byType(TextField);
+      expect(
+        tester.widget<TextField>(fields.at(0)).textInputAction,
+        TextInputAction.next,
+      );
+      expect(
+        tester.widget<TextField>(fields.at(1)).textInputAction,
+        TextInputAction.next,
+      );
+      expect(
+        tester.widget<TextField>(fields.at(2)).textInputAction,
+        TextInputAction.done,
+      );
+      await tester.enterText(fields.at(0), 'person@example.test');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: fields.at(1),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      await tester.enterText(fields.at(1), 'Password123!');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: fields.at(2),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      await tester.enterText(fields.at(2), 'Password123!');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(account.registrations, isEmpty);
+      expect(find.text(l.authTermsRequired), findsOneWidget);
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      final error = tester
+          .getSemantics(find.text(l.authTermsRequired))
+          .getSemanticsData();
+      expect(error.flagsCollection.isLiveRegion, isTrue);
+      final terms = tester
+          .getSemantics(find.byType(CheckboxListTile))
+          .getSemanticsData();
+      expect(terms.label, contains(l.authTermsRequired));
+      expect(terms.label, contains(l.authTerms));
+      expect(terms.flagsCollection.isChecked, CheckedState.isFalse);
+      expect(terms.hasAction(SemanticsAction.tap), isTrue);
+      expect(
+        RegExp(RegExp.escape(l.authTermsRequired)).allMatches(terms.label),
+        hasLength(1),
+      );
+      await _tap(tester, find.byType(CheckboxListTile));
+      expect(find.text(l.authTermsRequired), findsNothing);
+      final corrected = tester
+          .getSemantics(find.byType(CheckboxListTile))
+          .getSemanticsData();
+      expect(corrected.flagsCollection.isChecked, CheckedState.isTrue);
+      expect(corrected.label, isNot(contains(l.authTermsRequired)));
+      await tester.showKeyboard(fields.at(2));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(account.registrations, hasLength(1));
+      expect(tester.widget<TextField>(fields.at(2)).enabled, isFalse);
+      tester.widget<TextField>(fields.at(2)).onSubmitted?.call('Password123!');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(account.registrations, hasLength(1));
+      semantics.dispose();
+    });
+
+    testWidgets('reset Done submits once ${locale.languageCode}', (
+      tester,
+    ) async {
+      final account = _Account();
+      final l = await _show(tester, account, locale);
+      await _openReset(tester, l);
+      final field = find.byType(TextField);
+      expect(
+        tester.widget<TextField>(field).textInputAction,
+        TextInputAction.done,
+      );
+      await tester.enterText(field, 'person@example.test');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(account.resetEmails, ['person@example.test']);
+      expect(tester.widget<TextField>(field).enabled, isFalse);
+      tester.widget<TextField>(field).onSubmitted?.call('person@example.test');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(account.resetEmails, hasLength(1));
+    });
+
     testWidgets('welcome actions and sign-in Back ${locale.languageCode}', (
       tester,
     ) async {
