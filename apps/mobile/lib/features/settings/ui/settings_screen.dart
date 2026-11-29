@@ -15,9 +15,12 @@ import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({this.onRoleSettings, super.key});
+
+  final VoidCallback? onRoleSettings;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -77,6 +80,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
+        if (widget.onRoleSettings != null) ...[
+          ListTile(
+            leading: const Icon(Icons.manage_accounts_outlined),
+            title: Text(
+              approvedText(
+                context,
+                'Hesap ve uygulama ayarları',
+                'Account and app settings',
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: widget.onRoleSettings,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+        ],
         _ThisDeviceSection(
           peer: peer,
           selfDeviceName: _selfDeviceName,

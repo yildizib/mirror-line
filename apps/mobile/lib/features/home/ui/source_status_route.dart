@@ -12,6 +12,7 @@ class SourceStatusRoute extends ConsumerStatefulWidget {
     this.onRelayTest,
     this.onPermissions,
     this.onSignOut,
+    this.onSettings,
     super.key,
   });
 
@@ -19,6 +20,7 @@ class SourceStatusRoute extends ConsumerStatefulWidget {
   final VoidCallback? onRelayTest;
   final VoidCallback? onPermissions;
   final VoidCallback? onSignOut;
+  final VoidCallback? onSettings;
 
   @override
   ConsumerState<SourceStatusRoute> createState() => _SourceStatusRouteState();
@@ -84,6 +86,7 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
       onRelayTest: widget.onRelayTest,
       onPermissions: widget.onPermissions,
       onSignOut: widget.onSignOut,
+      onSettings: widget.onSettings,
       onRetry: permissionResult.hasError
           ? () => ref.invalidate(sourcePermissionStatusProvider)
           : null,

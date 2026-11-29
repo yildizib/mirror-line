@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/theme/theme.dart';
@@ -206,6 +207,102 @@ void main() {
     expect(find.text('Android permissions'), findsOneWidget);
     expect(find.text('Account and security'), findsNothing);
     expect(find.text('Replace Main Phone'), findsNothing);
+  });
+
+  testWidgets('availability and back are localized, accessible and role-aware', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final semantics = tester.ensureSemantics();
+
+    for (final locale in ['tr', 'en']) {
+      for (final role in SettingsRole.values) {
+        final opened = <SettingsDestination>[];
+        var backCount = 0;
+        await show(
+          tester,
+          RoleSettingsScreen(
+            role: role,
+            availableDestinations: const {SettingsDestination.language},
+            onOpen: opened.add,
+            onBack: () => backCount++,
+          ),
+          locale: locale,
+        );
+        final language = locale == 'tr' ? 'Dil' : 'Language';
+        final disabled = role == SettingsRole.source
+            ? (locale == 'tr' ? 'Bağlantıyı kaldır' : 'Remove connection')
+            : (locale == 'tr' ? 'Hesap ve güvenlik' : 'Account and security');
+        final genericUnavailable = locale == 'tr'
+            ? 'Bu sürümde kullanılamıyor.'
+            : 'Unavailable in this version.';
+        final unavailable = role == SettingsRole.source
+            ? (locale == 'tr'
+                  ? 'Doğrulanmış yetkilendirme desteklenene kadar kullanılamıyor.'
+                  : 'Unavailable until verified authorization is supported.')
+            : genericUnavailable;
+        final disabledRow = find.widgetWithText(ListTile, disabled);
+        await tester.ensureVisible(disabledRow);
+        await tester.pumpAndSettle();
+        final tile = tester.widget<ListTile>(disabledRow);
+        expect(tile.enabled, isFalse);
+        expect(tile.onTap, isNull);
+        expect(tile.trailing, isNull);
+        expect(
+          find.descendant(of: disabledRow, matching: find.text(unavailable)),
+          findsOneWidget,
+        );
+        final node = tester.getSemantics(disabledRow);
+        expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
+        expect(node.label, contains(disabled));
+        expect(node.label, contains(unavailable));
+        await tester.tap(disabledRow);
+        expect(opened, isEmpty);
+
+        if (role == SettingsRole.source) {
+          for (final title
+              in locale == 'tr'
+                  ? ['Pil ve otomatik başlatma', 'Seçili uygulamalar']
+                  : ['Battery and auto-start', 'Selected apps']) {
+            final row = find.widgetWithText(ListTile, title);
+            await tester.ensureVisible(row);
+            await tester.pumpAndSettle();
+            expect(
+              find.descendant(of: row, matching: find.text(genericUnavailable)),
+              findsOneWidget,
+            );
+            final rowTile = tester.widget<ListTile>(row);
+            expect(rowTile.enabled, isFalse);
+            expect(rowTile.onTap, isNull);
+            expect(rowTile.trailing, isNull);
+            expect(tester.takeException(), isNull);
+          }
+        }
+
+        final enabledRow = find.widgetWithText(ListTile, language);
+        await tester.ensureVisible(enabledRow);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ListTile>(enabledRow).enabled, isTrue);
+        expect(
+          find.descendant(
+            of: enabledRow,
+            matching: find.byIcon(Icons.chevron_right),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(enabledRow);
+        expect(opened, [SettingsDestination.language]);
+        final back = find.text(locale == 'tr' ? 'Geri' : 'Back');
+        await tester.ensureVisible(back);
+        await tester.tap(back);
+        expect(backCount, 1);
+        expect(tester.takeException(), isNull);
+      }
+    }
+    semantics.dispose();
   });
 
   testWidgets(

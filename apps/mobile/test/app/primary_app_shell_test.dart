@@ -42,6 +42,7 @@ import 'package:mirrorline/features/permissions/ui_service/permission_status_con
 import 'package:mirrorline/features/sync/facade/relay_test_facade.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
+import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 
 class _RelayFacadeStub implements RelayTestFacade {
   @override
@@ -270,6 +271,8 @@ void main() {
     Future<Map<SourcePermission, bool>> Function()? loadPermissions,
     _RelaySpy Function()? relayFactory,
     AuthenticatedSessionController? authenticatedSession,
+    Locale locale = const Locale('en'),
+    double textScale = 1,
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -330,6 +333,13 @@ void main() {
         ),
       ],
       child: MaterialApp(
+        locale: locale,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         theme: buildMirrorLineTheme(Brightness.light),
         supportedLocales: const [Locale('en'), Locale('tr')],
         localizationsDelegates: const [
@@ -408,6 +418,118 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
     expect(spy.disposed, isTrue);
+  }
+
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets(
+      'Source Settings navigation and sign-out ${locale.languageCode}',
+      (tester) async {
+        final tr = locale.languageCode == 'tr';
+        final gateway = _Gateway(
+          const {
+            'tokens': {
+              'accessToken': 'a',
+              'refreshToken': 'r',
+              'userId': 'u',
+              'deviceId': 'd',
+            },
+          },
+          devicesResponse: const [
+            {
+              'deviceId': 'd',
+              'role': 'SOURCE',
+              'status': 'ACTIVE',
+              'displayName': 'Source',
+              'createdAt': '2026-01-01T00:00:00Z',
+            },
+          ],
+        );
+        final store = _Store();
+        await show(
+          tester,
+          gateway.response,
+          gateway: gateway,
+          store: store,
+          locale: locale,
+          textScale: 2,
+        );
+        await loginForRelay(tester);
+        final settings = tr ? 'Ayarlar' : 'Settings';
+        await tester.ensureVisible(find.text(settings));
+        await tester.tap(find.text(settings));
+        await tester.pumpAndSettle();
+        expect(find.byType(RoleSettingsScreen), findsOneWidget);
+        for (final destination in [
+          SettingsDestination.mainInformation,
+          SettingsDestination.reliability,
+          SettingsDestination.selectedApps,
+          SettingsDestination.history,
+          SettingsDestination.removeConnection,
+        ]) {
+          final row = tester.widget<SettingsNavigationRow>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is SettingsNavigationRow &&
+                  widget.icon == destination.icon,
+            ),
+          );
+          expect(row.onTap, isNull);
+          expect(
+            row.summary!.toLowerCase(),
+            contains(tr ? 'kullanılamıyor' : 'unavailable'),
+          );
+        }
+        final permissions = tr ? 'Android izinleri' : 'Android permissions';
+        await tester.ensureVisible(find.text(permissions));
+        await tester.tap(find.text(permissions));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<RolePermissionsRoute>(find.byType(RolePermissionsRoute))
+              .isMain,
+          isFalse,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(RoleSettingsScreen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            tr
+                ? 'Bazı özellikler ayar gerektiriyor'
+                : 'Some features need setup',
+          ),
+          findsOneWidget,
+        );
+        expect(store.value, isNotNull);
+        await tester.ensureVisible(find.text(settings));
+        await tester.tap(find.text(settings));
+        await tester.pumpAndSettle();
+        final signOut = tr ? 'Çıkış yap' : 'Sign out';
+        await tester.ensureVisible(find.text(signOut));
+        await tester.tap(find.text(signOut));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(tr ? 'Vazgeç' : 'Cancel'));
+        await tester.tap(find.text(tr ? 'Vazgeç' : 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(store.value, isNotNull);
+        await tester.ensureVisible(find.text(signOut));
+        await tester.tap(find.text(signOut));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(signOut));
+        await tester.tap(find.text(signOut));
+        await tester.pumpAndSettle();
+        expect(store.value, isNull);
+        expect(gateway.logoutRequests, 1);
+        expect(find.byType(RoleSettingsScreen), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(RoleSettingsScreen), findsNothing);
+        expect(find.byType(TextField), findsWidgets);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('Main relay route is manual and logout discards old peer', (

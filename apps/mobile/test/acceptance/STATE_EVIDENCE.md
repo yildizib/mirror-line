@@ -245,3 +245,25 @@ forwarding. The SS02 and SS08 production navigation, production X07 sheet,
 and visual-reference correspondence of X08 are not established by these
 tests. The source inventory and this evidence map do not establish physical
 device, visual parity, or live integration acceptance of all 257 states.
+
+### Production role Settings navigation (#156)
+
+| ID | Verified production-route assertions | Suite |
+|---|---|---|
+| MS01 | Main Settings tab opens account/app settings; supported and unavailable rows are rendered; account security, notification permission visibility, history, and key security destinations open and return. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) |
+| SS01 | Returning Source status opens role Settings in both locales; unavailable destinations are disabled; Android permission visibility opens and returns to Settings and status. | [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
+| MS09 | Settings sign-out requires confirmation, blocks notification-driven private navigation during confirmation and local-clear failure, and replaces private routes on success. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) |
+| SS09 | Source Settings sign-out cancellation preserves the session; confirmation clears the session and replaces private navigation. | [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
+
+The Main role Settings route is also rendered at 320 logical pixels and 200%
+text scale; the Source Settings journey is rendered at 200% text scale in
+English and Turkish. The shared screen tests assert both roles and locales at
+320 pixels and 200% text scale, including absence of tap actions on disabled
+rows and readable unavailable-state semantics.
+
+These journeys establish reachability of the supported existing routes only.
+Notification preferences currently link to device notification permission
+visibility, not a complete preference editor. Source connection removal and
+other unsupported Settings destinations remain unavailable. Source permission
+visibility does not establish the full approved SS02 permission flow or
+forwarding operation. Physical accessibility and visual acceptance remain open.

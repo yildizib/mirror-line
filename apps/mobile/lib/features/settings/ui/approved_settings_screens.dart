@@ -104,10 +104,16 @@ class RoleSettingsScreen extends StatelessWidget {
   const RoleSettingsScreen({
     required this.role,
     required this.onOpen,
+    this.availableDestinations,
+    this.destinationSummaries = const {},
+    this.onBack,
     super.key,
   });
   final SettingsRole role;
   final ValueChanged<SettingsDestination> onOpen;
+  final Set<SettingsDestination>? availableDestinations;
+  final Map<SettingsDestination, String> destinationSummaries;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -136,19 +142,39 @@ class RoleSettingsScreen extends StatelessWidget {
             SettingsDestination.removeConnection,
             SettingsDestination.signOut,
           ];
+    final rows = <Widget>[];
+    for (final destination in destinations) {
+      final available = availableDestinations?.contains(destination) ?? true;
+      final unavailableReason =
+          destination == SettingsDestination.removeConnection
+          ? approvedText(
+              context,
+              'Doğrulanmış yetkilendirme desteklenene kadar kullanılamıyor.',
+              'Unavailable until verified authorization is supported.',
+            )
+          : approvedText(
+              context,
+              'Bu sürümde kullanılamıyor.',
+              'Unavailable in this version.',
+            );
+      rows.add(
+        SettingsNavigationRow(
+          title: destination.title(context),
+          icon: destination.icon,
+          destructive:
+              destination == SettingsDestination.signOut ||
+              destination == SettingsDestination.removeConnection,
+          summary: available
+              ? destinationSummaries[destination]
+              : unavailableReason,
+          onTap: available ? () => onOpen(destination) : null,
+        ),
+      );
+    }
     return ApprovedPage(
       title: approvedText(context, 'Ayarlar', 'Settings'),
-      children: [
-        for (final destination in destinations)
-          SettingsNavigationRow(
-            title: destination.title(context),
-            icon: destination.icon,
-            destructive:
-                destination == SettingsDestination.signOut ||
-                destination == SettingsDestination.removeConnection,
-            onTap: () => onOpen(destination),
-          ),
-      ],
+      onBack: onBack,
+      children: rows,
     );
   }
 }
@@ -175,15 +201,16 @@ class SettingsNavigationRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 56),
         child: ListTile(
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          enabled: onTap != null,
           leading: Icon(icon),
           title: Text(
             title,
-            style: destructive
+            style: destructive && onTap != null
                 ? TextStyle(color: Theme.of(context).colorScheme.error)
                 : null,
           ),
           subtitle: summary == null ? null : Text(summary!),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: onTap == null ? null : const Icon(Icons.chevron_right),
           onTap: onTap,
         ),
       ),
