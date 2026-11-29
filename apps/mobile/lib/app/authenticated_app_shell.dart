@@ -18,6 +18,7 @@ import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
+import 'package:mirrorline/features/settings/ui/appearance_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
@@ -91,6 +92,7 @@ class _MainSettingsRoute extends StatelessWidget {
     availableDestinations: const {
       SettingsDestination.account,
       SettingsDestination.notifications,
+      SettingsDestination.privacy,
       SettingsDestination.history,
       SettingsDestination.language,
       SettingsDestination.updates,
@@ -103,6 +105,11 @@ class _MainSettingsRoute extends StatelessWidget {
         context,
         'Yalnızca cihaz bildirim izni',
         'Device notification permission only',
+      ),
+      SettingsDestination.privacy: approvedText(
+        context,
+        'Yalnızca görünüm; önizleme kontrolleri kullanılamıyor',
+        'Appearance only; preview controls unavailable',
       ),
     },
     onBack: () => Navigator.of(context).pop(),
@@ -117,6 +124,7 @@ class _MainSettingsRoute extends StatelessWidget {
           isMain: true,
         ),
         SettingsDestination.history => const HistorySettingsRoute(),
+        SettingsDestination.privacy => const AppearanceSettingsRoute(),
         SettingsDestination.language => const LanguageSettingsRoute(),
         SettingsDestination.updates => const ReleaseInformationRoute(),
         SettingsDestination.security => const KeyLifecycleRoute(),

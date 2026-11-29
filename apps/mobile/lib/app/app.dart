@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/features/settings/ui_service/appearance_preference_controller.dart';
 import 'package:mirrorline/features/sync/ui_service/replay_retention_provider.dart';
 
 class MirrorLineApp extends ConsumerWidget {
@@ -20,7 +21,7 @@ class MirrorLineApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: buildMirrorLineTheme(Brightness.light),
       darkTheme: buildMirrorLineTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
+      themeMode: ref.watch(appearanceModeProvider),
       locale: savedLocale,
       localeListResolutionCallback: (locales, _) =>
           LocaleNotifier.resolveSystem(locales ?? const []),
