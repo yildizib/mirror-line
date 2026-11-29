@@ -20,6 +20,19 @@ From the repository root, start the isolated local server and database with
 `docker compose -f infra/local/compose.yml up --build -d`. The server listens
 on host loopback port 80; production uses Caddy on 443.
 
+Local account verification and reset emails are collected by Mailpit at
+`http://localhost:8025`; they are not sent to a real mailbox. Use synthetic
+email addresses. On systems with standalone Compose, use `docker-compose`
+instead of `docker compose`.
+
+Native clients use the same API configuration on Android, iOS, macOS,
+Windows and Linux. iOS simulators use the host loopback; physical devices
+need an accessible host address. Linux needs a running desktop keyring
+and notification service. Existing provisioned macOS builds that used
+the data-protection Keychain must retain their signing and select
+`--dart-define=MACOS_DATA_PROTECTION_KEYCHAIN=true` to access existing keys.
+Unprovisioned macOS development builds use the standard Keychain.
+
 For a separate physical device on a trusted development network, set
 `MIRRORLINE_LOCAL_BIND` to the host's LAN IP when starting local Compose and
 pass that same IP as `--dart-define=SERVER_HOST=...` to `flutter run`.

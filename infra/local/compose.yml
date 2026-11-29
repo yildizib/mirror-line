@@ -9,11 +9,18 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mirrorline
       SPRING_DATASOURCE_USERNAME: mirrorline
       SPRING_DATASOURCE_PASSWORD: mirrorline-local-only
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: 1025
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_CONNECTIONTIMEOUT: 5000
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_TIMEOUT: 5000
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_WRITETIMEOUT: 5000
     ports:
       - "${MIRRORLINE_LOCAL_BIND:-127.0.0.1}:80:8080"
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_started
   postgres:
     image: postgres:18-alpine
     environment:
@@ -27,6 +34,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+  mailpit:
+    image: axllent/mailpit:v1.27.10
+    ports:
+      - "127.0.0.1:8025:8025"
 
 volumes:
   postgres_data:

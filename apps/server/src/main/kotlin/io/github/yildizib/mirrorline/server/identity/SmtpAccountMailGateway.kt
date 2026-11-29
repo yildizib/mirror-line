@@ -1,13 +1,9 @@
 package io.github.yildizib.mirrorline.server.identity
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
 import org.springframework.mail.SimpleMailMessage
 import org.springframework.mail.javamail.JavaMailSender
-import org.springframework.stereotype.Component
 
 /** Raw action tokens are handed to SMTP once and are never persisted or logged. */
-@Component
-@ConditionalOnBean(JavaMailSender::class)
 class SmtpAccountMailGateway(
     private val sender: JavaMailSender,
 ) : AccountMailGateway {

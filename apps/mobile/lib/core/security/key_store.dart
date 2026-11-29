@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mirrorline/core/security/crypto_manager.dart';
+import 'package:mirrorline/core/security/platform_secure_storage.dart';
 
 class KeyStore {
-  static const _storage = FlutterSecureStorage(aOptions: AndroidOptions());
+  static final _storage = platformSecureStorage;
 
   static const _peerKeyKey = 'peer_aes_key';
   static const _peerIdKey = 'peer_id';
