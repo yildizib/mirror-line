@@ -405,7 +405,9 @@ jobs:
             --retry-delay 2 --max-time 5 http://127.0.0.1:80/actuator/health/readiness
           python3 - <<'PY'
           import json
+          import re
           import urllib.request
+          import urllib.parse
           import uuid
 
           email = f"qa-{uuid.uuid4().hex}@example.test"
@@ -424,11 +426,30 @@ jobs:
               "http://127.0.0.1:8025/api/v1/messages", timeout=10
           ) as response:
               messages = json.load(response)["messages"]
-          assert any(
-              recipient["Address"] == email
+          captured = next((
+              message
               for message in messages
-              for recipient in message["To"]
-          ), "Synthetic verification email was not captured"
+              if any(recipient["Address"] == email for recipient in message["To"])
+          ), None)
+          assert captured is not None, "Synthetic verification email was not captured"
+          with urllib.request.urlopen(
+              f"http://127.0.0.1:8025/api/v1/message/{captured['ID']}", timeout=10
+          ) as response:
+              text = json.load(response)["Text"]
+          link = re.search(r"http://localhost/v1/auth/verify-email#[A-Za-z0-9_-]+", text)
+          assert link is not None, "Expected local verification link"
+          page, token = urllib.parse.urldefrag(link.group())
+          with urllib.request.urlopen(page, timeout=10) as response:
+              assert response.status == 200
+              assert b"verification-form" in response.read()
+          confirmation = urllib.request.Request(
+              page,
+              data=json.dumps({"token": token}).encode(),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(confirmation, timeout=10) as response:
+              assert response.status == 204
           PY
       - name: Exercise production Compose and TLS with synthetic settings
         run: sh infra/vps/tests/production-smoke.sh mirrorline-server:ci

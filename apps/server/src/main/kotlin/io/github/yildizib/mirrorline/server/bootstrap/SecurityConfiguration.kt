@@ -38,6 +38,7 @@ class SecurityConfiguration(
                     )
                 }
             }.authorizeHttpRequests {
+                it.requestMatchers(HttpMethod.GET, "/v1/auth/verify-email.js").permitAll()
                 it
                     .requestMatchers(
                         "/actuator/health",

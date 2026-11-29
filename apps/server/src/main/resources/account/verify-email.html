@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MirrorLine — Email verification</title>
+  <script src="verify-email.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>MirrorLine</h1>
+    <h2>Verify your email / E-postanızı doğrulayın</h2>
+    <p>Confirm your email address to continue in the app.</p>
+    <p lang="tr">Uygulamaya devam etmek için e-posta adresinizi doğrulayın.</p>
+    <form id="verification-form">
+      <label for="token">Verification code / Doğrulama kodu</label>
+      <input id="token" type="password" required maxlength="512" autocomplete="off" spellcheck="false">
+      <button id="confirm" type="submit" disabled>Verify / Doğrula</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <noscript>JavaScript is required to verify your email. / E-postanızı doğrulamak için JavaScript gereklidir.</noscript>
+  </main>
+</body>
+</html>

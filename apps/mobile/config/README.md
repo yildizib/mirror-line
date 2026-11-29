@@ -25,6 +25,13 @@ Local account verification and reset emails are collected by Mailpit at
 email addresses. On systems with standalone Compose, use `docker-compose`
 instead of `docker compose`.
 
+Verification emails contain a browser link to the configured public server.
+Open it and confirm the email address, then return to the app to sign in.
+Older messages containing only a token can be used by pasting the token into
+`http://localhost/v1/auth/verify-email`. For a LAN development server, set
+`MIRRORLINE_LOCAL_PUBLIC_URL=http://<host-ip>` along with `MIRRORLINE_LOCAL_BIND`.
+Production links use HTTPS and the configured `MIRRORLINE_DOMAIN`.
+
 Native clients use the same API configuration on Android, iOS, macOS,
 Windows and Linux. iOS simulators use the host loopback; physical devices
 need an accessible host address. Linux needs a running desktop keyring

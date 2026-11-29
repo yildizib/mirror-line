@@ -74,6 +74,25 @@ class IdentityApiIntegrationTest {
     }
 
     @Test
+    fun `browser verification page does not consume tokens before confirmation`() {
+        val email = uniqueEmail()
+        register(email).andExpect { status { isAccepted() } }
+        val token = mail.verificationFor(email)
+        mockMvc.get("/v1/auth/verify-email").andExpect {
+            status { isOk() }
+            content { contentTypeCompatibleWith(MediaType.TEXT_HTML) }
+            header { string("Cache-Control", "no-store") }
+            header { string("Referrer-Policy", "no-referrer") }
+        }
+        mockMvc.get("/v1/auth/verify-email.js").andExpect {
+            status { isOk() }
+            content { contentTypeCompatibleWith("text/javascript") }
+        }
+        verify(token).andExpect { status { isNoContent() } }
+        verify(token).andExpect { status { isBadRequest() } }
+    }
+
+    @Test
     fun `verification tokens expire before use`() {
         val email = uniqueEmail()
         register(email).andExpect { status { isAccepted() } }
