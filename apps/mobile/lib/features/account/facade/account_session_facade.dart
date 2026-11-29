@@ -469,9 +469,12 @@ class AccountSessionFacade {
     issuedAt: _date(body, 'issuedAt'),
     lastUsedAt: _optionalDate(body, 'lastUsedAt'),
     endedAt: _optionalDate(body, 'endedAt'),
-    endReason: _optionalString(body, 'endReason'),
+    endReason: _allowedCode(body['endReason'], _reasonCodes),
     expiresAt: _date(body, 'expiresAt'),
-    status: _requiredString(body, 'status'),
+    status:
+        _allowedCode(body['status'], {'ACTIVE', 'REVOKED', 'EXPIRED'}) ??
+        (throw const AccountApiException('MALFORMED_RESPONSE')),
+    current: body['status'] == 'ACTIVE' && body['current'] == true,
   );
 
   AccountDevice _device(Map<String, Object?> body) => AccountDevice(
@@ -500,18 +503,9 @@ class AccountSessionFacade {
     return parsed;
   }
 
-  String? _optionalString(Map<String, Object?> body, String field) {
-    final value = body[field];
-    if (value == null) return null;
-    if (value is! String || value.isEmpty) {
-      throw const AccountApiException('MALFORMED_RESPONSE');
-    }
-    return value;
-  }
-
   AccountLastLogin _lastLogin(Map<String, Object?> body) => AccountLastLogin(
     occurredAt: _optionalDate(body, 'occurredAt'),
-    deviceId: _optionalString(body, 'deviceId'),
+    deviceId: _safeIdentifier(body['deviceId']),
   );
 
   AccountAuditEvent _audit(Map<String, Object?> body) {
@@ -521,16 +515,96 @@ class AccountSessionFacade {
     }
     return AccountAuditEvent(
       id: id,
-      eventType: _requiredString(body, 'eventType'),
-      result: _requiredString(body, 'result'),
+      eventType: _allowedCode(body['eventType'], _auditTypes) ?? 'UNKNOWN',
+      result: _allowedCode(body['result'], {'SUCCESS', 'FAILURE'}) ?? 'UNKNOWN',
       occurredAt: _date(body, 'occurredAt'),
-      deviceId: _optionalString(body, 'deviceId'),
-      sessionId: _optionalString(body, 'sessionId'),
-      pairingSessionId: _optionalString(body, 'pairingSessionId'),
-      correlationId: _optionalString(body, 'correlationId'),
-      reasonCode: _optionalString(body, 'reasonCode'),
+      deviceId: _safeIdentifier(body['deviceId']),
+      sessionId: _safeIdentifier(body['sessionId']),
+      pairingSessionId: _safeIdentifier(body['pairingSessionId']),
+      correlationId: _safeIdentifier(body['correlationId']),
+      reasonCode: _allowedCode(body['reasonCode'], _reasonCodes),
     );
   }
+
+  static String? _allowedCode(Object? value, Set<String> allowed) =>
+      value is String && allowed.contains(value) ? value : null;
+
+  static final _safeUuid = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  );
+
+  static String? _safeIdentifier(Object? value) =>
+      value is String && _safeUuid.hasMatch(value) ? value : null;
+
+  static const _auditTypes = {
+    'ACCOUNT_REGISTERED',
+    'EMAIL_VERIFIED',
+    'LOGIN',
+    'LOGIN_ENROLLMENT',
+    'PASSWORD_RESET_REQUEST',
+    'PASSWORD_RESET',
+    'AUTHENTICATION',
+    'SESSION_CREATED',
+    'SESSION_ENDED',
+    'SESSION_REFRESHED',
+    'SESSION_LOGOUT',
+    'SESSION_REVOKED',
+    'DEVICE_REGISTERED',
+    'DEVICE_REGISTRATION',
+    'DEVICE_REVOKED',
+    'DEVICE_ACTION',
+    'PAIRING_CREATED',
+    'PAIRING_REDEEMED',
+    'PAIRING_PROOF_REJECTED',
+    'PAIRING_PROOF_ACCEPTED',
+    'PAIRING_CONFIRMATION',
+    'PAIRING_COMPLETION',
+    'PAIRING_CANCELLED',
+    'PAIRING_EXPIRED',
+    'PAIRING_FAILURE',
+    'KEY_ROTATION_STARTED',
+    'KEY_ROTATION_ACKNOWLEDGED',
+    'KEY_ROTATION_ACTIVATED',
+    'KEY_ROTATION_REJECTED',
+    'KEY_ROTATION_RECOVERY_REQUIRED',
+    'KEY_ROTATION_RECOVERY_CONFIRMED',
+    'KEY_ROTATION_OVERLAP_ENDED',
+    'KEY_ROTATION_EMERGENCY',
+    'RELAY_ACCEPTED',
+    'RELAY_REJECTED',
+  };
+
+  static const _reasonCodes = {
+    'VALIDATION_FAILED',
+    'AUTH_INVALID_CREDENTIALS',
+    'AUTH_FORBIDDEN',
+    'AUTH_SESSION_EXPIRED',
+    'DEVICE_REVOKED',
+    'DEVICE_NOT_FOUND',
+    'DEVICE_LIMIT_REACHED',
+    'DEVICE_ROLE_CONFLICT',
+    'PAIRING_STATE_INVALID',
+    'PAIRING_CODE_USED',
+    'PAIRING_CODE_INVALID',
+    'PAIRING_CODE_EXPIRED',
+    'PAIRING_PROOF_INVALID',
+    'PAIRING_NOT_FOUND',
+    'SERVICE_UNAVAILABLE',
+    'SIGN_OUT',
+    'USER_REVOKED',
+    'SECURITY_INVALIDATION',
+    'EXPIRED',
+    'RELAY_POLICY_REJECTED',
+    'REPLAY_CONFLICT',
+    'KEY_VERSION_INVALID',
+    'KEY_ROTATION_CONFLICT',
+    'KEY_ROTATION_NOT_DUE',
+    'KEY_CONTINUITY_INVALID',
+    'KEY_ACK_NOT_REQUIRED',
+    'KEY_RECOVERY_REQUIRED',
+    'KEY_ACK_INVALID',
+    'KEY_ROTATION_NOT_FOUND',
+  };
 
   bool _validLimit(int limit) => limit >= 1 && limit <= 100;
 

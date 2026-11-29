@@ -11,6 +11,8 @@ import 'package:mirrorline/features/pairing/domain/local_pairing_identity.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/features/pairing/ui/widgets/qr_display.dart';
 import 'package:mirrorline/features/pairing/ui_service/pairing_controller.dart';
+import 'package:mirrorline/features/settings/facade/diagnostics_facade.dart';
+import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart';
 import 'package:mirrorline/features/settings/ui/settings_screen.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
@@ -28,6 +30,7 @@ void main() {
     bool connecting = false,
     String role = 'main',
     Future<List<Peer>>? peers,
+    List<TestRunRecord>? diagnosticRecords,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(600, 3000);
@@ -65,6 +68,10 @@ void main() {
           syncConnectingProvider.overrideWithValue(connecting),
           connectionStatusProvider.overrideWith((_) => status),
           localPairingIdentityProvider.overrideWith((_, _) async => _identity),
+          if (diagnosticRecords != null)
+            diagnosticsFacadeProvider.overrideWith(
+              (ref) => _DiagnosticRecords(ref, diagnosticRecords),
+            ),
         ],
         child: MaterialApp(
           theme: buildMirrorLineTheme(Brightness.light),
@@ -86,6 +93,40 @@ void main() {
     });
   }
 
+  testWidgets('test diagnostics renders fixed codes and correlation IDs', (
+    tester,
+  ) async {
+    const correlation = '11111111-1111-4111-8111-111111111111';
+    await show(
+      tester,
+      connected: true,
+      diagnosticRecords: [
+        TestRunRecord(
+          type: TestEventType.call,
+          timestamp: DateTime.utc(2026, 1, 1),
+          delivered: true,
+          correlationId: correlation,
+        ),
+        TestRunRecord(
+          type: TestEventType.sms,
+          timestamp: DateTime.utc(2026, 1, 1),
+          delivered: false,
+          correlationId: correlation,
+        ),
+      ],
+    );
+    final l = AppLocalizations.of(tester.element(find.byType(SettingsScreen)));
+    await tester.ensureVisible(find.text(l.settingsRunTests));
+    await tester.tap(find.text(l.settingsRunTests));
+    await tester.pumpAndSettle();
+    expect(find.byType(DiagnosticsScreen), findsOneWidget);
+    expect(find.text('TEST_CALL_SENT'), findsOneWidget);
+    expect(find.text('TEST_SMS_QUEUED'), findsOneWidget);
+    expect(find.text(correlation), findsNWidgets(2));
+    expect(find.textContaining('192.168.1.'), findsNothing);
+    expect(find.textContaining('45678'), findsNothing);
+  });
+
   testWidgets('local identity is separate from paired peer and diagnostics', (
     tester,
   ) async {
@@ -93,15 +134,15 @@ void main() {
     final l = AppLocalizations.of(tester.element(find.byType(SettingsScreen)));
     expect(find.text('Local phone'), findsOneWidget);
     expect(find.text('Remote phone'), findsNWidgets(2));
-    expect(find.text('192.168.1.3'), findsWidgets);
-    expect(find.text('192.168.1.9:45678'), findsOneWidget);
+    expect(find.textContaining('192.168.1.'), findsNothing);
+    expect(find.textContaining('45678'), findsNothing);
     expect(find.text(l.connStatusDisconnected), findsOneWidget);
     expect(find.textContaining(l.connErrorConnectFailed), findsOneWidget);
     expect(
       find.byWidgetPredicate(
         (widget) => widget is Tooltip && widget.message == _peer.publicKey,
       ),
-      findsOneWidget,
+      findsNothing,
     );
     await tester.tap(find.byIcon(Icons.delete_outline_rounded));
     await tester.pump();
@@ -151,9 +192,10 @@ void main() {
     final pending = Completer<List<Peer>>();
     await show(tester, peers: pending.future);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    pending.completeError(StateError('database unavailable'));
+    pending.completeError(StateError('token-secret /Users/example/private'));
     await tester.pump();
-    expect(find.textContaining('database unavailable'), findsOneWidget);
+    expect(find.textContaining('token-secret'), findsNothing);
+    expect(find.textContaining('/Users/example/private'), findsNothing);
   });
 
   for (final connected in [true, false]) {
@@ -169,8 +211,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         expect(sync.reconnects, 1);
         expect(find.byType(AlertDialog), findsOneWidget);
-        expect(find.text('Checking remembered endpoint'), findsOneWidget);
-        expect(find.textContaining('Trying endpoint'), findsOneWidget);
+        expect(find.text('DISCOVERY_CONNECTING'), findsOneWidget);
+        expect(
+          find.textContaining('Checking remembered endpoint'),
+          findsNothing,
+        );
+        expect(find.textContaining('Trying endpoint'), findsNothing);
         status.logDiscovery('Candidate failed', isError: true);
         status.logDiscovery('Finished', isSuccess: connected);
         sync.publish(connected);
@@ -192,6 +238,12 @@ void main() {
         expect(find.byType(AlertDialog), findsNothing);
       },
     );
+  }
+}
+
+class _DiagnosticRecords extends DiagnosticsFacade {
+  _DiagnosticRecords(super.ref, List<TestRunRecord> records) {
+    state = records;
   }
 }
 
@@ -245,9 +297,9 @@ class _Sync extends StateNotifier<bool> implements SyncFacade {
       ..beginForceConnect()
       ..setDiscoveryState(
         DiscoveryState.connecting,
-        detail: 'Checking remembered endpoint',
+        detail: 'Checking remembered endpoint token-secret 192.168.1.9',
       )
-      ..logDiscovery('Trying endpoint');
+      ..logDiscovery('Trying endpoint password-secret /Users/example/private');
   }
 
   @override

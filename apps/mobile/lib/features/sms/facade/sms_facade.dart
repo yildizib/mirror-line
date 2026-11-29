@@ -49,8 +49,12 @@ class SmsFacade extends StateNotifier<List<SmsMessage>> {
   // State (formerly SmsListNotifier)
   // -----------------------------------------------------------------------
 
+  int _loadGeneration = 0;
+
   Future<void> load() async {
-    state = await _dao.getAll();
+    final generation = ++_loadGeneration;
+    final messages = await _dao.getAll();
+    if (mounted && generation == _loadGeneration) state = messages;
   }
 
   Future<List<SmsMessage>> loadRecent({

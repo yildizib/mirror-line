@@ -180,6 +180,8 @@ void main() {
     () async {
       final key = CryptoManager.generateKey();
       final received = Completer<void>();
+      final firstAccepted = Completer<void>();
+      final secondAccepted = Completer<void>();
       final callbacks =
           <
             ({
@@ -197,6 +199,8 @@ void main() {
         onDisconnected: () => disconnectCount++,
         socketStreamListener: (socket, onData, onError, onDone) {
           callbacks.add((onData: onData, onDone: onDone, onError: onError));
+          if (callbacks.length == 1) firstAccepted.complete();
+          if (callbacks.length == 2) secondAccepted.complete();
           return socket.listen(
             onData,
             onError: onError,
@@ -213,6 +217,7 @@ void main() {
         onDisconnected: () {},
       );
       expect(await c1.connect('127.0.0.1', 45909, key), isTrue);
+      await firstAccepted.future.timeout(const Duration(seconds: 5));
 
       final c2 = SocketManager(
         onMessage: (_) {},
@@ -220,6 +225,7 @@ void main() {
         onDisconnected: () {},
       );
       expect(await c2.connect('127.0.0.1', 45909, key), isTrue);
+      await secondAccepted.future.timeout(const Duration(seconds: 5));
       expect(callbacks, hasLength(2));
 
       final disconnectsAfterReplacement = disconnectCount;

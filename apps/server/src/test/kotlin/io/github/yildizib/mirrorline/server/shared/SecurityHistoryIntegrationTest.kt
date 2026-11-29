@@ -85,6 +85,7 @@ class SecurityHistoryIntegrationTest {
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("ACTIVE") }
+                jsonPath("$.current") { value(true) }
             }
         for (id in listOf(otherId, UUID.randomUUID())) {
             mvc
@@ -132,12 +133,20 @@ class SecurityHistoryIntegrationTest {
             .andExpect {
                 status { isOk() }
                 jsonPath("$[0].sessionId") { value(latestId.toString()) }
+                jsonPath("$[0].current") { value(true) }
             }
         mvc
             .get("/v1/sessions?before=$latestId") { header("Authorization", bearer(next)) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$[0].sessionId") { value(firstId.toString()) }
+                jsonPath("$[0].current") { value(false) }
+            }
+        mvc
+            .get("/v1/sessions/$firstId") { header("Authorization", bearer(next)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.current") { value(false) }
             }
     }
 

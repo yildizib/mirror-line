@@ -25,6 +25,7 @@ data class SessionView(
     val status: String,
     val endedAt: OffsetDateTime?,
     val endReason: String?,
+    val current: Boolean = false,
 )
 
 @Repository

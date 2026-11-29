@@ -120,6 +120,8 @@ class _TestRunTile extends StatelessWidget {
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  Text(record.code),
+                  SelectableText(record.correlationId),
                 ],
               ),
             ),

@@ -5,6 +5,7 @@ import 'package:mirrorline/features/sms/domain/sms_message.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
+import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
 export 'package:mirrorline/features/notifications/facade/notification_facade.dart'
@@ -83,6 +84,7 @@ final homeFeedPaginatedProvider =
     StateNotifierProvider<HomeFeedPaginated, PaginatedListState<HomeFeedItem>>((
       ref,
     ) {
+      ref.watch(historyChangeSignalProvider);
       final notifier = HomeFeedPaginated(ref);
       Future.microtask(() => notifier.loadInitial());
       ref.listen(callFacadeProvider, (_, _) {
@@ -104,7 +106,7 @@ class HomeFeedPaginated
   final Ref ref;
 
   Future<void> loadInitial() async {
-    if (state.isLoading) return;
+    if (!mounted || state.isLoading) return;
     state = state.copyWith(isLoading: true);
     try {
       final since = yesterdayStart();
@@ -121,6 +123,7 @@ class HomeFeedPaginated
       final calls = await callFuture;
       final sms = await smsFuture;
       final notifications = await notifFuture;
+      if (!mounted) return;
 
       final merged = _mergeAndSort(calls, sms, notifications);
       _recentItemIds = merged.map((item) => item.id).toSet();
@@ -141,13 +144,14 @@ class HomeFeedPaginated
       _smsOffset = sms.length;
       _notifOffset = notifications.length;
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false);
       rethrow;
     }
   }
 
   Future<void> loadMore() async {
-    if (state.isLoading || state.hasReachedEnd) return;
+    if (!mounted || state.isLoading || state.hasReachedEnd) return;
     state = state.copyWith(isLoading: true);
     try {
       final callFuture = ref
@@ -163,6 +167,7 @@ class HomeFeedPaginated
       final calls = await callFuture;
       final sms = await smsFuture;
       final notifications = await notifFuture;
+      if (!mounted) return;
 
       final merged = _mergeAndSort(calls, sms, notifications);
       final combined = [...state.items, ...merged]
@@ -184,6 +189,7 @@ class HomeFeedPaginated
       _smsOffset += sms.length;
       _notifOffset += notifications.length;
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false);
       rethrow;
     }

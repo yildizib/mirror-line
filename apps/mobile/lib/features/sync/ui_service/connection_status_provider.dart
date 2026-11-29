@@ -21,17 +21,22 @@ String connectionErrorText(
   String? detail,
 ) {
   return switch (code) {
-    ConnectionErrorCode.serverStartFailed =>
-      detail == null
-          ? l.connErrorServerStartFailed
-          : '${l.connErrorServerStartFailed}: $detail',
+    ConnectionErrorCode.serverStartFailed => l.connErrorServerStartFailed,
     ConnectionErrorCode.peerIpUnknown => l.connErrorPeerIpUnknown,
-    ConnectionErrorCode.connectFailed =>
-      detail == null
-          ? l.connErrorConnectFailed
-          : '${l.connErrorConnectFailed}: $detail',
+    ConnectionErrorCode.connectFailed => l.connErrorConnectFailed,
   };
 }
+
+/// A closed set of diagnostic codes. Never derive these from discovery text.
+String discoveryDiagnosticCode(DiscoveryState state) => switch (state) {
+  DiscoveryState.idle => 'DISCOVERY_IDLE',
+  DiscoveryState.tryingStoredIp => 'DISCOVERY_STORED_ADDRESS',
+  DiscoveryState.tryingKnownNetwork => 'DISCOVERY_KNOWN_NETWORK',
+  DiscoveryState.scanningSubnet => 'DISCOVERY_SCANNING',
+  DiscoveryState.connecting => 'DISCOVERY_CONNECTING',
+  DiscoveryState.connected => 'DISCOVERY_CONNECTED',
+  DiscoveryState.failed => 'DISCOVERY_FAILED',
+};
 
 /// What the connection machinery is doing right now. Surfaced through
 /// [ConnectionStatus.discoveryState] so the UI (Settings force-connect

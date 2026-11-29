@@ -146,6 +146,18 @@ void main() {
       expect(records[0].type, TestEventType.notification);
       expect(records[1].type, TestEventType.sms);
       expect(records[2].type, TestEventType.call);
+      expect(records.map((r) => r.correlationId).toSet(), hasLength(1));
+      expect(records.first.correlationId, matches(r'^[0-9a-f-]{36}$'));
+      expect(records.map((r) => r.code), [
+        'TEST_NOTIFICATION_SENT',
+        'TEST_SMS_SENT',
+        'TEST_CALL_SENT',
+      ]);
+      await container.read(diagnosticsFacadeProvider.notifier).runTests();
+      expect(
+        container.read(diagnosticsFacadeProvider).first.correlationId,
+        isNot(records.first.correlationId),
+      );
     },
   );
 
@@ -161,6 +173,11 @@ void main() {
       final records = container.read(diagnosticsFacadeProvider);
       expect(records, hasLength(3));
       expect(records.every((r) => !r.delivered), isTrue);
+      expect(records.map((r) => r.code), [
+        'TEST_NOTIFICATION_QUEUED',
+        'TEST_SMS_QUEUED',
+        'TEST_CALL_QUEUED',
+      ]);
     },
   );
 }

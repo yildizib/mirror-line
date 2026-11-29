@@ -3,6 +3,7 @@ import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
+import 'package:uuid/uuid.dart';
 
 enum TestEventType { call, sms, notification }
 
@@ -10,6 +11,7 @@ enum TestEventType { call, sms, notification }
 class TestRunRecord {
   final TestEventType type;
   final DateTime timestamp;
+  final String correlationId;
 
   /// true = sent immediately, false = queued for later delivery (peer
   /// currently unreachable) -- see SyncFacade.sendOrQueue.
@@ -19,7 +21,11 @@ class TestRunRecord {
     required this.type,
     required this.timestamp,
     required this.delivered,
+    required this.correlationId,
   });
+
+  String get code =>
+      'TEST_${type.name.toUpperCase()}_${delivered ? 'SENT' : 'QUEUED'}';
 }
 
 final diagnosticsFacadeProvider =
@@ -42,6 +48,7 @@ class DiagnosticsFacade extends StateNotifier<List<TestRunRecord>> {
   /// writes (if disconnected) don't race each other.
   Future<void> runTests() async {
     final l = appL10n(_ref);
+    final correlationId = const Uuid().v4();
 
     final callSent = await _ref
         .read(callFacadeProvider.notifier)
@@ -49,12 +56,12 @@ class DiagnosticsFacade extends StateNotifier<List<TestRunRecord>> {
           'MIRRORLINE-TEST',
           contactName: l.runTestsCallLabel,
         );
-    _record(TestEventType.call, callSent);
+    _record(TestEventType.call, callSent, correlationId);
 
     final smsSent = await _ref
         .read(smsFacadeProvider.notifier)
         .sendSmsNotification('MIRRORLINE-TEST', l.runTestsSmsBody);
-    _record(TestEventType.sms, smsSent);
+    _record(TestEventType.sms, smsSent, correlationId);
 
     final notificationSent = await _ref
         .read(notificationFacadeProvider.notifier)
@@ -63,15 +70,16 @@ class DiagnosticsFacade extends StateNotifier<List<TestRunRecord>> {
           title: l.runTestsNotificationTitle,
           text: l.runTestsNotificationBody,
         );
-    _record(TestEventType.notification, notificationSent);
+    _record(TestEventType.notification, notificationSent, correlationId);
   }
 
-  void _record(TestEventType type, bool delivered) {
+  void _record(TestEventType type, bool delivered, String correlationId) {
     state = [
       TestRunRecord(
         type: type,
         timestamp: DateTime.now(),
         delivered: delivered,
+        correlationId: correlationId,
       ),
       ...state,
     ];

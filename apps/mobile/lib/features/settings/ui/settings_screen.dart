@@ -11,6 +11,8 @@ import 'package:mirrorline/features/pairing/ui_service/pairing_controller.dart';
 import 'package:mirrorline/features/pairing/ui/role_selection_screen.dart';
 import 'package:mirrorline/features/pairing/ui/widgets/qr_display.dart';
 import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart';
+import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
+import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart';
 
@@ -23,7 +25,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   String? _selfDeviceName;
-  String? _selfPublicKey;
   bool _hasKnownAutoStartScreen = false;
   bool _hasKnownBatterySaverScreen = false;
   final DeviceIdentityGateway _identity = const KeyStoreDeviceIdentityGateway();
@@ -38,11 +39,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _loadSelfIdentity() async {
     final name = await _identity.getDeviceName();
-    final pubKey = await _identity.getPublicKey();
     if (!mounted) return;
     setState(() {
       _selfDeviceName = name;
-      _selfPublicKey = pubKey;
     });
   }
 
@@ -81,9 +80,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _ThisDeviceSection(
           peer: peer,
           selfDeviceName: _selfDeviceName,
-          selfPublicKey: _selfPublicKey,
           localPairingIdentity: localPairingIdentity,
-          localIp: localIp,
         ),
         if (peer != null && peer.publicKey.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
@@ -96,19 +93,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
         const SizedBox(height: AppSpacing.lg),
         _ConnectionDiagnosticsSection(
-          localIp: localIp,
-          peerIp: ref.watch(connectionStatusProvider.select((s) => s.peerIp)),
           serverRunning: ref.watch(
             connectionStatusProvider.select((s) => s.serverRunning),
           ),
-          serverPort: ref.watch(
-            connectionStatusProvider.select((s) => s.serverPort),
-          ),
           connectAttempts: ref.watch(
             connectionStatusProvider.select((s) => s.connectAttempts),
-          ),
-          lastBeaconIp: ref.watch(
-            connectionStatusProvider.select((s) => s.lastBeaconIp),
           ),
           lastBeaconAt: ref.watch(
             connectionStatusProvider.select((s) => s.lastBeaconAt),
@@ -116,15 +105,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           lastErrorCode: ref.watch(
             connectionStatusProvider.select((s) => s.lastErrorCode),
           ),
-          lastErrorDetail: ref.watch(
-            connectionStatusProvider.select((s) => s.lastErrorDetail),
-          ),
         ),
         const SizedBox(height: AppSpacing.lg),
         _PairedDevicesSection(pairedPeers: pairedPeers),
         const SizedBox(height: AppSpacing.lg),
         _PairingActionsSection(peer: peer),
         const SizedBox(height: AppSpacing.lg),
+        ListTile(
+          leading: const Icon(Icons.history),
+          title: Text(SettingsDestination.history.title(context)),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const HistorySettingsRoute()),
+          ),
+        ),
         _SystemSection(
           hasKnownAutoStartScreen: _hasKnownAutoStartScreen,
           hasKnownBatterySaverScreen: _hasKnownBatterySaverScreen,
@@ -140,9 +133,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // ---------------------------------------------------------------------
 
   /// Shows a real-time progress dialog while forceReconnect runs. The dialog
-  /// watches `connectionStatusProvider` and renders the discovery log +
-  /// current state live, so the user sees exactly which IPs/methods are
-  /// being tried instead of a silent spinner.
+  /// watches connection status and shows a safe progress code.
   Future<void> _showForceConnectDialog(
     BuildContext context,
     WidgetRef ref,
@@ -284,30 +275,18 @@ Widget _connectionStatusChip(
   );
 }
 
-/// A label/value info row used inside section cards. The value is
-/// selectable so long public keys / IPs can be copied.
+/// A label/value info row used inside section cards.
 class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
 
-  /// When true, long values (>24 chars) are shortened to `prefix…suffix`
-  /// and the full value is shown via a Tooltip. Used for public keys.
-  final bool shortenLong;
-
-  const _InfoRow({
-    required this.label,
-    required this.value,
-    this.shortenLong = false,
-  });
+  const _InfoRow({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final displayed = shortenLong && value.length > 24
-        ? _shortKey(value)
-        : value;
     final valueWidget = SelectableText(
-      displayed,
+      value,
       style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
     );
     return Padding(
@@ -325,14 +304,7 @@ class _InfoRow extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          if (shortenLong && value.length > 24)
-            Tooltip(
-              message: value,
-              waitDuration: const Duration(milliseconds: 400),
-              child: valueWidget,
-            )
-          else
-            valueWidget,
+          valueWidget,
         ],
       ),
     );
@@ -374,14 +346,6 @@ class _InfoRowPair extends StatelessWidget {
   }
 }
 
-/// Shortens a long public key/base64 string to `prefix…suffix` while
-/// keeping the full value reachable through a [Tooltip]. Anything short
-/// enough to read at a glance is shown verbatim.
-String _shortKey(String key) {
-  if (key.length <= 24) return key;
-  return '${key.substring(0, 10)}…${key.substring(key.length - 10)}';
-}
-
 Widget _avatar(
   ThemeData theme, {
   required IconData icon,
@@ -402,16 +366,12 @@ Widget _avatar(
 class _ThisDeviceSection extends StatelessWidget {
   final Peer? peer;
   final String? selfDeviceName;
-  final String? selfPublicKey;
   final LocalPairingIdentity? localPairingIdentity;
-  final String? localIp;
 
   const _ThisDeviceSection({
     required this.peer,
     required this.selfDeviceName,
-    required this.selfPublicKey,
     required this.localPairingIdentity,
-    required this.localIp,
   });
 
   @override
@@ -468,16 +428,6 @@ class _ThisDeviceSection extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    _InfoRow(
-                      label: l.settingsIpLabel,
-                      value: localIp ?? peer!.ip,
-                    ),
-                    if (selfPublicKey != null)
-                      _InfoRow(
-                        label: l.settingsPublicKeyLabel,
-                        value: selfPublicKey!,
-                        shortenLong: true,
-                      ),
                     if (peer!.publicKey.isEmpty &&
                         localPairingIdentity != null) ...[
                       const SizedBox(height: AppSpacing.md),
@@ -554,18 +504,9 @@ class _PairedDeviceSection extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               _InfoRow(
-                label: l.settingsIpLabel,
-                value: '${peer.ip}:${peer.port}',
-              ),
-              _InfoRow(
                 label: l.settingsPort,
                 value:
                     '${peer.role == 'main' ? l.roleSource : l.roleMain}${l.settingsCounterpartSuffix}',
-              ),
-              _InfoRow(
-                label: l.settingsPublicKeyLabel,
-                value: peer.publicKey,
-                shortenLong: true,
               ),
               const SizedBox(height: AppSpacing.sm),
               Align(
@@ -585,26 +526,16 @@ class _PairedDeviceSection extends StatelessWidget {
 }
 
 class _ConnectionDiagnosticsSection extends StatelessWidget {
-  final String? localIp;
-  final String? peerIp;
   final bool serverRunning;
-  final int serverPort;
   final int connectAttempts;
-  final String? lastBeaconIp;
   final DateTime? lastBeaconAt;
   final ConnectionErrorCode? lastErrorCode;
-  final String? lastErrorDetail;
 
   const _ConnectionDiagnosticsSection({
-    required this.localIp,
-    required this.peerIp,
     required this.serverRunning,
-    required this.serverPort,
     required this.connectAttempts,
-    required this.lastBeaconIp,
     required this.lastBeaconAt,
     required this.lastErrorCode,
-    required this.lastErrorDetail,
   });
 
   @override
@@ -624,29 +555,21 @@ class _ConnectionDiagnosticsSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _InfoRowPair(
-                labelA: l.settingsLocalIp,
-                valueA: localIp ?? l.settingsIpUnknown,
-                labelB: l.settingsPeerIp,
-                valueB: peerIp ?? '-',
-              ),
-              _InfoRowPair(
                 labelA: l.settingsServer,
-                valueA: serverRunning
-                    ? l.settingsServerRunning(serverPort)
-                    : l.settingsServerStopped,
+                valueA: serverRunning ? 'SERVER_RUNNING' : 'SERVER_STOPPED',
                 labelB: l.settingsConnectAttempts,
                 valueB: '$connectAttempts',
               ),
               _InfoRow(
                 label: l.settingsLastBeacon,
-                value: lastBeaconIp == null
+                value: lastBeaconAt == null
                     ? l.settingsNoBeacon
-                    : '$lastBeaconIp (${_formatTime(lastBeaconAt!)})',
+                    : _formatTime(lastBeaconAt!),
               ),
               if (lastErrorCode != null) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  connectionErrorText(l, lastErrorCode!, lastErrorDetail),
+                  '${lastErrorCode!.name}: ${connectionErrorText(l, lastErrorCode!, null)}',
                   style: TextStyle(
                     fontSize: 12,
                     color: theme.colorScheme.error,
@@ -693,7 +616,7 @@ class _PairedDevicesSection extends ConsumerWidget {
             );
           },
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, _) => Text(l.commonError(err.toString())),
+          error: (_, _) => Text(l.commonError('')),
         ),
       ],
     );
@@ -725,7 +648,6 @@ class _PairedDevicesSection extends ConsumerWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${l.settingsIpLabel}: ${p.ip}:${p.port}'),
             Text(
               '${l.settingsRoleLabel}: ${p.role == 'main' ? l.roleSource : l.roleMain}',
             ),
@@ -995,7 +917,7 @@ class _DangerZoneSection extends StatelessWidget {
 // =====================================================================
 
 /// Live progress dialog for forceReconnect. Watches the connection status
-/// provider and renders the discovery log as it updates.
+/// provider and renders only a fixed discovery state code.
 class _ForceConnectDialog extends ConsumerWidget {
   const _ForceConnectDialog();
 
@@ -1046,53 +968,16 @@ class _ForceConnectDialog extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (status.discoveryDetail != null && !done)
+            if (!done)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
-                  status.discoveryDetail!,
+                  discoveryDiagnosticCode(status.discoveryState),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
-            const Divider(height: 1),
-            Flexible(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 240),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: status.discoveryLog.length,
-                  itemBuilder: (ctx, i) {
-                    final entry = status.discoveryLog[i];
-                    final time =
-                        '${entry.timestamp.hour.toString().padLeft(2, '0')}'
-                        ':${entry.timestamp.minute.toString().padLeft(2, '0')}'
-                        ':${entry.timestamp.second.toString().padLeft(2, '0')}';
-                    final icon = entry.isSuccess
-                        ? '✓'
-                        : entry.isError
-                        ? '✗'
-                        : '•';
-                    final color = entry.isSuccess
-                        ? theme.status.success
-                        : entry.isError
-                        ? theme.colorScheme.error
-                        : theme.colorScheme.onSurfaceVariant;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text(
-                        '$time $icon ${entry.message}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: color,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
           ],
         ),
       ),

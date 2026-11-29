@@ -46,8 +46,12 @@ class NotificationFacade extends StateNotifier<List<NotificationEvent>> {
   // State
   // -----------------------------------------------------------------------
 
+  int _loadGeneration = 0;
+
   Future<void> load() async {
-    state = await _dao.getAll();
+    final generation = ++_loadGeneration;
+    final events = await _dao.getAll();
+    if (mounted && generation == _loadGeneration) state = events;
   }
 
   Future<List<NotificationEvent>> loadRecent({

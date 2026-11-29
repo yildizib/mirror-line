@@ -8,10 +8,12 @@ class ReplayRetentionFacade {
   ReplayRetentionFacade({
     required this._dao,
     this._interval = const Duration(hours: 1),
+    this.sweepHistory,
   });
 
   final SyncPersistenceDao _dao;
   final Duration _interval;
+  final Future<void> Function()? sweepHistory;
   Timer? _timer;
   bool _running = false;
 
@@ -33,6 +35,11 @@ class ReplayRetentionFacade {
       await _dao.cleanupReplay();
     } catch (_) {
       Logger().w('Replay retention failed; will retry.');
+    }
+    try {
+      await sweepHistory?.call();
+    } catch (_) {
+      Logger().w('Local history retention failed; will retry.');
     } finally {
       _running = false;
     }

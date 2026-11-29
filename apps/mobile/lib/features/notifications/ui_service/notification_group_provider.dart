@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
+import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
 import 'package:mirrorline/shared/pagination/grouped_paginated_notifier.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
@@ -66,6 +67,7 @@ final notificationGroupsPaginatedProvider =
       NotificationGroupPaginated,
       PaginatedListState<NotificationGroup>
     >((ref) {
+      ref.watch(historyChangeSignalProvider);
       final notifier = NotificationGroupPaginated(ref);
       Future.microtask(() => notifier.loadInitial());
       ref.listen(notificationFacadeProvider, (_, _) {

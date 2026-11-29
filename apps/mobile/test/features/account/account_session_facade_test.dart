@@ -439,7 +439,7 @@ void main() {
         ]
         ..lastLoginResponse = {
           'occurredAt': '2026-11-24T02:00:00Z',
-          'deviceId': 'server-device',
+          'deviceId': '11111111-1111-4111-8111-111111111111',
         }
         ..securityAuditResponse = [
           {
@@ -470,7 +470,7 @@ void main() {
       expect(session.items.single.endedAt, isNotNull);
       expect(
         (lastLogin as AccountSuccess<AccountLastLogin>).value.deviceId,
-        'server-device',
+        '11111111-1111-4111-8111-111111111111',
       );
       final event = (audit as AccountSuccess<AccountPage<AccountAuditEvent>>)
           .value
@@ -533,6 +533,107 @@ void main() {
   );
 
   test(
+    'audit projection accepts only known codes and canonical identifiers',
+    () async {
+      const reference = '11111111-1111-4111-8111-111111111111';
+      final gateway = _FakeGateway();
+      final facade = AccountSessionFacade(
+        gateway: gateway,
+        tokenStore: _MemoryTokenStore(_tokens()),
+      );
+      for (final sensitive in [
+        'Bearer synthetic-access-token',
+        'synthetic-password',
+        'synthetic-private-key',
+        'ABCDEF2345',
+        'synthetic-signature-proof',
+        'synthetic-plaintext',
+        'synthetic-ciphertext',
+        '192.0.2.42',
+        'SocketException: synthetic error',
+        '/Users/example/private/path',
+      ]) {
+        gateway.securityAuditResponse = [
+          {
+            'id': 1,
+            'eventType': sensitive,
+            'result': sensitive,
+            'deviceId': sensitive,
+            'sessionId': sensitive,
+            'pairingSessionId': sensitive,
+            'correlationId': sensitive,
+            'reasonCode': sensitive,
+            'occurredAt': '2026-11-24T00:00:00Z',
+            'rawDetail': sensitive,
+          },
+        ];
+        final result = await facade.securityAudit();
+        final event = (result as AccountSuccess<AccountPage<AccountAuditEvent>>)
+            .value
+            .items
+            .single;
+        expect(event.eventType, 'UNKNOWN');
+        expect(event.result, 'UNKNOWN');
+        expect(event.deviceId, isNull);
+        expect(event.sessionId, isNull);
+        expect(event.pairingSessionId, isNull);
+        expect(event.correlationId, isNull);
+        expect(event.reasonCode, isNull);
+      }
+      gateway.securityAuditResponse = [
+        {
+          'id': 2,
+          'eventType': 'KEY_ROTATION_REJECTED',
+          'result': 'FAILURE',
+          'deviceId': reference,
+          'sessionId': reference,
+          'pairingSessionId': reference,
+          'correlationId': reference,
+          'reasonCode': 'KEY_CONTINUITY_INVALID',
+          'occurredAt': '2026-11-24T00:00:00Z',
+        },
+      ];
+      final result = await facade.securityAudit();
+      final accepted =
+          (result as AccountSuccess<AccountPage<AccountAuditEvent>>)
+              .value
+              .items
+              .single;
+      expect(accepted.eventType, 'KEY_ROTATION_REJECTED');
+      expect(accepted.result, 'FAILURE');
+      expect(accepted.correlationId, reference);
+      expect(accepted.reasonCode, 'KEY_CONTINUITY_INVALID');
+    },
+  );
+
+  test(
+    'session projection preserves the authenticated current marker only',
+    () async {
+      final gateway = _FakeGateway()
+        ..sessionDetailResponse = {
+          ..._sessionJson('session-detail'),
+          'current': true,
+          'endReason': 'sensitive exception detail',
+        };
+      final facade = AccountSessionFacade(
+        gateway: gateway,
+        tokenStore: _MemoryTokenStore(_tokens()),
+      );
+      final result = await facade.sessionDetail('session-detail');
+      final session = (result as AccountSuccess<AccountSession>).value;
+      expect(session.current, isTrue);
+      expect(session.endReason, isNull);
+      gateway.sessionDetailResponse = {
+        ..._sessionJson('session-detail'),
+        'current': 'true',
+        'status': 'secret',
+      };
+      final bad = await facade.sessionDetail('session-detail');
+      expect(bad, isA<AccountFailureResult<AccountSession>>());
+    },
+  );
+
+  test(
     'controller exposes presentation-ready security history state',
     () async {
       final controller = AccountController(
@@ -540,7 +641,7 @@ void main() {
           gateway: _FakeGateway()
             ..lastLoginResponse = {
               'occurredAt': '2026-11-24T00:00:00Z',
-              'deviceId': 'server-device',
+              'deviceId': '11111111-1111-4111-8111-111111111111',
             }
             ..sessionDetailResponse = _sessionJson('session-detail')
             ..securityAuditResponse = [
@@ -559,7 +660,10 @@ void main() {
       await controller.loadSecurityAudit();
       await controller.loadSessionDetail('session-detail');
 
-      expect(controller.state.lastLogin?.deviceId, 'server-device');
+      expect(
+        controller.state.lastLogin?.deviceId,
+        '11111111-1111-4111-8111-111111111111',
+      );
       expect(controller.state.auditEvents.single.eventType, 'LOGIN');
       expect(controller.state.selectedSession?.sessionId, 'session-detail');
       expect(controller.state.failure, isNull);

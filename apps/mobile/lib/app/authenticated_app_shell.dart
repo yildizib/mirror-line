@@ -102,6 +102,7 @@ class SessionHistoryRoute extends ConsumerStatefulWidget {
 class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
   var _loading = true;
   var _failed = false;
+  var _lastLoginUnavailable = false;
   Map<String, String> _deviceLabels = const {};
 
   @override
@@ -110,16 +111,19 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool append = false}) async {
     setState(() {
       _loading = true;
       _failed = false;
     });
     final result = await ref
         .read(accountControllerProvider)
-        .loadSessionHistory(activeOnly: false);
+        .loadSessionHistory(activeOnly: false, append: append);
     if (!mounted) return;
     if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
+    final login = await ref.read(accountControllerProvider).loadLastLogin();
+    if (!mounted) return;
+    if (await _leaveExpiredSession(context, ref, login) || !mounted) return;
     final devices = result is AccountSuccess<AccountPage<AccountSession>>
         ? await ref.read(accountControllerProvider).accountDevices()
         : null;
@@ -133,6 +137,7 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
       };
       _loading = false;
       _failed = result is! AccountSuccess<AccountPage<AccountSession>>;
+      _lastLoginUnavailable = login is! AccountSuccess<AccountLastLogin>;
     });
   }
 
@@ -156,6 +161,8 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
             ),
           )
           .toList(growable: false),
+      lastLogin: state.lastLogin?.occurredAt,
+      lastLoginUnavailable: _lastLoginUnavailable,
       onSession: (index) async {
         final session = state.sessions[index];
         await Navigator.of(context).push(
@@ -169,6 +176,9 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
         if (mounted) await _load();
       },
       onRetry: _load,
+      onMore: state.sessionNextCursor == null || _loading
+          ? null
+          : () => _load(append: true),
       onBack: () => Navigator.of(context).pop(),
     );
   }
@@ -180,9 +190,9 @@ SessionPresentation _sessionPresentation(
   String? deviceLabel,
 ) => SessionPresentation(
   label: deviceLabel ?? approvedText(context, 'Telefon', 'Phone'),
-  lastLogin: session.lastUsedAt ?? session.issuedAt,
+  lastLogin: session.issuedAt,
   status: switch (session.status.toUpperCase()) {
-    'CURRENT' => SessionPresentationStatus.current,
+    'ACTIVE' when session.current => SessionPresentationStatus.current,
     'REVOKED' || 'ENDED' || 'EXPIRED' => SessionPresentationStatus.revoked,
     _ => SessionPresentationStatus.active,
   },
@@ -239,6 +249,16 @@ class _SessionDetailRouteState extends ConsumerState<SessionDetailRoute> {
     if (!mounted) return;
     if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
     if (result is AccountSuccess<void>) {
+      if (_session.current && _session.status == 'ACTIVE') {
+        await ref.read(authenticatedSessionControllerProvider).logout();
+        if (mounted) {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const PrimaryAppShell()),
+            (_) => false,
+          );
+        }
+        return;
+      }
       await _load();
     } else {
       setState(() {
@@ -276,14 +296,14 @@ class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool append = false}) async {
     setState(() {
       _loading = true;
       _failed = false;
     });
     final result = await ref
         .read(accountControllerProvider)
-        .loadSecurityAudit();
+        .loadSecurityAudit(append: append);
     if (!mounted) return;
     if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
     setState(() {
@@ -294,7 +314,8 @@ class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
 
   @override
   Widget build(BuildContext context) {
-    final events = ref.read(accountControllerProvider).state.auditEvents;
+    final state = ref.read(accountControllerProvider).state;
+    final events = state.auditEvents;
     return SecurityActivityScreen(
       state: _loading
           ? SecurityListState.loading
@@ -306,14 +327,22 @@ class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
       events: events
           .map((event) {
             final kind = event.result != 'SUCCESS'
-                ? SecurityActivityKind.securityCheck
+                ? switch (event.eventType) {
+                    'PAIRING_PROOF_REJECTED' ||
+                    'PAIRING_FAILURE' ||
+                    'PAIRING_CONFIRMATION' =>
+                      SecurityActivityKind.pairingRejected,
+                    _ => SecurityActivityKind.securityCheck,
+                  }
                 : switch (event.eventType) {
-                    'SESSION_CREATED' => SecurityActivityKind.signIn,
-                    'SESSION_ENDED' => SecurityActivityKind.signOut,
+                    'LOGIN' || 'SESSION_CREATED' => SecurityActivityKind.signIn,
+                    'SESSION_ENDED' ||
+                    'SESSION_LOGOUT' ||
+                    'SESSION_REVOKED' => SecurityActivityKind.signOut,
                     'DEVICE_REGISTERED' =>
                       SecurityActivityKind.deviceRegistered,
                     'DEVICE_REVOKED' => SecurityActivityKind.deviceRemoved,
-                    'PAIRING_COMPLETED' =>
+                    'PAIRING_COMPLETED' || 'PAIRING_COMPLETION' =>
                       SecurityActivityKind.pairingCompleted,
                     'KEY_ROTATION_ACTIVATED' =>
                       SecurityActivityKind.keysUpdated,
@@ -322,10 +351,15 @@ class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
             return SecurityActivityPresentation(
               kind: kind,
               occurredAt: event.occurredAt,
+              reasonCode: event.reasonCode,
+              correlationId: event.correlationId,
             );
           })
           .toList(growable: false),
       onRetry: _load,
+      onMore: state.auditNextCursor == null || _loading
+          ? null
+          : () => _load(append: true),
       onBack: () => Navigator.of(context).pop(),
     );
   }

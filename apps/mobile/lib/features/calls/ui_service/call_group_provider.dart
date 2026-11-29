@@ -3,6 +3,7 @@ import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/core/presentation/message_presentation_extensions.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
+import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/pagination/grouped_paginated_notifier.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
@@ -87,6 +88,7 @@ final callGroupsPaginatedProvider =
     StateNotifierProvider<CallGroupPaginated, PaginatedListState<CallGroup>>((
       ref,
     ) {
+      ref.watch(historyChangeSignalProvider);
       final notifier = CallGroupPaginated(ref);
       Future.microtask(() => notifier.loadInitial());
       ref.listen(callFacadeProvider, (_, _) {
