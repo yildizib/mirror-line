@@ -7,6 +7,7 @@ import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
+import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -73,11 +74,26 @@ void main() {
     'notification_event',
   ];
 
+  test('count does not load keys or decrypt history', () async {
+    final readOnlyDao = SyncPersistenceDao.forDatabase(
+      db,
+      keyLoader: () async => throw StateError('Key access is not allowed'),
+      decrypt: (_, _) async => throw StateError('Decryption is not allowed'),
+    );
+    await insertHistory('synthetic', now);
+    expect(await readOnlyDao.historyRecordCount(), 4);
+    for (final table in tables) {
+      await db.delete(table);
+      expect(await readOnlyDao.historyRecordCount(), 3 - tables.indexOf(table));
+    }
+  });
+
   for (final policy in LocalHistoryRetention.values) {
     test(
       '${policy.days}-day policy purges each table at the boundary',
       () async {
         expect(await dao.historyPolicy(), LocalHistoryRetention.days30);
+        expect(await dao.historyRecordCount(), 0);
         final cutoff = now.subtract(Duration(days: policy.days));
         await insertHistory(
           'old',
@@ -88,7 +104,9 @@ void main() {
           'recent',
           cutoff.add(const Duration(milliseconds: 1)),
         );
+        expect(await dao.historyRecordCount(), 12);
         expect(await dao.applyHistoryPolicy(policy), 8);
+        expect(await dao.historyRecordCount(), 4);
         expect(await dao.historyPolicy(), policy);
         for (final table in tables) {
           final rows = await db.query(table);
@@ -163,7 +181,9 @@ void main() {
         'replay_recorded_at': now.millisecondsSinceEpoch,
         'created_at': now.millisecondsSinceEpoch,
       });
+      expect(await dao.historyRecordCount(), 4);
       expect(await dao.clearHistory(), 4);
+      expect(await dao.historyRecordCount(), 0);
       for (final table in tables) {
         expect(await db.query(table), isEmpty, reason: table);
       }
@@ -209,19 +229,44 @@ void main() {
       onChanged: () async => refreshes++,
     );
     expect(await facade.days(), 30);
+    expect(await facade.recordCount(), 0);
     await facade.selectDays(7);
     expect(refreshes, 0);
     await insertHistory('old', now.subtract(const Duration(days: 8)));
+    expect(await facade.recordCount(), 4);
     await facade.sweep();
+    expect(await facade.recordCount(), 0);
     expect(refreshes, 1);
     await insertHistory('old-again', now.subtract(const Duration(days: 9)));
     await facade.selectDays(7);
     expect(refreshes, 2);
     await insertHistory('recent', now);
+    expect(await facade.recordCount(), 4);
     await facade.clear();
+    expect(await facade.recordCount(), 0);
     expect(refreshes, 3);
     await facade.clear();
     expect(refreshes, 3);
+  });
+
+  test('controller reads the aggregate through the facade', () async {
+    var refreshes = 0;
+    final facade = LocalHistoryFacade(
+      dao: dao,
+      onChanged: () async => refreshes++,
+    );
+    final container = ProviderContainer(
+      overrides: [localHistoryFacadeProvider.overrideWithValue(facade)],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(settingsControllerProvider);
+    expect(await controller.historyRecordCount(), 0);
+    await insertHistory('recent', now);
+    expect(await controller.historyRecordCount(), 4);
+    expect(refreshes, 0);
+    await controller.clearHistory();
+    expect(await controller.historyRecordCount(), 0);
+    expect(refreshes, 1);
   });
 
   testWidgets(
@@ -271,6 +316,9 @@ class _HistoryFacade implements LocalHistoryFacade {
 
   @override
   Future<int> days() async => selectedDays;
+
+  @override
+  Future<int> recordCount() async => 0;
 
   @override
   Future<void> selectDays(int value) async => selectedDays = value;

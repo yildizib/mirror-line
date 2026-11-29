@@ -15,7 +15,10 @@ class _FakeHistory implements LocalHistoryFacade {
   int reads = 0;
   final selections = <int>[];
   int clears = 0;
+  int count = 0;
+  int countReads = 0;
   Future<int> Function()? read;
+  Future<int> Function()? readCount;
   Future<void> Function(int)? select;
   Future<void> Function()? clearCallback;
 
@@ -23,6 +26,12 @@ class _FakeHistory implements LocalHistoryFacade {
   Future<int> days() {
     reads++;
     return read?.call() ?? Future.value(persistedDays);
+  }
+
+  @override
+  Future<int> recordCount() {
+    countReads++;
+    return readCount?.call() ?? Future.value(count);
   }
 
   @override
@@ -82,6 +91,166 @@ Future<void> _confirmClear(WidgetTester tester) async {
 
 void main() {
   for (final locale in ['en', 'tr']) {
+    String summary(int count) => locale == 'en'
+        ? 'Local history records at last check: $count'
+        : 'Son kontrolde yerel geçmiş kaydı: $count';
+    final refresh = locale == 'en' ? 'Refresh summary' : 'Özeti yenile';
+    final loading = locale == 'en'
+        ? 'Loading local history summary…'
+        : 'Yerel geçmiş özeti yükleniyor…';
+    final failure = locale == 'en'
+        ? 'Couldn’t load local history record count.'
+        : 'Yerel geçmiş kayıt sayısı yüklenemedi.';
+
+    for (final initial in [0, 7]) {
+      testWidgets('$locale summary shows $initial and refreshes read-only', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        final history = _FakeHistory()..count = initial;
+        await _open(tester, history, locale: Locale(locale));
+        expect(find.text(summary(initial)), findsOneWidget);
+        final reads = history.countReads;
+        final retentionReads = history.reads;
+        history.count = 12;
+        await tester.ensureVisible(find.text(refresh));
+        await tester.tap(find.text(refresh));
+        await tester.pumpAndSettle();
+        expect(find.text(summary(12)), findsOneWidget);
+        await tester.ensureVisible(find.text(summary(12)));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .getSemantics(find.text(summary(12)))
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion,
+          isTrue,
+        );
+        expect(history.countReads, greaterThan(reads));
+        expect(history.reads, retentionReads);
+        expect(history.selections, isEmpty);
+        expect(history.clears, 0);
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('$locale pending refresh hides stale count', (tester) async {
+      final history = _FakeHistory()..count = 4;
+      await _open(tester, history, locale: Locale(locale));
+      expect(find.text(summary(4)), findsOneWidget);
+      final pending = Completer<int>();
+      history.readCount = () => pending.future;
+      await tester.ensureVisible(find.text(refresh));
+      await tester.tap(find.text(refresh));
+      await tester.pump();
+      expect(find.text(loading), findsOneWidget);
+      expect(find.text(summary(4)), findsNothing);
+      pending.complete(9);
+      await tester.pumpAndSettle();
+      expect(find.text(summary(9)), findsOneWidget);
+      expect(history.selections, isEmpty);
+      expect(history.clears, 0);
+    });
+
+    testWidgets('$locale count failure retries without blocking retention', (
+      tester,
+    ) async {
+      final history = _FakeHistory()..count = 4;
+      await _open(tester, history, locale: Locale(locale));
+      expect(find.text(summary(4)), findsOneWidget);
+      history.readCount = () => Future.error(StateError('count'));
+      history.select = (value) async => history.persistedDays = value;
+      final retentionReadsBeforeRefresh = history.reads;
+      await tester.ensureVisible(find.text(refresh));
+      await tester.tap(find.text(refresh));
+      await tester.pumpAndSettle();
+      expect(find.text(failure), findsOneWidget);
+      expect(find.text(summary(4)), findsNothing);
+      expect(history.reads, retentionReadsBeforeRefresh);
+      await tester.tap(find.text(locale == 'en' ? '90 days' : '90 gün'));
+      await tester.pumpAndSettle();
+      expect(history.selections, [90]);
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.widgetWithText(
+                ChoiceChip,
+                locale == 'en' ? '90 days' : '90 gün',
+              ),
+            )
+            .selected,
+        isTrue,
+      );
+      history.readCount = () async => 6;
+      final reads = history.countReads;
+      final retentionReads = history.reads;
+      final retry = find.text(
+        locale == 'en' ? 'Retry summary' : 'Özeti yeniden dene',
+      );
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(find.text(summary(6)), findsOneWidget);
+      expect(find.text(failure), findsNothing);
+      expect(history.countReads, greaterThan(reads));
+      expect(history.reads, retentionReads);
+      expect(history.selections, [90]);
+      expect(history.clears, 0);
+    });
+
+    testWidgets('$locale old count cannot replace post-mutation count', (
+      tester,
+    ) async {
+      final history = _FakeHistory()..count = 4;
+      await _open(tester, history, locale: Locale(locale));
+      final pending = Completer<int>();
+      history.readCount = () => pending.future;
+      await tester.ensureVisible(find.text(refresh));
+      await tester.tap(find.text(refresh));
+      await tester.pump();
+      expect(find.text(loading), findsOneWidget);
+      history.readCount = () async => 2;
+      history.select = (value) async => history.persistedDays = value;
+      final retention = find.text(locale == 'en' ? '90 days' : '90 gün');
+      await tester.ensureVisible(retention);
+      await tester.tap(retention);
+      await tester.pumpAndSettle();
+      expect(find.text(summary(2)), findsOneWidget);
+      pending.complete(4);
+      await tester.pumpAndSettle();
+      expect(find.text(summary(2)), findsOneWidget);
+      expect(find.text(summary(4)), findsNothing);
+      expect(history.selections, [90]);
+    });
+
+    testWidgets('$locale summary rereads after retention and clear', (
+      tester,
+    ) async {
+      final history = _FakeHistory()..count = 10;
+      history.select = (value) async {
+        history.persistedDays = value;
+        history.count = 5;
+      };
+      history.clearCallback = () async => history.count = 0;
+      await _open(tester, history, locale: Locale(locale));
+      expect(find.text(summary(10)), findsOneWidget);
+      await tester.tap(find.text(locale == 'en' ? '90 days' : '90 gün'));
+      await tester.pumpAndSettle();
+      expect(find.text(summary(5)), findsOneWidget);
+      final clear = find.text(
+        locale == 'en' ? 'Clear local history' : 'Yerel geçmişi temizle',
+      );
+      await tester.ensureVisible(clear);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(locale == 'en' ? 'Clear' : 'Temizle'));
+      await tester.pumpAndSettle();
+      expect(find.text(summary(0)), findsOneWidget);
+      expect(history.selections, [90]);
+      expect(history.clears, 1);
+    });
+
     testWidgets('$locale initial read failure retries without mutation', (
       tester,
     ) async {
@@ -98,12 +267,84 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text(summary(0)), findsOneWidget);
+      final countReads = history.countReads;
       await tester.tap(find.text(locale == 'en' ? 'Retry' : 'Yeniden dene'));
       await tester.pumpAndSettle();
       expect(history.reads, 2);
+      expect(history.countReads, greaterThan(countReads));
       expect(history.selections, isEmpty);
       expect(history.clears, 0);
       expect(find.text(locale == 'en' ? '30 days' : '30 gün'), findsOneWidget);
+    });
+
+    testWidgets('$locale independent recovery when both reads fail', (
+      tester,
+    ) async {
+      final history = _FakeHistory();
+      history.read = () => Future.error(StateError('retention'));
+      history.readCount = () => Future.error(StateError('count'));
+      await _open(tester, history, locale: Locale(locale));
+      final retentionFailure = find.text(
+        locale == 'en'
+            ? 'Couldn’t load history settings.'
+            : 'Geçmiş ayarları yüklenemedi.',
+      );
+      expect(retentionFailure, findsOneWidget);
+      expect(find.text(failure), findsOneWidget);
+      history.readCount = () async => 8;
+      final retentionReads = history.reads;
+      final countReads = history.countReads;
+      final summaryRetry = find.text(
+        locale == 'en' ? 'Retry summary' : 'Özeti yeniden dene',
+      );
+      await tester.ensureVisible(summaryRetry);
+      await tester.tap(summaryRetry);
+      await tester.pumpAndSettle();
+      expect(find.text(summary(8)), findsOneWidget);
+      expect(retentionFailure, findsOneWidget);
+      expect(history.reads, retentionReads);
+      expect(history.countReads, greaterThan(countReads));
+      history.read = () async => 30;
+      final countReadsBeforeRetentionRetry = history.countReads;
+      final retentionRetry = find.text(
+        locale == 'en' ? 'Retry' : 'Yeniden dene',
+      );
+      await tester.ensureVisible(retentionRetry);
+      await tester.tap(retentionRetry);
+      await tester.pumpAndSettle();
+      expect(find.text(locale == 'en' ? '30 days' : '30 gün'), findsOneWidget);
+      expect(find.text(summary(8)), findsOneWidget);
+      expect(history.reads, retentionReads + 1);
+      expect(history.countReads, greaterThan(countReadsBeforeRetentionRetry));
+      expect(history.selections, isEmpty);
+      expect(history.clears, 0);
+    });
+
+    testWidgets('$locale count renders while retention read is pending', (
+      tester,
+    ) async {
+      final pending = Completer<int>();
+      final history = _FakeHistory()
+        ..count = 11
+        ..read = () => pending.future;
+      await _open(tester, history, locale: Locale(locale));
+      expect(find.text(summary(11)), findsOneWidget);
+      expect(history.countReads, greaterThan(0));
+      expect(find.byType(ChoiceChip), findsNothing);
+      final retentionReads = history.reads;
+      history.count = 13;
+      await tester.ensureVisible(find.text(refresh));
+      await tester.tap(find.text(refresh));
+      await tester.pumpAndSettle();
+      expect(find.text(summary(13)), findsOneWidget);
+      expect(history.reads, retentionReads);
+      pending.complete(30);
+      await tester.pumpAndSettle();
+      expect(find.text(locale == 'en' ? '30 days' : '30 gün'), findsOneWidget);
+      expect(find.text(summary(13)), findsOneWidget);
+      expect(history.selections, isEmpty);
+      expect(history.clears, 0);
     });
 
     testWidgets('$locale mutation failures have distinct messages', (
@@ -142,6 +383,26 @@ void main() {
       expect(history.clears, 1);
     });
   }
+
+  testWidgets('late count after Back cannot replace new visit summary', (
+    tester,
+  ) async {
+    final pending = Completer<int>();
+    final history = _FakeHistory()..readCount = () => pending.future;
+    await _open(tester, history);
+    expect(find.text('Loading local history summary…'), findsOneWidget);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    history.readCount = () async => 2;
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Local history records at last check: 2'), findsOneWidget);
+    pending.complete(9);
+    await tester.pumpAndSettle();
+    expect(find.text('Local history records at last check: 2'), findsOneWidget);
+    expect(find.text('Local history records at last check: 9'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('pending retention disables actions until authoritative read', (
     tester,

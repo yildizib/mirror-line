@@ -34,6 +34,8 @@ class LocalHistoryFacade {
 
   Future<int> days() async => (await _dao.historyPolicy()).days;
 
+  Future<int> recordCount() => _dao.historyRecordCount();
+
   Future<void> selectDays(int value) async {
     final policy = LocalHistoryRetention.values.singleWhere(
       (policy) => policy.days == value,

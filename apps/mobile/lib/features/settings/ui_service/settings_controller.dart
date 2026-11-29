@@ -70,6 +70,9 @@ class SettingsController {
 
   Future<int> historyDays() => _ref.read(localHistoryFacadeProvider).days();
 
+  Future<int> historyRecordCount() =>
+      _ref.read(localHistoryFacadeProvider).recordCount();
+
   Future<void> setHistoryDays(int value) =>
       _ref.read(localHistoryFacadeProvider).selectDays(value);
 

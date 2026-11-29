@@ -291,6 +291,68 @@ class PrivacyAppearanceScreen extends StatelessWidget {
   );
 }
 
+class HistorySummary extends StatelessWidget {
+  const HistorySummary({
+    required this.summary,
+    this.recordCount,
+    this.countLoading = false,
+    this.countFailed = false,
+    this.onRefresh,
+    super.key,
+  });
+
+  final String summary;
+  final int? recordCount;
+  final bool countLoading;
+  final bool countFailed;
+  final VoidCallback? onRefresh;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(summary),
+      if (countLoading)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            approvedText(
+              context,
+              'Yerel geçmiş özeti yükleniyor…',
+              'Loading local history summary…',
+            ),
+          ),
+        )
+      else if (countFailed)
+        RecoveryNotice(
+          message: approvedText(
+            context,
+            'Yerel geçmiş kayıt sayısı yüklenemedi.',
+            'Couldn’t load local history record count.',
+          ),
+          action: approvedText(context, 'Özeti yeniden dene', 'Retry summary'),
+          onAction: onRefresh,
+        )
+      else if (recordCount != null) ...[
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            approvedText(
+              context,
+              'Son kontrolde yerel geçmiş kaydı: $recordCount',
+              'Local history records at last check: $recordCount',
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: onRefresh,
+          child: Text(approvedText(context, 'Özeti yenile', 'Refresh summary')),
+        ),
+      ],
+    ],
+  );
+}
+
 class HistorySettingsScreen extends StatelessWidget {
   const HistorySettingsScreen({
     required this.days,
@@ -301,6 +363,10 @@ class HistorySettingsScreen extends StatelessWidget {
     this.processing = false,
     this.failureMessages = const [],
     this.successMessage,
+    this.recordCount,
+    this.countLoading = false,
+    this.countFailed = false,
+    this.onRefreshSummary,
     super.key,
   }) : assert(days == 7 || days == 30 || days == 90 || days == 180);
   final int days;
@@ -311,13 +377,23 @@ class HistorySettingsScreen extends StatelessWidget {
   final bool processing;
   final List<String> failureMessages;
   final String? successMessage;
+  final int? recordCount;
+  final bool countLoading;
+  final bool countFailed;
+  final VoidCallback? onRefreshSummary;
 
   @override
   Widget build(BuildContext context) => ApprovedPage(
     title: SettingsDestination.history.title(context),
     onBack: onBack,
     children: [
-      Text(summary),
+      HistorySummary(
+        summary: summary,
+        recordCount: recordCount,
+        countLoading: countLoading,
+        countFailed: countFailed,
+        onRefresh: onRefreshSummary,
+      ),
       const SizedBox(height: 16),
       Text(approvedText(context, 'Yerel geçmişi sakla', 'Keep local history')),
       const SizedBox(height: 12),
