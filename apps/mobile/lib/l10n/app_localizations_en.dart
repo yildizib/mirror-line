@@ -616,6 +616,21 @@ class AppLocalizationsEn extends AppLocalizations {
       'I have read and accept the Terms and Privacy Notice.';
 
   @override
+  String get termsDocumentTitle => 'Terms and Conditions';
+
+  @override
+  String termsDocumentVersion(int version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get termsDocumentUnavailable =>
+      'The terms are unavailable right now. Try again.';
+
+  @override
+  String get termsDocumentRetry => 'Retry';
+
+  @override
   String get authRequired => 'This field is required.';
 
   @override
@@ -658,6 +673,47 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authCreating => 'Creating account…';
+
+  @override
+  String get accountActionCode => 'Confirmation code';
+
+  @override
+  String get accountActionVerifyBody =>
+      'Confirm that you want to verify your email address.';
+
+  @override
+  String get accountActionResetBody =>
+      'Enter a new password and confirm the change.';
+
+  @override
+  String get accountActionConfirmVerify => 'Confirm email verification';
+
+  @override
+  String get accountActionConfirmReset => 'Confirm password change';
+
+  @override
+  String get accountActionWorking => 'Please wait…';
+
+  @override
+  String get accountActionFailed =>
+      'This code is invalid, expired or already used.';
+
+  @override
+  String get accountActionUnavailable =>
+      'The request could not be completed. Try again.';
+
+  @override
+  String get accountActionPasswordInvalid =>
+      'Choose a password that meets all requirements.';
+
+  @override
+  String get accountActionCongratulations => 'Congratulations!';
+
+  @override
+  String get accountActionVerified => 'Your email address has been verified.';
+
+  @override
+  String get accountActionOk => 'OK';
 
   @override
   String get passwordLength => 'At least 12 characters';

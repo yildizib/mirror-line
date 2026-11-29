@@ -450,6 +450,56 @@ jobs:
           )
           with urllib.request.urlopen(confirmation, timeout=10) as response:
               assert response.status == 204
+
+          def post(path, payload, expected):
+              request = urllib.request.Request(
+                  f"http://localhost/v1/auth/{path}",
+                  data=json.dumps(payload).encode(),
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  assert response.status == expected
+                  return response.read()
+
+          post("forgot-password", {"email": email}, 202)
+          with urllib.request.urlopen(
+              "http://127.0.0.1:8025/api/v1/messages", timeout=10
+          ) as response:
+              messages = json.load(response)["messages"]
+          reset_link = None
+          for message in messages:
+              if message["ID"] == captured["ID"] or not any(
+                  recipient["Address"] == email for recipient in message["To"]
+              ):
+                  continue
+              with urllib.request.urlopen(
+                  f"http://127.0.0.1:8025/api/v1/message/{message['ID']}", timeout=10
+              ) as response:
+                  text = json.load(response)["Text"]
+              reset_link = re.search(
+                  r"http://localhost/v1/auth/reset-password#[A-Za-z0-9_-]+", text
+              )
+              if reset_link:
+                  break
+          assert reset_link is not None, "Synthetic reset email was not captured"
+          page, token = urllib.parse.urldefrag(reset_link.group())
+          with urllib.request.urlopen(page, timeout=10) as response:
+              assert response.status == 200
+              assert b"reset-form" in response.read()
+          new_password = "SyntheticNewQA456!"
+          post("reset-password", {"token": token, "password": new_password}, 204)
+          login = json.loads(post("login", {"email": email, "password": new_password}, 200))
+          assert login["enrollment"]["userId"]
+          for locale, title in (("en", "Terms and Conditions"), ("tr", "Kullanım Koşulları")):
+              with urllib.request.urlopen(
+                  f"http://localhost/v1/legal/terms?locale={locale}", timeout=10
+              ) as response:
+                  document = json.load(response)
+              assert document["version"] == 1
+              assert document["locale"] == locale
+              assert document["title"] == title
+              assert document["body"].strip()
           PY
       - name: Exercise production Compose and TLS with synthetic settings
         run: sh infra/vps/tests/production-smoke.sh mirrorline-server:ci

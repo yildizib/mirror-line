@@ -192,6 +192,8 @@ class CreateAccountScreen extends StatefulWidget {
     required this.viewModel,
     required this.onSubmit,
     required this.onSignIn,
+    this.onEnterVerificationCode,
+    this.onOpenTerms,
     super.key,
   });
 
@@ -204,6 +206,8 @@ class CreateAccountScreen extends StatefulWidget {
   )
   onSubmit;
   final VoidCallback onSignIn;
+  final VoidCallback? onEnterVerificationCode;
+  final VoidCallback? onOpenTerms;
 
   @override
   State<CreateAccountScreen> createState() => _CreateAccountScreenState();
@@ -306,6 +310,14 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           onSubmitted: (_) => submit?.call(),
         ),
         const SizedBox(height: 12),
+        if (widget.onOpenTerms != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: submitting ? null : widget.onOpenTerms,
+              child: Text(l10n.termsDocumentTitle),
+            ),
+          ),
         MergeSemantics(
           child: Semantics(
             liveRegion: termsError != null,
@@ -337,6 +349,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           ),
         ),
         const SizedBox(height: 12),
+        if (widget.onEnterVerificationCode != null)
+          TextButton(
+            onPressed: submitting ? null : widget.onEnterVerificationCode,
+            child: Text(l10n.accountActionConfirmVerify),
+          ),
         _LinkRow(
           prefix: l10n.authHaveAccount,
           action: l10n.authSignIn,
@@ -477,6 +494,7 @@ class ForgotPasswordScreen extends StatefulWidget {
     this.email = '',
     this.errorText,
     this.onBack,
+    this.onEnterCode,
     super.key,
   });
   final AccountRequestState state;
@@ -484,6 +502,7 @@ class ForgotPasswordScreen extends StatefulWidget {
   final String? errorText;
   final ValueChanged<String> onSubmit;
   final VoidCallback? onBack;
+  final VoidCallback? onEnterCode;
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
@@ -549,14 +568,24 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             onPressed: loading ? null : widget.onBack,
             child: Text(l10n.actionBack),
           ),
+        if (widget.onEnterCode != null)
+          TextButton(
+            onPressed: loading ? null : widget.onEnterCode,
+            child: Text(l10n.accountActionCode),
+          ),
       ],
     );
   }
 }
 
 class ResetEmailSentScreen extends StatelessWidget {
-  const ResetEmailSentScreen({required this.onDone, super.key});
+  const ResetEmailSentScreen({
+    required this.onDone,
+    this.onEnterCode,
+    super.key,
+  });
   final VoidCallback onDone;
+  final VoidCallback? onEnterCode;
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -567,6 +596,11 @@ class ResetEmailSentScreen extends StatelessWidget {
         Text(l10n.resetSentBody, style: Theme.of(context).textTheme.bodyLarge),
         const SizedBox(height: 24),
         FilledButton(onPressed: onDone, child: Text(l10n.actionContinue)),
+        if (onEnterCode != null)
+          TextButton(
+            onPressed: onEnterCode,
+            child: Text(l10n.accountActionCode),
+          ),
       ],
     );
   }

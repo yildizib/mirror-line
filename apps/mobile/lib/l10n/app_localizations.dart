@@ -1202,6 +1202,30 @@ abstract class AppLocalizations {
   /// **'Koşulları ve Gizlilik Bildirimi’ni okudum, kabul ediyorum.'**
   String get authTerms;
 
+  /// No description provided for @termsDocumentTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kullanım Koşulları'**
+  String get termsDocumentTitle;
+
+  /// No description provided for @termsDocumentVersion.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sürüm {version}'**
+  String termsDocumentVersion(int version);
+
+  /// No description provided for @termsDocumentUnavailable.
+  ///
+  /// In tr, this message translates to:
+  /// **'Koşullara şu anda ulaşılamıyor. Tekrar deneyin.'**
+  String get termsDocumentUnavailable;
+
+  /// No description provided for @termsDocumentRetry.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tekrar dene'**
+  String get termsDocumentRetry;
+
   /// No description provided for @authRequired.
   ///
   /// In tr, this message translates to:
@@ -1279,6 +1303,78 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'Hesap oluşturuluyor…'**
   String get authCreating;
+
+  /// No description provided for @accountActionCode.
+  ///
+  /// In tr, this message translates to:
+  /// **'Onay kodu'**
+  String get accountActionCode;
+
+  /// No description provided for @accountActionVerifyBody.
+  ///
+  /// In tr, this message translates to:
+  /// **'E-posta adresinizi doğrulamak istediğinizi onaylayın.'**
+  String get accountActionVerifyBody;
+
+  /// No description provided for @accountActionResetBody.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yeni bir parola girin ve değişikliği onaylayın.'**
+  String get accountActionResetBody;
+
+  /// No description provided for @accountActionConfirmVerify.
+  ///
+  /// In tr, this message translates to:
+  /// **'E-posta doğrulamasını onayla'**
+  String get accountActionConfirmVerify;
+
+  /// No description provided for @accountActionConfirmReset.
+  ///
+  /// In tr, this message translates to:
+  /// **'Parola değişikliğini onayla'**
+  String get accountActionConfirmReset;
+
+  /// No description provided for @accountActionWorking.
+  ///
+  /// In tr, this message translates to:
+  /// **'Lütfen bekleyin…'**
+  String get accountActionWorking;
+
+  /// No description provided for @accountActionFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Bu kod geçersiz, süresi dolmuş veya daha önce kullanılmış.'**
+  String get accountActionFailed;
+
+  /// No description provided for @accountActionUnavailable.
+  ///
+  /// In tr, this message translates to:
+  /// **'İstek tamamlanamadı. Tekrar deneyin.'**
+  String get accountActionUnavailable;
+
+  /// No description provided for @accountActionPasswordInvalid.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tüm gereksinimleri karşılayan bir parola seçin.'**
+  String get accountActionPasswordInvalid;
+
+  /// No description provided for @accountActionCongratulations.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tebrikler!'**
+  String get accountActionCongratulations;
+
+  /// No description provided for @accountActionVerified.
+  ///
+  /// In tr, this message translates to:
+  /// **'E-posta adresiniz doğrulandı.'**
+  String get accountActionVerified;
+
+  /// No description provided for @accountActionOk.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tamam'**
+  String get accountActionOk;
 
   /// No description provided for @passwordLength.
   ///

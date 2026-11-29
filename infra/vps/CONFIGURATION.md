@@ -1,5 +1,24 @@
 # Production configuration
 
+### Verified app links
+
+On the HTTPS account-link origin, set `MIRRORLINE_ANDROID_SHA256_FINGERPRINTS`
+to a comma-separated list of colon-separated SHA-256 fingerprints for the
+actual distributed Android signing certificates (including Play App Signing
+where applicable). Set `MIRRORLINE_APPLE_APP_IDS` to comma-separated Apple
+application identifiers, each in `TEAMID.bundle-id` form. The existing bundle
+IDs are `com.example.testApp` (iOS) and `io.github.yildizib.mirrorline` (macOS);
+the iOS identifier is a placeholder and requires a real, provisioned app identity.
+Only configure IDs and certificates that belong to your deployment.
+
+Empty values disable the corresponding `/.well-known/assetlinks.json` or
+`/.well-known/apple-app-site-association` document (404). Invalid values fail
+server startup. Verify both documents directly over HTTPS without redirects after
+deployment. The association metadata limits Apple links and Android 15+ dynamic
+rules to `/v1/auth/reset-password` and `/v1/auth/verify-email`; older Android
+versions also depend on the app's manifest path restrictions. Native app
+entitlements, signing, and domain verification must independently be configured.
+
 Copy `.env.example` to `.env`, restrict it to the deployment operator
 (`chmod 600 .env`), and supply deployment-specific values. Never commit `.env`,
 service-account JSON, passwords, or generated keys. Compose interpolates `.env`;

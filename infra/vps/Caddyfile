@@ -1,6 +1,6 @@
 {$MIRRORLINE_DOMAIN} {
     encode zstd gzip
-    @public path /v1 /v1/* /actuator/health /actuator/health/liveness /actuator/health/readiness
+    @public path /v1 /v1/* /actuator/health /actuator/health/liveness /actuator/health/readiness /.well-known/assetlinks.json /.well-known/apple-app-site-association
     handle @public {
         reverse_proxy server:8080
     }

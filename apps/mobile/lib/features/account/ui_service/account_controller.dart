@@ -71,7 +71,16 @@ class AccountController {
   AccountController(this._facade);
 
   final AccountSessionFacade _facade;
-  AccountUiState state = const AccountUiState();
+  AccountUiState _state = const AccountUiState();
+  final _stateChanges = StreamController<AccountUiState>.broadcast();
+
+  AccountUiState get state => _state;
+  set state(AccountUiState value) {
+    _state = value;
+    if (!_stateChanges.isClosed) _stateChanges.add(value);
+  }
+
+  Stream<AccountUiState> get stateChanges => _stateChanges.stream;
   int _generation = 0;
   int _sessionGeneration = 0;
   int _auditGeneration = 0;
@@ -489,6 +498,7 @@ class AccountController {
     _lastLoginGeneration++;
     _detailGeneration++;
     _accountTransitions.close();
+    _stateChanges.close();
   }
 
   AccountFailureResult<T> _disposedFailure<T>() => const AccountFailureResult(

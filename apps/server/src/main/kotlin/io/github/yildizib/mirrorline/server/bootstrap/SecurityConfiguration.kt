@@ -38,7 +38,14 @@ class SecurityConfiguration(
                     )
                 }
             }.authorizeHttpRequests {
-                it.requestMatchers(HttpMethod.GET, "/v1/auth/verify-email.js").permitAll()
+                it
+                    .requestMatchers(
+                        HttpMethod.GET,
+                        "/.well-known/assetlinks.json",
+                        "/.well-known/apple-app-site-association",
+                    ).permitAll()
+                it.requestMatchers(HttpMethod.GET, "/v1/auth/verify-email.js", "/v1/auth/reset-password.js").permitAll()
+                it.requestMatchers(HttpMethod.GET, "/v1/legal/terms").permitAll()
                 it
                     .requestMatchers(
                         "/actuator/health",

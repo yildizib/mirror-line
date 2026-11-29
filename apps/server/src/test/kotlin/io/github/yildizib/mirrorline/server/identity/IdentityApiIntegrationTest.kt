@@ -93,6 +93,38 @@ class IdentityApiIntegrationTest {
     }
 
     @Test
+    fun `browser reset page leaves token usable until reset API consumes it`() {
+        val email = verifiedAccount()
+        mockMvc
+            .post("/v1/auth/forgot-password") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"email":"$email"}"""
+            }.andExpect { status { isAccepted() } }
+        val token = mail.resetFor(email)
+        mockMvc.get("/v1/auth/reset-password").andExpect {
+            status { isOk() }
+            content { contentTypeCompatibleWith(MediaType.TEXT_HTML) }
+            header { string("Cache-Control", "no-store") }
+            header { string("Referrer-Policy", "no-referrer") }
+            header { exists("Content-Security-Policy") }
+        }
+        mockMvc.get("/v1/auth/reset-password.js").andExpect {
+            status { isOk() }
+            content { contentTypeCompatibleWith("text/javascript") }
+            header { string("Cache-Control", "no-store") }
+        }
+        repeat(2) { attempt ->
+            mockMvc
+                .post("/v1/auth/reset-password") {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"token":"$token","password":"A-new-password-123"}"""
+                }.andExpect {
+                    if (attempt == 0) status { isNoContent() } else status { isBadRequest() }
+                }
+        }
+    }
+
+    @Test
     fun `verification tokens expire before use`() {
         val email = uniqueEmail()
         register(email).andExpect { status { isAccepted() } }

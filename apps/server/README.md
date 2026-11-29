@@ -5,6 +5,30 @@ pairing workflows. It exposes health probes, opaque-session account APIs,
 device enrollment/revocation, and authenticated server-mediated pairing. Relay
 mailbox delivery remains a separate capability.
 
+## Terms provisioning
+
+`GET /v1/legal/terms?locale=en` (or `tr`) is public. It returns JSON with
+`version` (positive integer), `locale`, `title`, and `body`; the latter two are nonblank plain text, not
+HTML or executable markup. Clients must render them as text. A missing or
+unsupported locale returns 400 `TERMS_LOCALE_UNSUPPORTED`; no published version
+or no translation for the published version returns 404 `TERMS_NOT_AVAILABLE`.
+There is no language or older-version fallback.
+
+Flyway seeds initial general-purpose English and Turkish terms as version 1
+on an empty terms database. Review and replace this starting text as needed
+before production use. An authorized database operator can publish revised
+English and Turkish titles and plain-text paragraph bodies in PostgreSQL. Use
+parameterized statements or psql variables and a privileged, secure deployment
+channel; do not commit credentials to the repository. In a single
+transaction, insert a new unique positive integer `version` into `legal_terms_versions` with
+`published = false`, insert one row per locale into `legal_terms_translations`
+with that version, verify both texts, set the previously published row to
+`false`, then set the new row to `true` and commit. The partial unique index
+prevents multiple published versions; transaction rollback preserves the
+previous publication on failure. Treat published version text as immutable;
+to correct it, publish a new version. Verify both public GET responses after
+deployment.
+
 ## Local checks
 
 ```bash

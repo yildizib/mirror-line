@@ -617,6 +617,21 @@ class AppLocalizationsTr extends AppLocalizations {
       'Koşulları ve Gizlilik Bildirimi’ni okudum, kabul ediyorum.';
 
   @override
+  String get termsDocumentTitle => 'Kullanım Koşulları';
+
+  @override
+  String termsDocumentVersion(int version) {
+    return 'Sürüm $version';
+  }
+
+  @override
+  String get termsDocumentUnavailable =>
+      'Koşullara şu anda ulaşılamıyor. Tekrar deneyin.';
+
+  @override
+  String get termsDocumentRetry => 'Tekrar dene';
+
+  @override
   String get authRequired => 'Bu alan gerekli.';
 
   @override
@@ -659,6 +674,46 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get authCreating => 'Hesap oluşturuluyor…';
+
+  @override
+  String get accountActionCode => 'Onay kodu';
+
+  @override
+  String get accountActionVerifyBody =>
+      'E-posta adresinizi doğrulamak istediğinizi onaylayın.';
+
+  @override
+  String get accountActionResetBody =>
+      'Yeni bir parola girin ve değişikliği onaylayın.';
+
+  @override
+  String get accountActionConfirmVerify => 'E-posta doğrulamasını onayla';
+
+  @override
+  String get accountActionConfirmReset => 'Parola değişikliğini onayla';
+
+  @override
+  String get accountActionWorking => 'Lütfen bekleyin…';
+
+  @override
+  String get accountActionFailed =>
+      'Bu kod geçersiz, süresi dolmuş veya daha önce kullanılmış.';
+
+  @override
+  String get accountActionUnavailable => 'İstek tamamlanamadı. Tekrar deneyin.';
+
+  @override
+  String get accountActionPasswordInvalid =>
+      'Tüm gereksinimleri karşılayan bir parola seçin.';
+
+  @override
+  String get accountActionCongratulations => 'Tebrikler!';
+
+  @override
+  String get accountActionVerified => 'E-posta adresiniz doğrulandı.';
+
+  @override
+  String get accountActionOk => 'Tamam';
 
   @override
   String get passwordLength => 'En az 12 karakter';

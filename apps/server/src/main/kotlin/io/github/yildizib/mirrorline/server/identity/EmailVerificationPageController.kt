@@ -16,6 +16,12 @@ class EmailVerificationPageController {
     @GetMapping("/v1/auth/verify-email.js", produces = ["text/javascript"])
     fun script(): ResponseEntity<Resource> = resource("verify-email.js", MediaType.parseMediaType("text/javascript"))
 
+    @GetMapping("/v1/auth/reset-password", produces = [MediaType.TEXT_HTML_VALUE])
+    fun resetPage(): ResponseEntity<Resource> = resource("reset-password.html", MediaType.TEXT_HTML)
+
+    @GetMapping("/v1/auth/reset-password.js", produces = ["text/javascript"])
+    fun resetScript(): ResponseEntity<Resource> = resource("reset-password.js", MediaType.parseMediaType("text/javascript"))
+
     private fun resource(
         name: String,
         mediaType: MediaType,
