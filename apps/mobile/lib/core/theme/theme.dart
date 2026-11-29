@@ -142,12 +142,26 @@ ThemeData buildMirrorLineTheme(Brightness brightness) {
           onPrimaryContainer: const Color(0xFF1C2522),
           surface: Colors.white,
           onSurface: const Color(0xFF1C2522),
-          onSurfaceVariant: const Color(0xFF66716C),
+          onSurfaceVariant: const Color(0xFF56615C),
           outlineVariant: const Color(0xFFE4E9E6),
           error: const Color(0xFFA33A35),
           errorContainer: const Color(0xFFFCE9E7),
           onErrorContainer: const Color(0xFFA33A35),
         );
+
+  // These boundaries must remain visible against both the filled surface and
+  // the surrounding scaffold, unlike the decorative outlineVariant color.
+  final controlOutline = colorScheme.onSurfaceVariant;
+  final focusOutline = colorScheme.primary;
+  final buttonFocusSide = WidgetStateProperty.resolveWith<BorderSide?>((
+    states,
+  ) {
+    if (states.contains(WidgetState.disabled)) return null;
+    if (states.contains(WidgetState.focused)) {
+      return BorderSide(color: colorScheme.onSurface, width: 2);
+    }
+    return null;
+  });
 
   return ThemeData(
     useMaterial3: true,
@@ -210,18 +224,26 @@ ThemeData buildMirrorLineTheme(Brightness brightness) {
         minimumSize: const Size.fromHeight(52),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         textStyle: const TextStyle(fontWeight: FontWeight.w600),
-      ),
+      ).copyWith(side: buttonFocusSide),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-        ),
-        minimumSize: const Size.fromHeight(52),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        textStyle: const TextStyle(fontWeight: FontWeight.w600),
-        side: BorderSide(color: colorScheme.outlineVariant),
-      ),
+      style:
+          OutlinedButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+            minimumSize: const Size.fromHeight(52),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          ).copyWith(
+            side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+              if (states.contains(WidgetState.disabled)) return null;
+              if (states.contains(WidgetState.focused)) {
+                return BorderSide(color: colorScheme.onSurface, width: 2);
+              }
+              return BorderSide(color: controlOutline);
+            }),
+          ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
@@ -229,7 +251,7 @@ ThemeData buildMirrorLineTheme(Brightness brightness) {
           borderRadius: BorderRadius.circular(AppRadius.sm),
         ),
         textStyle: const TextStyle(fontWeight: FontWeight.w600),
-      ),
+      ).copyWith(side: buttonFocusSide),
     ),
     listTileTheme: ListTileThemeData(
       iconColor: colorScheme.onSurfaceVariant,
@@ -243,15 +265,15 @@ ThemeData buildMirrorLineTheme(Brightness brightness) {
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.sm),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: controlOutline),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.sm),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: controlOutline),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.sm),
-        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+        borderSide: BorderSide(color: focusOutline, width: 2),
       ),
     ),
     dialogTheme: DialogThemeData(
