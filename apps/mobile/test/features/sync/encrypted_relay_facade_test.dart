@@ -1,0 +1,365 @@
+import 'dart:convert';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/features/account/base/account_http_transport.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
+import 'package:mirrorline/features/key_lifecycle/base/key_lifecycle_gateway.dart';
+import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
+import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
+import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_facade.dart';
+import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_composition_provider.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
+import 'package:mirrorline/features/sync/base/relay_mailbox_gateway.dart';
+import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
+import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
+import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart';
+import 'package:mirrorline/features/sync/facade/relay_mailbox_composition_provider.dart';
+import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+const _user = '00000000-0000-4000-8000-000000000001';
+const _sender = '00000000-0000-4000-8000-000000000002';
+const _recipient = '00000000-0000-4000-8000-000000000003';
+const _receiptId = '00000000-0000-4000-8000-000000000004';
+
+void main() {
+  sqfliteFfiInit();
+  test(
+    'offline outbox retries exact bytes and durable inbox never repeats dispatch',
+    () async {
+      final now = DateTime.utc(2026, 11, 29);
+      var senderClock = now;
+      final storage = _Storage();
+      final directory = <String, Map<String, Object?>>{};
+      final vaults = <String, DeviceKeyVault>{};
+      for (final (id, seed) in [(_sender, 1), (_recipient, 2)]) {
+        final vault = DeviceKeyVault(
+          userId: _user,
+          deviceId: id,
+          storage: storage,
+        );
+        vaults[id] = vault;
+        await vault.installRegisteredKeys(
+          signing: await Ed25519().newKeyPairFromSeed(List.filled(32, seed)),
+          encryption: await X25519().newKeyPairFromSeed(
+            List.filled(32, seed + 4),
+          ),
+          activatedAt: now,
+        );
+        final record = (await vault.read())!;
+        directory[id] = {
+          'userId': _user,
+          'deviceId': id,
+          'activeKeyVersion': 1,
+          'recoveryRequired': false,
+          'keys': [
+            DevicePublicKeyVersion.fromJson(
+              Map<String, Object?>.from((record['keys'] as List).single as Map),
+            ).toJson(),
+          ],
+        };
+      }
+      for (final (id, peer) in [(_sender, _recipient), (_recipient, _sender)]) {
+        final vault = vaults[id]!;
+        final record = (await vault.read())!;
+        final key = (directory[peer]!['keys'] as List).single as Map;
+        record['comparedPeers'] = {
+          peer: {
+            'keyVersion': 1,
+            'keyFingerprint': ProtocolCrypto.pairingKeyFingerprint(
+              KeyRotationCrypto.decode(key['signingPublicKey'] as String, 32),
+              KeyRotationCrypto.decode(
+                key['encryptionPublicKey'] as String,
+                32,
+              ),
+            ),
+          },
+        };
+        await vault.write(record);
+      }
+      final senderGateway = _Keys(_sender, directory);
+      final receiverGateway = _Keys(_recipient, directory);
+      KeyLifecycleFacade keys(String id, _Keys gateway) => KeyLifecycleFacade(
+        userId: _user,
+        deviceId: id,
+        vault: vaults[id]!,
+        gateway: gateway,
+        accessToken: () async => 'qa-token',
+        clock: () => id == _sender ? senderClock : now,
+      );
+      Future<SyncPersistenceDao> dao() async {
+        final db = await databaseFactoryFfi.openDatabase(
+          inMemoryDatabasePath,
+          options: OpenDatabaseOptions(
+            singleInstance: false,
+            version: AppDatabase.schemaVersion,
+            onConfigure: AppDatabase.instance.configureDatabase,
+            onCreate: AppDatabase.instance.createTables,
+          ),
+        );
+        addTearDown(db.close);
+        return SyncPersistenceDao.forDatabase(db, clock: () => now);
+      }
+
+      final senderDao = await dao();
+      final recipientDao = await dao();
+      final transport = _Mailbox(now);
+      var current = true;
+      EncryptedRelayFacade relay(
+        String id,
+        _Keys gateway,
+        SyncPersistenceDao dao,
+      ) => EncryptedRelayFacade(
+        keys: keys(id, gateway),
+        mailbox: RelayMailboxFacade(
+          userId: _user,
+          deviceId: id,
+          gateway: RelayMailboxGateway(transport),
+          accessToken: () async => 'qa-token',
+        ),
+        dao: dao,
+        sessionCurrent: () async => current,
+        clock: () => now,
+      );
+      await keys(_sender, senderGateway).trustedPeerKey(_recipient);
+      senderGateway.offline = true;
+      final sender = relay(_sender, senderGateway, senderDao);
+      final id = await sender.enqueue(
+        peerDeviceId: _recipient,
+        messageType: 'qa.event',
+        plaintext: utf8.encode('example'),
+      );
+      expect((await senderDao.pendingEnvelopes('outbox')).single.messageId, id);
+      senderGateway.offline = false;
+      transport.loseSend = true;
+      await expectLater(
+        sender.flushOutbox(),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      final first = jsonEncode(transport.envelope);
+      expect(await sender.flushOutbox(), 1);
+      expect(jsonEncode(transport.envelope), first);
+      expect(await senderDao.pendingEnvelopes('outbox'), isEmpty);
+
+      var dispatches = 0;
+      Future<void> dispatch(
+        String messageId,
+        String type,
+        List<int> payload,
+      ) async {
+        expect(messageId, id);
+        expect(type, 'qa.event');
+        expect(utf8.decode(payload), 'example');
+        dispatches++;
+      }
+
+      final receiver = relay(_recipient, receiverGateway, recipientDao);
+      transport.loseAck = true;
+      await expectLater(
+        receiver.pullNext(dispatch),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(dispatches, 1);
+      final restarted = relay(_recipient, receiverGateway, recipientDao);
+      expect((await restarted.pullNext(dispatch)).dispatched, 0);
+      expect(dispatches, 1);
+      expect(transport.acks, 2);
+      await recipientDao.updateMailboxCursor(_user, _recipient, 'stale', 1);
+      transport.rejectCursor = true;
+      expect((await restarted.pullNext(dispatch)).dispatched, 0);
+      expect(transport.rejectCursor, isFalse);
+      expect(await recipientDao.mailboxCursor(_user, _recipient), isNull);
+      expect(dispatches, 1);
+
+      // A handler failure after claiming a new message cannot cause another
+      // invocation, even after process reconstruction.
+      await sender.enqueue(
+        peerDeviceId: _recipient,
+        messageType: 'qa.event',
+        plaintext: utf8.encode('uncertain'),
+      );
+      expect(await sender.flushOutbox(), 1);
+      var attempts = 0;
+      Future<void> uncertainHandler(
+        String messageId,
+        String type,
+        List<int> payload,
+      ) async {
+        attempts++;
+        throw StateError('handler interrupted');
+      }
+
+      final ackCount = transport.acks;
+      expect((await restarted.pullNext(uncertainHandler)).uncertain, 1);
+      expect(
+        (await relay(
+          _recipient,
+          receiverGateway,
+          recipientDao,
+        ).pullNext(uncertainHandler)).uncertain,
+        1,
+      );
+      expect(attempts, 1);
+      expect(transport.acks, ackCount);
+
+      senderClock = now.subtract(const Duration(minutes: 5));
+      final earlier = await sender.enqueue(
+        peerDeviceId: _recipient,
+        messageType: 'qa.event',
+        plaintext: utf8.encode('earlier'),
+      );
+      expect(await sender.flushOutbox(), 1);
+      expect(
+        (await restarted.pullNext((messageId, type, payload) async {
+          expect(messageId, earlier);
+          expect(utf8.decode(payload), 'earlier');
+        })).dispatched,
+        1,
+      );
+      final tokenStore = _TokenStore();
+      final container = ProviderContainer(
+        overrides: [
+          keyLifecycleFacadeProvider.overrideWith(
+            (ref) async => keys(_recipient, receiverGateway),
+          ),
+          encryptedRelayDaoProvider.overrideWithValue(recipientDao),
+          relayMailboxTokenStoreProvider.overrideWithValue(tokenStore),
+          relayMailboxTransportProvider.overrideWithValue(transport),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(await container.read(encryptedRelayFacadeProvider.future), isNull);
+      tokenStore.value = const AccountTokenSet(
+        accessToken: 'test-token',
+        refreshToken: 'test-refresh',
+        userId: _user,
+        deviceId: _recipient,
+      );
+      container.invalidate(relayMailboxFacadeProvider);
+      final composed = (await container.read(
+        encryptedRelayFacadeProvider.future,
+      ))!;
+      expect(await composed.flushOutbox(), 0);
+      tokenStore.value = null;
+      await expectLater(
+        composed.flushOutbox(),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      current = false;
+      await expectLater(
+        restarted.pullNext(dispatch),
+        throwsA(isA<RelayMailboxException>()),
+      );
+    },
+  );
+}
+
+class _TokenStore implements AccountTokenStore {
+  AccountTokenSet? value;
+  @override
+  Future<AccountTokenSet?> read() async => value;
+  @override
+  Future<void> write(AccountTokenSet tokens) async => value = tokens;
+  @override
+  Future<void> clear() async => value = null;
+}
+
+class _Keys implements KeyLifecycleGateway {
+  _Keys(this.id, this.directory);
+  final String id;
+  final Map<String, Map<String, Object?>> directory;
+  bool offline = false;
+  @override
+  Future<Map<String, Object?>> keys(String token) => peerKeys(token, id);
+  @override
+  Future<Map<String, Object?>> peerKeys(String token, String deviceId) async {
+    if (offline) throw const KeyLifecycleException('NETWORK_UNAVAILABLE');
+    return directory[deviceId]!;
+  }
+
+  @override
+  Future<Map<String, Object?>> propose(
+    String token,
+    Map<String, Object?> request,
+  ) => throw UnimplementedError();
+  @override
+  Future<Map<String, Object?>> rotation(String token, String rotationId) =>
+      throw UnimplementedError();
+  @override
+  Future<Map<String, Object?>> acknowledge(
+    String token,
+    String rotationId,
+    Map<String, Object?> request,
+  ) => throw UnimplementedError();
+}
+
+class _Storage implements AccountSecureKeyValueStore {
+  final values = <String, String>{};
+  @override
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+}
+
+class _Mailbox implements AccountHttpTransport {
+  _Mailbox(this.now);
+  final DateTime now;
+  Map<String, Object?>? envelope;
+  bool loseSend = false;
+  bool loseAck = false;
+  bool rejectCursor = false;
+  int acks = 0;
+  @override
+  Future<AccountHttpResponse> send(AccountHttpRequest request) async {
+    final receipt = {
+      'envelopeId': _receiptId,
+      'acceptedAt': now.toIso8601String(),
+      'expiresAt': now.add(const Duration(days: 7)).toIso8601String(),
+    };
+    if (request.path.endsWith('/ack')) {
+      acks++;
+      if (loseAck) {
+        loseAck = false;
+        throw StateError('lost ACK');
+      }
+      return const AccountHttpResponse(statusCode: 200);
+    }
+    if (request.method == 'POST') {
+      final old = envelope;
+      envelope = request.body;
+      if (loseSend) {
+        loseSend = false;
+        throw StateError('lost response');
+      }
+      return AccountHttpResponse(
+        statusCode: 200,
+        body: {...receipt, 'idempotent': old != null},
+      );
+    }
+    if (rejectCursor &&
+        Uri.parse(request.path).queryParameters['cursor'] != null) {
+      rejectCursor = false;
+      return const AccountHttpResponse(
+        statusCode: 400,
+        body: {'code': 'MAILBOX_CURSOR_INVALID'},
+      );
+    }
+    return AccountHttpResponse(
+      statusCode: 200,
+      body: {
+        'envelopes': [
+          {...receipt, 'envelope': envelope},
+        ],
+        'nextCursor': null,
+      },
+    );
+  }
+}

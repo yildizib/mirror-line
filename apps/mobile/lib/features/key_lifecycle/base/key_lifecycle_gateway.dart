@@ -3,6 +3,7 @@ import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.da
 
 abstract interface class KeyLifecycleGateway {
   Future<Map<String, Object?>> keys(String token);
+  Future<Map<String, Object?>> peerKeys(String token, String deviceId);
   Future<Map<String, Object?>> propose(
     String token,
     Map<String, Object?> request,
@@ -22,6 +23,9 @@ class HttpKeyLifecycleGateway implements KeyLifecycleGateway {
   @override
   Future<Map<String, Object?>> keys(String token) =>
       _send('GET', '/v1/keys', token);
+  @override
+  Future<Map<String, Object?>> peerKeys(String token, String deviceId) =>
+      _send('GET', '/v1/keys/peers/${Uri.encodeComponent(deviceId)}', token);
   @override
   Future<Map<String, Object?>> propose(
     String token,

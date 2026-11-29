@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 8;
+  static const int schemaVersion = 9;
 
   AppDatabase._internal();
 
@@ -108,7 +108,20 @@ class AppDatabase {
         );
       }
     }
-    if (oldVersion < 8) await _createSyncPersistenceTables(db);
+    if (oldVersion < 8) {
+      await _createSyncPersistenceTables(
+        db,
+        includeDispatchClaim: newVersion >= 9,
+      );
+    }
+    if (oldVersion == 8 && newVersion >= 9) {
+      await db.execute(
+        'ALTER TABLE relay_envelope ADD COLUMN dispatch_claimed_at INTEGER',
+      );
+      await db.execute(
+        'ALTER TABLE replay_tombstone ADD COLUMN dispatched_to_device_id TEXT',
+      );
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -191,10 +204,13 @@ class AppDatabase {
         created_at INTEGER NOT NULL
       )
     ''');
-    await _createSyncPersistenceTables(db);
+    await _createSyncPersistenceTables(db, includeDispatchClaim: version >= 9);
   }
 
-  Future<void> _createSyncPersistenceTables(Database db) async {
+  Future<void> _createSyncPersistenceTables(
+    Database db, {
+    required bool includeDispatchClaim,
+  }) async {
     await db.execute('''CREATE TABLE IF NOT EXISTS server_identity (
       user_id TEXT NOT NULL, device_id TEXT NOT NULL,
       created_at INTEGER NOT NULL,
@@ -226,7 +242,8 @@ class AppDatabase {
       recipient_key_version INTEGER NOT NULL CHECK(recipient_key_version > 0),
       nonce BLOB NOT NULL CHECK(length(nonce) = 12), ciphertext BLOB NOT NULL CHECK(length(ciphertext) >= 16),
       signature BLOB NOT NULL CHECK(length(signature) = 64), digest BLOB NOT NULL CHECK(length(digest) = 32),
-      accepted_at INTEGER, expires_at INTEGER, acked_at INTEGER,
+       accepted_at INTEGER, expires_at INTEGER, acked_at INTEGER,
+       ${includeDispatchClaim ? 'dispatch_claimed_at INTEGER,' : ''}
       replay_recorded_at INTEGER NOT NULL, created_at INTEGER NOT NULL,
       CHECK(sender_user_id = recipient_user_id),
       CHECK((accepted_at IS NULL AND expires_at IS NULL) OR
@@ -240,7 +257,8 @@ class AppDatabase {
     )''');
     await db.execute('''CREATE TABLE IF NOT EXISTS replay_tombstone (
       sender_user_id TEXT NOT NULL, sender_device_id TEXT NOT NULL, message_id TEXT NOT NULL,
-      digest BLOB NOT NULL CHECK(length(digest) = 32), accepted_at INTEGER NOT NULL,
+       digest BLOB NOT NULL CHECK(length(digest) = 32), accepted_at INTEGER NOT NULL,
+       ${includeDispatchClaim ? 'dispatched_to_device_id TEXT,' : ''}
       PRIMARY KEY(sender_user_id, sender_device_id, message_id)
     )''');
     await db.execute('''CREATE TABLE IF NOT EXISTS local_history_policy (

@@ -1,0 +1,254 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
+import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
+import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_facade.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/signed_envelope.dart';
+import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
+import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
+import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart';
+
+typedef VerifiedRelayHandler =
+    Future<void> Function(
+      String messageId,
+      String messageType,
+      Uint8List plaintext,
+    );
+
+/// Durable, account-bound relay processing. Product callbacks receive only
+/// authenticated plaintext after a durable replay/dispatch claim.
+class EncryptedRelayFacade {
+  EncryptedRelayFacade({
+    required this._keys,
+    required this._mailbox,
+    required this._dao,
+    required this._sessionCurrent,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  final KeyLifecycleFacade _keys;
+  final RelayMailboxFacade _mailbox;
+  final SyncPersistenceDao _dao;
+  final Future<bool> Function() _sessionCurrent;
+  final DateTime Function() _clock;
+
+  Future<String> enqueue({
+    required String peerDeviceId,
+    required String messageType,
+    required List<int> plaintext,
+  }) async {
+    await _checkSession();
+    final envelope = await _keys.encryptForPeer(
+      peerDeviceId: peerDeviceId,
+      messageType: messageType,
+      plaintext: plaintext,
+    );
+    await _checkSession();
+    await _rememberKeys(envelope);
+    final stored = await _dao.storeEnvelope(_record(envelope, 'outbox'));
+    if (stored != ReplayDisposition.accepted) {
+      throw const RelayMailboxException('ENVELOPE_REPLAYED');
+    }
+    return envelope.messageId;
+  }
+
+  /// A transport retry uses the exact durable envelope, not a new message ID.
+  Future<int> flushOutbox() async {
+    await _checkSession();
+    final pending = await _dao.pendingEnvelopes(
+      'outbox',
+      userId: _mailbox.userId,
+      deviceId: _mailbox.deviceId,
+    );
+    var sent = 0;
+    for (final row in pending) {
+      final local = await _keys.synchronize();
+      final peer = await _keys.trustedPeerKey(row.recipientDeviceId);
+      if (local.recoveryRequired ||
+          local.activeKeyVersion != row.senderKeyVersion ||
+          peer.keyVersion != row.recipientKeyVersion) {
+        throw const RelayMailboxException('KEY_VERSION_INVALID');
+      }
+      await _checkSession();
+      await _mailbox.send(_signed(row));
+      await _dao.acknowledgeEnvelope(
+        row.senderUserId,
+        row.senderDeviceId,
+        row.messageId,
+      );
+      sent++;
+    }
+    return sent;
+  }
+
+  /// Each call processes one bounded mailbox page. A stale cursor restarts
+  /// the scan; a completed replay can ACK again without invoking the handler.
+  Future<({int dispatched, int uncertain, int rejected})> pullNext(
+    VerifiedRelayHandler dispatch,
+  ) async {
+    await _checkSession();
+    await _dao.saveServerIdentity(_mailbox.userId, _mailbox.deviceId);
+    var saved = await _dao.mailboxCursor(_mailbox.userId, _mailbox.deviceId);
+    RelayMailboxPage page;
+    try {
+      page = await _mailbox.pull(cursor: saved?.cursor);
+    } on RelayMailboxException catch (error) {
+      if (error.code != 'MAILBOX_CURSOR_INVALID' || saved == null) rethrow;
+      await _dao.clearMailboxCursor(_mailbox.userId, _mailbox.deviceId);
+      saved = null;
+      page = await _mailbox.pull();
+    }
+    var dispatched = 0;
+    var uncertain = 0;
+    var rejected = 0;
+    for (final message in page.envelopes) {
+      await _checkSession();
+      if (!message.receipt.expiresAt.isAfter(_clock())) {
+        rejected++;
+        continue;
+      }
+      final row = _record(message.envelope, 'inbox', receipt: message.receipt);
+      if (await _dao.completedReplay(row)) {
+        await _checkSession();
+        await _mailbox.acknowledge(message.receipt.envelopeId);
+        continue;
+      }
+      final Uint8List plaintext;
+      try {
+        plaintext = await _keys.decryptFromPeer(message.envelope);
+      } on KeyLifecycleException catch (error) {
+        if (error.code == 'NETWORK_UNAVAILABLE' ||
+            error.code.startsWith('AUTH_')) {
+          rethrow;
+        }
+        rejected++;
+        continue;
+      }
+      await _rememberKeys(message.envelope);
+      final result = await _dao.storeEnvelope(row);
+      if (result == ReplayDisposition.conflict) {
+        rejected++;
+        continue;
+      }
+      if (await _dao.completedReplay(row)) {
+        await _checkSession();
+        await _mailbox.acknowledge(message.receipt.envelopeId);
+        continue;
+      }
+      await _checkSession();
+      if (!await _dao.claimInboxDispatch(row)) {
+        uncertain++;
+        continue;
+      }
+      // An external platform action cannot be atomically committed with
+      // SQLite. A failure after the durable claim is an uncertain outcome
+      // requiring review, never an automatic second product dispatch.
+      await _checkSession();
+      try {
+        await dispatch(row.messageId, row.messageType, plaintext);
+      } catch (_) {
+        uncertain++;
+        continue;
+      }
+      await _dao.acknowledgeEnvelope(
+        row.senderUserId,
+        row.senderDeviceId,
+        row.messageId,
+      );
+      dispatched++;
+      await _checkSession();
+      await _mailbox.acknowledge(message.receipt.envelopeId);
+    }
+    await _checkSession();
+    final cursor = page.nextCursor;
+    if (cursor == null) {
+      await _dao.clearMailboxCursor(_mailbox.userId, _mailbox.deviceId);
+    } else {
+      await _dao.updateMailboxCursor(
+        _mailbox.userId,
+        _mailbox.deviceId,
+        cursor,
+        (saved?.sequence ?? 0) + 1,
+      );
+    }
+    return (dispatched: dispatched, uncertain: uncertain, rejected: rejected);
+  }
+
+  Future<void> _checkSession() async {
+    if (!await _sessionCurrent()) {
+      throw const RelayMailboxException('AUTH_SESSION_EXPIRED');
+    }
+  }
+
+  Future<void> _rememberKeys(SignedEnvelope envelope) async {
+    for (final (device, version) in [
+      (envelope.senderDeviceId, envelope.senderKeyVersion),
+      (envelope.recipientDeviceId, envelope.recipientKeyVersion),
+    ]) {
+      final key = await _keys.publicKeyForPersistence(device, version);
+      final signing = KeyRotationCrypto.decode(key.signingPublicKey, 32);
+      final encryption = KeyRotationCrypto.decode(key.encryptionPublicKey, 32);
+      await _dao.rememberTrustedKey(
+        userId: _mailbox.userId,
+        deviceId: device,
+        version: version,
+        signingPublicKey: Uint8List.fromList(signing),
+        encryptionPublicKey: Uint8List.fromList(encryption),
+        fingerprint: Uint8List.fromList(
+          KeyRotationCrypto.decode(
+            ProtocolCrypto.pairingKeyFingerprint(signing, encryption),
+            32,
+          ),
+        ),
+      );
+    }
+  }
+
+  RelayEnvelopeRecord _record(
+    SignedEnvelope envelope,
+    String direction, {
+    RelayReceipt? receipt,
+  }) => RelayEnvelopeRecord(
+    direction: direction,
+    messageId: envelope.messageId,
+    protocolVersion: envelope.protocolVersion,
+    messageType: envelope.messageType,
+    senderUserId: envelope.senderUserId,
+    senderDeviceId: envelope.senderDeviceId,
+    recipientUserId: envelope.recipientUserId,
+    recipientDeviceId: envelope.recipientDeviceId,
+    senderKeyVersion: envelope.senderKeyVersion,
+    recipientKeyVersion: envelope.recipientKeyVersion,
+    nonce: envelope.nonceBytes(),
+    ciphertext: envelope.ciphertextBytes(),
+    signature: envelope.signatureBytes(),
+    digest: Uint8List.fromList(
+      sha256.convert(utf8.encode(envelope.encode())).bytes,
+    ),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      envelope.createdAt,
+      isUtc: true,
+    ),
+    acceptedAt: receipt?.acceptedAt,
+    expiresAt: receipt?.expiresAt,
+  );
+
+  SignedEnvelope _signed(RelayEnvelopeRecord row) => SignedEnvelope(
+    protocolVersion: row.protocolVersion,
+    senderUserId: row.senderUserId,
+    senderDeviceId: row.senderDeviceId,
+    recipientUserId: row.recipientUserId,
+    recipientDeviceId: row.recipientDeviceId,
+    senderKeyVersion: row.senderKeyVersion,
+    recipientKeyVersion: row.recipientKeyVersion,
+    messageId: row.messageId,
+    messageType: row.messageType,
+    createdAt: row.createdAt.millisecondsSinceEpoch,
+    nonce: base64Encode(row.nonce),
+    ciphertext: base64Encode(row.ciphertext),
+    signature: base64Encode(row.signature),
+  );
+}

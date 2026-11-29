@@ -44,7 +44,10 @@ void main() {
         expect(presenter.destination, PairingDestination.manual);
         await presenter.redeemManual('ABCDEFGHJK');
         expect(presenter.destination, PairingDestination.comparison);
-        expect(presenter.comparison, '123456');
+        expect(
+          presenter.comparison,
+          ProtocolCrypto.pairingComparisonValue(_transcriptMap()),
+        );
         await presenter.confirmReview();
         expect(presenter.destination, PairingDestination.waiting);
         await presenter.refresh();
@@ -293,12 +296,18 @@ void main() {
         );
 
         final key = await Ed25519().newKeyPairFromSeed(List<int>.filled(32, 7));
-        final signer = Ed25519ServerPairingProofSigner(key);
+        final agreement = await X25519().newKeyPairFromSeed(
+          List<int>.filled(32, 8),
+        );
+        final signer = Ed25519ServerPairingProofSigner(
+          key,
+          await agreement.extractPublicKey(),
+        );
         final signature = await signer.sign(transcript, ServerPairingRole.main);
         expect(
           signature,
-          'X-CBFdEOmAawo7GEz1WPXGfLTNPBJ6l82v7zpHndqKHs6lIBZCqdU_jEvTJbau0o'
-          'ObZfNZ1FShvt5sLRRHPYBw',
+          'lEpLzhzAlgOijzZvwNSpRj3mU9OKuab3VU2RTyzNwHFiV9_cNs36ZKFOWnrntxxx'
+          'F0TqGOUYOe2k5pTGrYXIAg',
         );
         final publicKey = await key.extractPublicKey();
         expect(
@@ -318,7 +327,20 @@ void main() {
       'proofs fail closed for missing or tampered transcript fields',
       () async {
         final key = await Ed25519().newKeyPairFromSeed(List<int>.filled(32, 7));
-        final signer = Ed25519ServerPairingProofSigner(key);
+        final agreement = await X25519().newKeyPairFromSeed(
+          List<int>.filled(32, 9),
+        );
+        final signer = Ed25519ServerPairingProofSigner(
+          key,
+          await agreement.extractPublicKey(),
+        );
+        await expectLater(
+          signer.sign(
+            _transcript(mainFingerprint: _seed7Fingerprint),
+            ServerPairingRole.main,
+          ),
+          throwsA(isA<ServerPairingApiException>()),
+        );
         final missingFingerprint = PairingProofTranscript(
           pairingId: _pairId,
           challenge: _bytes32,
@@ -486,6 +508,34 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'rejects a substituted comparison or changed signed transcript',
+      () async {
+        final gateway = _Gateway()
+          ..statusResponse = _transaction(state: 'redeemed');
+        final facade = _facade(gateway, _Tokens());
+        final redeemed = _success(
+          await facade.refresh(_success(await facade.createMain())),
+        );
+        gateway.statusResponse = _transaction(
+          state: 'proofs_verified',
+          comparison: '000000',
+        );
+        expect(
+          _failureCode(await facade.refresh(redeemed)),
+          ServerPairingFailureCode.malformedResponse,
+        );
+        gateway.statusResponse = _transaction(
+          state: 'proofs_verified',
+          transcript: _transcriptMap(sourceVersion: 3),
+        );
+        expect(
+          _failureCode(await facade.refresh(redeemed)),
+          ServerPairingFailureCode.malformedResponse,
+        );
+      },
+    );
 
     test('maps stable documented errors and clears stale sessions', () async {
       final cases = <String, ServerPairingFailureCode>{
@@ -1095,7 +1145,7 @@ const _sourceDeviceIds = [
   _sourceId6,
 ];
 const _bytes32 = '__________________________________________8';
-const _seed7Fingerprint = '_oEsEvOrTOasXbaaw1L5BssbEe9D-zPiUu9_9VImOIk';
+const _seed7Fingerprint = 'GPZSJ9t5WRoIqqJdQzgAr9fd6CXVfTy4OsM2lOFdfLI';
 
 ServerPairingFacade _facade(
   _Gateway gateway,
@@ -1205,6 +1255,7 @@ Map<String, Object?> _transaction({
     'completed',
     'rejected',
   }.contains(state);
+  final proof = transcript ?? _transcriptMap(pairingId: pairingId);
   final body = <String, Object?>{
     'pairingId': pairingId,
     'localRole': role,
@@ -1212,10 +1263,10 @@ Map<String, Object?> _transaction({
     'protocolVersion': 1,
     'expiresAt': _expiry.toIso8601String(),
     'capacity': capacity ?? {'current': 0, 'max': 5},
-    'transcript': requiresTranscript
-        ? transcript ?? _transcriptMap(pairingId: pairingId)
-        : null,
-    'comparisonValue': requiresComparison ? comparison ?? '123456' : comparison,
+    'transcript': requiresTranscript ? proof : null,
+    'comparisonValue': requiresComparison
+        ? comparison ?? ProtocolCrypto.pairingComparisonValue(proof)
+        : comparison,
   };
   if (role == 'MAIN' && state == 'created' && code != null) {
     body['code'] = code;

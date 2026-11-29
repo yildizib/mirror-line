@@ -52,6 +52,21 @@ fresh server challenge, canonical identities, roles, public-key versions, and
 protocol version. Both SHALL explicitly confirm the same human-comparable value
 derived from that verified transcript before membership is committed.
 
+The `keyFingerprint` of each canonical identity SHALL be the unpadded
+base64url encoding of SHA-256 over the UTF-8 domain
+`mirrorline.pairing.v1.keys`, one zero byte, the 32-byte Ed25519 public
+key, and the 32-byte X25519 public key, in that order. Each device SHALL
+verify its own registered key material and independently derive the
+comparison value. A peer directory response alone SHALL NOT establish
+initial trust. Local comparison evidence SHALL be persisted before
+submitting confirmation, and SHALL establish trust only upon receipt of
+the exact completed transcript.
+
+Existing incomplete transactions using the previous signing-only
+fingerprint SHALL be cancelled during migration. Completed membership
+records are retained, but a signing-only comparison does not authorize
+encrypted relay; a fresh verified comparison is required.
+
 #### Scenario: The displayed comparison values differ
 - **WHEN** either device reports a comparison mismatch
 - **THEN** the server SHALL transition the transaction to `rejected`

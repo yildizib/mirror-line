@@ -192,6 +192,89 @@ class SyncPersistenceDao {
     });
   }
 
+  /// Store public metadata for an already authenticated key. The secure vault
+  /// remains authoritative; this table supplies immutable envelope references.
+  Future<void> rememberTrustedKey({
+    required String userId,
+    required String deviceId,
+    required int version,
+    required Uint8List signingPublicKey,
+    required Uint8List encryptionPublicKey,
+    required Uint8List fingerprint,
+  }) async {
+    _identity(userId, deviceId);
+    _bytes(signingPublicKey, 32, 'signing public key');
+    _bytes(encryptionPublicKey, 32, 'encryption public key');
+    _bytes(fingerprint, 32, 'fingerprint');
+    if (version <= 0) throw ArgumentError.value(version);
+    await _admit(() async {
+      final db = await _db;
+      await db.transaction((txn) async {
+        await txn.insert('server_identity', {
+          'user_id': userId,
+          'device_id': deviceId,
+          'created_at': _clock().millisecondsSinceEpoch,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        final rows = await txn.query(
+          'device_key_version',
+          where: 'user_id = ? AND device_id = ? AND version = ?',
+          whereArgs: [userId, deviceId, version],
+        );
+        if (rows.isNotEmpty) {
+          final row = rows.single;
+          if (!listEquals(
+                row['signing_public_key'] as Uint8List,
+                signingPublicKey,
+              ) ||
+              !listEquals(
+                row['encryption_public_key'] as Uint8List,
+                encryptionPublicKey,
+              )) {
+            throw StateError('Conflicting trusted key metadata.');
+          }
+          return;
+        }
+        await txn.insert('device_key_version', {
+          'user_id': userId,
+          'device_id': deviceId,
+          'version': version,
+          'signing_public_key': signingPublicKey,
+          'encryption_public_key': encryptionPublicKey,
+          'fingerprint': fingerprint,
+          // Public metadata in this DAO does not authorize signing or sending.
+          'status': 'retired',
+          'created_at': _clock().millisecondsSinceEpoch,
+        });
+      });
+    });
+  }
+
+  Future<({String cursor, int sequence})?> mailboxCursor(
+    String userId,
+    String deviceId,
+  ) async {
+    _identity(userId, deviceId);
+    final rows = await (await _db).query(
+      'mailbox_cursor',
+      columns: ['cursor', 'sequence'],
+      where: 'user_id = ? AND device_id = ?',
+      whereArgs: [userId, deviceId],
+    );
+    final row = rows.singleOrNull;
+    return row == null
+        ? null
+        : (cursor: row['cursor']! as String, sequence: row['sequence']! as int);
+  }
+
+  Future<void> clearMailboxCursor(String userId, String deviceId) async {
+    _identity(userId, deviceId);
+    await (await _db).delete(
+      'mailbox_cursor',
+      where: 'user_id = ? AND device_id = ?',
+      whereArgs: [userId, deviceId],
+    );
+  }
+
   Future<ReplayDisposition> storeEnvelope(RelayEnvelopeRecord value) async {
     _identity(value.senderUserId, value.senderDeviceId);
     _identity(value.recipientUserId, value.recipientDeviceId);
@@ -405,18 +488,73 @@ class SyncPersistenceDao {
     );
   }
 
-  Future<List<RelayEnvelopeRecord>> pendingEnvelopes(String direction) async {
+  Future<List<RelayEnvelopeRecord>> pendingEnvelopes(
+    String direction, {
+    String? userId,
+    String? deviceId,
+  }) async {
     if (direction != 'inbox' && direction != 'outbox') {
       throw ArgumentError.value(direction);
     }
+    if ((userId == null) != (deviceId == null)) {
+      throw ArgumentError('Both identity fields are required.');
+    }
+    if (userId != null) _identity(userId, deviceId!);
+    final owner = direction == 'outbox' ? 'sender' : 'recipient';
     final rows = await (await _db).query(
       'relay_envelope',
       where:
-          'direction = ? AND acked_at IS NULL AND '
-          '(expires_at IS NULL OR expires_at > ?)',
-      whereArgs: [direction, _clock().millisecondsSinceEpoch],
+          'direction = ? AND acked_at IS NULL AND dispatch_claimed_at IS NULL AND '
+          '(expires_at IS NULL OR expires_at > ?)'
+          '${userId == null ? '' : ' AND ${owner}_user_id = ? AND ${owner}_device_id = ?'}',
+      whereArgs: [
+        direction,
+        _clock().millisecondsSinceEpoch,
+        if (userId != null) ...[userId, deviceId],
+      ],
     );
     return rows.map(_envelope).toList();
+  }
+
+  /// Fence an external dispatch before invoking a non-transactional handler.
+  /// An interrupted claim stays recoverable as an uncertain outcome and must
+  /// never be executed automatically a second time.
+  Future<bool> claimInboxDispatch(RelayEnvelopeRecord value) async =>
+      await (await _db).update(
+        'relay_envelope',
+        {'dispatch_claimed_at': _clock().millisecondsSinceEpoch},
+        where:
+            "direction = 'inbox' AND dispatch_claimed_at IS NULL AND acked_at IS NULL AND "
+            'sender_user_id = ? AND sender_device_id = ? AND message_id = ? '
+            'AND recipient_user_id = ? AND recipient_device_id = ? '
+            'AND expires_at > ?',
+        whereArgs: [
+          value.senderUserId,
+          value.senderDeviceId,
+          value.messageId,
+          value.recipientUserId,
+          value.recipientDeviceId,
+          _clock().millisecondsSinceEpoch,
+        ],
+      ) ==
+      1;
+
+  Future<bool> completedReplay(RelayEnvelopeRecord value) async {
+    final rows = await (await _db).query(
+      'replay_tombstone',
+      columns: ['digest'],
+      where:
+          'sender_user_id = ? AND sender_device_id = ? AND message_id = ? '
+          'AND dispatched_to_device_id = ?',
+      whereArgs: [
+        value.senderUserId,
+        value.senderDeviceId,
+        value.messageId,
+        value.recipientDeviceId,
+      ],
+    );
+    return rows.isNotEmpty &&
+        listEquals(rows.single['digest'] as Uint8List, value.digest);
   }
 
   Future<int> expireEnvelopes() async {
@@ -485,7 +623,13 @@ class SyncPersistenceDao {
       () => db.transaction((txn) async {
         final rows = await txn.query(
           'relay_envelope',
-          columns: ['digest', 'replay_recorded_at'],
+          columns: [
+            'digest',
+            'replay_recorded_at',
+            'direction',
+            'dispatch_claimed_at',
+            'recipient_device_id',
+          ],
           where:
               'sender_user_id = ? AND sender_device_id = ? AND message_id = ?',
           whereArgs: [senderUserId, senderDeviceId, messageId],
@@ -519,6 +663,11 @@ class SyncPersistenceDao {
           'message_id': messageId,
           'digest': rows.single['digest'],
           'accepted_at': rows.single['replay_recorded_at'],
+          'dispatched_to_device_id':
+              rows.single['direction'] == 'inbox' &&
+                  rows.single['dispatch_claimed_at'] != null
+              ? rows.single['recipient_device_id']
+              : null,
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
         await txn.delete(
           'relay_envelope',

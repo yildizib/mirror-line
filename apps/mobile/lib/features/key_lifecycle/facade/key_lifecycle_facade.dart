@@ -1,8 +1,14 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
 import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_lifecycle_gateway.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_lifecycle_schedule.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/signed_envelope.dart';
 import 'package:uuid/uuid.dart';
 
 /// Product boundary. UI services receive public state and actions only.
@@ -36,6 +42,18 @@ class KeyLifecycleFacade {
     _schedule.start(() async {
       try {
         await rotateIfDue();
+        await _exclusive(() async {
+          final record = await _record();
+          for (final peer in _map(
+            record['comparedPeers'] ?? <String, Object?>{},
+          ).keys) {
+            try {
+              await _trustedPeerKey(peer);
+            } on KeyLifecycleException catch (error) {
+              onFailure(error);
+            }
+          }
+        });
       } on KeyLifecycleException catch (error) {
         onFailure(error);
       }
@@ -52,6 +70,337 @@ class KeyLifecycleFacade {
   });
 
   Future<DeviceKeyLifecycleState> synchronize() => _exclusive(_synchronize);
+
+  /// Directory state controls lifetime, but public key material must match a
+  /// locally compared initial fingerprint or an authenticated continuity pin.
+  Future<DevicePublicKeyVersion> trustedPeerKey(
+    String peerDeviceId, {
+    int? verificationVersion,
+  }) => _exclusive(
+    () =>
+        _trustedPeerKey(peerDeviceId, verificationVersion: verificationVersion),
+  );
+
+  /// Public metadata for an envelope already created or verified by this
+  /// facade. This does not confer permission to use an historical key.
+  Future<DevicePublicKeyVersion> publicKeyForPersistence(
+    String ownerDeviceId,
+    int version,
+  ) => _exclusive(() async {
+    final record = await _record();
+    if (ownerDeviceId == deviceId) {
+      return DevicePublicKeyVersion.fromJson(
+        _keys(record).singleWhere((key) => key['keyVersion'] == version),
+      );
+    }
+    final pin = _map(_map(record['peerPins'])[ownerDeviceId]);
+    return DevicePublicKeyVersion.fromJson(
+      _map(_map(pin['keys'])[version.toString()]),
+    );
+  });
+
+  Future<DevicePublicKeyVersion> _trustedPeerKey(
+    String peerDeviceId, {
+    int? verificationVersion,
+  }) async {
+    if (peerDeviceId == deviceId) {
+      throw const KeyLifecycleException('KEY_CONTINUITY_INVALID');
+    }
+    final record = await _record();
+    if (record['recoveryRequired'] == true) {
+      throw const KeyLifecycleException('KEY_RECOVERY_REQUIRED');
+    }
+    final Map<String, Object?> remote;
+    try {
+      remote = await _gateway.peerKeys(await _accessToken(), peerDeviceId);
+    } on KeyLifecycleException catch (error) {
+      if (error.code == 'DEVICE_NOT_FOUND') {
+        await _blockPeer(record, peerDeviceId);
+      }
+      rethrow;
+    }
+    if (remote['userId'] != userId || remote['deviceId'] != peerDeviceId) {
+      throw const KeyLifecycleException('KEY_CONTINUITY_INVALID');
+    }
+    if (remote['recoveryRequired'] != false) {
+      await _blockPeer(record, peerDeviceId);
+      throw const KeyLifecycleException('KEY_RECOVERY_REQUIRED');
+    }
+    final keys = (remote['keys'] as List)
+        .map((value) => DevicePublicKeyVersion.fromJson(_map(value)))
+        .toList();
+    final pins = _map(record['peerPins']);
+    final evidence = _map((record['comparedPeers'] as Map?)?[peerDeviceId]);
+    final existingPin = pins[peerDeviceId];
+    if (existingPin == null ||
+        _map(existingPin)['comparisonFingerprint'] !=
+            evidence['keyFingerprint']) {
+      final compared = keys
+          .where((key) => key.keyVersion == evidence['keyVersion'])
+          .singleOrNull;
+      if (compared == null ||
+          ProtocolCrypto.pairingKeyFingerprint(
+                KeyRotationCrypto.decode(compared.signingPublicKey, 32),
+                KeyRotationCrypto.decode(compared.encryptionPublicKey, 32),
+              ) !=
+              evidence['keyFingerprint']) {
+        throw const KeyLifecycleException('KEY_CONTINUITY_INVALID');
+      }
+      pins[peerDeviceId] = {
+        'keyVersion': compared.keyVersion,
+        'comparisonFingerprint': evidence['keyFingerprint'],
+        'keys': {compared.keyVersion.toString(): compared.toJson()},
+      };
+      record['peerPins'] = pins;
+      await _vault.write(record);
+    }
+    var pin = _map(pins[peerDeviceId]);
+    // The directory may advertise rotations, but only a dual-signed chain
+    // extending the compared version can install a replacement.
+    for (final view in (remote['rotations'] as List?) ?? const []) {
+      final rotation = _map(_map(view)['rotation']);
+      final proposal = _map(rotation['proposal']);
+      if (proposal['deviceId'] != peerDeviceId ||
+          proposal['userId'] != userId) {
+        throw const KeyLifecycleException('KEY_CONTINUITY_INVALID');
+      }
+      if (proposal['previousKeyVersion'] != pin['keyVersion'] &&
+          proposal['nextKeyVersion'] != pin['keyVersion']) {
+        continue;
+      }
+      if (proposal['reason'] == 'EMERGENCY' ||
+          !{'PENDING', 'ACTIVE', 'COMPLETED'}.contains(rotation['state'])) {
+        continue;
+      }
+      final needsAck = (_map(view)['requiredPeers'] as List)
+          .map(_map)
+          .any(
+            (peer) =>
+                peer['deviceId'] == deviceId &&
+                peer['waived'] == false &&
+                peer['acknowledged'] == false,
+          );
+      if (needsAck || proposal['nextKeyVersion'] != pin['keyVersion']) {
+        await _acceptPeerRotation(
+          record,
+          rotation,
+          acknowledge: needsAck,
+          recoveryComparisonConfirmed: false,
+        );
+        pin = _map(_map(record['peerPins'])[peerDeviceId]);
+        pins[peerDeviceId] = pin;
+      }
+    }
+    final versions = _map(pin['keys']);
+    final selectedVersion = verificationVersion ?? remote['activeKeyVersion'];
+    final selected = keys
+        .where((key) => key.keyVersion == selectedVersion)
+        .singleOrNull;
+    if (selected == null ||
+        (verificationVersion == null
+            ? selected.status != DeviceKeyStatus.active
+            : !selected.canVerifyAt(_clock()))) {
+      throw const KeyLifecycleException('KEY_VERSION_INVALID');
+    }
+    final trusted = _map(versions[selected.keyVersion.toString()]);
+    if (trusted['signingPublicKey'] != selected.signingPublicKey ||
+        trusted['encryptionPublicKey'] != selected.encryptionPublicKey) {
+      throw const KeyLifecycleException('KEY_CONTINUITY_INVALID');
+    }
+    if (trusted['status'] != null &&
+        !_transitionAllowed(
+          DevicePublicKeyVersion.fromJson(trusted).status,
+          selected.status,
+        )) {
+      throw const KeyLifecycleException('KEY_VERSION_INVALID');
+    }
+    if (selected.status == DeviceKeyStatus.active &&
+        pin['activeKeyVersion'] is int &&
+        selected.keyVersion < (pin['activeKeyVersion']! as int)) {
+      throw const KeyLifecycleException('KEY_VERSION_INVALID');
+    }
+    // Cache only a verified version and its last observed lifetime, to allow
+    // encrypting an offline outbox item. Admission still checks live policy.
+    versions[selected.keyVersion.toString()] = selected.toJson();
+    if (selected.status == DeviceKeyStatus.active) {
+      pin['activeKeyVersion'] = selected.keyVersion;
+    }
+    pin['keys'] = versions;
+    pin['blocked'] = false;
+    pins[peerDeviceId] = pin;
+    record['peerPins'] = pins;
+    await _vault.write(record);
+    return selected;
+  }
+
+  Future<void> _blockPeer(
+    Map<String, Object?> record,
+    String peerDeviceId,
+  ) async {
+    final pins = _map(record['peerPins']);
+    if (pins[peerDeviceId] == null) return;
+    final pin = _map(pins[peerDeviceId]);
+    pin['blocked'] = true;
+    pins[peerDeviceId] = pin;
+    record['peerPins'] = pins;
+    await _vault.write(record);
+  }
+
+  Future<SignedEnvelope> encryptForPeer({
+    required String peerDeviceId,
+    required String messageType,
+    required List<int> plaintext,
+  }) => _exclusive(() async {
+    DevicePublicKeyVersion peer;
+    try {
+      await _synchronize();
+      peer = await _trustedPeerKey(peerDeviceId);
+    } on KeyLifecycleException catch (error) {
+      if (error.code != 'NETWORK_UNAVAILABLE') rethrow;
+      final record = await _record();
+      final pin = _map(_map(record['peerPins'])[peerDeviceId]);
+      final evidence = _map((record['comparedPeers'] as Map?)?[peerDeviceId]);
+      if (pin['comparisonFingerprint'] != evidence['keyFingerprint']) {
+        throw const KeyLifecycleException('KEY_RECOVERY_REQUIRED');
+      }
+      if (pin['blocked'] == true) {
+        throw const KeyLifecycleException('KEY_RECOVERY_REQUIRED');
+      }
+      peer = DevicePublicKeyVersion.fromJson(
+        _map(_map(pin['keys'])[pin['activeKeyVersion'].toString()]),
+      );
+      if (peer.status != DeviceKeyStatus.active) {
+        throw const KeyLifecycleException('KEY_VERSION_INVALID');
+      }
+    }
+    final record = await _record();
+    final localVersion = record['activeKeyVersion']! as int;
+    final local = _localKey(record, localVersion, signing: true);
+    final unsigned = SignedEnvelope(
+      protocolVersion: SignedEnvelope.version,
+      senderUserId: userId,
+      senderDeviceId: deviceId,
+      recipientUserId: userId,
+      recipientDeviceId: peerDeviceId,
+      senderKeyVersion: localVersion,
+      recipientKeyVersion: peer.keyVersion,
+      messageId: const Uuid().v4(),
+      messageType: messageType,
+      createdAt: _clock().millisecondsSinceEpoch,
+      nonce: base64Encode(AesGcm.with256bits().newNonce()),
+      ciphertext: '',
+      signature: '',
+    );
+    if (plaintext.length > SignedEnvelope.maxCiphertextSize - 16) {
+      throw const KeyLifecycleException('ENVELOPE_INVALID');
+    }
+    final sharedKey = await _directionalKey(unsigned, local, peer);
+    final encrypted = await ProtocolCrypto.encryptAesGcm(
+      key: sharedKey,
+      plaintext: plaintext,
+      envelope: unsigned,
+    );
+    final signing = await Ed25519().newKeyPairFromSeed(
+      KeyRotationCrypto.decode(local['signingSeed']! as String, 32),
+    );
+    if (KeyRotationCrypto.encode((await signing.extractPublicKey()).bytes) !=
+        local['signingPublicKey']) {
+      throw const KeyLifecycleException('KEY_CONTINUITY_INVALID');
+    }
+    return ProtocolCrypto.signEnvelope(
+      unsigned.withCiphertext(
+        base64Encode([...encrypted.ciphertext, ...encrypted.tag]),
+      ),
+      signing,
+    );
+  });
+
+  Future<Uint8List> decryptFromPeer(SignedEnvelope envelope) =>
+      _exclusive(() async {
+        envelope.validate();
+        if (envelope.recipientUserId != userId ||
+            envelope.recipientDeviceId != deviceId ||
+            envelope.senderUserId != userId) {
+          throw const KeyLifecycleException('ENVELOPE_INVALID');
+        }
+        await _synchronize();
+        final peer = await _trustedPeerKey(
+          envelope.senderDeviceId,
+          verificationVersion: envelope.senderKeyVersion,
+        );
+        final local = _localKey(
+          await _record(),
+          envelope.recipientKeyVersion,
+          signing: false,
+        );
+        if (!await ProtocolCrypto.verifyEnvelope(
+          envelope,
+          SimplePublicKey(
+            KeyRotationCrypto.decode(peer.signingPublicKey, 32),
+            type: KeyPairType.ed25519,
+          ),
+        )) {
+          throw const KeyLifecycleException('ENVELOPE_SIGNATURE_INVALID');
+        }
+        return ProtocolCrypto.decryptAesGcm(
+          key: await _directionalKey(envelope, local, peer),
+          envelope: envelope,
+        );
+      });
+
+  Map<String, Object?> _localKey(
+    Map<String, Object?> record,
+    int version, {
+    required bool signing,
+  }) {
+    if (record['recoveryRequired'] == true) {
+      throw const KeyLifecycleException('KEY_RECOVERY_REQUIRED');
+    }
+    final key = _keys(
+      record,
+    ).where((value) => value['keyVersion'] == version).singleOrNull;
+    if (key == null || key['encryptionSeed'] == null) {
+      throw const KeyLifecycleException('KEY_VERSION_INVALID');
+    }
+    final public = DevicePublicKeyVersion.fromJson(key);
+    if (signing
+        ? public.status != DeviceKeyStatus.active || key['signingSeed'] == null
+        : !public.canVerifyAt(_clock())) {
+      throw const KeyLifecycleException('KEY_VERSION_INVALID');
+    }
+    return key;
+  }
+
+  Future<SecretKey> _directionalKey(
+    SignedEnvelope envelope,
+    Map<String, Object?> local,
+    DevicePublicKeyVersion peer,
+  ) async {
+    final agreement = await X25519().newKeyPairFromSeed(
+      KeyRotationCrypto.decode(local['encryptionSeed']! as String, 32),
+    );
+    if (KeyRotationCrypto.encode((await agreement.extractPublicKey()).bytes) !=
+        local['encryptionPublicKey']) {
+      throw const KeyLifecycleException('KEY_CONTINUITY_INVALID');
+    }
+    final shared = await ProtocolCrypto.x25519SharedSecret(
+      agreement,
+      SimplePublicKey(
+        KeyRotationCrypto.decode(peer.encryptionPublicKey, 32),
+        type: KeyPairType.x25519,
+      ),
+    );
+    return ProtocolCrypto.deriveDirectionalKey(
+      sharedSecret: shared,
+      senderUserId: envelope.senderUserId,
+      senderDeviceId: envelope.senderDeviceId,
+      recipientUserId: envelope.recipientUserId,
+      recipientDeviceId: envelope.recipientDeviceId,
+      senderKeyVersion: envelope.senderKeyVersion,
+      recipientKeyVersion: envelope.recipientKeyVersion,
+      messageId: envelope.messageId,
+    );
+  }
 
   Future<DeviceKeyLifecycleState> rotateIfDue() => _exclusive(() async {
     final state = await _synchronize();
@@ -241,6 +590,21 @@ class KeyLifecycleFacade {
         proposal['rotationId'] != rotationId) {
       throw const KeyLifecycleException('KEY_CONTINUITY_INVALID');
     }
+    await _acceptPeerRotation(
+      record,
+      rotation,
+      acknowledge: true,
+      recoveryComparisonConfirmed: recoveryComparisonConfirmed,
+    );
+  });
+
+  Future<void> _acceptPeerRotation(
+    Map<String, Object?> record,
+    Map<String, Object?> rotation, {
+    required bool acknowledge,
+    required bool recoveryComparisonConfirmed,
+  }) async {
+    final proposal = _map(rotation['proposal']);
     final pins = _map(record['peerPins']);
     final pin = _map(pins[proposal['deviceId']]);
     final versions = _map(pin['keys']);
@@ -277,22 +641,13 @@ class KeyLifecycleFacade {
     final active = _keys(record)
         .where((k) => k['status'] == 'ACTIVE' && k['signingSeed'] != null)
         .singleOrNull;
-    if (active == null) {
+    if (acknowledge && (active == null || record['recoveryRequired'] == true)) {
       throw const KeyLifecycleException('KEY_RECOVERY_REQUIRED');
     }
-    final version = active['keyVersion']! as int;
-    final signature = await KeyRotationCrypto.sign(
-      KeyRotationCrypto.decode(active['signingSeed']! as String, 32),
-      KeyRotationCrypto.acknowledgementBytes(
-        proposal: proposal,
-        peerDeviceId: deviceId,
-        peerKeyVersion: version,
-        trustConfirmed: recoveryComparisonConfirmed,
-      ),
-    );
     // Persist authenticated continuity before ack. Retrying is safe even when
     // the HTTP response is lost; neither path accepts an unsigned replacement.
     versions[proposal['nextKeyVersion'].toString()] = {
+      if (existing != null) ..._map(existing),
       'keyVersion': proposal['nextKeyVersion'],
       'signingPublicKey': proposal['signingPublicKey'],
       'encryptionPublicKey': proposal['encryptionPublicKey'],
@@ -302,13 +657,29 @@ class KeyLifecycleFacade {
     pins[proposal['deviceId']! as String] = pin;
     record['peerPins'] = pins;
     await _vault.write(record);
-    await _gateway.acknowledge(token, rotationId, {
-      'peerKeyVersion': version,
-      'nextKeyVersion': proposal['nextKeyVersion'],
-      'trustConfirmed': recoveryComparisonConfirmed,
-      'signature': signature,
-    });
-  });
+    if (acknowledge) {
+      final version = active!['keyVersion']! as int;
+      final signature = await KeyRotationCrypto.sign(
+        KeyRotationCrypto.decode(active['signingSeed']! as String, 32),
+        KeyRotationCrypto.acknowledgementBytes(
+          proposal: proposal,
+          peerDeviceId: deviceId,
+          peerKeyVersion: version,
+          trustConfirmed: recoveryComparisonConfirmed,
+        ),
+      );
+      await _gateway.acknowledge(
+        await _accessToken(),
+        proposal['rotationId']! as String,
+        {
+          'peerKeyVersion': version,
+          'nextKeyVersion': proposal['nextKeyVersion'],
+          'trustConfirmed': recoveryComparisonConfirmed,
+          'signature': signature,
+        },
+      );
+    }
+  }
 
   void _expire(Map<String, Object?> record) {
     final keys = _keys(record);
