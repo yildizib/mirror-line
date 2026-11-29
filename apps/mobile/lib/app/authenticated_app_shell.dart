@@ -13,6 +13,7 @@ import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
+import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
@@ -62,8 +63,57 @@ class AuthenticatedAppShell extends ConsumerWidget {
         ),
       ),
       onLogout: () async => openSignOut(context, SettingsRole.main),
+      onRoleSettings: (signOut) => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => _MainSettingsRoute(onSignOut: signOut),
+        ),
+      ),
     );
   }
+}
+
+class _MainSettingsRoute extends StatelessWidget {
+  const _MainSettingsRoute({required this.onSignOut});
+
+  final Future<void> Function() onSignOut;
+
+  @override
+  Widget build(BuildContext context) => RoleSettingsScreen(
+    role: SettingsRole.main,
+    availableDestinations: const {
+      SettingsDestination.account,
+      SettingsDestination.notifications,
+      SettingsDestination.history,
+      SettingsDestination.security,
+      SettingsDestination.signOut,
+    },
+    destinationSummaries: {
+      SettingsDestination.notifications: approvedText(
+        context,
+        'Yalnızca cihaz bildirim izni',
+        'Device notification permission only',
+      ),
+    },
+    onBack: () => Navigator.of(context).pop(),
+    onOpen: (destination) {
+      if (destination == SettingsDestination.signOut) {
+        onSignOut();
+        return;
+      }
+      final Widget? route = switch (destination) {
+        SettingsDestination.account => const SecurityHubScreen(),
+        SettingsDestination.notifications => const RolePermissionsRoute(
+          isMain: true,
+        ),
+        SettingsDestination.history => const HistorySettingsRoute(),
+        SettingsDestination.security => const KeyLifecycleRoute(),
+        _ => null,
+      };
+      if (route != null) {
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => route));
+      }
+    },
+  );
 }
 
 Future<void> openSignOut(BuildContext context, SettingsRole role) async {
@@ -560,6 +610,7 @@ class KeyLifecycleRoute extends ConsumerWidget {
             'Anahtarlar ve eşitleme',
             'Keys and sync security',
           ),
+          onBack: () => Navigator.of(context).pop(),
           children: const [ApprovedSkeleton(shape: SkeletonShape.devices)],
         ),
         error: (_, _) => ApprovedPage(
@@ -568,6 +619,7 @@ class KeyLifecycleRoute extends ConsumerWidget {
             'Anahtarlar ve eşitleme',
             'Keys and sync security',
           ),
+          onBack: () => Navigator.of(context).pop(),
           children: [
             Text(
               approvedText(
@@ -585,7 +637,16 @@ class KeyLifecycleRoute extends ConsumerWidget {
                   'Anahtarlar ve eşitleme',
                   'Keys and sync security',
                 ),
-                children: const [],
+                onBack: () => Navigator.of(context).pop(),
+                children: [
+                  Text(
+                    approvedText(
+                      context,
+                      'Güvenlik durumu kullanılamıyor.',
+                      'Security status is unavailable.',
+                    ),
+                  ),
+                ],
               )
             : KeyLifecycleScreen(
                 controller: controller,

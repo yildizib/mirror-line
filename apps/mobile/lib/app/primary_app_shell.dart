@@ -218,6 +218,33 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       ),
       _AccountRoute.sourceStatus => SourceStatusRoute(
         onSignOut: () => openSignOut(context, SettingsRole.source),
+        onSettings: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (settingsContext) => RoleSettingsScreen(
+              role: SettingsRole.source,
+              availableDestinations: const {
+                SettingsDestination.permissions,
+                SettingsDestination.signOut,
+              },
+              onBack: () => Navigator.of(settingsContext).pop(),
+              onOpen: (destination) {
+                switch (destination) {
+                  case SettingsDestination.permissions:
+                    Navigator.of(settingsContext).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            const RolePermissionsRoute(isMain: false),
+                      ),
+                    );
+                  case SettingsDestination.signOut:
+                    openSignOut(settingsContext, SettingsRole.source);
+                  default:
+                    break;
+                }
+              },
+            ),
+          ),
+        ),
         onPermissions: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => const RolePermissionsRoute(isMain: false),

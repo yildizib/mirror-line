@@ -24,6 +24,7 @@ class HomeScreen extends ConsumerStatefulWidget {
     this.onAddSource,
     this.onRelayTest,
     this.onPermissions,
+    this.onRoleSettings,
     super.key,
   });
 
@@ -32,6 +33,7 @@ class HomeScreen extends ConsumerStatefulWidget {
   final VoidCallback? onAddSource;
   final VoidCallback? onRelayTest;
   final VoidCallback? onPermissions;
+  final void Function(Future<void> Function() signOut)? onRoleSettings;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -43,14 +45,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _navigationGeneration = 0;
   final NotificationNavigationGateway _navigation =
       const NotificationRouterGateway();
-
-  final _pages = const [
-    HomeFeedScreen(),
-    CallsScreen(),
-    SmsScreen(),
-    NotificationsScreen(),
-    SettingsScreen(),
-  ];
 
   @override
   void initState() {
@@ -255,7 +249,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         children: [
           ConnectionBanner(isConnected: isConnected),
           Expanded(
-            child: IndexedStack(index: _selectedIndex, children: _pages),
+            child: IndexedStack(
+              index: _selectedIndex,
+              children: [
+                const HomeFeedScreen(),
+                const CallsScreen(),
+                const SmsScreen(),
+                const NotificationsScreen(),
+                SettingsScreen(
+                  onRoleSettings: widget.onRoleSettings == null
+                      ? null
+                      : () => widget.onRoleSettings!(_logout),
+                ),
+              ],
+            ),
           ),
         ],
       ),

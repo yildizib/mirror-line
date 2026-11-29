@@ -1,0 +1,423 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/app/authenticated_app_shell.dart';
+import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/core/services/notification_service.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/ui_service/authenticated_session_controller.dart';
+import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
+import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
+import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
+import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
+import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
+import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
+import 'package:mirrorline/l10n/app_localizations.dart';
+
+class _Session implements AuthenticatedSessionController {
+  int calls = 0;
+  SignOutOutcome outcome = SignOutOutcome.localClearFailed;
+
+  @override
+  Future<SignOutOutcome> confirmLogout() async {
+    calls++;
+    return outcome;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _History implements LocalHistoryFacade {
+  @override
+  Future<int> days() async => 30;
+  @override
+  Future<void> clear() async => throw StateError('Unexpected clear');
+  @override
+  Future<void> selectDays(int value) async =>
+      throw StateError('Unexpected write');
+  @override
+  Future<void> sweep() async {}
+}
+
+void main() {
+  for (final locale in ['en', 'tr']) {
+    testWidgets('Main settings entry, destinations and back ($locale)', (
+      tester,
+    ) async {
+      final session = _Session();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authenticatedSessionControllerProvider.overrideWithValue(session),
+            localHistoryFacadeProvider.overrideWithValue(_History()),
+            keyLifecycleControllerProvider.overrideWith((ref) async => null),
+            permissionStatusProvider(true).overrideWith(
+              (ref) async => {
+                PermissionKind.notifications: PermissionState.denied,
+              },
+            ),
+          ],
+          child: MaterialApp(
+            theme: buildMirrorLineTheme(Brightness.light),
+            locale: Locale(locale),
+            supportedLocales: const [Locale('en'), Locale('tr')],
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            home: const AuthenticatedAppShell(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pump();
+      await tester.tap(
+        find.text(
+          locale == 'en'
+              ? 'Account and app settings'
+              : 'Hesap ve uygulama ayarları',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+      expect(
+        find.text(
+          locale == 'en'
+              ? 'Device notification permission only'
+              : 'Yalnızca cihaz bildirim izni',
+        ),
+        findsOneWidget,
+      );
+      final screen = tester.widget<RoleSettingsScreen>(
+        find.byType(RoleSettingsScreen),
+      );
+      expect(
+        screen.availableDestinations,
+        contains(SettingsDestination.history),
+      );
+      expect(
+        screen.availableDestinations,
+        contains(SettingsDestination.security),
+      );
+      expect(
+        screen.availableDestinations,
+        isNot(contains(SettingsDestination.privacy)),
+      );
+      expect(
+        find.textContaining(locale == 'en' ? 'Unavailable' : 'kullanılamıyor'),
+        findsWidgets,
+      );
+      final privacy = find.ancestor(
+        of: find.text(
+          locale == 'en' ? 'Privacy and appearance' : 'Gizlilik ve görünüm',
+        ),
+        matching: find.byType(ListTile),
+      );
+      expect(tester.widget<ListTile>(privacy).onTap, isNull);
+      await tester.tap(privacy, warnIfMissed: false);
+      await tester.pump();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+
+      await tester.tap(
+        find.text(
+          locale == 'en' ? 'Account and security' : 'Hesap ve güvenlik',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(SecurityHubScreen), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SecurityHubScreen),
+          matching: find.text(locale == 'en' ? 'Back' : 'Geri'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(
+        find.text(
+          locale == 'en' ? 'Notification preferences' : 'Bildirim tercihleri',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(RolePermissionsRoute), findsOneWidget);
+      expect(
+        find.text(
+          locale == 'en' ? 'App notifications' : 'Uygulama bildirimleri',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(locale == 'en' ? 'Denied' : 'İzin verilmedi'),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+
+      final history = find.text(
+        locale == 'en' ? 'Storage and history' : 'Depolama ve geçmiş',
+      );
+      await tester.ensureVisible(history);
+      await tester.tap(history);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(HistorySettingsRoute), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsWidgets);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+
+      final keys = find.text(
+        locale == 'en'
+            ? 'Keys and sync security'
+            : 'Anahtarlar ve eşitleme güvenliği',
+      );
+      await tester.ensureVisible(keys);
+      await tester.tap(keys);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(KeyLifecycleRoute), findsOneWidget);
+      expect(
+        find.text(
+          locale == 'en'
+              ? 'Security status is unavailable.'
+              : 'Güvenlik durumu kullanılamıyor.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(locale == 'en' ? 'Back' : 'Geri').last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      final roleBack = find.descendant(
+        of: find.byType(RoleSettingsScreen),
+        matching: find.text(locale == 'en' ? 'Back' : 'Geri'),
+      );
+      await tester.ensureVisible(roleBack);
+      await tester.tap(roleBack);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(RoleSettingsScreen), findsNothing);
+      await tester.tap(
+        find.text(
+          locale == 'en'
+              ? 'Account and app settings'
+              : 'Hesap ve uygulama ayarları',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final signOut = find.text(locale == 'en' ? 'Sign out' : 'Çıkış yap');
+      await tester.ensureVisible(signOut);
+      await tester.tap(signOut);
+      await tester.pump(const Duration(milliseconds: 400));
+      NotificationRouter.instance.dispatch(
+        const NotificationPayload(type: 'sms', address: 'private'),
+      );
+      await tester.pump();
+      expect(find.byType(SmsThreadScreen), findsNothing);
+      await tester.tap(find.text(locale == 'en' ? 'Cancel' : 'Vazgeç'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(session.calls, 0);
+      await tester.ensureVisible(signOut);
+      await tester.tap(signOut);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SignOutRoute),
+          matching: find.text(locale == 'en' ? 'Sign out' : 'Çıkış yap'),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(session.calls, 1);
+      NotificationRouter.instance.dispatch(
+        const NotificationPayload(type: 'sms', address: 'private'),
+      );
+      await tester.pump();
+      expect(find.byType(SmsThreadScreen), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(SignOutRoute), findsOneWidget);
+    });
+  }
+
+  testWidgets('Main settings sign-out replaces private navigation', (
+    tester,
+  ) async {
+    final session = _Session()..outcome = SignOutOutcome.signedOut;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authenticatedSessionControllerProvider.overrideWithValue(session),
+          keyLifecycleControllerProvider.overrideWith((ref) async => null),
+          localHistoryFacadeProvider.overrideWithValue(_History()),
+        ],
+        child: MaterialApp(
+          theme: buildMirrorLineTheme(Brightness.light),
+          locale: const Locale('en'),
+          supportedLocales: const [Locale('en'), Locale('tr')],
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: const AuthenticatedAppShell(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.tap(find.text('Account and app settings'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final signOut = find.text('Sign out');
+    await tester.ensureVisible(signOut);
+    await tester.tap(signOut);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(
+      find.descendant(of: find.byType(SignOutRoute), matching: signOut),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(session.calls, 1);
+    expect(find.byType(PrimaryAppShell), findsOneWidget);
+    expect(find.byType(AuthenticatedAppShell), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(PrimaryAppShell), findsOneWidget);
+    expect(find.byType(RoleSettingsScreen), findsNothing);
+  });
+
+  testWidgets('Main settings route fits narrow screens at 200% text', (
+    tester,
+  ) async {
+    final scale = ValueNotifier<double>(1);
+    addTearDown(scale.dispose);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          keyLifecycleControllerProvider.overrideWith((ref) async => null),
+          localHistoryFacadeProvider.overrideWithValue(_History()),
+        ],
+        child: MaterialApp(
+          theme: buildMirrorLineTheme(Brightness.light),
+          locale: const Locale('tr'),
+          supportedLocales: const [Locale('en'), Locale('tr')],
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          builder: (context, child) => ValueListenableBuilder<double>(
+            valueListenable: scale,
+            builder: (context, value, _) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(value)),
+              child: child!,
+            ),
+          ),
+          home: const AuthenticatedAppShell(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.tap(find.text('Hesap ve uygulama ayarları'));
+    await tester.pumpAndSettle();
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 720);
+    scale.value = 2;
+    await tester.pumpAndSettle();
+    expect(find.byType(RoleSettingsScreen), findsOneWidget);
+    final signOut = find.text('Çıkış yap');
+    await tester.ensureVisible(signOut);
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(ListTile, 'Çıkış yap');
+    expect(tester.widget<ListTile>(row).enabled, isTrue);
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Geri'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('key lifecycle loading and error both offer back', (
+    tester,
+  ) async {
+    final pending = Completer<Never>();
+    for (final fail in [false, true]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: ValueKey(fail),
+          overrides: [
+            keyLifecycleControllerProvider.overrideWith(
+              (ref) => fail
+                  ? Future.error(StateError('unavailable'))
+                  : pending.future,
+            ),
+          ],
+          child: MaterialApp(
+            theme: buildMirrorLineTheme(Brightness.light),
+            locale: const Locale('en'),
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const KeyLifecycleRoute(),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      if (fail) {
+        expect(
+          find.text('Security status could not be loaded.'),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(find.text('Back'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Open'), findsOneWidget);
+    }
+  });
+}
