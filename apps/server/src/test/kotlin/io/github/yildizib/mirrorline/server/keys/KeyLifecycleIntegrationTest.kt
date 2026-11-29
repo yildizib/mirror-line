@@ -1,0 +1,495 @@
+package io.github.yildizib.mirrorline.server.keys
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import io.github.yildizib.mirrorline.server.bootstrap.MirrorLineServerApplication
+import io.github.yildizib.mirrorline.server.identity.AuthenticatedPrincipal
+import io.github.yildizib.mirrorline.server.shared.ApiException
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.time.Clock
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+
+@SpringBootTest(classes = [MirrorLineServerApplication::class], properties = ["mirrorline.key-lifecycle-sweep-ms=3600000"])
+@AutoConfigureMockMvc
+@Testcontainers
+@Import(KeyLifecycleIntegrationTest.ClockConfiguration::class)
+class KeyLifecycleIntegrationTest {
+    @Autowired lateinit var facade: KeyLifecycleFacade
+
+    @Autowired lateinit var jdbc: JdbcTemplate
+
+    @Autowired lateinit var mapper: ObjectMapper
+
+    @Autowired lateinit var mvc: MockMvc
+
+    @Autowired lateinit var clock: MutableClock
+
+    @BeforeEach
+    fun resetClock() {
+        clock.current = Instant.parse("2026-11-29T00:00:00Z")
+    }
+
+    @Test
+    fun `immutable public material and terminal key states are enforced in PostgreSQL`() {
+        val main = device()
+        assertThatThrownBy {
+            jdbc.update("UPDATE device_key_versions SET signing_public_key=? WHERE device_id=?", ByteArray(32), main.actor.deviceId)
+        }.hasMessageContaining("registered key material is immutable")
+        facade.propose(main.actor, proposal(main, RotationReason.EMERGENCY))
+        assertThatThrownBy {
+            jdbc.update(
+                "UPDATE device_key_versions SET status='RETIRING',retiring_at=CURRENT_TIMESTAMP WHERE device_id=? AND key_version=1",
+                main.actor.deviceId,
+            )
+        }.hasMessageContaining("cannot be reactivated")
+    }
+
+    @Test
+    fun `concurrent paired rotations cannot acknowledge with a retired signing key`() {
+        val main = device()
+        val source = device(main.actor.userId, "SOURCE")
+        pair(main, source)
+        val mainRequest = proposal(main)
+        val sourceRequest = proposal(source)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val results =
+                pool
+                    .invokeAll(
+                        listOf(
+                            Callable { facade.propose(main.actor, mainRequest) },
+                            Callable { facade.propose(source.actor, sourceRequest) },
+                        ),
+                    ).map { it.get() }
+            assertThat(results.map { it.rotation.state }).containsOnly("PENDING")
+            facade.acknowledge(main.actor, sourceRequest.proposal.rotationId, acknowledgement(main, sourceRequest))
+            reject("KEY_VERSION_INVALID") {
+                facade.acknowledge(source.actor, mainRequest.proposal.rotationId, acknowledgement(source, mainRequest))
+            }
+            clock.current = clock.current.plusSeconds(86400)
+            assertThat(facade.status(main.actor, mainRequest.proposal.rotationId).rotation.state).isEqualTo("ACTIVE")
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `dual signatures and both changed public keys are mandatory`() {
+        val main = device()
+        val request = proposal(main)
+        val tampered = request.copy(proposal = request.proposal.copy(encryptionPublicKey = publicKey(key("X25519"))))
+        reject("KEY_CONTINUITY_INVALID") { facade.propose(main.actor, tampered) }
+        reject("KEY_CONTINUITY_INVALID") { facade.propose(main.actor, request.copy(newSignature = request.oldSignature)) }
+        reject("KEY_VERSION_INVALID") {
+            facade.propose(main.actor, request.copy(proposal = request.proposal.copy(previousKeyVersion = 2, nextKeyVersion = 3)))
+        }
+        assertThat(facade.keys(main.actor).keys).hasSize(1)
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM security_audit_events WHERE device_id=? AND event_type='KEY_ROTATION_REJECTED'",
+                Int::class.java,
+                main.actor.deviceId,
+            ),
+        ).isEqualTo(3)
+    }
+
+    @Test
+    fun `all paired peers acknowledge and retries never duplicate a rotation`() {
+        val main = device()
+        val source = device(main.actor.userId, "SOURCE")
+        pair(main, source)
+        val request = proposal(main)
+        val pending = facade.propose(main.actor, request)
+        assertThat(pending.rotation.state).isEqualTo("PENDING")
+        assertThat(facade.propose(main.actor, request)).isEqualTo(pending)
+        val ack = acknowledgement(source, request, true)
+        val active = facade.acknowledge(source.actor, request.proposal.rotationId, ack)
+        assertThat(active.rotation.state).isEqualTo("ACTIVE")
+        assertThat(facade.acknowledge(source.actor, request.proposal.rotationId, ack)).isEqualTo(active)
+        assertThat(facade.propose(main.actor, request).rotation.state).isEqualTo("ACTIVE")
+        assertThat(facade.keys(main.actor).keys.map { it.status }).containsExactly("RETIRING", "ACTIVE")
+        assertThat(facade.keys(main.actor).rotationDueAt).isEqualTo(OffsetDateTime.now(clock).plusDays(90))
+        assertThat(
+            jdbc.queryForObject(
+                """
+                SELECT count(*) FROM security_audit_events
+                WHERE event_type='KEY_ROTATION_RECOVERY_CONFIRMED'
+                  AND correlation_id=?
+                """.trimIndent(),
+                Int::class.java,
+                request.proposal.rotationId,
+            ),
+        ).isZero()
+    }
+
+    @Test
+    fun `offline peer timeout and overlap use half open deterministic boundaries`() {
+        val main = device()
+        val source = device(main.actor.userId, "SOURCE")
+        pair(main, source)
+        val request = proposal(main)
+        facade.propose(main.actor, request)
+        clock.current = clock.current.plusSeconds(86400 - 1)
+        assertThat(facade.status(source.actor, request.proposal.rotationId).rotation.state).isEqualTo("PENDING")
+        clock.current = clock.current.plusSeconds(1)
+        val active = facade.status(source.actor, request.proposal.rotationId)
+        assertThat(active.rotation.state).isEqualTo("ACTIVE")
+        assertThat(active.requiredPeers.single().acknowledged).isFalse()
+        clock.current = clock.current.plusSeconds(14 * 86400 - 1)
+        assertThat(
+            facade
+                .keys(main.actor)
+                .keys
+                .first()
+                .status,
+        ).isEqualTo("RETIRING")
+        clock.current = clock.current.plusSeconds(1)
+        assertThat(
+            facade
+                .keys(main.actor)
+                .keys
+                .first()
+                .status,
+        ).isEqualTo("RETIRED")
+        assertThat(facade.status(main.actor, request.proposal.rotationId).rotation.state).isEqualTo("COMPLETED")
+        assertThat(
+            facade
+                .acknowledge(
+                    source.actor,
+                    request.proposal.rotationId,
+                    acknowledgement(source, request),
+                ).requiredPeers
+                .single()
+                .acknowledged,
+        ).isTrue()
+    }
+
+    @Test
+    fun `late scheduler never extends overlap or activates revoked devices`() {
+        val main = device()
+        val source = device(main.actor.userId, "SOURCE")
+        pair(main, source)
+        val request = proposal(main)
+        facade.propose(main.actor, request)
+        clock.current = clock.current.plusSeconds(20 * 86400)
+        facade.advance(main.actor.userId)
+        assertThat(facade.keys(main.actor).keys.map { it.status }).containsExactly("RETIRED", "ACTIVE")
+        val another = device()
+        val pendingPeer = device(another.actor.userId, "SOURCE")
+        pair(another, pendingPeer)
+        val revoked = proposal(another)
+        facade.propose(another.actor, revoked)
+        jdbc.update("UPDATE devices SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE device_id=?", another.actor.deviceId)
+        facade.advance(another.actor.userId)
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT state::text FROM key_rotations WHERE rotation_id=?",
+                String::class.java,
+                revoked.proposal.rotationId,
+            ),
+        ).isEqualTo("REVOKED")
+        reject("DEVICE_REVOKED") { facade.propose(another.actor, revoked) }
+    }
+
+    @Test
+    fun `emergency immediately invalidates old material and requires explicit signed recovery`() {
+        val main = device()
+        val source = device(main.actor.userId, "SOURCE")
+        pair(main, source)
+        val request = proposal(main, RotationReason.EMERGENCY)
+        facade.propose(main.actor, request)
+        val pending = facade.keys(main.actor)
+        assertThat(pending.keys.map { it.status }).containsExactly("REVOKED", "PENDING")
+        assertThat(pending.recoveryRequired).isTrue()
+        reject("KEY_RECOVERY_REQUIRED") {
+            facade.acknowledge(source.actor, request.proposal.rotationId, acknowledgement(source, request))
+        }
+        clock.current = clock.current.plusSeconds(86400)
+        assertThat(facade.keys(source.actor, main.actor.deviceId).recoveryRequired).isTrue()
+        facade.acknowledge(source.actor, request.proposal.rotationId, acknowledgement(source, request, true))
+        assertThat(facade.keys(source.actor, main.actor.deviceId).recoveryRequired).isFalse()
+        assertThat(facade.keys(main.actor).keys.map { it.status }).containsExactly("REVOKED", "ACTIVE")
+        assertThat(
+            jdbc.queryForObject(
+                """
+                SELECT count(*) FROM security_audit_events
+                WHERE event_type='KEY_ROTATION_RECOVERY_CONFIRMED'
+                  AND correlation_id=?
+                """.trimIndent(),
+                Int::class.java,
+                request.proposal.rotationId,
+            ),
+        ).isEqualTo(1)
+    }
+
+    @Test
+    fun `revoked peer is waived and unrelated peers and stale signatures cannot acknowledge`() {
+        val main = device()
+        val source = device(main.actor.userId, "SOURCE")
+        val unrelated = device(main.actor.userId, "SOURCE")
+        pair(main, source)
+        val request = proposal(main)
+        facade.propose(main.actor, request)
+        reject(
+            "KEY_ACK_NOT_REQUIRED",
+        ) { facade.acknowledge(unrelated.actor, request.proposal.rotationId, acknowledgement(unrelated, request)) }
+        reject("KEY_VERSION_INVALID") {
+            facade.acknowledge(source.actor, request.proposal.rotationId, acknowledgement(source, request).copy(nextKeyVersion = 1))
+        }
+        reject("KEY_ACK_INVALID") { facade.acknowledge(source.actor, request.proposal.rotationId, acknowledgement(source, proposal(main))) }
+        jdbc.update("UPDATE devices SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE device_id=?", source.actor.deviceId)
+        val active = facade.status(main.actor, request.proposal.rotationId)
+        assertThat(active.rotation.state).isEqualTo("ACTIVE")
+        assertThat(active.requiredPeers.single().waived).isTrue()
+        assertThat(active.requiredPeers.single().acknowledged).isFalse()
+        reject("DEVICE_REVOKED") { facade.acknowledge(source.actor, request.proposal.rotationId, acknowledgement(source, request)) }
+    }
+
+    @Test
+    fun `ninety day schedule is inclusive and manual rotation may precede it`() {
+        val main = device()
+        val scheduled = proposal(main, RotationReason.SCHEDULED)
+        reject("KEY_ROTATION_NOT_DUE") { facade.propose(main.actor, scheduled) }
+        clock.current = clock.current.plusSeconds(90 * 86400)
+        assertThat(facade.propose(main.actor, scheduled).rotation.state).isEqualTo("ACTIVE")
+        val manual = device()
+        assertThat(facade.propose(manual.actor, proposal(manual)).rotation.state).isEqualTo("ACTIVE")
+    }
+
+    @Test
+    fun `concurrent proposals converge or reject without duplicate versions`() {
+        val main = device()
+        val request = proposal(main)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val results = pool.invokeAll(List(2) { Callable { facade.propose(main.actor, request) } }).map { it.get() }
+            assertThat(results.map { it.rotation.proposal.rotationId }.toSet()).hasSize(1)
+            assertThat(facade.keys(main.actor).keys).hasSize(2)
+            val another = device()
+            val requests = List(2) { proposal(another) }
+            val outcomes =
+                pool
+                    .invokeAll(
+                        requests.map { r ->
+                            Callable { runCatching { facade.propose(another.actor, r) } }
+                        },
+                    ).map { it.get() }
+            assertThat(outcomes.count { it.isSuccess }).isEqualTo(1)
+            assertThat(outcomes.count { it.exceptionOrNull() is ApiException }).isEqualTo(1)
+            assertThat(facade.keys(another.actor).keys).hasSize(2)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `HTTP authentication unknown private fields and cross account access are rejected`() {
+        val main = device()
+        val stranger = device()
+        val request = proposal(main)
+        mvc.get("/v1/keys").andExpect { status { isUnauthorized() } }
+        mvc
+            .post("/v1/key-rotations") {
+                with(user(main.actor))
+                contentType = MediaType.APPLICATION_JSON
+                content =
+                    mapper.writeValueAsString(
+                        mapOf(
+                            "proposal" to request.proposal,
+                            "oldSignature" to request.oldSignature,
+                            "newSignature" to request.newSignature,
+                            "privateKey" to "forbidden",
+                        ),
+                    )
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
+        mvc
+            .post("/v1/key-rotations") {
+                with(user(main.actor))
+                contentType = MediaType.APPLICATION_JSON
+                content = mapper.writeValueAsString(request)
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.rotation.state") { value("ACTIVE") }
+            }
+        mvc
+            .get("/v1/key-rotations/${request.proposal.rotationId}") {
+                with(user(stranger.actor))
+            }.andExpect { status { isNotFound() } }
+        mvc
+            .get("/v1/keys/peers/${main.actor.deviceId}") {
+                with(user(stranger.actor))
+            }.andExpect { status { isNotFound() } }
+    }
+
+    private fun reject(
+        code: String,
+        action: () -> Any?,
+    ) {
+        assertThatThrownBy { action() }.isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.code).isEqualTo(code) }
+    }
+
+    private fun device(
+        userId: UUID? = null,
+        role: String = "MAIN",
+    ): TestDevice {
+        val user = userId ?: jdbc.queryForObject("INSERT INTO users DEFAULT VALUES RETURNING user_id", UUID::class.java)!!
+        val id =
+            jdbc.queryForObject(
+                "INSERT INTO devices(user_id,role,status,platform,app_version,display_name) VALUES (?,CAST(? AS device_role),'ACTIVE','android','test','test') RETURNING device_id",
+                UUID::class.java,
+                user,
+                role,
+            )!!
+        val signing = key("Ed25519")
+        val encryption = key("X25519")
+        jdbc.update(
+            """INSERT INTO device_key_versions(user_id,device_id,key_version,status,signing_public_key,encryption_public_key,certificate_binding_material,key_fingerprint,activated_at)
+            VALUES (?,?,1,'ACTIVE',?,?,?,'test',?)""",
+            user,
+            id,
+            signing.public.encoded
+                .takeLast(32)
+                .toByteArray(),
+            encryption.public.encoded
+                .takeLast(32)
+                .toByteArray(),
+            ByteArray(32),
+            OffsetDateTime.now(clock),
+        )
+        jdbc.update("UPDATE devices SET active_key_version=1 WHERE device_id=?", id)
+        return TestDevice(AuthenticatedPrincipal(user, id, UUID.randomUUID()), signing)
+    }
+
+    private fun pair(
+        main: TestDevice,
+        source: TestDevice,
+    ) {
+        val session =
+            jdbc.queryForObject(
+                """INSERT INTO pairing_sessions(initiator_user_id,initiator_device_id,initiator_public_key,expires_at)
+            VALUES (?,?,?,CURRENT_TIMESTAMP + INTERVAL '5 minutes') RETURNING pairing_session_id""",
+                UUID::class.java,
+                main.actor.userId,
+                main.actor.deviceId,
+                ByteArray(32),
+            )!!
+        jdbc.update(
+            """INSERT INTO pairings(pairing_session_id,main_user_id,main_device_id,source_user_id,source_device_id,source_public_key)
+            VALUES (?,?,?,?,?,?)""",
+            session,
+            main.actor.userId,
+            main.actor.deviceId,
+            source.actor.userId,
+            source.actor.deviceId,
+            ByteArray(32),
+        )
+    }
+
+    private fun proposal(
+        device: TestDevice,
+        reason: RotationReason = RotationReason.MANUAL,
+    ): RotationRequest {
+        val next = key("Ed25519")
+        val p =
+            RotationProposal(
+                UUID.randomUUID(),
+                device.actor.userId,
+                device.actor.deviceId,
+                1,
+                2,
+                publicKey(next),
+                publicKey(key("X25519")),
+                reason,
+            )
+        return RotationRequest(p, sign(device.signing, p.bytes()), sign(next, p.bytes()))
+    }
+
+    private fun acknowledgement(
+        peer: TestDevice,
+        request: RotationRequest,
+        confirmed: Boolean = false,
+    ): RotationAcknowledgement {
+        val ack = RotationAcknowledgement(1, 2, confirmed, "")
+        return ack.copy(
+            signature = sign(peer.signing, KeyRotationProtocol.acknowledgementBytes(request.proposal, peer.actor.deviceId, ack)),
+        )
+    }
+
+    private fun key(algorithm: String): KeyPair = KeyPairGenerator.getInstance(algorithm).generateKeyPair()
+
+    private fun publicKey(pair: KeyPair): String =
+        KeyRotationProtocol.encode(
+            pair.public.encoded
+                .takeLast(32)
+                .toByteArray(),
+        )
+
+    private fun sign(
+        pair: KeyPair,
+        bytes: ByteArray,
+    ): String =
+        KeyRotationProtocol.encode(
+            Signature.getInstance("Ed25519").run {
+                initSign(pair.private)
+                update(bytes)
+                sign()
+            },
+        )
+
+    private data class TestDevice(
+        val actor: AuthenticatedPrincipal,
+        val signing: KeyPair,
+    )
+
+    class MutableClock : Clock() {
+        @Volatile var current: Instant = Instant.parse("2026-11-29T00:00:00Z")
+
+        override fun instant(): Instant = current
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = this
+    }
+
+    @TestConfiguration
+    class ClockConfiguration {
+        @Bean @Primary
+        fun testClock(): MutableClock = MutableClock()
+    }
+
+    companion object {
+        @Container @ServiceConnection @JvmStatic
+        val postgres = PostgreSQLContainer("postgres:17-alpine")
+    }
+}

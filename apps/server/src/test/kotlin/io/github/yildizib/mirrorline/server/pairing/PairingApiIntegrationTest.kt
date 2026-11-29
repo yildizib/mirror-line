@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit
 
 @SpringBootTest(classes = [MirrorLineServerApplication::class])
 @AutoConfigureMockMvc
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 @Import(IdentityApiIntegrationTest.MailConfiguration::class)
 @TestPropertySource(
     properties = [
