@@ -200,6 +200,23 @@ class PersistenceSchemaIntegrationTest {
         val replay = relayEnvelopeRepository.accept(relayInput(userId, sender, recipient, messageId, digest))
         assertThat(replay.envelopeId).isEqualTo(envelopeId)
         assertThat(replay.idempotent).isTrue()
+        assertThatThrownBy {
+            relayEnvelopeRepository.accept(relayInput(userId, sender, recipient, messageId, ByteArray(32) { 15 }))
+        }.isInstanceOf(IllegalStateException::class.java)
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM security_audit_events WHERE user_id = ? AND event_type = 'RELAY_ACCEPTED'",
+                Int::class.java,
+                userId,
+            ),
+        ).isEqualTo(1)
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM security_audit_events WHERE user_id = ? AND failure_code = 'REPLAY_CONFLICT'",
+                Int::class.java,
+                userId,
+            ),
+        ).isEqualTo(1)
         val envelope =
             jdbcTemplate.queryForMap(
                 """
@@ -250,6 +267,13 @@ class PersistenceSchemaIntegrationTest {
                 relayInput(userId, sender, recipient, UUID.randomUUID(), signature = ByteArray(63)),
             )
         }.isInstanceOf(DataAccessException::class.java)
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM security_audit_events WHERE user_id = ? AND event_type = 'RELAY_REJECTED' AND failure_code = 'RELAY_POLICY_REJECTED'",
+                Int::class.java,
+                userId,
+            ),
+        ).isEqualTo(3)
     }
 
     @Test

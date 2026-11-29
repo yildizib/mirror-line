@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.server.identity
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.github.yildizib.mirrorline.server.shared.ApiError
 import io.github.yildizib.mirrorline.server.shared.CorrelationIds
+import io.github.yildizib.mirrorline.server.shared.FailureSecurityAuditService
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -40,6 +41,7 @@ data class AuthenticatedPrincipal(
 class BearerAuthenticationFilter(
     private val accounts: AccountFacade,
     private val objectMapper: ObjectMapper,
+    private val failureAudit: FailureSecurityAuditService,
 ) : OncePerRequestFilter() {
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -50,6 +52,12 @@ class BearerAuthenticationFilter(
         if (header?.startsWith("Bearer ") == true) {
             val session = accounts.authenticate(header.removePrefix("Bearer "))
             if (session == null) {
+                failureAudit.append(
+                    "AUTHENTICATION",
+                    "DENIED",
+                    correlationId = CorrelationIds.current(),
+                    failureCode = "AUTH_SESSION_EXPIRED",
+                )
                 response.status = HttpServletResponse.SC_UNAUTHORIZED
                 response.contentType = MediaType.APPLICATION_JSON_VALUE
                 objectMapper.writeValue(
@@ -61,6 +69,15 @@ class BearerAuthenticationFilter(
             val path = request.requestURI.substringBefore('?')
             val pairingRoute = path == "/v1/pairings" || path.startsWith("/v1/pairings/")
             if (session.deviceStatus != "ACTIVE" && !pairingRoute) {
+                failureAudit.append(
+                    "AUTHENTICATION",
+                    "DENIED",
+                    session.userId,
+                    session.deviceId,
+                    session.sessionId,
+                    correlationId = CorrelationIds.current(),
+                    failureCode = "AUTH_FORBIDDEN",
+                )
                 response.status = HttpServletResponse.SC_FORBIDDEN
                 response.contentType = MediaType.APPLICATION_JSON_VALUE
                 objectMapper.writeValue(

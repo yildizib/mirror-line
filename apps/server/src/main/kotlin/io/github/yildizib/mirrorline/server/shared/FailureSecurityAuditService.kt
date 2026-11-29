@@ -5,7 +5,10 @@ import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
-/** Persists denied/failure evidence even when the enclosing business transaction rolls back. */
+/**
+ * Persists denied/failure evidence even when the enclosing business transaction rolls back.
+ * V6 removes audit foreign keys: even uncommitted/locked identifiers are safe here.
+ */
 @Service
 class FailureSecurityAuditService(
     private val audit: SecurityAuditPersistenceRepository,

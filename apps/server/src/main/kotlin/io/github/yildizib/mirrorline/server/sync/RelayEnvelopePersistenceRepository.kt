@@ -1,7 +1,12 @@
 package io.github.yildizib.mirrorline.server.sync
 
+import io.github.yildizib.mirrorline.server.shared.CorrelationIds
+import io.github.yildizib.mirrorline.server.shared.FailureSecurityAuditService
+import io.github.yildizib.mirrorline.server.shared.SecurityAuditPersistenceRepository
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -9,8 +14,37 @@ import java.util.UUID
 @Repository
 class RelayEnvelopePersistenceRepository(
     private val jdbcTemplate: JdbcTemplate,
+    private val audit: SecurityAuditPersistenceRepository,
+    private val failureAudit: FailureSecurityAuditService,
 ) {
+    @Transactional
     fun accept(input: RelayEnvelopeInput): RelayEnvelopeAcceptance {
+        try {
+            return acceptEnvelope(input).also {
+                if (!it.idempotent) {
+                    audit.append(
+                        "RELAY_ACCEPTED",
+                        "SUCCESS",
+                        input.senderUserId,
+                        input.senderDeviceId,
+                        correlationId = CorrelationIds.current(),
+                    )
+                }
+            }
+        } catch (exception: DataIntegrityViolationException) {
+            failureAudit.append(
+                "RELAY_REJECTED",
+                "DENIED",
+                input.senderUserId,
+                input.senderDeviceId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "RELAY_POLICY_REJECTED",
+            )
+            throw exception
+        }
+    }
+
+    private fun acceptEnvelope(input: RelayEnvelopeInput): RelayEnvelopeAcceptance {
         val insertedEnvelopeId =
             jdbcTemplate
                 .query(
@@ -70,8 +104,16 @@ class RelayEnvelopePersistenceRepository(
                 input.messageId,
             )
         val existingDigest = existing.getValue("envelope_digest") as ByteArray
-        check(existingDigest.contentEquals(input.envelopeDigest)) {
-            "message ID is already bound to a different envelope"
+        if (!existingDigest.contentEquals(input.envelopeDigest)) {
+            failureAudit.append(
+                "RELAY_REJECTED",
+                "DENIED",
+                input.senderUserId,
+                input.senderDeviceId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "REPLAY_CONFLICT",
+            )
+            error("message ID is already bound to a different envelope")
         }
         return RelayEnvelopeAcceptance(existing.getValue("envelope_id") as UUID, idempotent = true)
     }

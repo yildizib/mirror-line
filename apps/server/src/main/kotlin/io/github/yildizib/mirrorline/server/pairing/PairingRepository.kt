@@ -95,7 +95,7 @@ class PairingRepository(
             jdbc.query(
                 """SELECT user_id,device_id,role::text,status::text FROM devices
                 WHERE (user_id=? AND device_id=?) OR (user_id=? AND device_id=?)
-                ORDER BY user_id,device_id FOR UPDATE""",
+                ORDER BY user_id,device_id FOR NO KEY UPDATE""",
                 RowMapper { r, _ ->
                     CompletionDevice(
                         r.getObject(1, UUID::class.java),

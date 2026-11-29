@@ -163,6 +163,14 @@ class PairingFacade(
         key: String,
     ): PairingView {
         if (signature.size != 64) {
+            audit.append(
+                "PAIRING_PROOF_REJECTED",
+                "FAILURE",
+                principal.userId,
+                principal.deviceId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "PAIRING_PROOF_INVALID",
+            )
             throw ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request is not valid.")
         }
         val actor = actor(principal)
@@ -238,6 +246,14 @@ class PairingFacade(
             }
             after =
                 record(id, false, actor)
+            audit.append(
+                "PAIRING_COMPLETION",
+                "SUCCESS",
+                actor.userId,
+                actor.deviceId,
+                pairingSessionId = id,
+                correlationId = CorrelationIds.current(),
+            )
         }
         audit.append(
             "PAIRING_CONFIRMATION",
