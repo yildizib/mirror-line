@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/authenticated_app_shell.dart';
+import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
@@ -18,6 +19,7 @@ import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Session implements AuthenticatedSessionController {
   int calls = 0;
@@ -46,6 +48,84 @@ class _History implements LocalHistoryFacade {
 }
 
 void main() {
+  testWidgets('Main language changes persist and Back returns to settings', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'app_locale': 'en'});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          keyLifecycleControllerProvider.overrideWith((ref) async => null),
+          localHistoryFacadeProvider.overrideWithValue(_History()),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) => MaterialApp(
+            theme: buildMirrorLineTheme(Brightness.light),
+            locale: ref.watch(localeProvider) ?? const Locale('en'),
+            supportedLocales: const [Locale('en'), Locale('tr')],
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            home: const AuthenticatedAppShell(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.tap(find.text('Account and app settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Language'));
+    await tester.tap(find.text('Language'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(LanguageSettingsScreen),
+        matching: find.text('Language'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'English'))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.text('Türkçe'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(LanguageSettingsScreen),
+        matching: find.text('Dil'),
+      ),
+      findsOneWidget,
+    );
+    final selected = find.widgetWithText(ListTile, 'Türkçe');
+    expect(tester.widget<ListTile>(selected).selected, isTrue);
+    expect(
+      find.descendant(of: selected, matching: find.byIcon(Icons.check)),
+      findsOneWidget,
+    );
+    expect(
+      (await SharedPreferences.getInstance()).getString('app_locale'),
+      'tr',
+    );
+    await tester.tap(find.text('Geri'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RoleSettingsScreen), findsOneWidget);
+    expect(find.text('Dil'), findsOneWidget);
+    final privacy = tester.widget<SettingsNavigationRow>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is SettingsNavigationRow &&
+            widget.icon == SettingsDestination.privacy.icon,
+      ),
+    );
+    expect(privacy.onTap, isNull);
+  });
+
   for (final locale in ['en', 'tr']) {
     testWidgets('Main settings entry, destinations and back ($locale)', (
       tester,

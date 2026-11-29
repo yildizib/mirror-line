@@ -17,9 +17,22 @@ final localeProvider = StateNotifierProvider<LocaleNotifier, Locale?>((ref) {
 });
 
 class LocaleNotifier extends StateNotifier<Locale?> {
-  LocaleNotifier() : super(null) {
+  LocaleNotifier({
+    Future<String?> Function()? readLocale,
+    Future<bool> Function(String?)? writeLocale,
+  }) : _readLocale = readLocale ?? _readPreference,
+       _writeLocale = writeLocale ?? _writePreference,
+       super(null) {
     _load();
   }
+
+  final Future<String?> Function() _readLocale;
+  final Future<bool> Function(String?) _writeLocale;
+  Future<void> _writes = Future.value();
+  bool _hasPersistedSelection = false;
+  bool _loadComplete = false;
+  Locale? _loadedLocale;
+  int _pendingSelections = 0;
 
   /// All locales the app ships translations for. Keep in sync with the
   /// ARB files under lib/l10n.
@@ -29,24 +42,76 @@ class LocaleNotifier extends StateNotifier<Locale?> {
   /// locale is in [supportedLocales].
   static const fallback = Locale('tr');
 
-  Future<void> _load() async {
+  static Future<String?> _readPreference() async {
     final prefs = await SharedPreferences.getInstance();
-    final tag = prefs.getString(_kLocaleKey);
-    if (tag != null) {
-      state = _parseTag(tag);
+    return prefs.getString(_kLocaleKey);
+  }
+
+  static Future<bool> _writePreference(String? tag) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final saved = await (tag == null
+          ? prefs.remove(_kLocaleKey)
+          : prefs.setString(_kLocaleKey, tag));
+      if (saved) return true;
+    } catch (_) {
+      // SharedPreferences updates its cache before the platform write.
+    }
+    try {
+      await prefs.reload();
+    } catch (_) {
+      // Recovery is best effort; the platform may also reject reads.
+    }
+    return false;
+  }
+
+  Future<void> _load() async {
+    try {
+      final tag = await _readLocale();
+      _loadedLocale = tag == null ? null : _parseTag(tag);
+    } catch (_) {
+      // A missing, malformed, or unreadable preference follows the system.
+    }
+    _loadComplete = true;
+    _publishLoadedLocale();
+  }
+
+  void _publishLoadedLocale() {
+    if (mounted &&
+        _loadComplete &&
+        !_hasPersistedSelection &&
+        _pendingSelections == 0) {
+      state = _loadedLocale;
     }
   }
 
   /// Persist a manual language choice. Pass `null` to clear it and go
   /// back to following the system locale.
-  Future<void> set(Locale? locale) async {
-    state = locale;
-    final prefs = await SharedPreferences.getInstance();
-    if (locale == null) {
-      await prefs.remove(_kLocaleKey);
-    } else {
-      await prefs.setString(_kLocaleKey, locale.toLanguageTag());
-    }
+  Future<bool> set(Locale? locale) {
+    if (!mounted) return Future.value(false);
+    final normalized = locale == null ? null : _supported(locale);
+    if (locale != null && normalized == null) return Future.value(false);
+    _pendingSelections++;
+    final result = _writes.then((_) async {
+      var saved = false;
+      try {
+        if (mounted) {
+          saved = await _writeLocale(normalized?.toLanguageTag());
+          if (saved) {
+            _hasPersistedSelection = true;
+            if (mounted) state = normalized;
+          }
+        }
+      } catch (_) {
+        // Retain the last successfully persisted choice.
+      } finally {
+        _pendingSelections--;
+        _publishLoadedLocale();
+      }
+      return saved;
+    });
+    _writes = result.then((_) {});
+    return result;
   }
 
   /// Resolve the locale actually used for localization delegates: the
@@ -62,16 +127,26 @@ class LocaleNotifier extends StateNotifier<Locale?> {
   /// shared with [appL10n], which needs it outside the widget tree.
   static Locale resolveSystem(Iterable<Locale> systemLocales) {
     for (final sys in systemLocales) {
-      for (final supported in supportedLocales) {
-        if (sys.languageCode == supported.languageCode) return supported;
-      }
+      final supported = _supported(sys);
+      if (supported != null) return supported;
     }
     return fallback;
   }
 
-  Locale _parseTag(String tag) {
-    final parts = tag.split('-');
-    return Locale(parts[0], parts.length > 1 ? parts[1] : null);
+  static Locale? _supported(Locale locale) {
+    for (final supported in supportedLocales) {
+      if (locale.languageCode.toLowerCase() == supported.languageCode) {
+        return supported;
+      }
+    }
+    return null;
+  }
+
+  static Locale? _parseTag(String tag) {
+    if (!RegExp(r'^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$').hasMatch(tag)) {
+      return null;
+    }
+    return _supported(Locale(tag.split('-').first));
   }
 }
 

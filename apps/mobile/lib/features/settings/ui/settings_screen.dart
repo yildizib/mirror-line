@@ -769,8 +769,24 @@ class _SystemSection extends ConsumerWidget {
                       ),
                     ),
                   ],
-                  onChanged: (loc) =>
-                      ref.read(localeProvider.notifier).set(loc),
+                  onChanged: (loc) async {
+                    final saved = await ref
+                        .read(localeProvider.notifier)
+                        .set(loc);
+                    if (!saved && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            approvedText(
+                              context,
+                              'Dil tercihi kaydedilemedi.',
+                              'Language preference could not be saved.',
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                  },
                 ),
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),

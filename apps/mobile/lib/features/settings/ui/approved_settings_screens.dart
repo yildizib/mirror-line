@@ -443,14 +443,21 @@ class LanguageSettingsScreen extends StatelessWidget {
   const LanguageSettingsScreen({
     required this.language,
     required this.onChanged,
+    this.pending = false,
+    this.onRetry,
+    this.onBack,
     super.key,
   });
   final String language;
   final ValueChanged<String> onChanged;
+  final bool pending;
+  final VoidCallback? onRetry;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) => ApprovedPage(
     title: SettingsDestination.language.title(context),
+    onBack: onBack,
     children: [
       for (final entry in {'tr': 'Türkçe', 'en': 'English'}.entries)
         ListTile(
@@ -458,7 +465,22 @@ class LanguageSettingsScreen extends StatelessWidget {
           title: Text(entry.value),
           selected: language == entry.key,
           trailing: language == entry.key ? const Icon(Icons.check) : null,
-          onTap: () => onChanged(entry.key),
+          onTap: pending ? null : () => onChanged(entry.key),
+        ),
+      if (pending)
+        Semantics(
+          liveRegion: true,
+          child: Text(approvedText(context, 'Kaydediliyor…', 'Saving…')),
+        ),
+      if (onRetry != null)
+        RecoveryNotice(
+          message: approvedText(
+            context,
+            'Dil tercihi kaydedilemedi.',
+            'Couldn’t save the language preference.',
+          ),
+          action: approvedText(context, 'Yeniden dene', 'Retry'),
+          onAction: onRetry!,
         ),
     ],
   );
