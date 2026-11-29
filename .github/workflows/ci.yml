@@ -395,7 +395,7 @@ jobs:
           test "$(docker image inspect mirrorline-server:ci --format '{{.Config.User}}')" = "mirrorline"
           docker run --rm --entrypoint /bin/sh mirrorline-server:ci \
             -c 'test "$(id -u)" -ne 0 && test -r /app/app.jar'
-      - name: Verify local HTTP on port 80
+      - name: Verify local HTTP and captured account email
         env:
           MIRRORLINE_LOCAL_IMAGE: mirrorline-server:ci
         run: |
@@ -403,6 +403,54 @@ jobs:
           docker compose -f infra/local/compose.yml up --no-build -d
           curl --fail --silent --show-error --retry 30 --retry-all-errors \
             --retry-delay 2 --max-time 5 http://127.0.0.1:80/actuator/health/readiness
+          python3 - <<'PY'
+          import json
+          import re
+          import urllib.request
+          import urllib.parse
+          import uuid
+
+          email = f"qa-{uuid.uuid4().hex}@example.test"
+          request = urllib.request.Request(
+              "http://127.0.0.1/v1/auth/register",
+              data=json.dumps({
+                  "email": email,
+                  "password": "SyntheticQAOnly123!",
+              }).encode(),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(request, timeout=15) as response:
+              assert response.status == 202
+          with urllib.request.urlopen(
+              "http://127.0.0.1:8025/api/v1/messages", timeout=10
+          ) as response:
+              messages = json.load(response)["messages"]
+          captured = next((
+              message
+              for message in messages
+              if any(recipient["Address"] == email for recipient in message["To"])
+          ), None)
+          assert captured is not None, "Synthetic verification email was not captured"
+          with urllib.request.urlopen(
+              f"http://127.0.0.1:8025/api/v1/message/{captured['ID']}", timeout=10
+          ) as response:
+              text = json.load(response)["Text"]
+          link = re.search(r"http://localhost/v1/auth/verify-email#[A-Za-z0-9_-]+", text)
+          assert link is not None, "Expected local verification link"
+          page, token = urllib.parse.urldefrag(link.group())
+          with urllib.request.urlopen(page, timeout=10) as response:
+              assert response.status == 200
+              assert b"verification-form" in response.read()
+          confirmation = urllib.request.Request(
+              page,
+              data=json.dumps({"token": token}).encode(),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(confirmation, timeout=10) as response:
+              assert response.status == 204
+          PY
       - name: Exercise production Compose and TLS with synthetic settings
         run: sh infra/vps/tests/production-smoke.sh mirrorline-server:ci
       - name: Exercise encrypted backup and isolated recovery

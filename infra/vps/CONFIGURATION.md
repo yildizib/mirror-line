@@ -38,6 +38,8 @@ it does not automatically pass every variable to containers.
   Without a mail sender, account actions requiring email return unavailable;
   delivery can also fail after startup. Do not send SMTP credentials without
   transport protection.
+  Verification emails link to `https://<MIRRORLINE_DOMAIN>/v1/auth/verify-email`.
+  The browser asks for explicit confirmation before consuming the one-use code.
 
 Compose passes database, HMAC, and SMTP values in container environment variables:
 Docker administrators and inspection tools can read them. Protect host access,

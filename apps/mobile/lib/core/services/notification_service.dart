@@ -90,18 +90,25 @@ class NotificationService {
     NotificationRouter.instance.dispatch(payload);
   }
 
-  static Future<void> init() async {
-    const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
-    );
-    const iosSettings = DarwinInitializationSettings();
-    const initSettings = InitializationSettings(
-      android: androidSettings,
-      iOS: iosSettings,
-    );
+  static const initializationSettings = InitializationSettings(
+    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    iOS: DarwinInitializationSettings(),
+    macOS: DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    ),
+    linux: LinuxInitializationSettings(defaultActionName: 'Open MirrorLine'),
+    windows: WindowsInitializationSettings(
+      appName: 'MirrorLine',
+      appUserModelId: 'io.github.yildizib.mirrorline',
+      guid: '27e2b7a8-78c0-4eb2-92ca-90bdbdbfcaa4',
+    ),
+  );
 
+  static Future<void> init() async {
     await _plugin.initialize(
-      settings: initSettings,
+      settings: initializationSettings,
       onDidReceiveNotificationResponse: _onResponse,
     );
   }
@@ -125,6 +132,9 @@ class NotificationService {
     const details = NotificationDetails(
       android: androidDetails,
       iOS: iosDetails,
+      macOS: iosDetails,
+      linux: LinuxNotificationDetails(),
+      windows: WindowsNotificationDetails(),
     );
 
     await _plugin.show(

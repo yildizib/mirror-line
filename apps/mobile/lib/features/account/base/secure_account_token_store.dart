@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mirrorline/core/security/platform_secure_storage.dart';
 import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_device_association_store.dart';
@@ -9,11 +9,7 @@ import 'package:mirrorline/features/account/facade/account_token_store.dart';
 /// Stores only opaque server-issued tokens. Never log values from this store.
 class SecureAccountTokenStore implements AccountTokenStore {
   SecureAccountTokenStore({SecureKeyValueStore? storage})
-    : _storage =
-          storage ??
-          FlutterSecureKeyValueStore(
-            const FlutterSecureStorage(aOptions: AndroidOptions()),
-          );
+    : _storage = storage ?? FlutterSecureKeyValueStore(platformSecureStorage);
 
   static const _sessionRecordKey = 'account_session_record_v1';
   final SecureKeyValueStore _storage;
@@ -75,11 +71,7 @@ class SecureAccountTokenStore implements AccountTokenStore {
 class SecureAccountDeviceAssociationStore
     implements AccountDeviceAssociationStore {
   SecureAccountDeviceAssociationStore({SecureKeyValueStore? storage})
-    : _storage =
-          storage ??
-          FlutterSecureKeyValueStore(
-            const FlutterSecureStorage(aOptions: AndroidOptions()),
-          );
+    : _storage = storage ?? FlutterSecureKeyValueStore(platformSecureStorage);
 
   static const _key = 'account_device_association_v1';
   final SecureKeyValueStore _storage;
