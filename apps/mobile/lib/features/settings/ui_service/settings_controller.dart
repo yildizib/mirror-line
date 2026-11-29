@@ -7,6 +7,7 @@ import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/settings/facade/settings_gateways.dart';
 import 'package:mirrorline/features/settings/facade/settings_platform_facade.dart';
+import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 
 export 'package:mirrorline/features/settings/facade/settings_platform_facade.dart'
     show SettingsNativeOperations;
@@ -66,6 +67,13 @@ class SettingsController {
   Future<void> openAutoStartSettings() => _native.openAutoStartSettings();
 
   Future<void> openBatterySaverSettings() => _native.openBatterySaverSettings();
+
+  Future<int> historyDays() => _ref.read(localHistoryFacadeProvider).days();
+
+  Future<void> setHistoryDays(int value) =>
+      _ref.read(localHistoryFacadeProvider).selectDays(value);
+
+  Future<void> clearHistory() => _ref.read(localHistoryFacadeProvider).clear();
 
   Future<void> deletePeer(Peer peer) async {
     await _ref.read(peerFacadeProvider.notifier).deletePeer(peer);

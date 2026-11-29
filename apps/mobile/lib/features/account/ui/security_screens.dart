@@ -34,6 +34,9 @@ class ActiveSessionsScreen extends StatelessWidget {
     required this.sessions,
     required this.onSession,
     required this.onRetry,
+    this.lastLogin,
+    this.lastLoginUnavailable = false,
+    this.onMore,
     this.onBack,
     super.key,
   });
@@ -41,6 +44,9 @@ class ActiveSessionsScreen extends StatelessWidget {
   final List<SessionPresentation> sessions;
   final ValueChanged<int> onSession;
   final VoidCallback onRetry;
+  final DateTime? lastLogin;
+  final bool lastLoginUnavailable;
+  final VoidCallback? onMore;
   final VoidCallback? onBack;
 
   @override
@@ -55,6 +61,16 @@ class ActiveSessionsScreen extends StatelessWidget {
           'Last login shows the most recent successful sign-in.',
         ),
       ),
+      if (lastLoginUnavailable)
+        Text(
+          approvedText(
+            context,
+            'Son giriş bilgisi alınamadı.',
+            'Last login unavailable.',
+          ),
+        )
+      else if (lastLogin != null)
+        Text(localActivityTime(context, lastLogin!)),
       const SizedBox(height: 16),
       if (state == SecurityListState.loading)
         const ApprovedSkeleton(shape: SkeletonShape.devices)
@@ -85,6 +101,11 @@ class ActiveSessionsScreen extends StatelessWidget {
             status: Text(_sessionStatus(context, sessions[index].status)),
             action: approvedText(context, 'Ayrıntıları gör', 'View details'),
             onAction: () => onSession(index),
+          ),
+        if (onMore != null)
+          ApprovedAction(
+            label: approvedText(context, 'Daha fazla göster', 'Load more'),
+            onPressed: onMore!,
           ),
       ],
     ],
@@ -199,10 +220,14 @@ class SecurityActivityPresentation {
     required this.kind,
     required this.occurredAt,
     this.deviceLabel,
+    this.reasonCode,
+    this.correlationId,
   });
   final SecurityActivityKind kind;
   final DateTime occurredAt;
   final String? deviceLabel;
+  final String? reasonCode;
+  final String? correlationId;
 }
 
 class SecurityActivityScreen extends StatelessWidget {
@@ -210,12 +235,14 @@ class SecurityActivityScreen extends StatelessWidget {
     required this.state,
     required this.events,
     required this.onRetry,
+    this.onMore,
     this.onBack,
     super.key,
   });
   final SecurityListState state;
   final List<SecurityActivityPresentation> events;
   final VoidCallback onRetry;
+  final VoidCallback? onMore;
   final VoidCallback? onBack;
 
   @override
@@ -251,7 +278,14 @@ class SecurityActivityScreen extends StatelessWidget {
             description: [
               if (event.deviceLabel != null) event.deviceLabel!,
               localActivityTime(context, event.occurredAt),
+              if (event.reasonCode != null) event.reasonCode!,
+              if (event.correlationId != null) event.correlationId!,
             ].join('\n'),
+          ),
+        if (onMore != null)
+          ApprovedAction(
+            label: approvedText(context, 'Daha fazla göster', 'Load more'),
+            onPressed: onMore!,
           ),
       ],
     ],

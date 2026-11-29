@@ -44,6 +44,30 @@ void main() {
       isA<ReplayRetentionFacade>(),
     );
   });
+
+  testWidgets('history runs at startup and on schedule even if replay fails', (
+    tester,
+  ) async {
+    final dao = _Dao();
+    var historyCalls = 0;
+    final retention = ReplayRetentionFacade(
+      dao: dao,
+      interval: const Duration(minutes: 1),
+      sweepHistory: () async => historyCalls++,
+    );
+    retention.start();
+    dao.pending.completeError(StateError('replay failure'));
+    await tester.pump();
+    expect(historyCalls, 1);
+    dao.pending = Completer<int>();
+    await tester.pump(const Duration(minutes: 1));
+    dao.pending.complete(0);
+    await tester.pump();
+    expect(historyCalls, 2);
+    retention.stop();
+    await tester.pump(const Duration(minutes: 1));
+    expect(historyCalls, 2);
+  });
 }
 
 class _Dao extends SyncPersistenceDao {

@@ -194,7 +194,10 @@ class IdentityController(
         @RequestParam(defaultValue = "50") @Min(1) @Max(100) limit: Int,
         @RequestParam(required = false) before: UUID?,
         @RequestParam(defaultValue = "false") activeOnly: Boolean,
-    ): List<SessionView> = accounts.sessions(principal.userId, limit, before, activeOnly)
+    ): List<SessionView> =
+        accounts.sessions(principal.userId, limit, before, activeOnly).map {
+            it.copy(current = it.sessionId == principal.sessionId && it.status == "ACTIVE")
+        }
 
     @DeleteMapping("/sessions/{sessionId}")
     fun revokeSession(
@@ -209,7 +212,10 @@ class IdentityController(
     fun session(
         @AuthenticationPrincipal principal: AuthenticatedPrincipal,
         @PathVariable sessionId: UUID,
-    ): SessionView = accounts.session(principal.userId, sessionId)
+    ): SessionView =
+        accounts.session(principal.userId, sessionId).let {
+            it.copy(current = it.sessionId == principal.sessionId && it.status == "ACTIVE")
+        }
 
     @GetMapping("/devices")
     fun devices(

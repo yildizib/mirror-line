@@ -9,10 +9,11 @@ import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
 import 'package:mirrorline/features/sms/domain/sms_message.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
-import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart';
-import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
-import 'package:mirrorline/features/sms/facade/sms_facade.dart';
+import 'package:mirrorline/features/calls/ui_service/call_group_provider.dart';
+import 'package:mirrorline/features/notifications/ui_service/notification_group_provider.dart';
+import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart';
+import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -236,6 +237,105 @@ void main() {
 
     expect(container.read(homeFeedPaginatedProvider).items, isEmpty);
   });
+
+  test(
+    'history sweep resets every active history view and SMS conversation',
+    () async {
+      final container = buildContainer();
+      final calls = container.read(callFacadeProvider.notifier);
+      final sms = container.read(smsFacadeProvider.notifier);
+      final notifications = container.read(notificationFacadeProvider.notifier);
+      await Future.wait([calls.load(), sms.load(), notifications.load()]);
+      final old = DateTime.now().subtract(const Duration(days: 45));
+      final recent = DateTime.now();
+      for (var i = 0; i < 30; i++) {
+        await sms.add(makeSms('old-sms-$i', old));
+      }
+      await calls.add(makeCall('old-call', old));
+      await notifications.add(makeNotif('old-notification', old));
+      await sms.add(makeSms('recent-sms', recent));
+      await calls.add(makeCall('recent-call', recent));
+      await notifications.add(makeNotif('recent-notification', recent));
+
+      final subscriptions = [
+        container.listen(homeFeedPaginatedProvider, (_, _) {}),
+        container.listen(callGroupsPaginatedProvider, (_, _) {}),
+        container.listen(smsThreadsPaginatedProvider, (_, _) {}),
+        container.listen(notificationGroupsPaginatedProvider, (_, _) {}),
+        container.listen(smsThreadDetailPaginatedProvider('+222'), (_, _) {}),
+      ];
+      addTearDown(() {
+        for (final subscription in subscriptions) {
+          subscription.close();
+        }
+      });
+      final detail = container.read(
+        smsThreadDetailPaginatedProvider('+222').notifier,
+      );
+      await detail.loadInitial();
+      await detail.loadOlder();
+      expect(
+        container.read(smsThreadDetailPaginatedProvider('+222')).items.length,
+        31,
+      );
+
+      await container.read(localHistoryFacadeProvider).sweep();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(
+        container
+            .read(smsThreadDetailPaginatedProvider('+222'))
+            .items
+            .map((m) => m.id),
+        ['recent-sms'],
+      );
+      expect(
+        container
+            .read(smsThreadsPaginatedProvider)
+            .items
+            .expand((g) => g.messages)
+            .map((m) => m.id),
+        ['recent-sms'],
+      );
+      expect(
+        container
+            .read(callGroupsPaginatedProvider)
+            .items
+            .expand((g) => g.calls)
+            .map((e) => e.id),
+        ['recent-call'],
+      );
+      expect(
+        container
+            .read(notificationGroupsPaginatedProvider)
+            .items
+            .expand((g) => g.events)
+            .map((e) => e.id),
+        ['recent-notification'],
+      );
+      expect(
+        container
+            .read(homeFeedPaginatedProvider)
+            .items
+            .map((e) => e.id)
+            .toSet(),
+        {'recent-call', 'recent-sms', 'recent-notification'},
+      );
+
+      await container.read(localHistoryFacadeProvider).clear();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(
+        container.read(smsThreadDetailPaginatedProvider('+222')).items,
+        isEmpty,
+      );
+      expect(container.read(smsThreadsPaginatedProvider).items, isEmpty);
+      expect(container.read(callGroupsPaginatedProvider).items, isEmpty);
+      expect(
+        container.read(notificationGroupsPaginatedProvider).items,
+        isEmpty,
+      );
+      expect(container.read(homeFeedPaginatedProvider).items, isEmpty);
+    },
+  );
 
   test('refresh removes deleted SMS messages from Home', () async {
     final container = buildContainer();

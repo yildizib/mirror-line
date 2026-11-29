@@ -83,6 +83,7 @@ class AccountSession {
     this.lastUsedAt,
     this.endedAt,
     this.endReason,
+    this.current = false,
   });
 
   final String sessionId;
@@ -93,6 +94,7 @@ class AccountSession {
   final String status;
   final DateTime? endedAt;
   final String? endReason;
+  final bool current;
 }
 
 class AccountPage<T> {

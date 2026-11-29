@@ -37,12 +37,13 @@ abstract class GroupedPaginatedNotifier<E, G>
   Set<String> _recentGroupKeys = {};
 
   Future<void> loadInitial() async {
-    if (state.isLoading) return;
+    if (!mounted || state.isLoading) return;
     state = state.copyWith(isLoading: true);
 
     try {
       _recentLimit = rawPageSize;
       final raw = await fetchRecent(limit: _recentLimit);
+      if (!mounted) return;
       final allGroups = _groupAndSort(raw);
       _recentGroupKeys = allGroups.map(groupKeyOfGroup).toSet();
       _hasMoreRecent = raw.length >= _recentLimit;
@@ -58,13 +59,14 @@ abstract class GroupedPaginatedNotifier<E, G>
         pageOffset: 0,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false);
       rethrow;
     }
   }
 
   Future<void> loadMore() async {
-    if (state.isLoading || state.hasReachedEnd) return;
+    if (!mounted || state.isLoading || state.hasReachedEnd) return;
     state = state.copyWith(isLoading: true);
 
     try {
@@ -87,6 +89,7 @@ abstract class GroupedPaginatedNotifier<E, G>
       if (_hasMoreRecent) {
         _recentLimit += rawPageSize;
         final raw = await fetchRecent(limit: _recentLimit);
+        if (!mounted) return;
         final allGroups = _groupAndSort(raw);
         _hasMoreRecent = raw.length >= _recentLimit;
         final visible = allGroups.length > kDefaultPageSize
@@ -108,6 +111,7 @@ abstract class GroupedPaginatedNotifier<E, G>
         limit: rawPageSize,
         offset: state.pageOffset,
       );
+      if (!mounted) return;
       final newGroups = _groupAndSort(raw);
       final merged = mergeGroups(state.items, newGroups);
       final hasReachedEnd = raw.length < rawPageSize;
@@ -119,6 +123,7 @@ abstract class GroupedPaginatedNotifier<E, G>
         pageOffset: state.pageOffset + raw.length,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false);
       rethrow;
     }

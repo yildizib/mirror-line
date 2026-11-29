@@ -3,6 +3,7 @@ import 'package:mirrorline/features/sms/domain/sms_message.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
+import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
 import 'package:mirrorline/shared/pagination/grouped_paginated_notifier.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
@@ -77,6 +78,7 @@ final smsThreadsPaginatedProvider =
     StateNotifierProvider<SmsThreadPaginated, PaginatedListState<SmsThread>>((
       ref,
     ) {
+      ref.watch(historyChangeSignalProvider);
       final notifier = SmsThreadPaginated(ref);
       Future.microtask(() => notifier.loadInitial());
       ref.listen(smsFacadeProvider, (_, _) {
@@ -199,6 +201,7 @@ final smsThreadDetailPaginatedProvider =
       PaginatedListState<SmsMessage>,
       String
     >((ref, address) {
+      ref.watch(historyChangeSignalProvider);
       final notifier = SmsThreadDetailPaginated(ref, address);
       Future.microtask(() => notifier.loadInitial());
       ref.listen(smsFacadeProvider, (_, _) {
@@ -216,7 +219,7 @@ class SmsThreadDetailPaginated
   final String address;
 
   Future<void> loadInitial() async {
-    if (state.isLoading) return;
+    if (!mounted || state.isLoading) return;
     state = state.copyWith(isLoading: true);
     try {
       final facade = ref.read(smsFacadeProvider.notifier);
@@ -224,6 +227,7 @@ class SmsThreadDetailPaginated
         address: address,
         limit: kDefaultPageSize,
       );
+      if (!mounted) return;
       state = PaginatedListState<SmsMessage>(
         items: all,
         isLoading: false,
@@ -232,13 +236,14 @@ class SmsThreadDetailPaginated
         pageOffset: all.length,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false);
       rethrow;
     }
   }
 
   Future<void> loadOlder() async {
-    if (state.isLoading || state.hasReachedEnd) return;
+    if (!mounted || state.isLoading || state.hasReachedEnd) return;
     state = state.copyWith(isLoading: true);
     try {
       final facade = ref.read(smsFacadeProvider.notifier);
@@ -247,6 +252,7 @@ class SmsThreadDetailPaginated
         limit: kDefaultPageSize,
         offset: state.pageOffset,
       );
+      if (!mounted) return;
       final merged = [...older, ...state.items];
       state = PaginatedListState<SmsMessage>(
         items: merged,
@@ -256,6 +262,7 @@ class SmsThreadDetailPaginated
         pageOffset: state.pageOffset + older.length,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false);
       rethrow;
     }

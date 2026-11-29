@@ -732,6 +732,20 @@ class SyncPersistenceDao {
       (await _db).update('local_history_policy', {
         'retention_days': policy.days,
       }, where: 'id = 1');
+
+  /// The choice and the resulting purge commit together.
+  Future<int> applyHistoryPolicy(LocalHistoryRetention policy) async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      await txn.update('local_history_policy', {
+        'retention_days': policy.days,
+      }, where: 'id = 1');
+      return _deleteHistory(txn, days: policy.days);
+    });
+  }
+
+  Future<int> clearHistory() async =>
+      (await _db).transaction((txn) => _deleteHistory(txn));
   Future<void> addLocalHistory(String plaintext, {DateTime? occurredAt}) async {
     if (plaintext.isEmpty || plaintext.length > 1024 * 1024) {
       throw ArgumentError('Invalid local history payload.');
@@ -772,13 +786,30 @@ class SyncPersistenceDao {
   }
 
   Future<int> cleanupHistory() async {
-    final days = (await historyPolicy()).days;
-    return (await _db).delete(
-      'local_history_entry',
-      where: 'occurred_at <= ?',
-      whereArgs: [
-        _clock().subtract(Duration(days: days)).millisecondsSinceEpoch,
-      ],
-    );
+    final db = await _db;
+    return db.transaction((txn) async {
+      final policy = await txn.query('local_history_policy', where: 'id = 1');
+      return _deleteHistory(txn, days: policy.single['retention_days']! as int);
+    });
+  }
+
+  Future<int> _deleteHistory(Transaction txn, {int? days}) async {
+    final cutoff = days == null
+        ? null
+        : _clock().subtract(Duration(days: days)).millisecondsSinceEpoch;
+    var removed = 0;
+    for (final (table, timestamp) in [
+      ('local_history_entry', 'occurred_at'),
+      ('call_event', 'timestamp'),
+      ('sms_message', 'timestamp'),
+      ('notification_event', 'timestamp'),
+    ]) {
+      removed += await txn.delete(
+        table,
+        where: cutoff == null ? null : '$timestamp <= ?',
+        whereArgs: cutoff == null ? null : [cutoff],
+      );
+    }
+    return removed;
   }
 }
