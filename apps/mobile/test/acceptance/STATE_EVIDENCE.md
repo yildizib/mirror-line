@@ -267,3 +267,16 @@ visibility, not a complete preference editor. Source connection removal and
 other unsupported Settings destinations remain unavailable. Source permission
 visibility does not establish the full approved SS02 permission flow or
 forwarding operation. Physical accessibility and visual acceptance remain open.
+
+### Registered-device metadata (#159)
+
+| ID | Verified partial production evidence | Suite |
+|---|---|---|
+| M09 | The Main security hub and existing pairing journey reach the registered-device list. Loading, failure/retry, empty and populated metadata are rendered. The actual account facade projects allowed fields and the current-device marker without raw IDs. | [`account_devices_route_test.dart`](../app/account_devices_route_test.dart), [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
+| M10 | Read-only detail and Back render registration role, status and date, with no removal or live-health controls. Account transition and controller replacement discard previously rendered detail/list and fence late responses. | [`account_devices_route_test.dart`](../app/account_devices_route_test.dart), [`account_device_screens_test.dart`](../features/account/ui/account_device_screens_test.dart) |
+
+Shared list and detail assertions cover English and Turkish, 320-pixel display
+width and 200% text scale, and accessible per-device action semantics.
+Registration metadata does not establish pairing capacity, connection or
+feature health, last activity, forwarding, or removal authorization. Full
+M09/M10/M11 acceptance and physical device evidence remain open.

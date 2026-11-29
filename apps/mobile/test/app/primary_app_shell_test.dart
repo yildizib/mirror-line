@@ -893,10 +893,10 @@ void main() {
     (tester) async {
       final response = <String, Object?>{
         'tokens': {
-          'accessToken': 'a',
-          'refreshToken': 'r',
-          'userId': 'u',
-          'deviceId': 'd',
+          'accessToken': 'private-access-token',
+          'refreshToken': 'private-refresh-token',
+          'userId': 'private-user-id',
+          'deviceId': 'current-device-id',
         },
       };
       Map<String, Object?> device(String id, String name) => {
@@ -907,7 +907,7 @@ void main() {
         'createdAt': '2026-01-01T00:00:00Z',
       };
       final devices = [
-        device('d', 'd'),
+        device('current-device-id', 'current-device-id'),
         device('private-id', ' '),
         device('ok', 'Family'),
       ];
@@ -947,8 +947,20 @@ void main() {
       expect(find.text('Family'), findsOneWidget);
       expect(find.text('Phone'), findsNWidgets(2));
       expect(find.text('private-id'), findsNothing);
-      expect(find.text('d'), findsNothing);
+      expect(find.text('current-device-id'), findsNothing);
       expect(find.text('Remove connection'), findsNothing);
+      expect(find.text('This device'), findsOneWidget);
+      expect(find.text('Registration status: Active'), findsNWidgets(3));
+      final details = find.text('View details').first;
+      await tester.ensureVisible(details);
+      await tester.tap(details);
+      await tester.pump();
+      expect(find.text('Device details'), findsOneWidget);
+      expect(find.text('This device'), findsOneWidget);
+      expect(find.text('current-device-id'), findsNothing);
+      expect(find.text('Registration status: Active'), findsOneWidget);
+      await tester.tap(find.text('Back'));
+      await tester.pump();
       await tester.tap(find.text('Back'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -962,12 +974,13 @@ void main() {
       await tester.pumpAndSettle();
       devices
         ..clear()
-        ..add(device('d', 'Second account'));
+        ..add(device('current-device-id', 'Second account'));
       (response['tokens']! as Map<String, String>)['userId'] = 'second-user';
       await login();
       await openDevices();
       expect(find.text('Second account'), findsOneWidget);
       expect(find.text('Family'), findsNothing);
+      expect(find.text('This device'), findsOneWidget);
     },
   );
 

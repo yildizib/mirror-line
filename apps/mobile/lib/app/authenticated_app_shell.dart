@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui/key_lifecycle_screen.dart';
+import 'package:mirrorline/features/account/ui/account_device_screens.dart';
 import 'package:mirrorline/features/account/ui/security_screens.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
+import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 import 'package:mirrorline/features/account/ui_service/authenticated_session_controller.dart';
 import 'package:mirrorline/features/home/ui/home_screen.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
@@ -236,57 +241,132 @@ class AccountDevicesRoute extends ConsumerStatefulWidget {
 }
 
 class _AccountDevicesRouteState extends ConsumerState<AccountDevicesRoute> {
-  late Future<List<AccountDevice>?> _devices;
+  late final AccountController _controller;
+  late final int _accountGeneration;
+  late final StreamSubscription<int> _transitions;
+  List<RegisteredDeviceView>? _devices;
+  RegisteredDeviceView? _selected;
+  bool _loading = true;
+  bool _invalidated = false;
+  int _request = 0;
 
   @override
   void initState() {
     super.initState();
-    _devices = ref.read(accountControllerProvider).accountDevices();
+    _controller = ref.read(accountControllerProvider);
+    _accountGeneration = _controller.accountGeneration;
+    _transitions = _controller.accountTransitions.listen((_) {
+      if (!mounted) return;
+      _invalidate();
+      if (SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() {});
+        });
+      } else {
+        setState(() {});
+      }
+    });
+    _load();
+  }
+
+  void _invalidate() {
+    _invalidated = true;
+    _request++;
+    _devices = null;
+    _selected = null;
+    _loading = false;
+  }
+
+  Future<void> _load() async {
+    if (_invalidated ||
+        !identical(ref.read(accountControllerProvider), _controller) ||
+        _controller.accountGeneration != _accountGeneration) {
+      return;
+    }
+    final request = ++_request;
+    setState(() {
+      _loading = true;
+      _devices = null;
+      _selected = null;
+    });
+    List<RegisteredDeviceView>? devices;
+    try {
+      devices = await _controller.registeredDevices();
+    } catch (_) {
+      devices = null;
+    }
+    if (!mounted ||
+        _invalidated ||
+        request != _request ||
+        !identical(ref.read(accountControllerProvider), _controller) ||
+        _controller.accountGeneration != _accountGeneration) {
+      return;
+    }
+    setState(() {
+      _devices = devices;
+      _loading = false;
+    });
   }
 
   @override
-  Widget build(BuildContext context) => ApprovedPage(
-    title: approvedText(context, 'Cihazlar', 'Devices'),
-    onBack: () => Navigator.of(context).pop(),
-    children: [
-      FutureBuilder<List<AccountDevice>?>(
-        future: _devices,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const CircularProgressIndicator();
-          }
-          final devices = snapshot.data;
-          if (snapshot.hasError || devices == null) {
-            return TextButton(
-              onPressed: () => setState(() {
-                _devices = ref.read(accountControllerProvider).accountDevices();
-              }),
-              child: Text(approvedText(context, 'Yeniden dene', 'Retry')),
-            );
-          }
-          if (devices.isEmpty) {
-            return Text(approvedText(context, 'Cihaz yok.', 'No devices.'));
-          }
-          return Column(
-            children: [
-              for (final device in devices)
-                ListTile(
-                  title: Text(
-                    device.displayName.trim().isEmpty ||
-                            devices.any(
-                              (other) =>
-                                  other.deviceId == device.displayName.trim(),
-                            )
-                        ? approvedText(context, 'Telefon', 'Phone')
-                        : device.displayName.trim(),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-    ],
-  );
+  void dispose() {
+    _request++;
+    _transitions.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentController = ref.watch(accountControllerProvider);
+    if (!identical(currentController, _controller) ||
+        _controller.accountGeneration != _accountGeneration) {
+      if (!_invalidated) _invalidate();
+    }
+    if (_invalidated) {
+      return ApprovedPage(
+        title: approvedText(context, 'Kayıtlı cihazlar', 'Registered devices'),
+        onBack: () => Navigator.of(context).pop(),
+        children: [
+          Text(
+            approvedText(
+              context,
+              'Hesap oturumu değişti. Kayıtlı cihazları yeniden açın.',
+              'Account session changed. Open registered devices again.',
+            ),
+          ),
+        ],
+      );
+    }
+    final selected = _selected;
+    return PopScope(
+      canPop: selected == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && selected != null) setState(() => _selected = null);
+      },
+      child: selected == null
+          ? RegisteredDevicesScreen(
+              devices: _devices,
+              loading: _loading,
+              onRetry: _load,
+              onBack: () => Navigator.of(context).pop(),
+              onOpen: (device) {
+                if (!_invalidated &&
+                    identical(
+                      ref.read(accountControllerProvider),
+                      _controller,
+                    ) &&
+                    _controller.accountGeneration == _accountGeneration) {
+                  setState(() => _selected = device);
+                }
+              },
+            )
+          : RegisteredDeviceDetailScreen(
+              device: selected,
+              onBack: () => setState(() => _selected = null),
+            ),
+    );
+  }
 }
 
 class SecurityHubScreen extends StatelessWidget {
@@ -297,6 +377,12 @@ class SecurityHubScreen extends StatelessWidget {
     title: approvedText(context, 'Güvenlik', 'Security'),
     onBack: () => Navigator.of(context).pop(),
     children: [
+      ApprovedAction(
+        label: approvedText(context, 'Kayıtlı cihazlar', 'Registered devices'),
+        onPressed: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const AccountDevicesRoute())),
+      ),
       ApprovedAction(
         label: approvedText(context, 'Güvenlik etkinliği', 'Security activity'),
         onPressed: () => Navigator.of(context).push(

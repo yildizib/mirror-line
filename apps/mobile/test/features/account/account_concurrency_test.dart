@@ -297,6 +297,75 @@ void main() {
     expect(store.value?.userId, second.userId);
   });
 
+  test(
+    'registered device response is fenced across same-device account switch',
+    () async {
+      final store = _Store(first);
+      final gateway = _Gateway()
+        ..devicesGate = Completer<List<Map<String, Object?>>>()
+        ..loginResponses.add(
+          _tokens(
+            const AccountTokenSet(
+              accessToken: 'new-access',
+              refreshToken: 'new-refresh',
+              userId: 'another-user',
+              deviceId: 'first-device',
+            ),
+          ),
+        );
+      final subject = facade(gateway, store);
+      final pending = subject.registeredDevices();
+      await gateway.devicesStarted.future;
+      await subject.login(_credentials);
+      gateway.devicesGate!.complete([_device(first)]);
+      expect(
+        await pending,
+        isA<AccountFailureResult<List<RegisteredDeviceView>>>(),
+      );
+    },
+  );
+
+  test(
+    'registered devices are discarded on logout and transitions are synchronous',
+    () async {
+      final store = _Store(first)..clearError = StateError('clear failed');
+      final gateway = _Gateway()
+        ..devicesGate = Completer<List<Map<String, Object?>>>();
+      final controller = AccountController(facade(gateway, store));
+      final events = <int>[];
+      final subscription = controller.accountTransitions.listen(events.add);
+      final pending = controller.registeredDevices();
+      await gateway.devicesStarted.future;
+      final logout = controller.confirmLogout();
+      expect(events, [1]);
+      expect(controller.accountGeneration, 1);
+      expect(await logout, SignOutOutcome.localClearFailed);
+      gateway.devicesGate!.complete([_device(first)]);
+      expect(await pending, isNull);
+      controller.dispose();
+      expect(events, [1, 2]);
+      expect(await controller.registeredDevices(), isNull);
+      await subscription.cancel();
+    },
+  );
+
+  test(
+    'new device metadata reads are blocked while a newer login is pending',
+    () async {
+      final store = _Store(first);
+      final loginGate = Completer<Map<String, Object?>>();
+      final gateway = _Gateway()..loginGates = [loginGate];
+      final controller = AccountController(facade(gateway, store));
+      final login = controller.login(_credentials);
+      expect(await controller.registeredDevices(), isNull);
+      expect(gateway.devicesStarted.isCompleted, isFalse);
+      loginGate.complete(_tokens(second));
+      await login;
+      expect(await controller.registeredDevices(), isEmpty);
+      controller.dispose();
+    },
+  );
+
   test('role lookup crossing an account change is discarded', () async {
     final store = _Store(first);
     final gateway = _Gateway()
@@ -324,6 +393,31 @@ void main() {
     expect(results, everyElement(isA<AccountSuccess<AccountTokenSet>>()));
     expect(store.value?.accessToken, 'first-access');
   });
+
+  test(
+    'device response superseded by refresh does not block later reads',
+    () async {
+      final store = _Store(first);
+      final gateway = _Gateway()
+        ..devicesGate = Completer<List<Map<String, Object?>>>()
+        ..refreshGate = (Completer<Map<String, Object?>>()
+          ..complete({
+            ..._flat(first),
+            'accessToken': 'rotated',
+            'refreshToken': 'rotated-refresh',
+          }));
+      final controller = AccountController(facade(gateway, store));
+      final pending = controller.registeredDevices();
+      await gateway.devicesStarted.future;
+      await controller.refresh();
+      gateway.devicesGate!.complete([_device(first)]);
+      expect(await pending, isNull);
+      expect(controller.accountGeneration, 0);
+      gateway.devicesGate = null;
+      expect(await controller.registeredDevices(), isEmpty);
+      controller.dispose();
+    },
+  );
 
   test(
     'refresh identity mismatch after newer login preserves newer tokens',

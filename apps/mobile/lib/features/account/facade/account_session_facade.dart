@@ -418,6 +418,112 @@ class AccountSessionFacade {
         (await gateway.devices(token)).map(_device).toList(growable: false),
   );
 
+  Future<AccountResult<List<RegisteredDeviceView>>> registeredDevices() async {
+    final epoch = _authEpoch;
+    final snapshot = await _safeSnapshot();
+    if (snapshot == null) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.network),
+      );
+    }
+    final saved = snapshot.tokens;
+    if (saved == null || epoch != _authEpoch) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.sessionExpired),
+      );
+    }
+    final result = await _authorizedSnapshot(
+      _AccountOperation.device,
+      snapshot,
+      (token) async {
+        final bodies = await gateway.devices(token);
+        final ids = bodies
+            .map((body) => _requiredString(body, 'deviceId'))
+            .toList();
+        if (ids.toSet().length != ids.length) {
+          throw const AccountApiException('MALFORMED_RESPONSE');
+        }
+        final sensitiveIdentifiers = [
+          ...ids,
+          saved.deviceId,
+          saved.userId,
+          saved.accessToken,
+          saved.refreshToken,
+        ];
+        return List<RegisteredDeviceView>.unmodifiable(
+          bodies.map((body) {
+            final id = _requiredString(body, 'deviceId');
+            return RegisteredDeviceView(
+              displayName: _deviceDisplayName(
+                body['displayName'],
+                sensitiveIdentifiers,
+              ),
+              role: switch (body['role']) {
+                'MAIN' => RegisteredDeviceRole.main,
+                'SOURCE' => RegisteredDeviceRole.source,
+                _ => RegisteredDeviceRole.unknown,
+              },
+              status: switch (body['status']) {
+                'ACTIVE' => RegisteredDeviceStatus.active,
+                'PENDING' => RegisteredDeviceStatus.pending,
+                'RETIRED' => RegisteredDeviceStatus.retired,
+                'REVOKED' => RegisteredDeviceStatus.revoked,
+                _ => RegisteredDeviceStatus.unknown,
+              },
+              createdAt: _date(body, 'createdAt'),
+              isCurrentDevice: id == saved.deviceId,
+            );
+          }),
+        );
+      },
+    );
+    try {
+      final current = await _readSnapshot();
+      if (epoch != _authEpoch ||
+          snapshot.generation != current.generation ||
+          !_sameTokens(current.tokens, saved)) {
+        // A rotation can supersede this request without expiring the account.
+        // Never return its data, but do not force reauthentication for it.
+        return const AccountFailureResult(
+          AccountFailure(AccountFailureCode.unavailable),
+        );
+      }
+    } catch (_) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.network),
+      );
+    }
+    return result;
+  }
+
+  static String? _deviceDisplayName(Object? value, List<String> identifiers) {
+    if (value is! String) return null;
+    // Reject controls before trimming, including whitespace controls.
+    if (RegExp(
+      r'[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]',
+    ).hasMatch(value)) {
+      return null;
+    }
+    final name = value.trim();
+    if (name.isEmpty || name.length > 80) return null;
+    final lower = name.toLowerCase();
+    if (identifiers.any(
+          (id) => id.isNotEmpty && lower.contains(id.toLowerCase()),
+        ) ||
+        RegExp(
+          r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+          caseSensitive: false,
+        ).hasMatch(name) ||
+        RegExp(r'[a-z0-9_-]{20,}', caseSensitive: false).hasMatch(name) ||
+        RegExp(
+          r'\b(bearer|token|password|secret|signature|ciphertext)\b',
+          caseSensitive: false,
+        ).hasMatch(name)) {
+      return null;
+    }
+    return name;
+  }
+
   Future<AccountResult<void>> updateOwnFcmToken(String? fcmToken) async {
     final snapshot = await _safeSnapshot();
     if (snapshot == null) {
