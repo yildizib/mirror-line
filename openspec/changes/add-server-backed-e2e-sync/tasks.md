@@ -37,34 +37,50 @@
   terminal state handling, and pairing audit events.
 - [ ] 5.3 Add server, mobile, and cross-network integration coverage.
 
+Software pairing evidence: [#126](https://github.com/yildizib/mirror-line/issues/126)
+and [PR #152](https://github.com/yildizib/mirror-line/pull/152). Independent-network
+physical acceptance, including the camera journey, remains open.
+
 ## T6. Key rotation and recovery
 
-- [ ] 6.1 Implement 90-day scheduling, manual rotation, emergency rotation, and
+- [x] 6.1 Implement 90-day scheduling, manual rotation, emergency rotation, and
   local private-key protection.
-- [ ] 6.2 Implement dual old/new proof, peer acknowledgements, 24-hour
+- [x] 6.2 Implement dual old/new proof, peer acknowledgements, 24-hour
   activation, 14-day overlap, recovery, and key lifecycle audit events.
-- [ ] 6.3 Add clocks, offline-peer, revocation, and downgrade-rejection tests.
+- [x] 6.3 Add clocks, offline-peer, revocation, and downgrade-rejection tests.
+
+Software implementation: [PR #143](https://github.com/yildizib/mirror-line/pull/143)
+and mobile lifecycle foundations in [PR #148](https://github.com/yildizib/mirror-line/pull/148).
 
 ## T7. Security audit and sessions
 
-- [ ] 7.1 Implement append-only redacted security events and one-year retention.
-- [ ] 7.2 Implement active-session, last-login, revoke, and sign-out behavior.
-- [ ] 7.3 Add authorization, redaction, immutability, and retention tests.
+- [x] 7.1 Implement append-only redacted security events and one-year retention.
+- [x] 7.2 Implement active-session, last-login, revoke, and sign-out behavior.
+- [x] 7.3 Add authorization, redaction, immutability, and retention tests.
+
+Software implementation: [PR #144](https://github.com/yildizib/mirror-line/pull/144).
 
 ## T8. Encrypted relay mailbox
 
-- [ ] 8.1 Implement authenticated envelope admission, seven-day opaque mailbox,
+- [x] 8.1 Implement authenticated envelope admission, seven-day opaque mailbox,
   idempotent delivery acknowledgements, and recipient authorization.
-- [ ] 8.2 Implement mobile envelope send/pull/ack facades without UI direct
+- [x] 8.2 Implement mobile envelope send/pull/ack facades without UI direct
   access to base services.
-- [ ] 8.3 Add signature, replay, expiry, delivery, and ciphertext-only tests.
+- [x] 8.3 Add signature, replay, expiry, delivery, and ciphertext-only tests.
+
+Software implementation: [PR #146](https://github.com/yildizib/mirror-line/pull/146)
+and [PR #148](https://github.com/yildizib/mirror-line/pull/148).
+Physical delivery and complete product-flow parity remain unverified.
 
 ## T9. Push and scheduled jobs
 
-- [ ] 9.1 Implement content-free push wake signals and delivery retry policy.
-- [ ] 9.2 Implement mailbox, replay, audit, session, and key-overlap jobs.
-- [ ] 9.3 Test job idempotency, observability, failure recovery, and no-content
+- [x] 9.1 Implement content-free push wake signals and delivery retry policy.
+- [x] 9.2 Implement mailbox, replay, audit, session, and key-overlap jobs.
+- [x] 9.3 Test job idempotency, observability, failure recovery, and no-content
   push guarantees.
+
+Software implementation: [PR #147](https://github.com/yildizib/mirror-line/pull/147).
+Physical push acceptance remains part of T17.
 
 ## T10. Mobile account and session foundations
 
@@ -79,15 +95,21 @@
 
 ## T12. Mobile key and relay foundations
 
-- [ ] 12.1 Implement mobile key lifecycle, encrypted outbox/inbox, replay, and
+- [x] 12.1 Implement mobile key lifecycle, encrypted outbox/inbox, replay, and
   relay synchronization facades.
-- [ ] 12.2 Add offline, retry, rotation, and security error state tests.
+- [x] 12.2 Add offline, retry, rotation, and security error state tests.
+
+Software foundations: [PR #148](https://github.com/yildizib/mirror-line/pull/148).
+The foreground synthetic test slice in [PR #154](https://github.com/yildizib/mirror-line/pull/154)
+does not establish general product-flow parity.
 
 ## T13. Mobile security, history, and diagnostics foundations
 
-- [ ] 13.1 Implement session, audit, local-history selection, and safe
+- [x] 13.1 Implement session, audit, local-history selection, and safe
   diagnostics facade contracts.
-- [ ] 13.2 Ensure redaction and UI-service boundary tests pass.
+- [x] 13.2 Ensure redaction and UI-service boundary tests pass.
+
+Software implementation: [PR #149](https://github.com/yildizib/mirror-line/pull/149).
 
 ## T14. Approved mobile UI
 
@@ -95,6 +117,12 @@
   SS10, and X09, through UI services only.
 - [ ] 14.2 Add widget/integration coverage for success, failure, accessibility,
   Turkish, and English states.
+
+Partial production UI evidence is recorded in
+[`STATE_EVIDENCE.md`](../../../apps/mobile/test/acceptance/STATE_EVIDENCE.md)
+and [#135](https://github.com/yildizib/mirror-line/issues/135).
+Manifest inventory and isolated widget fixtures do not establish complete
+production reachability or physical visual/accessibility acceptance.
 
 ## T15. Legacy LAN/VPN removal
 
@@ -104,9 +132,14 @@
 
 ## T16. Operations and deployment
 
-- [ ] 16.1 Add production configuration, health/metrics, backup/restore,
+- [x] 16.1 Add production configuration, health/metrics, backup/restore,
   retention monitoring, and incident runbooks without secrets in source.
 - [ ] 16.2 Validate server image, Compose, TLS path, and database operations.
+
+Software and test-environment operations evidence:
+[PR #150](https://github.com/yildizib/mirror-line/pull/150). Actual production
+deployment and recovery evidence remain open; the image and Compose checks
+already pass in CI.
 
 ## T17. Acceptance and release evidence
 
@@ -115,3 +148,11 @@
 - [ ] 17.2 Complete physical two-device tests across independent networks,
   pairing, rotation, replay, expiry, recovery, and accessibility flows.
 - [ ] 17.3 Reconcile product documentation and obtain review before release.
+
+Latest verified implementation baseline: `99112d771ff5c3a12b960befd611161d8fc45c47`
+([PR #176](https://github.com/yildizib/mirror-line/pull/176),
+[CI run](https://github.com/yildizib/mirror-line/actions/runs/46255382550)).
+All eight CI jobs passed; mobile recorded 932 passed tests, zero skips and
+86.38% coverage, with no missing sources. This is software evidence only.
+Final gates, physical acceptance and review remain tracked in
+[#138](https://github.com/yildizib/mirror-line/issues/138).
