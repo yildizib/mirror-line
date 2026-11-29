@@ -11,9 +11,20 @@ void main() {
   test('broadcaster -> listener end to end', () async {
     final received = Completer<BeaconInfo>();
     final listener = BeaconListener();
-    await listener.start(onBeacon: received.complete);
+    addTearDown(listener.stop);
+    await listener.start(
+      onBeacon: (info) {
+        if (info.peerId == 'peer-777' && !received.isCompleted) {
+          received.complete(info);
+        }
+      },
+    );
 
-    final broadcaster = BeaconBroadcaster();
+    // Exercise the real broadcaster and UDP receiver on every OS. Broadcast
+    // loopback is an OS/network property, so pin only the target to loopback.
+    // Production target selection is asserted separately below.
+    final broadcaster = _LoopbackBroadcaster();
+    addTearDown(broadcaster.stop);
     await broadcaster.start(
       peerId: 'peer-777',
       tcpPort: 45678,
@@ -28,7 +39,18 @@ void main() {
 
     await broadcaster.stop();
     await listener.stop();
-  }, skip: !Platform.isLinux && !Platform.isWindows);
+  });
+
+  test(
+    'production broadcast targets include the IPv4 broadcast address',
+    () async {
+      final targets = await BeaconBroadcaster().broadcastTargets();
+      expect(
+        targets.map((target) => target.address),
+        contains('255.255.255.255'),
+      );
+    },
+  );
 
   test('beacon is delivered via unicast to the local interface', () async {
     // Deterministic check of the full UDP path (send -> bind -> decode)
@@ -73,6 +95,13 @@ void main() {
     );
     expect(BeaconCodec.decode('not json', '1.2.3.4'), isNull);
   });
+}
+
+class _LoopbackBroadcaster extends BeaconBroadcaster {
+  @override
+  Future<List<InternetAddress>> broadcastTargets() async => [
+    InternetAddress.loopbackIPv4,
+  ];
 }
 
 Future<String?> _localIp() async {
