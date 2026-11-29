@@ -45,14 +45,21 @@ class _ReleaseInformationRouteState
         title: SettingsDestination.updates.title(context),
         onBack: () => Navigator.of(context).pop(),
         children: [
-          if (state == ReleaseInformationStatus.loading)
-            Text(approvedText(context, 'Sürüm yükleniyor…', 'Loading version…'))
-          else if (_controller.installedVersion == null)
-            Text(
-              approvedText(
-                context,
-                'Yüklü sürüm bilgisi kullanılamıyor. Güncellemeler kontrol edilemiyor.',
-                'Installed version information is unavailable. Updates cannot be checked.',
+          if (_controller.installedVersion == null)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                state == ReleaseInformationStatus.loading
+                    ? approvedText(
+                        context,
+                        'Sürüm yükleniyor…',
+                        'Loading version…',
+                      )
+                    : approvedText(
+                        context,
+                        'Yüklü sürüm bilgisi kullanılamıyor. Güncellemeler kontrol edilemiyor.',
+                        'Installed version information is unavailable. Updates cannot be checked.',
+                      ),
               ),
             )
           else
@@ -72,54 +79,73 @@ class _ReleaseInformationRouteState
             ),
           ),
           const SizedBox(height: 16),
-          Semantics(
-            liveRegion: true,
-            child: switch (state) {
-              ReleaseInformationStatus.checking => Text(
-                approvedText(
-                  context,
-                  'Güncellemeler kontrol ediliyor…',
-                  'Checking for updates…',
-                ),
+          MergeSemantics(
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  switch (state) {
+                    ReleaseInformationStatus.checking => Text(
+                      approvedText(
+                        context,
+                        'Güncellemeler kontrol ediliyor…',
+                        'Checking for updates…',
+                      ),
+                    ),
+                    ReleaseInformationStatus.current => Text(
+                      approvedText(
+                        context,
+                        'Yüklü sürüm, kontrol edilen en son kararlı sürümle aynı.',
+                        'The installed version matches the latest checked stable release.',
+                      ),
+                    ),
+                    ReleaseInformationStatus.installedNewer => Text(
+                      approvedText(
+                        context,
+                        'Yüklü sürüm en son kararlı sürümden daha yeni.',
+                        'The installed version is newer than the latest stable release.',
+                      ),
+                    ),
+                    ReleaseInformationStatus.available => Text(
+                      approvedText(
+                        context,
+                        'Yeni kararlı sürüm mevcut: $version',
+                        'A new stable release is available: $version',
+                      ),
+                    ),
+                    ReleaseInformationStatus.deferred => Text(
+                      approvedText(
+                        context,
+                        '$version sürümünü daha sonra görüntülemeyi seçtin.',
+                        'You chose to view release $version later.',
+                      ),
+                    ),
+                    ReleaseInformationStatus.failed => Text(
+                      approvedText(
+                        context,
+                        'Güncellemeler kontrol edilemedi. Yeniden dene.',
+                        'Couldn’t check for updates. Try again.',
+                      ),
+                    ),
+                    _ => const SizedBox.shrink(),
+                  },
+                  if (version != null &&
+                      (state == ReleaseInformationStatus.current ||
+                          state == ReleaseInformationStatus.installedNewer))
+                    Text(
+                      approvedText(
+                        context,
+                        'Kontrol edilen son kararlı sürüm: $version',
+                        'Latest checked stable version: $version',
+                      ),
+                    ),
+                ],
               ),
-              ReleaseInformationStatus.current => Text(
-                approvedText(
-                  context,
-                  'Yüklü sürüm, kontrol edilen en son kararlı sürümle aynı.',
-                  'The installed version matches the latest checked stable release.',
-                ),
-              ),
-              ReleaseInformationStatus.installedNewer => Text(
-                approvedText(
-                  context,
-                  'Yüklü sürüm en son kararlı sürümden daha yeni.',
-                  'The installed version is newer than the latest stable release.',
-                ),
-              ),
-              ReleaseInformationStatus.available => Text(
-                approvedText(
-                  context,
-                  'Yeni kararlı sürüm mevcut: $version',
-                  'A new stable release is available: $version',
-                ),
-              ),
-              ReleaseInformationStatus.deferred => Text(
-                approvedText(
-                  context,
-                  '$version sürümünü daha sonra görüntülemeyi seçtin.',
-                  'You chose to view release $version later.',
-                ),
-              ),
-              ReleaseInformationStatus.failed => Text(
-                approvedText(
-                  context,
-                  'Güncellemeler kontrol edilemedi. Yeniden dene.',
-                  'Couldn’t check for updates. Try again.',
-                ),
-              ),
-              _ => const SizedBox.shrink(),
-            },
+            ),
           ),
+          if (state == ReleaseInformationStatus.loading || checking)
+            const ApprovedSkeleton(shape: SkeletonShape.form),
           if (state == ReleaseInformationStatus.available) ...[
             if (_controller.openFailed)
               Semantics(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/app.dart';
+import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';
 import 'package:mirrorline/features/account/ui/startup_screens.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller.dart';
@@ -19,8 +20,12 @@ class _Account implements AccountController {
 }
 
 class _Appearance extends AppearancePreferenceFacade {
+  _Appearance([this.saved]);
+
+  final Future<ThemeMode>? saved;
+
   @override
-  Future<ThemeMode> read() async => ThemeMode.system;
+  Future<ThemeMode> read() => saved ?? Future.value(ThemeMode.system);
 }
 
 Future<void> _show(
@@ -28,6 +33,8 @@ Future<void> _show(
   Future<void>? initialization,
   Locale locale = const Locale('en'),
   VoidCallback? onRetentionStarted,
+  Future<String?>? savedLocale,
+  Future<ThemeMode>? savedTheme,
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.platformDispatcher.localesTestValue = [locale];
@@ -36,7 +43,13 @@ Future<void> _show(
     ProviderScope(
       overrides: [
         accountControllerProvider.overrideWithValue(_Account()),
-        appearancePreferenceFacadeProvider.overrideWithValue(_Appearance()),
+        appearancePreferenceFacadeProvider.overrideWithValue(
+          _Appearance(savedTheme),
+        ),
+        if (savedLocale != null)
+          localeProvider.overrideWith(
+            (ref) => LocaleNotifier(readLocale: () => savedLocale),
+          ),
         replayRetentionProvider.overrideWith((ref) {
           onRetentionStarted?.call();
         }),
@@ -63,6 +76,75 @@ void main() {
     await tester.pump();
     expect(find.byType(WelcomeScreen), findsOneWidget);
     expect(find.byType(AccountLaunchScreen), findsNothing);
+  });
+
+  testWidgets('failed initialization continues to Welcome', (tester) async {
+    final initialization = Completer<void>();
+    var retentionStarts = 0;
+    await _show(
+      tester,
+      initialization: initialization.future,
+      onRetentionStarted: () => retentionStarts++,
+    );
+    await tester.pump(const Duration(seconds: 3));
+    expect(
+      find.text('Startup is taking longer than expected.'),
+      findsOneWidget,
+    );
+    expect(retentionStarts, 0);
+
+    initialization.completeError(StateError('startup failed'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(find.byType(AccountLaunchScreen), findsNothing);
+    expect(retentionStarts, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('saved locale and theme load while startup is pending', (
+    tester,
+  ) async {
+    final initialization = Completer<void>();
+    final locale = Completer<String?>();
+    final theme = Completer<ThemeMode>();
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await _show(
+      tester,
+      initialization: initialization.future,
+      savedLocale: locale.future,
+      savedTheme: theme.future,
+    );
+    expect(find.text('Preparing MirrorLine…'), findsOneWidget);
+    expect(
+      Theme.of(tester.element(find.byType(AccountLaunchScreen))).brightness,
+      Brightness.light,
+    );
+
+    locale.complete('tr');
+    theme.complete(ThemeMode.dark);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('MirrorLine hazırlanıyor…'), findsOneWidget);
+    expect(find.byType(WelcomeScreen), findsNothing);
+    expect(
+      Theme.of(tester.element(find.byType(AccountLaunchScreen))).brightness,
+      Brightness.dark,
+    );
+
+    initialization.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(
+      Localizations.localeOf(tester.element(find.byType(WelcomeScreen))),
+      const Locale('tr'),
+    );
+    expect(
+      Theme.of(tester.element(find.byType(WelcomeScreen))).brightness,
+      Brightness.dark,
+    );
   });
 
   for (final data in [

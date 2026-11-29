@@ -543,6 +543,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.text(
+          tr
+              ? 'Kontrol edilen son kararlı sürüm: 1.2.3'
+              : 'Latest checked stable version: 1.2.3',
+        ),
+        findsOneWidget,
+      );
       await tester.ensureVisible(back);
       await tester.tap(back);
       await tester.pumpAndSettle();
