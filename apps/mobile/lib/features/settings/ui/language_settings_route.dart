@@ -15,12 +15,16 @@ class LanguageSettingsRoute extends ConsumerStatefulWidget {
 class _LanguageSettingsRouteState extends ConsumerState<LanguageSettingsRoute> {
   bool _pending = false;
   String? _failedLanguage;
+  Object? _failureToken;
 
   Future<void> _select(String language) async {
-    if (_pending || (language != 'en' && language != 'tr')) return;
+    if (!mounted || _pending || (language != 'en' && language != 'tr')) {
+      return;
+    }
     setState(() {
       _pending = true;
       _failedLanguage = null;
+      _failureToken = null;
     });
     var saved = false;
     try {
@@ -32,15 +36,25 @@ class _LanguageSettingsRouteState extends ConsumerState<LanguageSettingsRoute> {
     setState(() {
       _pending = false;
       _failedLanguage = saved ? null : language;
+      _failureToken = saved ? null : Object();
     });
   }
 
   @override
-  Widget build(BuildContext context) => LanguageSettingsScreen(
-    language: Localizations.localeOf(context).languageCode,
-    onChanged: _select,
-    onBack: () => Navigator.of(context).pop(),
-    pending: _pending,
-    onRetry: _failedLanguage == null ? null : () => _select(_failedLanguage!),
-  );
+  Widget build(BuildContext context) {
+    final failedLanguage = _failedLanguage;
+    final failureToken = _failureToken;
+    return LanguageSettingsScreen(
+      language: Localizations.localeOf(context).languageCode,
+      onChanged: _select,
+      onBack: () => Navigator.of(context).pop(),
+      pending: _pending,
+      onRetry: failedLanguage == null
+          ? null
+          : () {
+              if (!mounted || _failureToken != failureToken) return;
+              _select(failedLanguage);
+            },
+    );
+  }
 }
