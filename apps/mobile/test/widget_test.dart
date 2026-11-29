@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/app.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
+import 'package:mirrorline/features/account/ui/account_screens.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/facade/replay_retention_composition_provider.dart';
 import 'package:mirrorline/features/sync/facade/replay_retention_facade.dart';
@@ -27,7 +28,9 @@ void main() {
     );
     // Account authentication is now the launch root; do not initialize the
     // signed-in HomeScreen (and its runtime connections) in this smoke test.
-    expect(find.text('Sign in'), findsWidgets);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(find.byType(SignInScreen), findsNothing);
+    expect(find.text('Sign in'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
