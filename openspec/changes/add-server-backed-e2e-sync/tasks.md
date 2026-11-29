@@ -17,7 +17,7 @@
 - [x] 3.1 Add Flyway migrations and explicit `JdbcTemplate` SQL repositories
   for accounts, devices, public keys, pairing, opaque mailbox,
   acknowledgements, sessions, and append-only audit records.
-- [ ] 3.2 Add mobile persistence for identities, public-key versions, mailbox
+- [x] 3.2 Add mobile persistence for identities, public-key versions, mailbox
   cursors, encrypted envelopes, eight-day replay records, and history policy.
 - [x] 3.3 Test PostgreSQL constraints, concurrent quota transitions, upgrades,
   expiry cleanup, idempotency, and retention boundaries without JPA.
@@ -32,8 +32,8 @@
 
 ## T5. Server-mediated pairing
 
-- [ ] 5.1 Implement five-minute, one-use code issue/redeem/cancel/status APIs.
-- [ ] 5.2 Implement signed proofs, comparison confirmation, atomic membership,
+- [x] 5.1 Implement five-minute, one-use code issue/redeem/cancel/status APIs.
+- [x] 5.2 Implement signed proofs, comparison confirmation, atomic membership,
   terminal state handling, and pairing audit events.
 - [ ] 5.3 Add server, mobile, and cross-network integration coverage.
 
@@ -74,8 +74,8 @@
 
 ## T11. Mobile pairing and device management foundations
 
-- [ ] 11.1 Implement pairing and device facades plus source/main capacity state.
-- [ ] 11.2 Implement comparison, rejection, expiry, and re-pair recovery state.
+- [x] 11.1 Implement pairing and device facades plus source/main capacity state.
+- [x] 11.2 Implement comparison, rejection, expiry, and re-pair recovery state.
 
 ## T12. Mobile key and relay foundations
 
