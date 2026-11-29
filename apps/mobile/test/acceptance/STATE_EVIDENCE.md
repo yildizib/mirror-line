@@ -358,6 +358,16 @@ Narrow English/Turkish layouts and accessible action semantics are
 widget-tested. A01 still requires a real local-session loading contract;
 physical visual and assistive-technology acceptance remain open.
 
+The shared account layout centers Welcome content when it fits and allows
+scrolling when height is limited. The
+[`account_keyboard_accessibility_test.dart`](account_keyboard_accessibility_test.dart)
+fixtures exercise Welcome, sign-in, registration, reset request and new-password
+presentation in English/Turkish at 200% text scaling, with small portrait and
+landscape viewports and simulated keyboard insets. They verify focus, reachable
+controls, selected 48dp target sizes and local form callback values. These
+fixture assertions do not establish a production password-reset completion
+contract or actual Android keyboard/assistive-technology acceptance.
+
 ### Accessible form contrast and focus (#175)
 
 | Verified partial accessibility evidence | Suite |
