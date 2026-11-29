@@ -541,18 +541,33 @@ class _ForgotPasswordRouteState extends ConsumerState<_ForgotPasswordRoute> {
   }
 
   @override
-  Widget build(BuildContext context) => ForgotPasswordScreen(
-    state: _state,
-    onSubmit: _submit,
-    onBack: () {
-      if (!mounted ||
-          ModalRoute.of(context)?.isCurrent == false ||
-          _state == AccountRequestState.submitting) {
-        return;
-      }
-      Navigator.of(context).pop();
-    },
-  );
+  Widget build(BuildContext context) {
+    if (_state == AccountRequestState.success) {
+      return ResetEmailSentScreen(
+        onDone: () {
+          if (!mounted ||
+              ModalRoute.of(context)?.isCurrent == false ||
+              _state != AccountRequestState.success) {
+            return;
+          }
+          Navigator.of(context).pop();
+        },
+      );
+    }
+    return ForgotPasswordScreen(
+      state: _state,
+      onSubmit: _submit,
+      onBack: () {
+        if (!mounted ||
+            ModalRoute.of(context)?.isCurrent == false ||
+            _state == AccountRequestState.submitting ||
+            _state == AccountRequestState.success) {
+          return;
+        }
+        Navigator.of(context).pop();
+      },
+    );
+  }
 }
 
 class _CreateAccountRoute extends ConsumerStatefulWidget {

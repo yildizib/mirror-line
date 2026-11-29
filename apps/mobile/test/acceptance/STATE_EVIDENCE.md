@@ -331,11 +331,13 @@ Physical package metadata, public request and external browser acceptance remain
 | ID | Verified partial production evidence | Suite |
 |---|---|---|
 | A03 / A04 | The sign-in and registration journeys distinguish request failures from accepted registration, disable competing actions while submitting, and display local password-confirmation and required-terms errors before registration. Registration acceptance clears the password fields and does not expose the returned identifier. | [`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart), [`account_screens_test.dart`](../features/account/ui/account_screens_test.dart) |
-| A06 / A07 | Password-reset request acceptance is neutral about account existence and email delivery. Pending controls are disabled, stale callbacks are guarded, and the route provides Back. Late completion after system Back does not replace the sign-in screen. | [`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart), [`remaining_approved_states_test.dart`](remaining_approved_states_test.dart) |
+| A07 / partial A08 (historical #169 baseline) | Password-reset request acceptance is neutral about account existence and email delivery. At this baseline, confirmation was rendered inline on A07; see the [A08 production follow-up](#a08-production-follow-up) for the dedicated screen. Pending controls are disabled, stale callbacks are guarded, and the route provides Back. Late completion after system Back does not replace the sign-in screen. | [`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart), [`remaining_approved_states_test.dart`](remaining_approved_states_test.dart) |
 
 Tests use fake account results and exercise both locales at narrow width and
-large text. Email delivery, verification and reset completion, and physical
-accessibility acceptance remain unverified.
+large text. A06 is the change-registration-email screen, whose production
+reachability is not established by these reset-request tests. Email delivery,
+verification and reset completion, and physical accessibility acceptance
+remain unverified.
 
 ### Local appearance preference (#171)
 
@@ -378,3 +380,106 @@ contract or actual Android keyboard/assistive-technology acceptance.
 These assertions cover the specified palette combinations and controls.
 Full visual contrast, all-screen touch targets and physical assistive-technology
 acceptance remain open.
+
+## Production reachability audit (29 November 2026)
+
+Baseline: `789a603` ([PR #180](https://github.com/yildizib/mirror-line/pull/180),
+[CI](https://github.com/yildizib/mirror-line/actions/runs/46257739088)).
+This static review covers every ID in the
+[approved manifest](../../../../docs/stitch-wireframe/03_SCREEN_MANIFEST.md)
+and complements the state-specific fixture evidence above.
+
+- **Reached:** a corresponding production navigation path has rendered test
+  evidence. Individual state, visual and physical acceptance can still be open.
+- **Partial:** a related production path exists, but differs from the approved
+  screen or lacks part of its required behavior or state evidence.
+- **Fixture only:** the approved presentation has direct widget evidence;
+  its intended production navigation has not been established.
+
+| IDs | Reachability | Evidence and remaining gap |
+|---|---|---|
+| A01 | Fixture only | Startup layout is rendered in isolation; a real local-session loading journey is absent from the app root. |
+| A02 | Reached | Actual signed-out Welcome at startup and after confirmed exit. |
+| A03–A04 | Reached | Sign-in and registration request journeys; accepted registration does not establish verification. |
+| A05–A06 | Fixture only | Verification and registration-email-change presentations; no corresponding production journey established. |
+| A07 | Reached | Forgot-password request from sign-in, with neutral acceptance. |
+| A08 | Partial | Neutral confirmation shown inline on A07, rather than a separate screen. |
+| A09–A10 | Fixture only | New-password and update-banner presentations. Production completion/banner journeys remain open. |
+| A11 | Partial | Release information reachable from Settings; complete approved presentation remains open. |
+| A12–A14 | Reached | Main security session list, session detail, and activity navigation with test gateways; full state and physical evidence remain open. |
+| R01–R02 | Reached | Role selection and confirmation in the enrollment journey. |
+| R03–R07 | Fixture only | Approved replacement and ready presentations are not established in production navigation. |
+| R08 | Reached | Device-registration presentation exercised during enrollment. |
+| P01–P02 | Fixture only | Approved capacity and eligibility screens; corresponding production routes remain unestablished. |
+| P03–P07 | Partial | Related pairing presentations reached; not every approved variant established. |
+| P08 | Fixture only | Approved invalid/expired presentation not established in the production route. |
+| P09–P13 | Partial | Related comparison, review, result, and existing-pair presentations; complete role/state evidence remains open. |
+| P14–P16 | Fixture only | Approved removal and reauthentication presentations; corresponding production action is not established. |
+| P17 | Partial | Related waiting and comparison presentation; complete approved status screen remains open. |
+| MP01–MP02 | Partial | Main permission visibility route exists; approved intro/result sequence remains unestablished. |
+| SP01–SP07 | Partial | Source permission visibility exists; approved individual onboarding journeys remain unestablished. |
+| SP08–SP09 | Fixture only | Approved guidance and finish presentation; no corresponding production route established. |
+| M01–M08 | Partial | Existing Main destinations are reachable; approved screen/state correspondence and complete production parity remain open. |
+| M09–M10 | Partial | Registered-device list and read-only metadata detail are reachable; approved capacity, health and removal behavior not established. |
+| M11 | Fixture only | Approved removal-confirmation presentation; no production removal action in the metadata detail. |
+| S01–S03 | Partial | Source status and related attention presentations; complete approved state evidence remains open. |
+| S04–S07 | Fixture only | Approved preference and pause presentations; corresponding production routes remain unestablished. |
+| S08 | Partial | Limited Main information in Source status; full approved screen remains open. |
+| MS01–MS05 | Partial | Settings entry, permission visibility, appearance, history and security hub are reachable; complete approved destination behavior remains open. |
+| MS06 | Reached | Persisted language choice and Back. |
+| MS07–MS08 | Partial | Release information and passive diagnostics; complete approved update/diagnostic states remain open. |
+| MS09 | Reached | Confirmed sign-out and replacement of private routes. |
+| SS01–SS02 | Partial | Source Settings and permission visibility; unavailable destinations and approved full permission flow remain open. |
+| SS03–SS04 | Fixture only | Reliability and history destinations are not enabled in Source Settings. |
+| SS05 | Reached | Persisted language choice and Back. |
+| SS06–SS07 | Partial | Release information and passive report; complete approved states remain open. |
+| SS08 | Fixture only | Removal-warning presentation; production removal is unavailable. |
+| SS09 | Reached | Sign-out cancellation and confirmed exit. |
+| SS10 | Fixture only | Key lifecycle presentation has fixture evidence and a Main route, but no equivalent Source Settings route established. |
+| X01 | Partial | Related feedback in production; complete variant and entry-point correspondence remains open. |
+| X02 | Fixture only | Approved banner variants not established through their intended production entry points. |
+| X03–X04 | Partial | Related recovery and empty states exist; complete variant and entry-point correspondence remains open. |
+| X05 | Fixture only | Approved full-page recovery presentations; intended production paths remain unestablished. |
+| X06 | Partial | A real session confirmation is exercised; other approved confirmation variants need production evidence. |
+| X07 | Fixture only | Test-created reauthentication sheet; intended production path not established. |
+| X08 | Partial | Related loading UI exists; approved skeleton correspondence remains open. |
+| X09 | Fixture only | Approved sync-notice presentations; intended production paths remain unestablished. |
+
+Primary production and test references:
+
+- Account and role: [`primary_app_shell.dart`](../../lib/app/primary_app_shell.dart),
+  [`app.dart`](../../lib/app/app.dart), [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart),
+  [`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart).
+- Main settings and security: [`authenticated_app_shell.dart`](../../lib/app/authenticated_app_shell.dart),
+  [`main_role_settings_test.dart`](../app/main_role_settings_test.dart),
+  [`security_routes_test.dart`](../app/security_routes_test.dart).
+- Main/Source and permissions: [`home_screen.dart`](../../lib/features/home/ui/home_screen.dart),
+  [`source_status_route.dart`](../../lib/features/home/ui/source_status_route.dart),
+  [`role_permissions_route.dart`](../../lib/features/permissions/ui/role_permissions_route.dart),
+  [`account_devices_route_test.dart`](../app/account_devices_route_test.dart),
+  [`role_permissions_route_test.dart`](../features/permissions/role_permissions_route_test.dart).
+- Pairing and shared fixtures:
+  [`approved_pairing_flow.dart`](../../lib/features/pairing/ui/approved_pairing_flow.dart),
+  [`account_pairing_state_evidence_test.dart`](account_pairing_state_evidence_test.dart),
+  [`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart),
+  [`settings_feedback_state_evidence_test.dart`](settings_feedback_state_evidence_test.dart),
+  [`remaining_approved_states_test.dart`](remaining_approved_states_test.dart).
+
+The audit does not mark any screen fully accepted. The remaining work under
+[#135](https://github.com/yildizib/mirror-line/issues/135) requires production
+state and navigation evidence, approved visual and copy correspondence, and
+accessibility checks. Where an action has no established product contract, the
+fixture is not a reason to enable it. Independent-network and actual-device
+acceptance remains in [#126](https://github.com/yildizib/mirror-line/issues/126)
+and [#138](https://github.com/yildizib/mirror-line/issues/138).
+
+### A08 production follow-up
+
+The accepted reset-request result now opens the dedicated, localized A08
+confirmation presentation in the existing account journey. Its neutral title
+and body preserve the distinction between request acceptance and email
+delivery. Continue and system Back return to the sign-in screen; the previous
+request controls are no longer shown. The production journey assertions are in
+[`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart).
+This supersedes the partial A08 reachability classification at baseline;
+verification, delivery, A09 completion and physical acceptance remain open.
