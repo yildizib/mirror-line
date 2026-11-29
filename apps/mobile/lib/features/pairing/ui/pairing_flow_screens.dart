@@ -387,12 +387,18 @@ class SourceScannerScreen extends StatelessWidget {
     required this.onScan,
     required this.onManual,
     required this.onBack,
+    this.camera,
+    this.invalid = false,
+    this.busy = false,
     super.key,
   });
   final PairingPhase phase;
   final VoidCallback onScan;
   final VoidCallback onManual;
   final VoidCallback onBack;
+  final Widget? camera;
+  final bool invalid;
+  final bool busy;
   @override
   Widget build(BuildContext context) {
     final c = PairingCopy.of(context);
@@ -419,15 +425,25 @@ class SourceScannerScreen extends StatelessWidget {
             ),
             child: Semantics(
               label: c.scan,
-              child: const Center(child: Icon(Icons.qr_code_scanner, size: 80)),
+              child:
+                  camera ??
+                  const Center(child: Icon(Icons.qr_code_scanner, size: 80)),
             ),
           )
         else
           PairingMessage(text: message, warning: true),
         const SizedBox(height: 16),
-        FilledButton(onPressed: ready ? onScan : null, child: Text(c.scan)),
-        OutlinedButton(onPressed: onManual, child: Text(c.manual)),
-        TextButton(onPressed: onBack, child: Text(c.back)),
+        if (invalid) PairingMessage(text: c.invalid, warning: true),
+        if (busy) const Center(child: CircularProgressIndicator()),
+        if (invalid && camera != null)
+          TextButton(onPressed: busy ? null : onScan, child: Text(c.retry)),
+        if (camera == null)
+          FilledButton(onPressed: ready ? onScan : null, child: Text(c.scan)),
+        OutlinedButton(
+          onPressed: busy ? null : onManual,
+          child: Text(c.manual),
+        ),
+        TextButton(onPressed: busy ? null : onBack, child: Text(c.back)),
       ],
     );
   }
@@ -438,11 +454,13 @@ class ManualCodeScreen extends StatefulWidget {
     required this.phase,
     required this.onSubmit,
     required this.onBack,
+    this.onScan,
     super.key,
   });
   final PairingPhase phase;
   final ValueChanged<String> onSubmit;
   final VoidCallback onBack;
+  final VoidCallback? onScan;
   @override
   State<ManualCodeScreen> createState() => _ManualCodeScreenState();
 }
@@ -539,7 +557,15 @@ class _ManualCodeScreenState extends State<ManualCodeScreen> {
                 )
               : Text(c.confirm),
         ),
-        TextButton(onPressed: widget.onBack, child: Text(c.cancel)),
+        if (widget.onScan != null)
+          OutlinedButton(
+            onPressed: busy ? null : widget.onScan,
+            child: Text(c.scan),
+          ),
+        TextButton(
+          onPressed: busy ? null : widget.onBack,
+          child: Text(c.cancel),
+        ),
       ],
     );
   }

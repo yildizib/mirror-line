@@ -1,4 +1,5 @@
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/security/secure_account_token_store.dart';
@@ -12,9 +13,127 @@ import 'package:mirrorline/features/pairing/base/compared_peer_store.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
 import 'package:mirrorline/features/pairing/facade/source_enrollment_pairing_composition_provider.dart';
+import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
 
 void main() {
+  testWidgets('retry invalidates failed composition and rebuilds presenter', (
+    tester,
+  ) async {
+    const userId = '00000000-0000-4000-8000-000000000010';
+    const deviceId = '00000000-0000-4000-8000-000000000011';
+    const tokens = AccountTokenSet(
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      userId: userId,
+      deviceId: deviceId,
+    );
+    final vault = DeviceKeyVault(
+      userId: userId,
+      deviceId: deviceId,
+      storage: _Storage(),
+    );
+    await vault.write({'activeKeyVersion': 1, 'keys': []});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sourcePairingTokenStoreProvider.overrideWithValue(
+            _TokenStore(tokens),
+          ),
+          sourcePairingTransportProvider.overrideWithValue(_Transport()),
+          sourcePairingVaultProvider.overrideWith((_, _) => vault),
+        ],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) {
+              final state = ref.watch(mainPairingPresenterProvider);
+              return TextButton(
+                onPressed: () => retryPairingPresenter(ref, isMain: true),
+                child: Text(
+                  state.hasError
+                      ? 'error'
+                      : state.hasValue
+                      ? 'ready'
+                      : 'loading',
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('error'), findsOneWidget);
+    final key = await DeviceKeyVault.keyRecord(
+      1,
+      await Ed25519().newKeyPairFromSeed(List.filled(32, 3)),
+      await X25519().newKeyPairFromSeed(List.filled(32, 4)),
+      DeviceKeyStatus.active,
+    );
+    await vault.write({
+      'activeKeyVersion': 1,
+      'keys': [key],
+    });
+    await tester.tap(find.text('error'));
+    await tester.pumpAndSettle();
+    expect(find.text('ready'), findsOneWidget);
+  });
+  for (final invalid in ['seed', 'agreement', 'duplicate', 'recovery']) {
+    test('composition rejects invalid active key: $invalid', () async {
+      const userId = '00000000-0000-4000-8000-000000000010';
+      const deviceId = '00000000-0000-4000-8000-000000000011';
+      const tokens = AccountTokenSet(
+        accessToken: 'access',
+        refreshToken: 'refresh',
+        userId: userId,
+        deviceId: deviceId,
+      );
+      final storage = _Storage();
+      final vault = DeviceKeyVault(
+        userId: userId,
+        deviceId: deviceId,
+        storage: storage,
+      );
+      final key = await DeviceKeyVault.keyRecord(
+        1,
+        await Ed25519().newKeyPairFromSeed(List<int>.filled(32, 3)),
+        await X25519().newKeyPairFromSeed(List<int>.filled(32, 4)),
+        DeviceKeyStatus.active,
+      );
+      if (invalid == 'seed') {
+        key['signingSeed'] = KeyRotationCrypto.encode(List<int>.filled(32, 5));
+      }
+      if (invalid == 'agreement') {
+        key['encryptionSeed'] = KeyRotationCrypto.encode(
+          List<int>.filled(32, 5),
+        );
+      }
+      await vault.write({
+        'activeKeyVersion': 1,
+        'recoveryRequired': invalid == 'recovery',
+        'keys': [
+          key,
+          if (invalid == 'duplicate') Map<String, Object?>.from(key),
+        ],
+      });
+      final transport = _Transport();
+      final container = ProviderContainer(
+        overrides: [
+          sourcePairingTokenStoreProvider.overrideWithValue(
+            _TokenStore(tokens),
+          ),
+          sourcePairingTransportProvider.overrideWithValue(transport),
+          sourcePairingVaultProvider.overrideWith((_, _) => vault),
+        ],
+      );
+      addTearDown(container.dispose);
+      await expectLater(
+        container.read(sourceEnrollmentPairingFacadeProvider.future),
+        throwsStateError,
+      );
+      expect(transport.requests, isEmpty);
+    });
+  }
   test(
     'only locally confirmed pairing evidence survives completion and restart',
     () async {

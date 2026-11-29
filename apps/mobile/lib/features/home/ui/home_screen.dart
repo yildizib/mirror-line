@@ -18,10 +18,16 @@ import 'package:mirrorline/features/notifications/ui_service/notification_naviga
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({this.onSecurity, this.onLogout, super.key});
+  const HomeScreen({
+    this.onSecurity,
+    this.onLogout,
+    this.onAddSource,
+    super.key,
+  });
 
   final VoidCallback? onSecurity;
   final Future<void> Function()? onLogout;
+  final VoidCallback? onAddSource;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -166,6 +172,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ],
         ),
         actions: [
+          if (widget.onAddSource != null)
+            IconButton(
+              tooltip: approvedText(
+                context,
+                'Kaynak Telefon ekle',
+                'Add Source Phone',
+              ),
+              onPressed: widget.onAddSource,
+              icon: const Icon(Icons.add_link),
+            ),
           if (widget.onSecurity != null)
             IconButton(
               tooltip: approvedText(context, 'Güvenlik', 'Security'),

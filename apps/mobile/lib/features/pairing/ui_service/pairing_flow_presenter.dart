@@ -25,7 +25,9 @@ class PairingFlowPresenter extends ChangeNotifier {
     required this._controller,
     required this.isMain,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    _confirmed = _controller.hasRecoveredLocalConfirmation;
+  }
 
   final ServerPairingController _controller;
   final DateTime Function() _clock;
@@ -35,8 +37,14 @@ class PairingFlowPresenter extends ChangeNotifier {
   bool busy = false;
   bool _reviewing = false;
   bool _confirmed = false;
+  bool _confirmationUncertain = false;
   int _ticks = 0;
   ServerPairingUiState get state => _controller.state;
+  bool get canRetryCurrent =>
+      _confirmationUncertain ||
+      (state.transaction != null &&
+          !state.transaction!.state.isTerminal &&
+          !expired);
 
   void start() {
     if (_timer != null || _disposed) return;
@@ -125,6 +133,7 @@ class PairingFlowPresenter extends ChangeNotifier {
   }
 
   Future<void> create() => _run(() async {
+    if (_confirmationUncertain && !await _recoverUncertain()) return;
     final previous = state.transaction;
     if (previous != null && !previous.state.isTerminal && !expired) {
       final result = await _controller.cancel();
@@ -138,6 +147,7 @@ class PairingFlowPresenter extends ChangeNotifier {
   });
 
   Future<void> redeemManual(String value) => _run(() async {
+    if (_confirmationUncertain && !await _recoverUncertain()) return;
     _reviewing = false;
     _confirmed = false;
     await _controller.redeemCode(value);
@@ -145,6 +155,7 @@ class PairingFlowPresenter extends ChangeNotifier {
   });
 
   Future<void> redeemQr(Map<String, Object?> payload) => _run(() async {
+    if (_confirmationUncertain && !await _recoverUncertain()) return;
     final PairingTransferPayload transfer;
     try {
       transfer = PairingTransferPayload.fromQrPayload(payload);
@@ -161,6 +172,10 @@ class PairingFlowPresenter extends ChangeNotifier {
   });
 
   Future<void> refresh() => _run(() async {
+    if (_confirmationUncertain) {
+      await _recoverUncertain();
+      return;
+    }
     await _controller.refresh();
     await _provideProofIfNeeded();
   });
@@ -184,11 +199,41 @@ class PairingFlowPresenter extends ChangeNotifier {
   Future<void> confirmReview() => _run(() async {
     if (comparison == null) return;
     final result = await _controller.confirmComparison(true);
+    // Local confirmation is persisted before sending; a failed response must
+    // not be mistaken for a new human trust decision.
     if (result is ServerPairingSuccess<ServerPairingTransaction>) {
       _confirmed = true;
       _reviewing = false;
+      _confirmationUncertain = false;
+    } else {
+      _confirmationUncertain = true;
+      _reviewing = false;
     }
   });
+
+  /// Retry an ambiguous confirmation without requesting a second trust choice.
+  Future<void> retry() => _run(() async {
+    if (_confirmationUncertain) {
+      await _recoverUncertain();
+    } else if (state.transaction != null) {
+      await _controller.refresh();
+      await _provideProofIfNeeded();
+    }
+  });
+
+  /// Returns true only if there was no locally persisted intent.
+  Future<bool> _recoverUncertain() async {
+    final result = await _controller.recoverConfirmation();
+    if (result is ServerPairingSuccess<ServerPairingTransaction?>) {
+      _confirmationUncertain = false;
+      if (result.value != null) {
+        _confirmed = true;
+        return false;
+      }
+      return true;
+    }
+    return false;
+  }
 
   Future<void> mismatch() => _run(() async {
     if (comparison == null) return;
@@ -200,6 +245,7 @@ class PairingFlowPresenter extends ChangeNotifier {
     if (busy) return false;
     var cancelled = false;
     await _run(() async {
+      if (_confirmationUncertain && !await _recoverUncertain()) return;
       if (state.transaction == null || state.transaction!.state.isTerminal) {
         cancelled = true;
       } else {
