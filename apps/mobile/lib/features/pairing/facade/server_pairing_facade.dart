@@ -1,10 +1,13 @@
 import 'dart:convert';
 
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/pairing/base/compared_peer_store.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_idempotency_key_provider.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_proof_signer.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/canonical_json.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
 
 abstract interface class ServerPairingDeviceManager {
   Future<void> revokeDevice(String accessToken, String deviceId);
@@ -35,6 +38,7 @@ class ServerPairingFacade {
     ServerPairingIdempotencyKeyProvider? idempotencyKeys,
     ServerPairingDeviceManager? deviceManager,
     ServerPairingReauthenticator? reauthenticator,
+    this._comparedPeers,
     DateTime Function()? clock,
   }) : _idempotencyKeys =
            idempotencyKeys ?? SecureServerPairingIdempotencyKeyProvider(),
@@ -52,6 +56,7 @@ class ServerPairingFacade {
   late final ServerPairingDeviceManager _deviceManager;
   late final ServerPairingReauthenticator? _reauthenticator;
   final DateTime Function() _clock;
+  final ComparedPeerStore? _comparedPeers;
 
   Future<ServerPairingResult<ServerPairingTransaction>> createMain() => _auth((
     accessToken,
@@ -113,14 +118,17 @@ class ServerPairingFacade {
     ServerPairingTransaction previous,
   ) => _auth((accessToken, userId, deviceId) async {
     final response = await gateway.status(accessToken, previous.pairingId);
-    return _transaction(
+    final value = _transaction(
       response,
       expectedPairingId: previous.pairingId,
       expectedRole: previous.localRole,
       expectedUserId: userId,
       expectedDeviceId: deviceId,
       previousCode: previous.code,
+      previousTranscript: previous.transcript,
     );
+    await _comparedPeers?.observe(value);
+    return value;
   });
 
   Future<ServerPairingResult<ServerPairingTransaction>> submitProof(
@@ -153,6 +161,7 @@ class ServerPairingFacade {
       expectedRole: transaction.localRole,
       expectedUserId: userId,
       expectedDeviceId: deviceId,
+      previousTranscript: transaction.transcript,
     );
   });
 
@@ -163,19 +172,37 @@ class ServerPairingFacade {
     if (!transaction.needsComparison || transaction.comparison == null) {
       throw const ServerPairingApiException('PAIRING_STATE_INVALID');
     }
+    if (matches && _comparedPeers != null) {
+      // Revalidate the local enrolled key before recording human trust.
+      final transcript = transaction.transcript;
+      if (transcript == null ||
+          transaction.comparison!.value !=
+              ProtocolCrypto.pairingComparisonValue(
+                transcript.canonicalFields(),
+              )) {
+        _malformed();
+      }
+      await signer.sign(transcript, transaction.localRole);
+      await _comparedPeers.confirm(transaction);
+    } else if (!matches) {
+      await _comparedPeers?.discard(transaction.pairingId);
+    }
     final response = await gateway.confirmComparison(
       accessToken,
       transaction.pairingId,
       matches,
       _idempotencyKeys.next(),
     );
-    return _transaction(
+    final value = _transaction(
       response,
       expectedPairingId: transaction.pairingId,
       expectedRole: transaction.localRole,
       expectedUserId: userId,
       expectedDeviceId: deviceId,
+      previousTranscript: transaction.transcript,
     );
+    await _comparedPeers?.observe(value);
+    return value;
   });
 
   Future<ServerPairingResult<ServerPairingTransaction>> cancel(
@@ -192,8 +219,10 @@ class ServerPairingFacade {
       expectedRole: transaction.localRole,
       expectedUserId: userId,
       expectedDeviceId: deviceId,
+      previousTranscript: transaction.transcript,
     );
     if (value.state != ServerPairingState.cancelled) _malformed();
+    await _comparedPeers?.observe(value);
     return value;
   });
 
@@ -202,6 +231,25 @@ class ServerPairingFacade {
       accessToken,
     )).map(_device).toList(growable: false),
   );
+
+  /// A lost confirmation response or process restart must not require a
+  /// second trust decision. Only previously confirmed transcripts qualify.
+  Future<ServerPairingResult<void>> recoverComparedPeers() =>
+      _auth((accessToken, userId, deviceId) async {
+        final store = _comparedPeers;
+        if (store == null) return;
+        for (final pairing in (await store.pendingPairings()).entries) {
+          final response = await gateway.status(accessToken, pairing.key);
+          final value = _transaction(
+            response,
+            expectedPairingId: pairing.key,
+            expectedRole: pairing.value,
+            expectedUserId: userId,
+            expectedDeviceId: deviceId,
+          );
+          await store.observe(value);
+        }
+      });
 
   Future<ServerPairingResult<void>> unpair(
     String deviceId,
@@ -238,6 +286,13 @@ class ServerPairingFacade {
         ServerPairingFailure(ServerPairingFailureCode.sessionExpired),
       );
     }
+    if (_comparedPeers != null &&
+        (_comparedPeers.userId != tokens.userId ||
+            _comparedPeers.deviceId != tokens.deviceId)) {
+      return const ServerPairingFailureResult(
+        ServerPairingFailure(ServerPairingFailureCode.sessionExpired),
+      );
+    }
     try {
       return ServerPairingSuccess(
         await request(tokens.accessToken, tokens.userId, tokens.deviceId),
@@ -262,6 +317,7 @@ class ServerPairingFacade {
     required String expectedDeviceId,
     String? expectedPairingId,
     ServerPairingCodePayload? previousCode,
+    PairingProofTranscript? previousTranscript,
   }) {
     _allowFields(body, {
       'pairingId',
@@ -342,6 +398,12 @@ class ServerPairingFacade {
         : null;
     if (requiresTranscript && transcript == null) _malformed();
     if (transcript != null && transcript.pairingId != pairingId) _malformed();
+    if (previousTranscript != null &&
+        transcript != null &&
+        CanonicalJson.encode(previousTranscript.canonicalFields()) !=
+            CanonicalJson.encode(transcript.canonicalFields())) {
+      _malformed();
+    }
 
     final rawCode = body['code'];
     final isMainCreated =
@@ -397,6 +459,14 @@ class ServerPairingFacade {
     }
     if (rawComparison is String &&
         !RegExp(r'^[0-9]{6}$').hasMatch(rawComparison)) {
+      _malformed();
+    }
+    if (rawComparison is String &&
+        (transcript == null ||
+            rawComparison !=
+                ProtocolCrypto.pairingComparisonValue(
+                  transcript.canonicalFields(),
+                ))) {
       _malformed();
     }
 

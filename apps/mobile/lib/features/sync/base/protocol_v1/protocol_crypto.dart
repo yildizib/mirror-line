@@ -153,6 +153,34 @@ class ProtocolCrypto {
   static List<int> pairingTranscriptBytes(Map<String, Object?> payload) =>
       _domainSeparatedBytes('mirrorline.pairing.v1', payload);
 
+  /// The pairing identity binds both public keys of one shared key version.
+  static String pairingKeyFingerprint(
+    List<int> signingPublicKey,
+    List<int> encryptionPublicKey,
+  ) {
+    if (signingPublicKey.length != 32 || encryptionPublicKey.length != 32) {
+      throw const ProtocolException(
+        ProtocolErrorCode.malformedInput,
+        'Invalid pairing public key length.',
+      );
+    }
+    final digest = crypto.sha256.convert([
+      ...utf8.encode('mirrorline.pairing.v1.keys\u0000'),
+      ...signingPublicKey,
+      ...encryptionPublicKey,
+    ]);
+    return base64UrlEncode(digest.bytes).replaceAll('=', '');
+  }
+
+  /// Derive the human comparison locally from the exact signed transcript.
+  static String pairingComparisonValue(Map<String, Object?> payload) {
+    final digest = crypto.sha256.convert(pairingTranscriptBytes(payload)).bytes;
+    final number = ByteData.sublistView(
+      Uint8List.fromList(digest),
+    ).getUint32(0);
+    return (number % 1000000).toString().padLeft(6, '0');
+  }
+
   static List<int> keyRotationPayloadBytes(Map<String, Object?> payload) =>
       _domainSeparatedBytes('mirrorline.key-rotation.v1', payload);
 

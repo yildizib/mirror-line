@@ -7,6 +7,7 @@ import 'package:mirrorline/features/account/facade/account_composition_provider.
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
+import 'package:mirrorline/features/pairing/base/compared_peer_store.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_proof_signer.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_transport.dart';
@@ -49,13 +50,20 @@ final sourceEnrollmentPairingFacadeProvider =
       if (disposed) return null;
 
       final transport = ref.watch(sourcePairingTransportProvider);
-      return ServerPairingFacade(
+      final facade = ServerPairingFacade(
         gateway: HttpServerPairingGateway(
           _AccountServerPairingTransport(transport),
         ),
         tokenStore: store,
         signer: _ActiveEnrollmentProofSigner(signing),
+        comparedPeers: ComparedPeerStore(
+          vault: vault,
+          userId: tokens.userId,
+          deviceId: tokens.deviceId,
+        ),
       );
+      await facade.recoverComparedPeers();
+      return disposed ? null : facade;
     });
 
 Future<_ActiveSigningKey> _activeSigningKey(Map<String, Object?> record) async {
@@ -75,8 +83,14 @@ Future<_ActiveSigningKey> _activeSigningKey(Map<String, Object?> record) async {
       .firstOrNull;
   final seed = active?['signingSeed'];
   final publicKey = active?['signingPublicKey'];
-  if (seed is! String || publicKey is! String) {
-    throw StateError('Active enrolled signing key is unavailable.');
+  final encryptionSeed = active?['encryptionSeed'];
+  final encryptionPublicKey = active?['encryptionPublicKey'];
+  if (seed is! String ||
+      publicKey is! String ||
+      encryptionSeed is! String ||
+      encryptionPublicKey is! String ||
+      record['recoveryRequired'] == true) {
+    throw StateError('Active enrolled keys are unavailable.');
   }
   final keyPair = await Ed25519().newKeyPairFromSeed(
     KeyRotationCrypto.decode(seed, 32),
@@ -87,20 +101,41 @@ Future<_ActiveSigningKey> _activeSigningKey(Map<String, Object?> record) async {
       'Active enrolled signing key does not match registration.',
     );
   }
-  return _ActiveSigningKey(version: activeVersion, keyPair: keyPair);
+  final agreement = await X25519().newKeyPairFromSeed(
+    KeyRotationCrypto.decode(encryptionSeed, 32),
+  );
+  final agreementPublic = await agreement.extractPublicKey();
+  if (KeyRotationCrypto.encode(agreementPublic.bytes) != encryptionPublicKey) {
+    throw StateError(
+      'Active enrolled agreement key does not match registration.',
+    );
+  }
+  return _ActiveSigningKey(
+    version: activeVersion,
+    keyPair: keyPair,
+    encryptionPublicKey: agreementPublic,
+  );
 }
 
 class _ActiveSigningKey {
-  const _ActiveSigningKey({required this.version, required this.keyPair});
+  const _ActiveSigningKey({
+    required this.version,
+    required this.keyPair,
+    required this.encryptionPublicKey,
+  });
 
   final int version;
   final SimpleKeyPair keyPair;
+  final SimplePublicKey encryptionPublicKey;
 }
 
 class _ActiveEnrollmentProofSigner implements ServerPairingProofSigner {
   _ActiveEnrollmentProofSigner(_ActiveSigningKey active)
     : _version = active.version,
-      _delegate = Ed25519ServerPairingProofSigner(active.keyPair);
+      _delegate = Ed25519ServerPairingProofSigner(
+        active.keyPair,
+        active.encryptionPublicKey,
+      );
 
   final int _version;
   final Ed25519ServerPairingProofSigner _delegate;

@@ -41,21 +41,26 @@ class SignedEnvelope {
   final String ciphertext;
   final String signature;
 
-  SignedEnvelope withSignature(String value) => SignedEnvelope(
-    protocolVersion: protocolVersion,
-    senderUserId: senderUserId,
-    senderDeviceId: senderDeviceId,
-    recipientUserId: recipientUserId,
-    recipientDeviceId: recipientDeviceId,
-    senderKeyVersion: senderKeyVersion,
-    recipientKeyVersion: recipientKeyVersion,
-    messageId: messageId,
-    messageType: messageType,
-    createdAt: createdAt,
-    nonce: nonce,
-    ciphertext: ciphertext,
-    signature: value,
-  );
+  SignedEnvelope withSignature(String value) => _replace(signature: value);
+
+  SignedEnvelope withCiphertext(String value) => _replace(ciphertext: value);
+
+  SignedEnvelope _replace({String? signature, String? ciphertext}) =>
+      SignedEnvelope(
+        protocolVersion: protocolVersion,
+        senderUserId: senderUserId,
+        senderDeviceId: senderDeviceId,
+        recipientUserId: recipientUserId,
+        recipientDeviceId: recipientDeviceId,
+        senderKeyVersion: senderKeyVersion,
+        recipientKeyVersion: recipientKeyVersion,
+        messageId: messageId,
+        messageType: messageType,
+        createdAt: createdAt,
+        nonce: nonce,
+        ciphertext: ciphertext ?? this.ciphertext,
+        signature: signature ?? this.signature,
+      );
 
   Map<String, Object?> _values({required bool includeSignature}) => {
     'ciphertext': ciphertext,

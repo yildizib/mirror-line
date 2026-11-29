@@ -4,14 +4,25 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.github.yildizib.mirrorline.server.bootstrap.JacksonConfiguration
 import io.github.yildizib.mirrorline.server.devices.DeviceView
+import io.github.yildizib.mirrorline.server.shared.protocolv1.ProtocolCrypto
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.io.File
+import java.util.Base64
 
 class PairingApiContractTest {
     private val mapper: ObjectMapper = JacksonConfiguration().objectMapper()
     private val fixture =
         mapper.readTree(File("../../protocol-fixtures/pairing-api-v1.json"))
+
+    @Test
+    fun `pairing fingerprint binds both registered public keys`() {
+        val signing = Base64.getDecoder().decode("6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=")
+        val encryption = Base64.getDecoder().decode("MdSras7slhE3kXA3k25gcW+sVzr+lNnahKgCBEjfwRI=")
+        val expected = fixture["transactions"]["redeemed"]["transcript"]["main"]["keyFingerprint"].asText()
+        assertThat(ProtocolCrypto.pairingKeyFingerprint(signing, encryption)).isEqualTo(expected)
+        assertThat(ProtocolCrypto.pairingKeyFingerprint(signing, encryption.copyOf().also { it[0] = 0 })).isNotEqualTo(expected)
+    }
 
     @Test
     fun `pairing API responses serialize to the shared v1 contract`() {

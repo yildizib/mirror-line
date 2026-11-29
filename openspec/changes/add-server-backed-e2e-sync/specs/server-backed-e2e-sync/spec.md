@@ -50,6 +50,15 @@ records SHALL persist for eight days. `createdAt` SHALL be signed metadata but
 SHALL NOT be used as a strict ordering or uniqueness requirement that rejects
 legitimate out-of-order or offline delivery.
 
+A retry of an offline outbox envelope SHALL preserve its exact signed bytes
+and message ID. A recipient SHALL persist a dispatch claim before invoking
+a non-transactional application handler and persist completion before
+acknowledging the mailbox item. An interrupted or failed handler after
+claiming SHALL remain an uncertain outcome and SHALL NOT be automatically
+invoked again. A completed replay MAY retry acknowledgement without invoking
+the handler. An invalid cursor SHALL restart scanning without deleting
+replay records.
+
 #### Scenario: An accepted message is redelivered
 - **WHEN** a sender/device `messageId` already recorded as accepted is
   delivered again within eight days

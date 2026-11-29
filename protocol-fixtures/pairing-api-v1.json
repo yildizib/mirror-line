@@ -29,7 +29,7 @@
           "deviceId": "00000000-0000-4000-8000-000000000003",
           "role": "MAIN",
           "keyVersion": 1,
-          "keyFingerprint": "_oEsEvOrTOasXbaaw1L5BssbEe9D-zPiUu9_9VImOIk"
+          "keyFingerprint": "GPZSJ9t5WRoIqqJdQzgAr9fd6CXVfTy4OsM2lOFdfLI"
         },
         "source": {
           "userId": "00000000-0000-4000-8000-000000000002",
@@ -47,7 +47,7 @@
       "protocolVersion": 1,
       "expiresAt": "2030-01-01T00:00:00Z",
       "capacity": { "current": 1, "max": 5 },
-      "comparisonValue": "123456",
+      "comparisonValue": "442471",
       "transcript": {
         "protocolVersion": 1,
         "pairingId": "00000000-0000-4000-8000-000000000001",
@@ -57,7 +57,7 @@
           "deviceId": "00000000-0000-4000-8000-000000000003",
           "role": "MAIN",
           "keyVersion": 1,
-          "keyFingerprint": "_oEsEvOrTOasXbaaw1L5BssbEe9D-zPiUu9_9VImOIk"
+          "keyFingerprint": "GPZSJ9t5WRoIqqJdQzgAr9fd6CXVfTy4OsM2lOFdfLI"
         },
         "source": {
           "userId": "00000000-0000-4000-8000-000000000002",
@@ -75,7 +75,7 @@
       "protocolVersion": 1,
       "expiresAt": "2030-01-01T00:00:00Z",
       "capacity": { "current": 1, "max": 5 },
-      "comparisonValue": "123456",
+      "comparisonValue": "442471",
       "transcript": {
         "protocolVersion": 1,
         "pairingId": "00000000-0000-4000-8000-000000000001",
@@ -85,7 +85,7 @@
           "deviceId": "00000000-0000-4000-8000-000000000003",
           "role": "MAIN",
           "keyVersion": 1,
-          "keyFingerprint": "_oEsEvOrTOasXbaaw1L5BssbEe9D-zPiUu9_9VImOIk"
+          "keyFingerprint": "GPZSJ9t5WRoIqqJdQzgAr9fd6CXVfTy4OsM2lOFdfLI"
         },
         "source": {
           "userId": "00000000-0000-4000-8000-000000000002",
@@ -103,7 +103,7 @@
       "protocolVersion": 1,
       "expiresAt": "2030-01-01T00:00:00Z",
       "capacity": { "current": 1, "max": 5 },
-      "comparisonValue": "123456",
+      "comparisonValue": "442471",
       "transcript": {
         "protocolVersion": 1,
         "pairingId": "00000000-0000-4000-8000-000000000001",
@@ -113,7 +113,7 @@
           "deviceId": "00000000-0000-4000-8000-000000000003",
           "role": "MAIN",
           "keyVersion": 1,
-          "keyFingerprint": "_oEsEvOrTOasXbaaw1L5BssbEe9D-zPiUu9_9VImOIk"
+          "keyFingerprint": "GPZSJ9t5WRoIqqJdQzgAr9fd6CXVfTy4OsM2lOFdfLI"
         },
         "source": {
           "userId": "00000000-0000-4000-8000-000000000002",
@@ -131,7 +131,7 @@
       "protocolVersion": 1,
       "expiresAt": "2030-01-01T00:00:00Z",
       "capacity": { "current": 1, "max": 5 },
-      "comparisonValue": "123456",
+      "comparisonValue": "442471",
       "transcript": {
         "protocolVersion": 1,
         "pairingId": "00000000-0000-4000-8000-000000000001",
@@ -141,7 +141,7 @@
           "deviceId": "00000000-0000-4000-8000-000000000003",
           "role": "MAIN",
           "keyVersion": 1,
-          "keyFingerprint": "_oEsEvOrTOasXbaaw1L5BssbEe9D-zPiUu9_9VImOIk"
+          "keyFingerprint": "GPZSJ9t5WRoIqqJdQzgAr9fd6CXVfTy4OsM2lOFdfLI"
         },
         "source": {
           "userId": "00000000-0000-4000-8000-000000000002",
@@ -179,7 +179,7 @@
           "deviceId": "00000000-0000-4000-8000-000000000003",
           "role": "MAIN",
           "keyVersion": 1,
-          "keyFingerprint": "_oEsEvOrTOasXbaaw1L5BssbEe9D-zPiUu9_9VImOIk"
+          "keyFingerprint": "GPZSJ9t5WRoIqqJdQzgAr9fd6CXVfTy4OsM2lOFdfLI"
         },
         "source": {
           "userId": "00000000-0000-4000-8000-000000000002",
@@ -197,7 +197,7 @@
       "protocolVersion": 1,
       "expiresAt": "2030-01-01T00:00:00Z",
       "capacity": { "current": 1, "max": 5 },
-      "comparisonValue": "123456",
+      "comparisonValue": "442471",
       "transcript": {
         "protocolVersion": 1,
         "pairingId": "00000000-0000-4000-8000-000000000001",
@@ -207,7 +207,7 @@
           "deviceId": "00000000-0000-4000-8000-000000000003",
           "role": "MAIN",
           "keyVersion": 1,
-          "keyFingerprint": "_oEsEvOrTOasXbaaw1L5BssbEe9D-zPiUu9_9VImOIk"
+          "keyFingerprint": "GPZSJ9t5WRoIqqJdQzgAr9fd6CXVfTy4OsM2lOFdfLI"
         },
         "source": {
           "userId": "00000000-0000-4000-8000-000000000002",

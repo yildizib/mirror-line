@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline.server.pairing
 
+import io.github.yildizib.mirrorline.server.shared.protocolv1.ProtocolCrypto
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.stereotype.Repository
@@ -124,7 +125,7 @@ class PairingRepository(
     ): PairingDevice? =
         jdbc
             .query(
-                """SELECT d.user_id,d.device_id,d.role::text,d.active_key_version,k.signing_public_key,k.key_fingerprint
+                """SELECT d.user_id,d.device_id,d.role::text,d.active_key_version,k.signing_public_key,k.encryption_public_key
         FROM devices d JOIN device_key_versions k ON k.user_id=d.user_id AND k.device_id=d.device_id
           AND k.key_version=d.active_key_version AND k.status='ACTIVE'
         WHERE d.user_id=? AND d.device_id=? AND d.status IN ('ACTIVE','PENDING')""",
@@ -414,7 +415,7 @@ class PairingRepository(
                     r.getString(3),
                     r.getInt(4),
                     r.getBytes(5),
-                    r.getString(6),
+                    ProtocolCrypto.pairingKeyFingerprint(r.getBytes(5), r.getBytes(6)),
                 )
             }
         val recordMapper =

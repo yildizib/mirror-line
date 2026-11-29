@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart' as hashes;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,11 +8,88 @@ import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
+import 'package:mirrorline/features/pairing/base/compared_peer_store.dart';
+import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
 import 'package:mirrorline/features/pairing/facade/source_enrollment_pairing_composition_provider.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
 
 void main() {
+  test(
+    'only locally confirmed pairing evidence survives completion and restart',
+    () async {
+      const userId = '00000000-0000-4000-8000-000000000010';
+      const deviceId = '00000000-0000-4000-8000-000000000011';
+      const peerId = '00000000-0000-4000-8000-000000000013';
+      const pairingId = '00000000-0000-4000-8000-000000000012';
+      final storage = _Storage();
+      final vault = DeviceKeyVault(
+        userId: userId,
+        deviceId: deviceId,
+        storage: storage,
+      );
+      await vault.write({'peerPins': <String, Object?>{}});
+      ComparedPeerStore store() =>
+          ComparedPeerStore(vault: vault, userId: userId, deviceId: deviceId);
+      final fingerprint = KeyRotationCrypto.encode(List<int>.filled(32, 1));
+      ServerPairingTransaction transaction(
+        ServerPairingState state, {
+        int version = 1,
+      }) => ServerPairingTransaction(
+        pairingId: pairingId,
+        state: state,
+        localRole: ServerPairingRole.source,
+        expiresAt: DateTime.utc(2030),
+        capacity: const PairingCapacity(current: 1, maximum: 5),
+        transcript: PairingProofTranscript(
+          pairingId: pairingId,
+          challenge: fingerprint,
+          protocolVersion: 1,
+          main: PairingCanonicalIdentity(
+            userId: userId,
+            deviceId: peerId,
+            role: ServerPairingRole.main,
+            keyVersion: version,
+            keyFingerprint: fingerprint,
+          ),
+          source: PairingCanonicalIdentity(
+            userId: userId,
+            deviceId: deviceId,
+            role: ServerPairingRole.source,
+            keyVersion: 1,
+            keyFingerprint: fingerprint,
+          ),
+        ),
+      );
+      await store().observe(transaction(ServerPairingState.completed));
+      expect((await vault.read())!['comparedPeers'], isNull);
+      await store().confirm(transaction(ServerPairingState.proofsVerified));
+      expect(await store().pendingPairings(), {
+        pairingId: ServerPairingRole.source,
+      });
+      await expectLater(
+        store().observe(transaction(ServerPairingState.completed, version: 2)),
+        throwsA(isA<ServerPairingApiException>()),
+      );
+      await expectLater(
+        store().confirm(
+          transaction(ServerPairingState.proofsVerified, version: 2),
+        ),
+        throwsA(isA<ServerPairingApiException>()),
+      );
+      await store().observe(transaction(ServerPairingState.completed));
+      expect(await store().pendingPairings(), isEmpty);
+      final peers = (await vault.read())!['comparedPeers'] as Map;
+      expect(peers[peerId], containsPair('keyFingerprint', fingerprint));
+      await store().confirm(transaction(ServerPairingState.proofsVerified));
+      await store().discard(pairingId);
+      await store().observe(
+        transaction(ServerPairingState.completed, version: 2),
+      );
+      expect((await vault.read())!['comparedPeers'], peers);
+    },
+  );
+
   test(
     'pairing composition signs with the active enrolled key after rotation',
     () async {
@@ -25,6 +99,9 @@ void main() {
       final stale = await Ed25519().newKeyPairFromSeed(List<int>.filled(32, 3));
       final active = await Ed25519().newKeyPairFromSeed(
         List<int>.filled(32, 7),
+      );
+      final agreement = await X25519().newKeyPairFromSeed(
+        List<int>.filled(32, 8),
       );
       final vault = DeviceKeyVault(
         userId: userId,
@@ -44,7 +121,7 @@ void main() {
           await DeviceKeyVault.keyRecord(
             2,
             active,
-            await X25519().newKeyPairFromSeed(List<int>.filled(32, 8)),
+            agreement,
             DeviceKeyStatus.active,
           ),
         ],
@@ -54,9 +131,10 @@ void main() {
       final activePublic = KeyRotationCrypto.encode(
         (await active.extractPublicKey()).bytes,
       );
-      final activeFingerprint = base64UrlEncode(
-        hashes.sha256.convert(KeyRotationCrypto.decode(activePublic, 32)).bytes,
-      ).replaceAll('=', '');
+      final activeFingerprint = ProtocolCrypto.pairingKeyFingerprint(
+        KeyRotationCrypto.decode(activePublic, 32),
+        (await agreement.extractPublicKey()).bytes,
+      );
       final transcript = PairingProofTranscript(
         pairingId: '00000000-0000-4000-8000-000000000012',
         challenge: KeyRotationCrypto.encode(List<int>.filled(32, 9)),

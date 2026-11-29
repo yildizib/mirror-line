@@ -11,6 +11,7 @@ import 'package:mirrorline/features/key_lifecycle/base/key_lifecycle_schedule.da
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
 import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_facade.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
 
 const userId = '22222222-2222-4222-8222-222222222222';
 const deviceId = '33333333-3333-4333-8333-333333333333';
@@ -70,6 +71,155 @@ void main() {
       clock: () => now,
     );
   });
+
+  test(
+    'directory keys require joint comparison and respect overlap and recovery',
+    () async {
+      final peer = await DeviceKeyVault.keyRecord(
+        1,
+        await Ed25519().newKeyPairFromSeed(List.filled(32, 12)),
+        await X25519().newKeyPairFromSeed(List.filled(32, 13)),
+        DeviceKeyStatus.active,
+        activatedAt: now,
+      );
+      final public = DevicePublicKeyVersion.fromJson(peer).toJson();
+      gateway.peerResponse = {
+        'userId': userId,
+        'deviceId': peerId,
+        'activeKeyVersion': 1,
+        'keys': [public],
+        'recoveryRequired': false,
+      };
+      await expectLater(
+        facade.trustedPeerKey(peerId),
+        throwsA(
+          isA<KeyLifecycleException>().having(
+            (error) => error.code,
+            'code',
+            'KEY_RECOVERY_REQUIRED',
+          ),
+        ),
+      );
+      final record = (await vault.read())!;
+      record['comparedPeers'] = {
+        peerId: {
+          'keyVersion': 1,
+          'keyFingerprint': ProtocolCrypto.pairingKeyFingerprint(
+            KeyRotationCrypto.decode(public['signingPublicKey']! as String, 32),
+            KeyRotationCrypto.decode(
+              public['encryptionPublicKey']! as String,
+              32,
+            ),
+          ),
+        },
+      };
+      await vault.write(record);
+      final agreement = public['encryptionPublicKey'];
+      public['encryptionPublicKey'] = KeyRotationCrypto.encode(
+        List.filled(32, 99),
+      );
+      await expectLater(
+        facade.trustedPeerKey(peerId),
+        throwsA(
+          isA<KeyLifecycleException>().having(
+            (error) => error.code,
+            'code',
+            'KEY_CONTINUITY_INVALID',
+          ),
+        ),
+      );
+      public['encryptionPublicKey'] = agreement;
+      expect((await facade.trustedPeerKey(peerId)).keyVersion, 1);
+      final recipientVault = DeviceKeyVault(
+        userId: userId,
+        deviceId: peerId,
+        storage: storage,
+      );
+      final senderPublic = (gateway.server['keys'] as List).single as Map;
+      await recipientVault.write({
+        'activeKeyVersion': 1,
+        'recoveryRequired': false,
+        'keys': [peer],
+        'peerPins': <String, Object?>{},
+        'comparedPeers': {
+          deviceId: {
+            'keyVersion': 1,
+            'keyFingerprint': ProtocolCrypto.pairingKeyFingerprint(
+              KeyRotationCrypto.decode(
+                senderPublic['signingPublicKey'] as String,
+                32,
+              ),
+              KeyRotationCrypto.decode(
+                senderPublic['encryptionPublicKey'] as String,
+                32,
+              ),
+            ),
+          },
+        },
+      });
+      final recipientGateway = RecordingGateway(gateway.peerResponse!)
+        ..peerResponse = gateway.server;
+      final recipient = KeyLifecycleFacade(
+        userId: userId,
+        deviceId: peerId,
+        vault: recipientVault,
+        gateway: recipientGateway,
+        accessToken: () async => 'recipient-qa-token',
+        clock: () => now,
+      );
+      gateway.offline = true;
+      final envelope = await facade.encryptForPeer(
+        peerDeviceId: peerId,
+        messageType: 'qa.event',
+        plaintext: utf8.encode('offline payload'),
+      );
+      gateway.offline = false;
+      expect(
+        utf8.decode(await recipient.decryptFromPeer(envelope)),
+        'offline payload',
+      );
+      await expectLater(
+        recipient.decryptFromPeer(
+          envelope.withSignature(base64Encode(List.filled(64, 0))),
+        ),
+        throwsA(
+          isA<KeyLifecycleException>().having(
+            (error) => error.code,
+            'code',
+            'ENVELOPE_SIGNATURE_INVALID',
+          ),
+        ),
+      );
+      public['status'] = 'RETIRING';
+      public['verificationEndsAt'] = now
+          .add(const Duration(days: 14))
+          .toIso8601String();
+      expect(
+        (await facade.trustedPeerKey(peerId, verificationVersion: 1)).status,
+        DeviceKeyStatus.retiring,
+      );
+      await expectLater(
+        facade.trustedPeerKey(peerId),
+        throwsA(isA<KeyLifecycleException>()),
+      );
+      now = now.add(const Duration(days: 14));
+      await expectLater(
+        facade.trustedPeerKey(peerId, verificationVersion: 1),
+        throwsA(isA<KeyLifecycleException>()),
+      );
+      gateway.peerResponse!['recoveryRequired'] = true;
+      await expectLater(
+        facade.trustedPeerKey(peerId, verificationVersion: 1),
+        throwsA(
+          isA<KeyLifecycleException>().having(
+            (error) => error.code,
+            'code',
+            'KEY_RECOVERY_REQUIRED',
+          ),
+        ),
+      );
+    },
+  );
 
   test(
     'concurrent registration installs exactly one immutable key set',
@@ -404,6 +554,73 @@ void main() {
       await peer.acknowledgePeerRotation(id);
       expect(gateway.acknowledgements, hasLength(2));
 
+      // A fresh paired peer can discover and verify the same rotation
+      // directly from the authenticated key directory.
+      final peerRecord = (await peerVault.read())!;
+      final oldKey = DevicePublicKeyVersion(
+        keyVersion: 1,
+        status: DeviceKeyStatus.active,
+        signingPublicKey: fixture['oldSigningPublicKey']! as String,
+        encryptionPublicKey: KeyRotationCrypto.encode(List.filled(32, 5)),
+      );
+      peerRecord['comparedPeers'] = {
+        deviceId: {
+          'keyVersion': 1,
+          'keyFingerprint': ProtocolCrypto.pairingKeyFingerprint(
+            KeyRotationCrypto.decode(oldKey.signingPublicKey, 32),
+            KeyRotationCrypto.decode(oldKey.encryptionPublicKey, 32),
+          ),
+        },
+      };
+      await peerVault.write(peerRecord);
+      final nextKey = DevicePublicKeyVersion(
+        keyVersion: 2,
+        status: DeviceKeyStatus.pending,
+        signingPublicKey: proposal['signingPublicKey']! as String,
+        encryptionPublicKey: proposal['encryptionPublicKey']! as String,
+      );
+      gateway.peerResponse = {
+        'userId': userId,
+        'deviceId': deviceId,
+        'activeKeyVersion': 1,
+        'recoveryRequired': false,
+        'keys': [oldKey.toJson(), nextKey.toJson()],
+        'rotations': [
+          {
+            'rotation': rotation,
+            'requiredPeers': [
+              {'deviceId': peerId, 'waived': false, 'acknowledged': false},
+            ],
+          },
+        ],
+      };
+      expect((await peer.trustedPeerKey(deviceId)).keyVersion, 1);
+      expect(gateway.acknowledgements, hasLength(3));
+      gateway.peerResponse!['activeKeyVersion'] = 2;
+      gateway.peerResponse!['keys'] = [
+        {
+          ...oldKey.toJson(),
+          'status': 'RETIRING',
+          'verificationEndsAt': now
+              .add(const Duration(days: 14))
+              .toIso8601String(),
+        },
+        {...nextKey.toJson(), 'status': 'ACTIVE'},
+      ];
+      gateway.peerResponse!['rotations'] = [
+        {
+          'rotation': {...rotation, 'state': 'ACTIVE'},
+          'requiredPeers': [
+            {'deviceId': peerId, 'waived': false, 'acknowledged': true},
+          ],
+        },
+      ];
+      expect((await peer.trustedPeerKey(deviceId)).keyVersion, 2);
+      expect(
+        (await peer.trustedPeerKey(deviceId, verificationVersion: 1)).status,
+        DeviceKeyStatus.retiring,
+      );
+
       final pinsBeforeRejectedRotation = jsonEncode(
         (await peerVault.read())!['peerPins'],
       );
@@ -508,6 +725,14 @@ class RecordingGateway implements KeyLifecycleGateway {
   Future<Map<String, Object?>> keys(String token) async {
     if (offline) throw const KeyLifecycleException('NETWORK_UNAVAILABLE');
     return server;
+  }
+
+  Map<String, Object?>? peerResponse;
+
+  @override
+  Future<Map<String, Object?>> peerKeys(String token, String deviceId) async {
+    if (offline) throw const KeyLifecycleException('NETWORK_UNAVAILABLE');
+    return peerResponse!;
   }
 
   @override

@@ -15,9 +15,10 @@ abstract interface class ServerPairingProofSigner {
 /// Signs only the domain-separated v1 transcript. The private key stays in
 /// the injected signer implementation and is never serialized into a request.
 class Ed25519ServerPairingProofSigner implements ServerPairingProofSigner {
-  Ed25519ServerPairingProofSigner(this._keyPair);
+  Ed25519ServerPairingProofSigner(this._keyPair, this._encryptionPublicKey);
 
   final SimpleKeyPair _keyPair;
+  final SimplePublicKey _encryptionPublicKey;
   final Ed25519 _algorithm = Ed25519();
 
   @override
@@ -32,9 +33,10 @@ class Ed25519ServerPairingProofSigner implements ServerPairingProofSigner {
         ? transcript.main
         : transcript.source;
     final publicKey = await _keyPair.extractPublicKey();
-    final fingerprint = base64UrlEncode(
-      (await Sha256().hash(publicKey.bytes)).bytes,
-    ).replaceAll('=', '');
+    final fingerprint = ProtocolCrypto.pairingKeyFingerprint(
+      publicKey.bytes,
+      _encryptionPublicKey.bytes,
+    );
     if (localIdentity.keyFingerprint != fingerprint) {
       throw const ServerPairingApiException('MALFORMED_RESPONSE');
     }

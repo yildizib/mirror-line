@@ -2,6 +2,7 @@ package io.github.yildizib.mirrorline.server.shared.protocolv1
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.KeyFactory
+import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.Signature
@@ -124,6 +125,16 @@ object ProtocolCrypto {
         }
 
     fun pairingTranscriptBytes(payload: Map<String, Any>): ByteArray = domainSeparatedBytes("mirrorline.pairing.v1", payload)
+
+    fun pairingKeyFingerprint(
+        signingPublicKey: ByteArray,
+        encryptionPublicKey: ByteArray,
+    ): String =
+        Base64.getUrlEncoder().withoutPadding().encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(
+                "mirrorline.pairing.v1.keys\u0000".toByteArray(UTF_8) + exactKey(signingPublicKey) + exactKey(encryptionPublicKey),
+            ),
+        )
 
     fun keyRotationPayloadBytes(payload: Map<String, Any>): ByteArray = domainSeparatedBytes("mirrorline.key-rotation.v1", payload)
 
