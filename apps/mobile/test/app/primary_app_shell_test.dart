@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
@@ -43,6 +44,7 @@ import 'package:mirrorline/features/sync/facade/relay_test_facade.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _RelayFacadeStub implements RelayTestFacade {
   @override
@@ -272,6 +274,7 @@ void main() {
     _RelaySpy Function()? relayFactory,
     AuthenticatedSessionController? authenticatedSession,
     Locale locale = const Locale('en'),
+    bool useLocaleProvider = false,
     double textScale = 1,
   }) => tester.pumpWidget(
     ProviderScope(
@@ -332,21 +335,25 @@ void main() {
           },
         ),
       ],
-      child: MaterialApp(
-        locale: locale,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
+      child: Consumer(
+        builder: (context, ref, _) => MaterialApp(
+          locale: useLocaleProvider
+              ? ref.watch(localeProvider) ?? locale
+              : locale,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          theme: buildMirrorLineTheme(Brightness.light),
+          supportedLocales: const [Locale('en'), Locale('tr')],
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: const PrimaryAppShell(),
         ),
-        theme: buildMirrorLineTheme(Brightness.light),
-        supportedLocales: const [Locale('en'), Locale('tr')],
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        home: const PrimaryAppShell(),
       ),
     ),
   );
@@ -531,6 +538,88 @@ void main() {
       },
     );
   }
+
+  testWidgets('Source language changes persist and Back returns to settings', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'app_locale': 'en'});
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      useLocaleProvider: true,
+    );
+    await loginForRelay(tester);
+    await tester.ensureVisible(find.text('Settings'));
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Language'));
+    await tester.tap(find.text('Language'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(LanguageSettingsScreen),
+        matching: find.text('Language'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'English'))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.text('Türkçe'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(LanguageSettingsScreen),
+        matching: find.text('Dil'),
+      ),
+      findsOneWidget,
+    );
+    final selected = find.widgetWithText(ListTile, 'Türkçe');
+    expect(tester.widget<ListTile>(selected).selected, isTrue);
+    expect(
+      find.descendant(of: selected, matching: find.byIcon(Icons.check)),
+      findsOneWidget,
+    );
+    expect(
+      (await SharedPreferences.getInstance()).getString('app_locale'),
+      'tr',
+    );
+    await tester.tap(find.text('Geri'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RoleSettingsScreen), findsOneWidget);
+    expect(find.text('Dil'), findsOneWidget);
+    final history = tester.widget<SettingsNavigationRow>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is SettingsNavigationRow &&
+            widget.icon == SettingsDestination.history.icon,
+      ),
+    );
+    expect(history.onTap, isNull);
+  });
 
   testWidgets('Main relay route is manual and logout discards old peer', (
     tester,

@@ -22,6 +22,8 @@ class MirrorLineApp extends ConsumerWidget {
       darkTheme: buildMirrorLineTheme(Brightness.dark),
       themeMode: ThemeMode.system,
       locale: savedLocale,
+      localeListResolutionCallback: (locales, _) =>
+          LocaleNotifier.resolveSystem(locales ?? const []),
       supportedLocales: LocaleNotifier.supportedLocales,
       localizationsDelegates: const [
         AppLocalizations.delegate,

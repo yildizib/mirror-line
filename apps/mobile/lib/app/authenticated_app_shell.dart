@@ -19,6 +19,7 @@ import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
+import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
@@ -89,6 +90,7 @@ class _MainSettingsRoute extends StatelessWidget {
       SettingsDestination.account,
       SettingsDestination.notifications,
       SettingsDestination.history,
+      SettingsDestination.language,
       SettingsDestination.security,
       SettingsDestination.signOut,
     },
@@ -111,6 +113,7 @@ class _MainSettingsRoute extends StatelessWidget {
           isMain: true,
         ),
         SettingsDestination.history => const HistorySettingsRoute(),
+        SettingsDestination.language => const LanguageSettingsRoute(),
         SettingsDestination.security => const KeyLifecycleRoute(),
         _ => null,
       };

@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/pairing/domain/local_pairing_identity.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
@@ -17,6 +18,17 @@ import 'package:mirrorline/features/settings/ui/settings_screen.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FailedLocaleNotifier extends LocaleNotifier {
+  Locale? attempted;
+
+  @override
+  Future<bool> set(Locale? locale) async {
+    attempted = locale;
+    return false;
+  }
+}
 
 void main() {
   late _Settings controller;
@@ -31,6 +43,7 @@ void main() {
     String role = 'main',
     Future<List<Peer>>? peers,
     List<TestRunRecord>? diagnosticRecords,
+    LocaleNotifier? localeNotifier,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(600, 3000);
@@ -59,6 +72,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (localeNotifier != null)
+            localeProvider.overrideWith((_) => localeNotifier),
           settingsControllerProvider.overrideWithValue(controller),
           peerFacadeProvider.overrideWith((_) => _Peer(peer)),
           pairedPeersProvider.overrideWith(
@@ -92,6 +107,24 @@ void main() {
       await tester.pump();
     });
   }
+
+  testWidgets('legacy language selector reports a failed save', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final locale = _FailedLocaleNotifier();
+    await show(tester, localeNotifier: locale);
+    final selector = find.byType(DropdownButton<Locale?>);
+    await tester.ensureVisible(selector);
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Türkçe').last);
+    await tester.pumpAndSettle();
+    expect(locale.attempted, const Locale('tr'));
+    expect(
+      find.text('Language preference could not be saved.'),
+      findsOneWidget,
+    );
+    expect(tester.widget<DropdownButton<Locale?>>(selector).value, isNull);
+  });
 
   testWidgets('test diagnostics renders fixed codes and correlation IDs', (
     tester,

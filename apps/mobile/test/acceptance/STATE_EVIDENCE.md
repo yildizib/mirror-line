@@ -280,3 +280,14 @@ width and 200% text scale, and accessible per-device action semantics.
 Registration metadata does not establish pairing capacity, connection or
 feature health, last activity, forwarding, or removal authorization. Full
 M09/M10/M11 acceptance and physical device evidence remain open.
+
+### Persistent language preferences (#161)
+
+| ID | Verified production evidence | Suite |
+|---|---|---|
+| MS06 / SS05 | Both role settings reach the shared language screen. Selecting English or Turkish changes the rendered title and selected language, persists the preference, and provides localized Back navigation. Unrelated unavailable destinations remain disabled. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart), [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
+
+The language service tests cover normalized regional preferences, unsupported
+values, failed persistence, delayed loading, ordered writes and disposal.
+The app smoke test verifies actual root localization and the Turkish fallback.
+Physical locale and accessibility acceptance remains open.

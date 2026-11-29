@@ -14,6 +14,7 @@ import 'package:mirrorline/features/pairing/ui_service/source_role_activation_co
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
+import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
@@ -224,6 +225,7 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               role: SettingsRole.source,
               availableDestinations: const {
                 SettingsDestination.permissions,
+                SettingsDestination.language,
                 SettingsDestination.signOut,
               },
               onBack: () => Navigator.of(settingsContext).pop(),
@@ -238,6 +240,12 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
                     );
                   case SettingsDestination.signOut:
                     openSignOut(settingsContext, SettingsRole.source);
+                  case SettingsDestination.language:
+                    Navigator.of(settingsContext).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const LanguageSettingsRoute(),
+                      ),
+                    );
                   default:
                     break;
                 }
