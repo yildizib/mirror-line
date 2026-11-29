@@ -88,6 +88,27 @@ class ServerPairingFacade {
     );
   });
 
+  /// Manual entry has no transaction identifier. Only the authenticated
+  /// response may supply it, and the normal transcript/identity checks apply.
+  Future<ServerPairingResult<ServerPairingTransaction>> redeemCode(
+    String code,
+  ) => _auth((accessToken, userId, deviceId) async {
+    if (!PairingTransferPayload.isValidCode(code)) {
+      throw const ServerPairingApiException('PAIRING_CODE_INVALID');
+    }
+    final response = await gateway.redeemCode(
+      accessToken,
+      code,
+      _idempotencyKeys.next(),
+    );
+    return _transaction(
+      response,
+      expectedRole: ServerPairingRole.source,
+      expectedUserId: userId,
+      expectedDeviceId: deviceId,
+    );
+  });
+
   Future<ServerPairingResult<ServerPairingTransaction>> refresh(
     ServerPairingTransaction previous,
   ) => _auth((accessToken, userId, deviceId) async {

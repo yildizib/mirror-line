@@ -127,6 +127,20 @@ class PairingFacade(
     }
 
     @Transactional(noRollbackFor = [ApiException::class])
+    fun redeemCode(
+        principal: AuthenticatedPrincipal,
+        code: String,
+        key: String,
+    ): PairingView {
+        val source = actor(principal)
+        if (source.role != "SOURCE") deny("PAIRING_STATE_INVALID", source)
+        if (!code.matches(codePattern)) throw ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request is not valid.")
+        val id = pairs.findByCode(source.userId, hash(code)) ?: fail("PAIRING_CODE_INVALID", source)
+        // Reuse the locked authorization, expiry, single-use and idempotency path.
+        return redeem(principal, id, code, key)
+    }
+
+    @Transactional(noRollbackFor = [ApiException::class])
     fun redeem(
         principal: AuthenticatedPrincipal,
         id: UUID,

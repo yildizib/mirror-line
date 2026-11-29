@@ -44,6 +44,13 @@ class PairingController(
         @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 128) key: String,
     ): PairingCreated = facade.create(principal, key)
 
+    @PostMapping("/redeem")
+    fun redeemCode(
+        @AuthenticationPrincipal principal: AuthenticatedPrincipal,
+        @Valid @RequestBody request: RedeemPairingRequest,
+        @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 128) key: String,
+    ): PairingView = facade.redeemCode(principal, request.code, key)
+
     @PostMapping("/{pairingId}/redeem")
     fun redeem(
         @AuthenticationPrincipal principal: AuthenticatedPrincipal,

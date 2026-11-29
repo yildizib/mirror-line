@@ -1,0 +1,255 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/features/pairing/domain/local_pairing_identity.dart';
+import 'package:mirrorline/features/pairing/domain/peer.dart';
+import 'package:mirrorline/features/pairing/ui/widgets/qr_display.dart';
+import 'package:mirrorline/features/pairing/ui_service/pairing_controller.dart';
+import 'package:mirrorline/features/settings/ui/settings_screen.dart';
+import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
+import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
+import 'package:mirrorline/l10n/app_localizations.dart';
+
+void main() {
+  late _Settings controller;
+  late _Sync sync;
+  late ConnectionStatusNotifier status;
+
+  Future<void> show(
+    WidgetTester tester, {
+    bool paired = true,
+    bool connected = false,
+    bool connecting = false,
+    String role = 'main',
+    Future<List<Peer>>? peers,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(600, 3000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    FlutterSecureStorage.setMockInitialValues({
+      'self_device_name': 'Local phone',
+      'device_ed25519_public':
+          'local-public-key-that-is-long-enough-for-tooltip',
+    });
+    status = ConnectionStatusNotifier()
+      ..setLocalIp('192.168.1.3')
+      ..setPeerIp('192.168.1.9')
+      ..setServer(45678, true)
+      ..recordBeacon('192.168.1.9')
+      ..recordConnectAttempt(
+        ConnectionErrorCode.connectFailed,
+        errorDetail: '192.168.1.9:45678',
+      );
+    controller = _Settings();
+    sync = _Sync(connected, status);
+    final peer = _peer.copyWith(
+      role: role,
+      publicKey: paired ? _peer.publicKey : '',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsControllerProvider.overrideWithValue(controller),
+          peerFacadeProvider.overrideWith((_) => _Peer(peer)),
+          pairedPeersProvider.overrideWith(
+            (_) => peers ?? Future.value([peer]),
+          ),
+          syncFacadeProvider.overrideWith((_) => sync),
+          syncConnectingProvider.overrideWithValue(connecting),
+          connectionStatusProvider.overrideWith((_) => status),
+          localPairingIdentityProvider.overrideWith((_, _) async => _identity),
+        ],
+        child: MaterialApp(
+          theme: buildMirrorLineTheme(Brightness.light),
+          locale: const Locale('en'),
+          supportedLocales: const [Locale('en'), Locale('tr')],
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: const Scaffold(body: SettingsScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+  }
+
+  testWidgets('local identity is separate from paired peer and diagnostics', (
+    tester,
+  ) async {
+    await show(tester);
+    final l = AppLocalizations.of(tester.element(find.byType(SettingsScreen)));
+    expect(find.text('Local phone'), findsOneWidget);
+    expect(find.text('Remote phone'), findsNWidgets(2));
+    expect(find.text('192.168.1.3'), findsWidgets);
+    expect(find.text('192.168.1.9:45678'), findsOneWidget);
+    expect(find.text(l.connStatusDisconnected), findsOneWidget);
+    expect(find.textContaining(l.connErrorConnectFailed), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Tooltip && widget.message == _peer.publicKey,
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pump();
+    expect(controller.deleted, ['remote']);
+  });
+
+  for (final connecting in [false, true]) {
+    testWidgets(
+      'connection chip reflects ${connecting ? 'connecting' : 'online'}',
+      (tester) async {
+        await show(
+          tester,
+          connected: !connecting,
+          connecting: connecting,
+          role: 'source',
+        );
+        final l = AppLocalizations.of(
+          tester.element(find.byType(SettingsScreen)),
+        );
+        expect(
+          find.text(
+            connecting ? l.connStatusConnecting : l.connStatusConnected,
+          ),
+          findsOneWidget,
+        );
+        final button = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, l.settingsForceReconnect),
+        );
+        expect(button.onPressed == null, !connecting);
+      },
+    );
+  }
+
+  testWidgets('unpaired local setup advertises its own QR', (tester) async {
+    await show(tester, paired: false, peers: Future.value([]));
+    final l = AppLocalizations.of(tester.element(find.byType(SettingsScreen)));
+    expect(
+      tester.widget<QrDisplay>(find.byType(QrDisplay)).data,
+      _identity.qrData,
+    );
+    expect(find.text(l.settingsNotPairedHint), findsOneWidget);
+    expect(find.text(l.settingsNoPairedDevices), findsOneWidget);
+    expect(find.text(l.settingsForceReconnect), findsNothing);
+  });
+
+  testWidgets('paired-device load failures are visible', (tester) async {
+    final pending = Completer<List<Peer>>();
+    await show(tester, peers: pending.future);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    pending.completeError(StateError('database unavailable'));
+    await tester.pump();
+    expect(find.textContaining('database unavailable'), findsOneWidget);
+  });
+
+  for (final connected in [true, false]) {
+    testWidgets(
+      'force-connect progress resolves to ${connected ? 'success' : 'failure'}',
+      (tester) async {
+        await show(tester);
+        final l = AppLocalizations.of(
+          tester.element(find.byType(SettingsScreen)),
+        );
+        await tester.tap(find.text(l.settingsForceReconnect));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(sync.reconnects, 1);
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.text('Checking remembered endpoint'), findsOneWidget);
+        expect(find.textContaining('Trying endpoint'), findsOneWidget);
+        status.logDiscovery('Candidate failed', isError: true);
+        status.logDiscovery('Finished', isSuccess: connected);
+        sync.publish(connected);
+        status.endForceConnect();
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text(
+              connected
+                  ? l.settingsForceConnectDone
+                  : l.settingsForceConnectFailed,
+            ),
+          ),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(milliseconds: 800));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(AlertDialog), findsNothing);
+      },
+    );
+  }
+}
+
+final _identity = LocalPairingIdentity(
+  id: 'local',
+  deviceName: 'Local phone',
+  role: 'main',
+  publicKey: 'local-public',
+  ip: '192.168.1.3',
+  port: 45678,
+  keyBase64: base64Encode(List<int>.filled(32, 8)),
+);
+final _peer = Peer(
+  id: 'remote',
+  deviceName: 'Remote phone',
+  role: 'main',
+  ip: '192.168.1.9',
+  port: 45678,
+  key: _identity.keyBase64,
+  publicKey: 'remote-public-key-that-is-long-enough-for-tooltip',
+  createdAt: DateTime.utc(2026),
+);
+
+class _Peer extends StateNotifier<Peer?> implements PeerFacade {
+  _Peer(super.state);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Settings implements SettingsController {
+  final deleted = <String>[];
+  @override
+  Future<bool> hasKnownAutoStartSettings() async => true;
+  @override
+  Future<bool> hasKnownBatterySaverSettings() async => true;
+  @override
+  Future<void> deletePeer(Peer peer) async => deleted.add(peer.id);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Sync extends StateNotifier<bool> implements SyncFacade {
+  _Sync(super.state, this.status);
+  final ConnectionStatusNotifier status;
+  int reconnects = 0;
+  void publish(bool connected) => state = connected;
+  @override
+  Future<void> forceReconnect() async {
+    reconnects++;
+    status
+      ..beginForceConnect()
+      ..setDiscoveryState(
+        DiscoveryState.connecting,
+        detail: 'Checking remembered endpoint',
+      )
+      ..logDiscovery('Trying endpoint');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

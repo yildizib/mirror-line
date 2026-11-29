@@ -5,10 +5,8 @@ import 'package:mirrorline/app/app.dart';
 void main() {
   testWidgets('App launches smoke test', (WidgetTester tester) async {
     await tester.pumpWidget(const ProviderScope(child: MirrorLineApp()));
-    // Splash screen shown first -- verifies the app boots without crashing.
-    // Deliberately not pumping further: HomeScreen underneath watches
-    // SyncFacade, which spins up real timers/sockets that don't
-    // belong in a lightweight smoke test.
-    expect(find.text('MirrorLine'), findsOneWidget);
+    // Account authentication is now the launch root; do not initialize the
+    // signed-in HomeScreen (and its runtime connections) in this smoke test.
+    expect(find.text('Sign in'), findsWidgets);
   });
 }

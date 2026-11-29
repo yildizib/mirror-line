@@ -1,0 +1,247 @@
+# Issue #135: rendered state evidence (conservative audit)
+
+Each state is listed exactly as in `apps/mobile/test/fixtures/approved_screen_manifest.json`. Links point to executable rendered widget tests and the relevant assertion block; they establish only the asserted state behavior, not full visual, accessibility, copy, routing, or device acceptance. **Unverified** means this audit did not establish state-specific rendered assertion evidence; it does not prove no test exists. Broad pump/no-exception loops and inventory/constructor checks alone are not credited. This is not a completion claim.
+
+| ID | State-specific rendered evidence | Unverified required states |
+|---|---|---|
+| A01 | default: [accept:30](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L30); slow startup: [accept:30](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L30) | — |
+| A02 | default: [account:27](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L27) | — |
+| A03 | default: [account:66](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L66); submitting: [accept:54](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L54); wrong credentials: [account:66](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L66); offline: [accept:54](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L54) | — |
+| A04 | default: [account:124](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L124); validation errors: [accept:54](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L54); submitting: [accept:54](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L54); email exists: [account:124](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L124); offline: [accept:54](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L54) | — |
+| A05 | pending: [accept:138](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L138); cooldown: [account:171](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L171); expired: [account:171](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L171); verified: [account:171](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L171); resend failed: [account:171](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L171) | — |
+| A06 | default: [startup:85](../../../../apps/mobile/test/features/account/startup_shared_feedback_test.dart#L85); invalid: [accept:30](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L30); already used: [startup:85](../../../../apps/mobile/test/features/account/startup_shared_feedback_test.dart#L85); submitting: [startup:85](../../../../apps/mobile/test/features/account/startup_shared_feedback_test.dart#L85) | — |
+| A07 | invalid: [accept:138](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L138); submitting: [accept:138](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L138); accepted: [accept:138](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L138); failed: [account:211](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L211) | default |
+| A08 | default: [account:211](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L211) | — |
+| A09 | default: [accept:138](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L138); invalid: [accept:138](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L138); expired link: [account:211](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L211); success: [account:211](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L211) | — |
+| A10 | — | visible, dismissed |
+| A11 | available: [settings:276](../../../../apps/mobile/test/features/settings/approved_settings_security_test.dart#L276) | check failed, current |
+| A12 | — | loading, populated, empty, failed |
+| A13 | current: [settings:241](../../../../apps/mobile/test/features/settings/approved_settings_security_test.dart#L241); active: [settings:314](../../../../apps/mobile/test/features/settings/approved_settings_security_test.dart#L314); revoked: [settings:241](../../../../apps/mobile/test/features/settings/approved_settings_security_test.dart#L241) | failed |
+| A14 | — | loading, populated, empty, failed |
+| R01 | default: [account:281](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L281) | — |
+| R02 | Main: [account:310](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L310) | Source |
+| R03 | — | default |
+| R04 | — | default |
+| R05 | default: [settings:347](../../../../apps/mobile/test/features/settings/approved_settings_security_test.dart#L347); failed: [settings:347](../../../../apps/mobile/test/features/settings/approved_settings_security_test.dart#L347); submitting: [settings:347](../../../../apps/mobile/test/features/settings/approved_settings_security_test.dart#L347) | — |
+| R06 | — | default, processing, failed |
+| R07 | — | zero Sources, returning Main |
+| R08 | registering: [account:331](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L331); failed: [account:331](../../../../apps/mobile/test/features/account/ui/account_screens_test.dart#L331) | default |
+| P01 | 0: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248) | 1–4, 5 of 5, unavailable |
+| P02 | — | checking, failed |
+| P03 | — | default |
+| P04 | — | default |
+| P05 | active: [pair:438](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L438); expired: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248); refreshing: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248) | expiring |
+| P06 | default: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248); permission denied: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248) | unavailable |
+| P07 | default: [pair:408](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L408) | invalid, expired, submitting |
+| P08 | — | invalid, expired |
+| P09 | Main: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248); Source: [pair:459](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L459) | — |
+| P10 | — | default, submitting |
+| P11 | — | Main, Source |
+| P12 | — | generic, rejected, timed out, quota changed |
+| P13 | — | connected, Main unavailable |
+| P14 | — | default |
+| P15 | default: [pair:459](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L459); processing: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248) | failed |
+| P16 | — | default |
+| P17 | waiting for proof: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248); comparison required: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248); failed: [pair:248](../../../../apps/mobile/test/features/pairing/ui/pairing_flow_screens_test.dart#L248) | verified |
+| MP01 | — | default |
+| MP02 | denied: [perm:30](../../../../apps/mobile/test/features/permissions/permission_screens_test.dart#L30); permanently denied: [perm:30](../../../../apps/mobile/test/features/permissions/permission_screens_test.dart#L30) | granted |
+| SP01 | — | fresh, partially complete, complete |
+| SP02 | — | not requested, granted, denied, unavailable |
+| SP03 | — | not requested, granted, denied, unavailable |
+| SP04 | — | off, checking, on, unavailable |
+| SP05 | — | not requested, granted, denied |
+| SP06 | — | not requested, granted, skipped, denied |
+| SP07 | — | unknown, optimized, exempt, unavailable |
+| SP08 | — | available, enabled, unavailable |
+| SP09 | — | all active, partial, needs attention |
+| M01 | cached: [main:173](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L173) | loading, populated, empty, failed |
+| M02 | — | all, one Source, no Sources |
+| M03 | retry: [main:173](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L173) | loading more, end |
+| M04 | — | ringing, answered, missed, ended, stale action |
+| M05 | — | loading, populated, empty, failed |
+| M06 | new-message chip: [main:262](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L262) | populated, loading older, retry |
+| M07 | expired: [main:221](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L221) | sending, queued, sent, failed |
+| M08 | hidden content: [main:245](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L245) | reply supported, view only |
+| M09 | — | 0, 1–4, 5 of 5, unavailable |
+| M10 | — | healthy, limited, inactive |
+| M11 | — | default, processing, failed |
+| S01 | — | active, needs attention, paused, disconnected |
+| S02 | — | all active, mixed, unavailable |
+| S03 | — | one, several |
+| S04 | — | default, paused |
+| S05 | populated: [source:118](../../../../apps/mobile/test/features/home/source_screens_test.dart#L118); empty search: [source:118](../../../../apps/mobile/test/features/home/source_screens_test.dart#L118) | loading, failed |
+| S06 | — | default |
+| S07 | select duration: [source:185](../../../../apps/mobile/test/features/home/source_screens_test.dart#L185); active pause: [source:185](../../../../apps/mobile/test/features/home/source_screens_test.dart#L185) | resume |
+| S08 | — | connected, unavailable |
+| MS01 | — | default |
+| MS02 | — | default |
+| MS03 | — | default |
+| MS04 | — | default |
+| MS05 | — | default |
+| MS06 | — | default |
+| MS07 | — | default |
+| MS08 | — | default |
+| MS09 | — | default |
+| SS01 | — | default |
+| SS02 | — | default |
+| SS03 | — | default |
+| SS04 | — | default |
+| SS05 | — | default |
+| SS06 | — | default |
+| SS07 | — | default |
+| SS08 | — | default |
+| SS09 | — | default |
+| SS10 | current: [key:54](../../../../apps/mobile/test/features/account/key_lifecycle_screen_test.dart#L54); rotation due: [key:90](../../../../apps/mobile/test/features/account/key_lifecycle_screen_test.dart#L90); awaiting acknowledgement: [key:69](../../../../apps/mobile/test/features/account/key_lifecycle_screen_test.dart#L69); recovery required: [key:69](../../../../apps/mobile/test/features/account/key_lifecycle_screen_test.dart#L69) | — |
+| X01 | success: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223); neutral: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223); warning with action: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223) | — |
+| X02 | — | offline/cached, needs attention, update available |
+| X03 | retry: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223); settings action: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223); unavailable: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223) | — |
+| X04 | no Sources: [startup:121](../../../../apps/mobile/test/features/account/startup_shared_feedback_test.dart#L121) | no events, no selected apps, no search results |
+| X05 | — | authentication required, content unavailable, unsupported capability |
+| X06 | — | normal, destructive, security-sensitive |
+| X07 | — | default, submitting, failed |
+| X08 | — | form, event rows, device rows, conversation rows |
+| X09 | synchronizing: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223); delayed: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223); mailbox expired: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223); security check required: [accept:223](../../../../apps/mobile/test/acceptance/remaining_approved_states_test.dart#L223) | — |
+
+The audit is intentionally conservative and incomplete: additional tests may cover unverified entries. Review each assertion against the approved screen contract and add state-specific rendered checks before treating a gap as closed.
+
+## Supplementary rendered assertions
+
+The following suites address the original audit gaps. The original matrix above
+is retained as a baseline; this table supersedes its unverified entries only
+for the states explicitly named here. These assertions establish widget-level
+presentation, not physical-device or live-service behavior.
+
+### Account, role and pairing
+
+File: [`account_pairing_state_evidence_test.dart`](account_pairing_state_evidence_test.dart)
+
+| ID | Additional states | Test name |
+|---|---|---|
+| A07 | default | A07 default accepts an email |
+| A10 | visible, dismissed | A10 visible banner defers exact version and dismissed hides it |
+| A11 | current, check failed | A11 current and failed update check |
+| A12 | loading, populated, empty, failed | A12 session list loading populated empty failed |
+| A13 | failed | A13 failed revocation shows recovery notice |
+| A14 | loading, populated, empty, failed | A14 security activity loading populated empty failed |
+| R02 | Source | R02 Source confirmation and R08 default registration |
+| R03, R04 | default | R03 R04 R06 R07 replacement steps |
+| R06 | default, processing, failed | R03 R04 R06 R07 replacement steps |
+| R07 | zero Sources, returning Main | R03 R04 R06 R07 replacement steps |
+| R08 | default | R02 Source confirmation and R08 default registration |
+| P01 | 1–4, 5 of 5, unavailable | P01 capacity and unavailable control add action |
+| P02 | checking, failed | P02 checking and failed eligibility |
+| P03, P04 | default | P03 limit and P04 introduction actions |
+| P05 | expiring | P05 expiring code and P06 unavailable scanner |
+| P06 | unavailable | P05 expiring code and P06 unavailable scanner |
+| P07 | invalid, expired, submitting | P07 invalid expired and submitting manual code |
+| P08 | invalid, expired | P08 invalid and expired offer new code |
+| P10 | default, submitting | P10 review default and submitting |
+| P11 | Main, Source | P11 success actions differ by role |
+| P12 | generic, rejected, timed out, quota changed | P12 failure reasons and quota action |
+| P13 | connected, Main unavailable | P13 connected and unavailable P14 removal warning |
+| P14 | default | P13 connected and unavailable P14 removal warning |
+| P15 | failed | P15 failed authentication P16 removed P17 verified |
+| P16 | default | P15 failed authentication P16 removed P17 verified |
+| P17 | verified | P15 failed authentication P16 removed P17 verified |
+
+### Permissions, Main and Source
+
+File: [`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart)
+
+| ID | Additional states | Test name |
+|---|---|---|
+| MP01 | default | MP01 default and MP02 granted actions |
+| MP02 | granted | MP01 default and MP02 granted actions |
+| SP01 | fresh, partially complete, complete | SP01 and SP09 overview state-specific status and navigation |
+| SP02, SP03 | not requested, granted, denied, unavailable | SP02-SP08 capability states show status and correct actions |
+| SP04 | checking, unavailable | SP02-SP08 capability states show status and correct actions |
+| SP05 | not requested, granted, denied | SP02-SP08 capability states show status and correct actions |
+| SP06 | not requested, granted, skipped, denied | SP02-SP08 capability states show status and correct actions |
+| SP07, SP08 | unavailable | SP02-SP08 capability states show status and correct actions |
+| SP09 | all active, partial, needs attention | SP01 and SP09 overview state-specific status and navigation |
+| M01, M05 | loading, populated, empty, failed | M01 and M05 loading populated empty failed |
+| M02 | all, one Source, no Sources | M02 source filter all one and no Sources |
+| M03 | loading more, end | M03 and M06 pagination loading end and retry |
+| M04 | ringing, answered, missed, ended, stale action | M04 call states and ringing rejection |
+| M06 | populated | M06 populated conversation shows source and sends reply |
+| M07 | sending, queued, sent, failed | M07 delivery statuses and failed retry |
+| M08 | reply supported, view only | M08 reply supported sends and view only hides composer |
+| M10 | healthy, limited, inactive | M10 source health and M11 removal states |
+| M11 | default, failed | M10 source health and M11 removal states |
+| S01 | active, needs attention, paused, disconnected | S01 protection state copy and actions |
+| S02 | all active, mixed, unavailable | S02 feature status all active mixed unavailable |
+| S03 | one, several | S03 one and several missing features resolve individually |
+| S04 | default, paused | S04 privacy default and paused plus sharing interaction |
+| S05 | loading, failed | S05 app selection loading and failed retry |
+| S06 | default | S06 privacy toggle and S07 resumed confirmation |
+| S07 | resume (rendered confirmation) | S06 privacy toggle and S07 resumed confirmation |
+| S08 | connected, unavailable | S08 connected and unavailable Main |
+
+### Settings and feedback
+
+File: [`settings_feedback_state_evidence_test.dart`](settings_feedback_state_evidence_test.dart)
+
+| ID | Additional states | Test name |
+|---|---|---|
+| MS01 | default | MS01 default role settings destinations navigate |
+| MS02 | default | MS02 default notification toggles and permission |
+| MS03 | default | MS03 default preview and appearance |
+| MS04, SS04 | default | MS04 SS04 default history clear confirmation |
+| MS05 | default | MS05 default account security actions |
+| MS06, SS05 | default | MS06 SS05 default language selection |
+| MS07, SS06 | default | MS07 SS06 default update presentations and actions |
+| MS08 | default | MS08 default diagnostics capability and copy |
+| MS09 | default | MS09 default sign out consequence and confirmation |
+| SS01 | default | SS01 default role settings destinations navigate |
+| SS02 | default (overview and detail rendered separately) | SS02 default permission overview and settings detail |
+| SS03 | default | SS03 default reliability statuses and supported action |
+| SS07 | default | SS07 default diagnostics capability and copy |
+| SS09 | default | SS09 default sign out consequence and confirmation |
+| X02 | offline/cached, needs attention, update available | X02 cached banner resolves; X02 attention banner resolves; X02 updateAvailable banner resolves |
+| X04 | no events, no selected apps, no search results | X04 events empty state action; X04 selectedApps empty state action; X04 search empty state action |
+| X05 | authentication required, content unavailable, unsupported capability | X05 authentication full page recovery; X05 contentUnavailable full page recovery; X05 unsupported full page recovery |
+| X06 | normal, destructive, security-sensitive (shared widget) | X06 normal destructive security-sensitive confirmation |
+| X07 | default, submitting, failed (screen) | X07 default submitting failed reauthentication |
+| X08 | form, event rows, device rows, conversation rows (shared skeleton) | X08 skeleton form event device and conversation geometry |
+
+The three supplementary suites passed 19, 18, and 26 widget tests,
+respectively. Open qualifications at this stage:
+
+- P07 invalid and expired use the same message; P13 lacks a current-Main name.
+- SP04 off/on, SP07 unknown/optimized/exempt, and SP08 available/enabled lack
+  distinct verified presentations.
+- M09 capacity states and M11 processing are not verified; M06 loading older
+  and retry are tested only at shared pagination boundary level.
+- S07 resume confirmation is rendered, but the paused-to-resumed transition
+  remains unverified.
+- SS02 navigation and SS08 removal warning/reauthentication path remain
+  unverified.
+- X06 uses the shared dialog; X07 uses a page rather than a sheet; X08 event
+  and device skeletons have identical geometry.
+
+### Follow-up evidence
+
+The subsequent combined run of the four acceptance suites passed 74 widget
+tests. These additions address the widget-level qualifications above:
+
+| ID | Additional assertion | Suite / test |
+|---|---|---|
+| P13 | Trusted Main display name and generic fallback | account/pairing: P13 connected and unavailable P14 removal warning |
+| SP04, SP07, SP08 | Supplied capability states and settings actions | home/permission: SP04 SP07 SP08 specific capability state actions |
+| M09 | All capacity counts and unavailable add action | home/permission: M09 source counts and unavailable disable adding |
+| M11 | Processing indicator, confirm and cancel disabled | home/permission: M11 processing disables confirmation and cancellation |
+| M06 | Loading older, retry within conversation | home/permission: M06 pagination is rendered and retried inside conversation |
+| S07 | Callback-driven paused-to-resumed presentation | home/permission: S07 resume callback drives paused to resumed presentation |
+| SS08 | Warning-to-password transition with test-supplied callback | settings/feedback: SS08 warning continues to password reauthentication |
+| X06 | Real session-revocation confirmation action and cancellation | settings/feedback: X06 session revoke invokes real security confirmation |
+| X07 | Default, submitting, failed inside a test-created modal | settings/feedback: X07 modal sheet default submitting failed reauthentication |
+| X08 | Distinct device skeleton geometry | settings/feedback: X08 skeleton form event device and conversation geometry |
+
+P07 intentionally retains the approved combined invalid-or-expired copy.
+P13 uses the generic Main label in live pairing when a trusted name is absent.
+The capability and pause tests establish presentation and interactions; they
+do not establish manufacturer-specific auto-start state or persisted live
+forwarding. The SS02 and SS08 production navigation, production X07 sheet,
+and visual-reference correspondence of X08 are not established by these
+tests. The source inventory and this evidence map do not establish physical
+device, visual parity, or live integration acceptance of all 257 states.

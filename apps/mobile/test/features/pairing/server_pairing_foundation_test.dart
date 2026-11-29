@@ -13,12 +13,125 @@ import 'package:mirrorline/features/pairing/base/server_pairing_transport.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
 import 'package:mirrorline/features/pairing/facade/server_pairing_facade.dart';
 import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller.dart';
+import 'package:mirrorline/features/pairing/ui_service/pairing_flow_presenter.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
 
 void main() {
   final pairingContract = _pairingContractFixture();
 
+  group('approved pairing flow orchestration', () {
+    test(
+      'manual Source proof progresses to comparison without optimistic membership',
+      () async {
+        final gateway = _Gateway()
+          ..proofResponse = _transaction(
+            role: 'SOURCE',
+            state: 'proofs_verified',
+          )
+          ..confirmationResponse = _transaction(
+            role: 'SOURCE',
+            state: 'proofs_verified',
+          )
+          ..statusResponse = _transaction(role: 'SOURCE', state: 'completed');
+        final presenter = PairingFlowPresenter(
+          controller: ServerPairingController(
+            _facade(gateway, _Tokens(deviceId: _sourceId)),
+          ),
+          isMain: false,
+          clock: () => DateTime.utc(2026),
+        );
+        addTearDown(presenter.dispose);
+        expect(presenter.destination, PairingDestination.manual);
+        await presenter.redeemManual('ABCDEFGHJK');
+        expect(presenter.destination, PairingDestination.comparison);
+        expect(presenter.comparison, '123456');
+        await presenter.confirmReview();
+        expect(presenter.destination, PairingDestination.waiting);
+        await presenter.refresh();
+        expect(presenter.destination, PairingDestination.completed);
+        expect(presenter.comparison, isNull);
+      },
+    );
+
+    test(
+      'Main reviews before confirmation and expired code is removed from presentation',
+      () async {
+        final gateway = _Gateway()
+          ..statusResponse = _transaction(state: 'proofs_verified');
+        var now = DateTime.utc(2026);
+        final presenter = PairingFlowPresenter(
+          controller: ServerPairingController(_facade(gateway, _Tokens())),
+          isMain: true,
+          clock: () => now,
+        );
+        addTearDown(presenter.dispose);
+        await presenter.create();
+        expect(presenter.transferCode, 'ABCDEFGHJK');
+        expect(
+          jsonDecode(presenter.qrPayload!),
+          containsPair('pairingId', _pairId),
+        );
+        now = _expiry;
+        expect(presenter.expired, isTrue);
+        expect(presenter.qrPayload, isNull);
+        expect(presenter.transferCode, isNull);
+        now = DateTime.utc(2026);
+        await presenter.refresh();
+        presenter.match();
+        expect(presenter.destination, PairingDestination.review);
+        expect(
+          presenter.state.transaction!.state,
+          ServerPairingState.proofsVerified,
+        );
+        await presenter.confirmReview();
+        expect(presenter.destination, PairingDestination.completed);
+      },
+    );
+
+    test(
+      'invalid QR and failed cancellation cannot advance or leave active pairing',
+      () async {
+        final gateway = _Gateway();
+        final presenter = PairingFlowPresenter(
+          controller: ServerPairingController(_facade(gateway, _Tokens())),
+          isMain: true,
+          clock: () => DateTime.utc(2026),
+        );
+        addTearDown(presenter.dispose);
+        await presenter.redeemQr({
+          'code': 'ABCDEFGHJK',
+          'privateKey': 'forbidden',
+        });
+        expect(presenter.invalidCode, isTrue);
+        expect(gateway.manualCodes, isEmpty);
+        gateway.error = null;
+        await presenter.create();
+        gateway.error = 'NETWORK_ERROR';
+        expect(await presenter.cancel(), isFalse);
+        expect(presenter.destination, PairingDestination.failed);
+        expect(presenter.state.transaction, isNotNull);
+      },
+    );
+  });
+
   group('HTTP pairing contract', () {
+    test(
+      'manual redemption sends only the code to the account-scoped endpoint',
+      () async {
+        final transport = _Transport([
+          _transaction(role: 'SOURCE', state: 'redeemed'),
+        ]);
+        await HttpServerPairingGateway(
+          transport,
+        ).redeemCode('token', 'ABCDEFGHJK', 'manual-1');
+        final request = transport.requests.single;
+        expect(request.method, 'POST');
+        expect(request.path, '/v1/pairings/redeem');
+        expect(request.body, {'code': 'ABCDEFGHJK'});
+        expect(request.headers['Idempotency-Key'], 'manual-1');
+        expect(request.headers['Authorization'], 'Bearer token');
+      },
+    );
     test('uses exact endpoints, bodies, and idempotency headers', () async {
       final transport = _Transport([
         _transaction(),
@@ -236,6 +349,104 @@ void main() {
   });
 
   group('facade validation and failures', () {
+    test(
+      'manual entry adopts only validated authoritative transaction identity',
+      () async {
+        final gateway = _Gateway()
+          ..redeemResponse = _transaction(
+            pairingId: _pairId2,
+            role: 'SOURCE',
+            state: 'redeemed',
+          );
+        final controller = ServerPairingController(
+          _facade(gateway, _Tokens(deviceId: _sourceId)),
+        );
+        final result = _success(await controller.redeemCode('ABCDEFGHJK'));
+        expect(result.pairingId, _pairId2);
+        expect(controller.state.phase, ServerPairingUiPhase.awaitingProof);
+        expect(controller.state.transaction!.comparison, isNull);
+        expect(gateway.manualCodes, ['ABCDEFGHJK']);
+      },
+    );
+
+    test(
+      'manual entry rejects invalid alphabet and incomplete codes before IO',
+      () async {
+        final gateway = _Gateway();
+        final facade = _facade(gateway, _Tokens(deviceId: _sourceId));
+        for (final code in [
+          'ABCDE',
+          'ABCDEFGHIJ',
+          '1234567890',
+          'abcdeghjkm',
+          'ABCDE GHJKM',
+        ]) {
+          expect(
+            _failureCode(await facade.redeemCode(code)),
+            ServerPairingFailureCode.codeInvalid,
+          );
+        }
+        expect(gateway.manualCodes, isEmpty);
+      },
+    );
+
+    test(
+      'manual response rejects foreign account, wrong device and wrong role',
+      () async {
+        for (final response in [
+          _transaction(role: 'MAIN', state: 'redeemed'),
+          _transaction(
+            role: 'SOURCE',
+            state: 'redeemed',
+            transcript: _transcriptMap(sourceUser: _pairId2),
+          ),
+          _transaction(
+            role: 'SOURCE',
+            state: 'redeemed',
+            transcript: _transcriptMap(sourceDevice: _mainId),
+          ),
+          _transaction(
+            role: 'SOURCE',
+            state: 'redeemed',
+            transcript: _transcriptMap(pairingId: _pairId2),
+          ),
+        ]) {
+          final gateway = _Gateway()..redeemResponse = response;
+          expect(
+            _failureCode(
+              await _facade(
+                gateway,
+                _Tokens(deviceId: _sourceId),
+              ).redeemCode('ABCDEFGHJK'),
+            ),
+            ServerPairingFailureCode.malformedResponse,
+          );
+        }
+      },
+    );
+
+    test(
+      'manual terminal errors never expose a comparison or completed state',
+      () async {
+        for (final error in [
+          'PAIRING_CODE_EXPIRED',
+          'PAIRING_CODE_USED',
+          'PAIRING_CODE_INVALID',
+        ]) {
+          final gateway = _Gateway()..error = error;
+          final controller = ServerPairingController(
+            _facade(gateway, _Tokens(deviceId: _sourceId)),
+          );
+          final result = await controller.redeemCode('ABCDEFGHJK');
+          expect(
+            result,
+            isA<ServerPairingFailureResult<ServerPairingTransaction>>(),
+          );
+          expect(controller.state.transaction, isNull);
+          expect(controller.state.phase, isNot(ServerPairingUiPhase.completed));
+        }
+      },
+    );
     test('strictly parses the shared server pairing API v1 fixture', () async {
       final transactions = pairingContract['transactions'] as Map;
       final gateway = _Gateway()
@@ -1120,6 +1331,7 @@ class _Manager implements ServerPairingDeviceManager {
 }
 
 class _Gateway implements ServerPairingGateway {
+  final manualCodes = <String>[];
   String? error;
   Map<String, Object?> createResponse = _transaction();
   Map<String, Object?> redeemResponse = _transaction(
@@ -1152,6 +1364,17 @@ class _Gateway implements ServerPairingGateway {
     String code,
     String idempotencyKey,
   ) async {
+    _fail();
+    return redeemResponse;
+  }
+
+  @override
+  Future<Map<String, Object?>> redeemCode(
+    String accessToken,
+    String code,
+    String idempotencyKey,
+  ) async {
+    manualCodes.add(code);
     _fail();
     return redeemResponse;
   }

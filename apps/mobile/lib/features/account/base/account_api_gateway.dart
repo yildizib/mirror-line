@@ -16,7 +16,22 @@ abstract interface class AccountApiGateway {
   Future<Map<String, Object?>> enroll(Map<String, Object?> request);
   Future<Map<String, Object?>> refresh(String refreshToken);
   Future<void> logout(String accessToken);
-  Future<List<Map<String, Object?>>> sessions(String accessToken);
+  Future<List<Map<String, Object?>>> sessions(
+    String accessToken, {
+    int limit = 50,
+    String? before,
+    bool activeOnly = false,
+  });
+  Future<Map<String, Object?>> sessionDetail(
+    String accessToken,
+    String sessionId,
+  );
+  Future<Map<String, Object?>> lastLogin(String accessToken);
+  Future<List<Map<String, Object?>>> securityAudit(
+    String accessToken, {
+    int limit = 50,
+    int? before,
+  });
   Future<void> revokeSession(String accessToken, String sessionId);
   Future<List<Map<String, Object?>>> devices(String accessToken);
   Future<void> updateFcmToken(
@@ -70,8 +85,44 @@ class HttpAccountApiGateway implements AccountApiGateway {
       _empty('POST', '/v1/auth/logout', accessToken: accessToken);
 
   @override
-  Future<List<Map<String, Object?>>> sessions(String accessToken) =>
-      _list('GET', '/v1/sessions', accessToken: accessToken);
+  Future<List<Map<String, Object?>>> sessions(
+    String accessToken, {
+    int limit = 50,
+    String? before,
+    bool activeOnly = false,
+  }) => _list(
+    'GET',
+    _query('/v1/sessions', {
+      'limit': '$limit',
+      'before': ?before,
+      'activeOnly': '$activeOnly',
+    }),
+    accessToken: accessToken,
+  );
+
+  @override
+  Future<Map<String, Object?>> sessionDetail(
+    String accessToken,
+    String sessionId,
+  ) => _map('GET', '/v1/sessions/$sessionId', accessToken: accessToken);
+
+  @override
+  Future<Map<String, Object?>> lastLogin(String accessToken) =>
+      _map('GET', '/v1/sessions/last-login', accessToken: accessToken);
+
+  @override
+  Future<List<Map<String, Object?>>> securityAudit(
+    String accessToken, {
+    int limit = 50,
+    int? before,
+  }) => _list(
+    'GET',
+    _query('/v1/security-audit', {
+      'limit': '$limit',
+      'before': ?before?.toString(),
+    }),
+    accessToken: accessToken,
+  );
 
   @override
   Future<void> revokeSession(String accessToken, String sessionId) =>
@@ -173,4 +224,7 @@ class HttpAccountApiGateway implements AccountApiGateway {
   }
 
   Never _malformed() => throw const AccountApiException('MALFORMED_RESPONSE');
+
+  String _query(String path, Map<String, String> values) =>
+      '$path?${values.entries.map((entry) => '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}').join('&')}';
 }

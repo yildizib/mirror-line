@@ -159,6 +159,61 @@ unknown, failed, or revoked rotation states and malformed/unsupported
 transcripts/version succession. A rejected server ACK therefore cannot poison
 the local latest peer pin.
 
+### Typed UI-service contract
+
+The UI service receives a `KeyLifecycleFacade` from session composition and
+exposes only these typed operations to widgets:
+
+```dart
+Future<DeviceKeyLifecycleState> state();
+Future<DeviceKeyLifecycleState> synchronize();
+Future<DeviceKeyLifecycleState> rotate(KeyRotationReason reason);
+Future<DeviceKeyLifecycleState> rotateIfDue();
+Future<void> acknowledgePeerRotation(
+  String rotationId, {
+  bool recoveryComparisonConfirmed = false,
+});
+```
+
+`DeviceKeyLifecycleState` is the complete renderable state:
+
+* `activeKeyVersion` and public `keys` render active, retiring, pending, and
+  revoked versions. Widgets never read a vault.
+* `pendingRotationId != null` means an exact signed request is durable and
+  awaiting submission or activation. Retry the facade action; do not create a
+  second proposal.
+* `recoveryRequired == true` blocks normal trust-sensitive traffic and prompts
+  recovery. The UI may call `rotate(KeyRotationReason.emergency)`, but must
+  explain that compromised secrets are removed before network I/O and peer
+  comparison remains required.
+* Manual rotation calls `rotate(KeyRotationReason.manual)`. Scheduled UI
+  actions call `rotateIfDue`; they must surface `KEY_ROTATION_NOT_DUE` rather
+  than manufacture a manual request.
+* A peer emergency ACK requires an explicit replacement-key comparison, then
+  `acknowledgePeerRotation(id, recoveryComparisonConfirmed: true)`. Without
+  it, the facade fails closed with `KEY_RECOVERY_REQUIRED`.
+
+The UI service maps `KeyLifecycleException.code` only to presentation. It must
+not automatically retry `KEY_CONTINUITY_INVALID`, `KEY_VERSION_INVALID`, or
+`KEY_RECOVERY_REQUIRED`, and it must never log or expose seeds, signatures, or
+raw secure-vault records.
+
+The shared implementation is
+`features/key_lifecycle/ui_service/key_lifecycle_controller.dart`.
+Session composition wraps the facade in `KeyLifecycleFacadeActions` and gives
+the controller to UI composition. Widgets consume `KeyLifecycleUiState` and
+call `load`, `refresh`/`pollRefresh`, `rotateManual`, `rotateIfDue`,
+`rotateEmergency`, or `acknowledgePeerRotation`. `KeyLifecycleUiPhase` is
+explicitly `loading`, `ready`, `pending`, `recovery`, `emergency`, or `failed`;
+failures expose only a stable lifecycle code. Dispose the controller with the
+session: late and superseded operations are ignored.
+
+`KeyLifecycleUiState.isWorking` is the mutation busy signal. UI composition
+must disable manual/emergency rotation and peer-ACK controls while it is true;
+the controller also de-duplicates those submissions. Refreshes never supersede
+an active mutation, and all public controller actions are no-ops after
+disposal.
+
 Retiring signing seeds are deleted on synchronization; retiring agreement seeds
 are deleted at overlap expiry. Emergency seeds are deleted before the network
 request, and only public proofs remain for retry. Android cloud/device-transfer

@@ -21,6 +21,7 @@ class ReconnectScheduler {
   int _reconnectAttempts = 0;
   int _connectGeneration = 0;
   DateTime? _disconnectedSince;
+  bool _disposed = false;
 
   ReconnectScheduler({
     required this._logger,
@@ -33,11 +34,13 @@ class ReconnectScheduler {
   int get generation => _connectGeneration;
 
   void markDisconnected() {
+    if (_disposed) return;
     _disconnectedSince ??= DateTime.now();
     scheduleReconnect();
   }
 
   void markConnected() {
+    _connectGeneration++;
     _disconnectedSince = null;
     _reconnectAttempts = 0;
     _reconnectTimer?.cancel();
@@ -45,6 +48,7 @@ class ReconnectScheduler {
   }
 
   void forceReconnect() {
+    if (_disposed) return;
     _connectGeneration++;
     _reconnectAttempts = 0;
     _disconnectedSince = null;
@@ -59,6 +63,7 @@ class ReconnectScheduler {
   }
 
   void scheduleReconnect() {
+    if (_disposed) return;
     _reconnectTimer?.cancel();
     final delay = reconnectDelayForAttempt(_reconnectAttempts);
     _logger.i(
@@ -104,6 +109,8 @@ class ReconnectScheduler {
   }
 
   void dispose() {
-    _reconnectTimer?.cancel();
+    if (_disposed) return;
+    _disposed = true;
+    invalidate();
   }
 }

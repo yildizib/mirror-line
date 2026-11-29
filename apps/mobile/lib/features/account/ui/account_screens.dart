@@ -217,6 +217,10 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           const SizedBox(height: 16),
           InlineMessage(message: l10n.authEmailExists),
         ],
+        if (widget.viewModel.state == AccountRequestState.success) ...[
+          const SizedBox(height: 16),
+          InlineMessage(message: l10n.verifySent, tone: MessageTone.success),
+        ],
         const SizedBox(height: 20),
         AuthTextField(
           controller: _email,
@@ -456,6 +460,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         if (widget.state == AccountRequestState.failed) ...[
           const SizedBox(height: 16),
           InlineMessage(message: widget.errorText ?? l10n.authConnectionFailed),
+        ],
+        if (widget.state == AccountRequestState.success) ...[
+          const SizedBox(height: 16),
+          InlineMessage(message: l10n.resetSentBody, tone: MessageTone.success),
         ],
         const SizedBox(height: 20),
         AuthTextField(

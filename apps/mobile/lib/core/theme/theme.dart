@@ -46,14 +46,14 @@ class AppStatusColors extends ThemeExtension<AppStatusColors> {
   });
 
   static const light = AppStatusColors(
-    success: Color(0xFF2E7D32),
+    success: Color(0xFF216A45),
     onSuccess: Colors.white,
-    successContainer: Color(0xFFDBF5DC),
-    onSuccessContainer: Color(0xFF0B3B0F),
-    warning: Color(0xFFB25E00),
+    successContainer: Color(0xFFE4F4EA),
+    onSuccessContainer: Color(0xFF216A45),
+    warning: Color(0xFF8A5A12),
     onWarning: Colors.white,
-    warningContainer: Color(0xFFFFE7C2),
-    onWarningContainer: Color(0xFF4A2800),
+    warningContainer: Color(0xFFFFF1D6),
+    onWarningContainer: Color(0xFF8A5A12),
   );
 
   static const dark = AppStatusColors(
@@ -129,13 +129,36 @@ extension AppThemeX on ThemeData {
 
 ThemeData buildMirrorLineTheme(Brightness brightness) {
   final isDark = brightness == Brightness.dark;
-  final colorScheme = ColorScheme.fromSeed(
+  final generatedScheme = ColorScheme.fromSeed(
     seedColor: _seedColor,
     brightness: brightness,
   );
+  final colorScheme = isDark
+      ? generatedScheme
+      : generatedScheme.copyWith(
+          primary: const Color(0xFF27765B),
+          onPrimary: Colors.white,
+          primaryContainer: const Color(0xFFE5F2EC),
+          onPrimaryContainer: const Color(0xFF1C2522),
+          surface: Colors.white,
+          onSurface: const Color(0xFF1C2522),
+          onSurfaceVariant: const Color(0xFF66716C),
+          outlineVariant: const Color(0xFFE4E9E6),
+          error: const Color(0xFFA33A35),
+          errorContainer: const Color(0xFFFCE9E7),
+          onErrorContainer: const Color(0xFFA33A35),
+        );
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'Geist',
+    textTheme: const TextTheme(
+      bodyMedium: TextStyle(fontSize: 15, height: 1.47),
+      bodySmall: TextStyle(fontSize: 14, height: 1.43),
+      labelSmall: TextStyle(fontSize: 14),
+      labelMedium: TextStyle(fontSize: 14),
+      labelLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    ),
     brightness: brightness,
     colorScheme: colorScheme,
     scaffoldBackgroundColor: isDark
@@ -171,7 +194,7 @@ ThemeData buildMirrorLineTheme(Brightness brightness) {
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
-          fontSize: 12,
+          fontSize: 14,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           color: selected
               ? colorScheme.onSurface

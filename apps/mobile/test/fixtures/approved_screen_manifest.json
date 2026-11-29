@@ -1,0 +1,453 @@
+{
+  "A01": [
+    "default",
+    "slow startup"
+  ],
+  "A02": [
+    "default"
+  ],
+  "A03": [
+    "default",
+    "submitting",
+    "wrong credentials",
+    "offline"
+  ],
+  "A04": [
+    "default",
+    "validation errors",
+    "submitting",
+    "email exists",
+    "offline"
+  ],
+  "A05": [
+    "pending",
+    "cooldown",
+    "expired",
+    "verified",
+    "resend failed"
+  ],
+  "A06": [
+    "default",
+    "invalid",
+    "already used",
+    "submitting"
+  ],
+  "A07": [
+    "default",
+    "invalid",
+    "submitting",
+    "accepted",
+    "failed"
+  ],
+  "A08": [
+    "default"
+  ],
+  "A09": [
+    "default",
+    "invalid",
+    "expired link",
+    "success"
+  ],
+  "A10": [
+    "visible",
+    "dismissed"
+  ],
+  "A11": [
+    "available",
+    "check failed",
+    "current"
+  ],
+  "A12": [
+    "loading",
+    "populated",
+    "empty",
+    "failed"
+  ],
+  "A13": [
+    "current",
+    "active",
+    "revoked",
+    "failed"
+  ],
+  "A14": [
+    "loading",
+    "populated",
+    "empty",
+    "failed"
+  ],
+  "R01": [
+    "default"
+  ],
+  "R02": [
+    "Main",
+    "Source"
+  ],
+  "R03": [
+    "default"
+  ],
+  "R04": [
+    "default"
+  ],
+  "R05": [
+    "default",
+    "failed",
+    "submitting"
+  ],
+  "R06": [
+    "default",
+    "processing",
+    "failed"
+  ],
+  "R07": [
+    "zero Sources",
+    "returning Main"
+  ],
+  "R08": [
+    "default",
+    "registering",
+    "failed"
+  ],
+  "P01": [
+    "0",
+    "1\u20134",
+    "5 of 5",
+    "unavailable"
+  ],
+  "P02": [
+    "checking",
+    "failed"
+  ],
+  "P03": [
+    "default"
+  ],
+  "P04": [
+    "default"
+  ],
+  "P05": [
+    "active",
+    "expiring",
+    "expired",
+    "refreshing"
+  ],
+  "P06": [
+    "default",
+    "permission denied",
+    "unavailable"
+  ],
+  "P07": [
+    "default",
+    "invalid",
+    "expired",
+    "submitting"
+  ],
+  "P08": [
+    "invalid",
+    "expired"
+  ],
+  "P09": [
+    "Main",
+    "Source"
+  ],
+  "P10": [
+    "default",
+    "submitting"
+  ],
+  "P11": [
+    "Main",
+    "Source"
+  ],
+  "P12": [
+    "generic",
+    "rejected",
+    "timed out",
+    "quota changed"
+  ],
+  "P13": [
+    "connected",
+    "Main unavailable"
+  ],
+  "P14": [
+    "default"
+  ],
+  "P15": [
+    "default",
+    "failed",
+    "processing"
+  ],
+  "P16": [
+    "default"
+  ],
+  "P17": [
+    "waiting for proof",
+    "comparison required",
+    "verified",
+    "failed"
+  ],
+  "MP01": [
+    "default"
+  ],
+  "MP02": [
+    "granted",
+    "denied",
+    "permanently denied"
+  ],
+  "SP01": [
+    "fresh",
+    "partially complete",
+    "complete"
+  ],
+  "SP02": [
+    "not requested",
+    "granted",
+    "denied",
+    "unavailable"
+  ],
+  "SP03": [
+    "not requested",
+    "granted",
+    "denied",
+    "unavailable"
+  ],
+  "SP04": [
+    "off",
+    "checking",
+    "on",
+    "unavailable"
+  ],
+  "SP05": [
+    "not requested",
+    "granted",
+    "denied"
+  ],
+  "SP06": [
+    "not requested",
+    "granted",
+    "skipped",
+    "denied"
+  ],
+  "SP07": [
+    "unknown",
+    "optimized",
+    "exempt",
+    "unavailable"
+  ],
+  "SP08": [
+    "available",
+    "enabled",
+    "unavailable"
+  ],
+  "SP09": [
+    "all active",
+    "partial",
+    "needs attention"
+  ],
+  "M01": [
+    "loading",
+    "populated",
+    "empty",
+    "cached",
+    "failed"
+  ],
+  "M02": [
+    "all",
+    "one Source",
+    "no Sources"
+  ],
+  "M03": [
+    "loading more",
+    "retry",
+    "end"
+  ],
+  "M04": [
+    "ringing",
+    "answered",
+    "missed",
+    "ended",
+    "stale action"
+  ],
+  "M05": [
+    "loading",
+    "populated",
+    "empty",
+    "failed"
+  ],
+  "M06": [
+    "populated",
+    "loading older",
+    "retry",
+    "new-message chip"
+  ],
+  "M07": [
+    "sending",
+    "queued",
+    "sent",
+    "failed",
+    "expired"
+  ],
+  "M08": [
+    "reply supported",
+    "view only",
+    "hidden content"
+  ],
+  "M09": [
+    "0",
+    "1\u20134",
+    "5 of 5",
+    "unavailable"
+  ],
+  "M10": [
+    "healthy",
+    "limited",
+    "inactive"
+  ],
+  "M11": [
+    "default",
+    "processing",
+    "failed"
+  ],
+  "S01": [
+    "active",
+    "needs attention",
+    "paused",
+    "disconnected"
+  ],
+  "S02": [
+    "all active",
+    "mixed",
+    "unavailable"
+  ],
+  "S03": [
+    "one",
+    "several"
+  ],
+  "S04": [
+    "default",
+    "paused"
+  ],
+  "S05": [
+    "loading",
+    "populated",
+    "empty search",
+    "failed"
+  ],
+  "S06": [
+    "default"
+  ],
+  "S07": [
+    "select duration",
+    "active pause",
+    "resume"
+  ],
+  "S08": [
+    "connected",
+    "unavailable"
+  ],
+  "MS01": [
+    "default"
+  ],
+  "MS02": [
+    "default"
+  ],
+  "MS03": [
+    "default"
+  ],
+  "MS04": [
+    "default"
+  ],
+  "MS05": [
+    "default"
+  ],
+  "MS06": [
+    "default"
+  ],
+  "MS07": [
+    "default"
+  ],
+  "MS08": [
+    "default"
+  ],
+  "MS09": [
+    "default"
+  ],
+  "SS01": [
+    "default"
+  ],
+  "SS02": [
+    "default"
+  ],
+  "SS03": [
+    "default"
+  ],
+  "SS04": [
+    "default"
+  ],
+  "SS05": [
+    "default"
+  ],
+  "SS06": [
+    "default"
+  ],
+  "SS07": [
+    "default"
+  ],
+  "SS08": [
+    "default"
+  ],
+  "SS09": [
+    "default"
+  ],
+  "SS10": [
+    "current",
+    "rotation due",
+    "awaiting acknowledgement",
+    "recovery required"
+  ],
+  "X01": [
+    "success",
+    "neutral",
+    "warning with action"
+  ],
+  "X02": [
+    "offline/cached",
+    "needs attention",
+    "update available"
+  ],
+  "X03": [
+    "retry",
+    "settings action",
+    "unavailable"
+  ],
+  "X04": [
+    "no events",
+    "no Sources",
+    "no selected apps",
+    "no search results"
+  ],
+  "X05": [
+    "authentication required",
+    "content unavailable",
+    "unsupported capability"
+  ],
+  "X06": [
+    "normal",
+    "destructive",
+    "security-sensitive"
+  ],
+  "X07": [
+    "default",
+    "submitting",
+    "failed"
+  ],
+  "X08": [
+    "form",
+    "event rows",
+    "device rows",
+    "conversation rows"
+  ],
+  "X09": [
+    "synchronizing",
+    "delayed",
+    "mailbox expired",
+    "security check required"
+  ]
+}

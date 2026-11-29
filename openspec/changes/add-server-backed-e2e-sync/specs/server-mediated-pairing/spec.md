@@ -8,6 +8,7 @@ shall have the states `created`, `redeemed`, `proofs_verified`,
 `failed`. Only the first four are non-terminal.
 
 The version-one endpoint contract SHALL be `POST /v1/pairings`,
+`POST /v1/pairings/redeem` for manual code-only redemption,
 `POST /v1/pairings/{pairingId}/redeem`, `GET /v1/pairings/{pairingId}`,
 `POST /v1/pairings/{pairingId}/proofs`,
 `POST /v1/pairings/{pairingId}/comparison-confirmations`, and
@@ -19,6 +20,19 @@ idempotency key and SHALL NOT reopen an expired or terminal transaction.
 - **THEN** the server SHALL transition the transaction from `created` to
   `redeemed`
 - **AND** SHALL make the transaction available to both authenticated devices
+
+#### Scenario: A Source manually enters a code without a transaction ID
+- **WHEN** an authenticated eligible Source submits a valid ten-character code
+  to `POST /v1/pairings/redeem`
+- **THEN** the server SHALL resolve the code only within that Source's account
+- **AND** SHALL return the transaction ID through the same authorized,
+  idempotent redemption flow used for QR transfer
+- **AND** SHALL require both proofs and confirmations before activation
+
+#### Scenario: A manually entered code belongs to another account
+- **WHEN** a Source submits another account's code or an unknown code
+- **THEN** the server SHALL return the same `PAIRING_CODE_INVALID` error
+- **AND** SHALL NOT reveal or change the other account's transaction
 
 ### Requirement: Pairing codes are short-lived and one-use
 

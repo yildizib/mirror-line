@@ -65,6 +65,7 @@ class ApiException(
 class ApiExceptionHandler {
     @ExceptionHandler(
         MethodArgumentNotValidException::class,
+        MissingRequestHeaderException::class,
         HttpMessageNotReadableException::class,
         HandlerMethodValidationException::class,
         ConstraintViolationException::class,

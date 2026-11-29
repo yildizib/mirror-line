@@ -1385,7 +1385,7 @@ abstract class AppLocalizations {
   /// No description provided for @roleChooseBody.
   ///
   /// In tr, this message translates to:
-  /// **''**
+  /// **'Bu telefonun MirrorLine hesabınla nasıl çalışacağını seç.'**
   String get roleChooseBody;
 
   /// No description provided for @roleMainPhone.

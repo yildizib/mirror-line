@@ -121,6 +121,8 @@ class PairingTransferPayload {
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   );
 
+  static bool isValidCode(String code) => _codePattern.hasMatch(code);
+
   bool get isValid =>
       _uuidV4Pattern.hasMatch(pairingId) &&
       protocolVersion == 1 &&

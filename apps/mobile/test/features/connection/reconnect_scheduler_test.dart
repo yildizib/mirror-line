@@ -22,6 +22,7 @@ void main() {
       );
 
       expect(scheduler.generation, 0);
+      addTearDown(scheduler.dispose);
 
       scheduler.forceReconnect();
       generation = scheduler.generation;
@@ -40,6 +41,7 @@ void main() {
       );
 
       expect(scheduler.isDisconnected, false);
+      addTearDown(scheduler.dispose);
 
       scheduler.markDisconnected();
       expect(scheduler.isDisconnected, true);
@@ -57,6 +59,7 @@ void main() {
       );
 
       final oldGeneration = scheduler.generation;
+      addTearDown(scheduler.dispose);
 
       scheduler.forceReconnect();
 

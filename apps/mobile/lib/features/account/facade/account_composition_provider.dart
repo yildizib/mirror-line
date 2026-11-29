@@ -1,0 +1,21 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/features/account/base/account_api_gateway.dart';
+import 'package:mirrorline/features/account/base/io_account_http_transport.dart';
+import 'package:mirrorline/features/account/facade/account_session_facade.dart';
+import 'package:mirrorline/features/account/facade/device_enrollment_facade.dart';
+
+/// App-scoped account composition; UI code sees only the facade provider.
+final accountSessionFacadeProvider = Provider<AccountSessionFacade>((ref) {
+  final transport = IoAccountHttpTransport();
+  ref.onDispose(transport.close);
+  return AccountSessionFacade(
+    gateway: HttpAccountApiGateway(transport),
+    tokenStore: SecureAccountTokenStore(),
+    associationStore: SecureAccountDeviceAssociationStore(),
+  );
+});
+
+final deviceEnrollmentFacadeProvider = Provider<DeviceEnrollmentFacade>(
+  (ref) => DeviceEnrollmentFacade(ref.read(accountSessionFacadeProvider)),
+);
