@@ -66,10 +66,6 @@ class AccountRepository(
         jdbcTemplate.update("UPDATE users SET password_hash = ? WHERE user_id = ?", passwordHash, userId)
     }
 
-    fun recordSuccessfulLogin(userId: UUID) {
-        jdbcTemplate.update("UPDATE users SET last_successful_login_at = CURRENT_TIMESTAMP WHERE user_id = ?", userId)
-    }
-
     private companion object {
         val accountMapper =
             RowMapper { result: ResultSet, _: Int ->

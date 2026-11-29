@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.filter.OncePerRequestFilter
 import org.springframework.web.method.annotation.HandlerMethodValidationException
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import java.util.UUID
 
 object CorrelationIds {
@@ -68,6 +69,8 @@ class ApiExceptionHandler {
         HttpMessageNotReadableException::class,
         HandlerMethodValidationException::class,
         ConstraintViolationException::class,
+        MethodArgumentTypeMismatchException::class,
+        MissingRequestHeaderException::class,
     )
     fun invalidRequest(): ResponseEntity<ApiError> =
         ResponseEntity.status(HttpStatus.BAD_REQUEST).body(

@@ -69,7 +69,7 @@ class AccountFacade(
     fun verifyEmail(rawToken: String) {
         val token =
             actions.consume("EMAIL_VERIFICATION", hash(rawToken))
-                ?: throw ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request is not valid.")
+                ?: actionFailure("EMAIL_VERIFIED")
         accounts.markEmailVerified(token.userId)
         audit.append("EMAIL_VERIFIED", "SUCCESS", token.userId, correlationId = CorrelationIds.current())
     }
@@ -93,7 +93,7 @@ class AccountFacade(
             throw ApiException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS", "Invalid credentials.")
         }
         if (account.verifiedAt == null) {
-            failureAudit.append("LOGIN", "DENIED", account.userId, correlationId = CorrelationIds.current())
+            failureAudit.append("LOGIN", "DENIED", account.userId, correlationId = CorrelationIds.current(), failureCode = "AUTH_FORBIDDEN")
             throw ApiException(HttpStatus.FORBIDDEN, "AUTH_FORBIDDEN", "Email verification is required.")
         }
         if (deviceId == null) {
@@ -104,11 +104,17 @@ class AccountFacade(
             return LoginResult(enrollment = EnrollmentGrant(account.userId, raw, encode(challenge)))
         }
         if (!deviceLookup.isActive(account.userId, deviceId)) {
-            failureAudit.append("LOGIN", "DENIED", account.userId, deviceId, correlationId = CorrelationIds.current())
+            failureAudit.append(
+                "LOGIN",
+                "DENIED",
+                account.userId,
+                deviceId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "DEVICE_REVOKED",
+            )
             throw ApiException(HttpStatus.FORBIDDEN, "DEVICE_REVOKED", "The device is unavailable.")
         }
         val tokens = createSession(account.userId, deviceId)
-        accounts.recordSuccessfulLogin(account.userId)
         audit.append("LOGIN", "SUCCESS", account.userId, deviceId, correlationId = CorrelationIds.current())
         return LoginResult(tokens = tokens)
     }
@@ -124,7 +130,15 @@ class AccountFacade(
                 now().plusMinutes(15),
                 hash(refresh),
                 now().plusDays(30),
-            ) ?: throw ApiException(HttpStatus.UNAUTHORIZED, "AUTH_SESSION_EXPIRED", "Session is unavailable.")
+            ) ?: run {
+                failureAudit.append(
+                    "SESSION_REFRESHED",
+                    "FAILURE",
+                    correlationId = CorrelationIds.current(),
+                    failureCode = "AUTH_SESSION_EXPIRED",
+                )
+                throw ApiException(HttpStatus.UNAUTHORIZED, "AUTH_SESSION_EXPIRED", "Session is unavailable.")
+            }
         audit.append(
             "SESSION_REFRESHED",
             "SUCCESS",
@@ -153,7 +167,7 @@ class AccountFacade(
     ) {
         val token =
             actions.consume("PASSWORD_RESET", hash(rawToken))
-                ?: throw ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request is not valid.")
+                ?: actionFailure("PASSWORD_RESET")
         accounts.updatePassword(token.userId, passwordEncoder.encode(password)!!)
         sessions.revokeAll(token.userId)
         audit.append("PASSWORD_RESET", "SUCCESS", token.userId, correlationId = CorrelationIds.current())
@@ -166,7 +180,7 @@ class AccountFacade(
         userId: UUID,
         sessionId: UUID,
     ) {
-        sessions.revoke(userId, sessionId)
+        sessions.revoke(userId, sessionId, "SIGN_OUT")
         audit.append("SESSION_LOGOUT", "SUCCESS", userId, sessionId = sessionId, correlationId = CorrelationIds.current())
     }
 
@@ -176,12 +190,38 @@ class AccountFacade(
         sessionId: UUID,
     ) {
         if (sessions.revoke(userId, sessionId) == 0) {
+            failureAudit.append(
+                "SESSION_REVOKED",
+                "DENIED",
+                userId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "AUTH_SESSION_EXPIRED",
+            )
             throw ApiException(HttpStatus.NOT_FOUND, "AUTH_SESSION_EXPIRED", "Session is unavailable.")
         }
         audit.append("SESSION_REVOKED", "SUCCESS", userId, sessionId = sessionId, correlationId = CorrelationIds.current())
     }
 
-    fun sessions(userId: UUID): List<SessionView> = sessions.listForUser(userId)
+    @Transactional
+    fun sessions(
+        userId: UUID,
+        limit: Int = 50,
+        before: UUID? = null,
+        activeOnly: Boolean = false,
+    ): List<SessionView> {
+        sessions.expireForUser(userId)
+        return sessions.listForUser(userId, limit, before, activeOnly)
+    }
+
+    @Transactional
+    fun session(
+        userId: UUID,
+        sessionId: UUID,
+    ): SessionView {
+        sessions.expireForUser(userId)
+        return sessions.findForUser(userId, sessionId)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "AUTH_SESSION_EXPIRED", "Session is unavailable.")
+    }
 
     @Transactional
     fun createSession(
@@ -194,7 +234,10 @@ class AccountFacade(
         return TokenPair(session.userId, session.deviceId, access, refresh)
     }
 
-    fun recordDeviceBoundLogin(userId: UUID) = accounts.recordSuccessfulLogin(userId)
+    private fun actionFailure(eventType: String): Nothing {
+        failureAudit.append(eventType, "FAILURE", correlationId = CorrelationIds.current(), failureCode = "VALIDATION_FAILED")
+        throw ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request is not valid.")
+    }
 
     private fun issueMailToken(
         userId: UUID,

@@ -5,6 +5,8 @@ import io.github.yildizib.mirrorline.server.devices.DeviceFacade
 import io.github.yildizib.mirrorline.server.shared.ApiException
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Email
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.util.Base64
 import java.util.UUID
@@ -188,7 +191,10 @@ class IdentityController(
     @GetMapping("/sessions")
     fun sessions(
         @AuthenticationPrincipal principal: AuthenticatedPrincipal,
-    ): List<SessionView> = accounts.sessions(principal.userId)
+        @RequestParam(defaultValue = "50") @Min(1) @Max(100) limit: Int,
+        @RequestParam(required = false) before: UUID?,
+        @RequestParam(defaultValue = "false") activeOnly: Boolean,
+    ): List<SessionView> = accounts.sessions(principal.userId, limit, before, activeOnly)
 
     @DeleteMapping("/sessions/{sessionId}")
     fun revokeSession(
@@ -198,6 +204,12 @@ class IdentityController(
         accounts.revokeSession(principal.userId, sessionId)
         return ResponseEntity.noContent().build()
     }
+
+    @GetMapping("/sessions/{sessionId}")
+    fun session(
+        @AuthenticationPrincipal principal: AuthenticatedPrincipal,
+        @PathVariable sessionId: UUID,
+    ): SessionView = accounts.session(principal.userId, sessionId)
 
     @GetMapping("/devices")
     fun devices(

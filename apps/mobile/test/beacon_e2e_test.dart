@@ -8,39 +8,47 @@ import 'package:mirrorline/features/sync/base/legacy_lan/lan_beacon.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('broadcaster -> listener end to end', () async {
+    final received = Completer<BeaconInfo>();
+    final listener = BeaconListener();
+    addTearDown(listener.stop);
+    await listener.start(
+      onBeacon: (info) {
+        if (info.peerId == 'peer-777' && !received.isCompleted) {
+          received.complete(info);
+        }
+      },
+    );
+
+    // Exercise the real broadcaster and UDP receiver on every OS. Broadcast
+    // loopback is an OS/network property, so pin only the target to loopback.
+    // Production target selection is asserted separately below.
+    final broadcaster = _LoopbackBroadcaster();
+    addTearDown(broadcaster.stop);
+    await broadcaster.start(
+      peerId: 'peer-777',
+      tcpPort: 45678,
+      deviceName: 'Pixel 8',
+    );
+
+    final info = await received.future.timeout(const Duration(seconds: 5));
+    expect(info.peerId, 'peer-777');
+    expect(info.tcpPort, 45678);
+    expect(info.deviceName, 'Pixel 8');
+    expect(info.ip, isNotEmpty);
+
+    await broadcaster.stop();
+    await listener.stop();
+  });
+
   test(
-    'broadcaster -> listener end to end over deterministic loopback target',
+    'production broadcast targets include the IPv4 broadcast address',
     () async {
-      final received = Completer<BeaconInfo>();
-      final listener = BeaconListener();
-      addTearDown(listener.stop);
-      await listener.start(
-        onBeacon: (info) {
-          if (!received.isCompleted && info.peerId == 'peer-777') {
-            received.complete(info);
-          }
-        },
+      final targets = await BeaconBroadcaster().broadcastTargets();
+      expect(
+        targets.map((target) => target.address),
+        contains('255.255.255.255'),
       );
-
-      // Exercise the production broadcaster/send/bind/decode path on every OS.
-      // Only target discovery is overridden: macOS does not loop broadcast
-      // packets back reliably, whereas loopback UDP delivery is deterministic.
-      final broadcaster = _LoopbackBroadcaster();
-      addTearDown(broadcaster.stop);
-      await broadcaster.start(
-        peerId: 'peer-777',
-        tcpPort: 45678,
-        deviceName: 'Pixel 8',
-      );
-
-      final info = await received.future.timeout(const Duration(seconds: 5));
-      expect(info.peerId, 'peer-777');
-      expect(info.tcpPort, 45678);
-      expect(info.deviceName, 'Pixel 8');
-      expect(info.ip, isNotEmpty);
-
-      await broadcaster.stop();
-      await listener.stop();
     },
   );
 

@@ -71,7 +71,6 @@ class DeviceFacade(
                 fingerprint,
             )
             val pair = accountFacade.createSession(token.userId, deviceId)
-            accountFacade.recordDeviceBoundLogin(token.userId)
             audit.append("DEVICE_REGISTERED", "SUCCESS", token.userId, deviceId, correlationId = CorrelationIds.current())
             return DeviceEnrollmentResult(token.userId, deviceId, 1, pair.accessToken, pair.refreshToken)
         } catch (exception: DataAccessException) {
@@ -90,9 +89,25 @@ class DeviceFacade(
         fcmToken: String?,
     ) {
         if (principalDeviceId != deviceId) {
+            failureAudit.append(
+                "DEVICE_ACTION",
+                "DENIED",
+                userId,
+                principalDeviceId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "AUTH_FORBIDDEN",
+            )
             throw ApiException(HttpStatus.FORBIDDEN, "AUTH_FORBIDDEN", "The request is not permitted.")
         }
         if (devices.updateFcmToken(userId, deviceId, fcmToken) == 0) {
+            failureAudit.append(
+                "DEVICE_ACTION",
+                "DENIED",
+                userId,
+                principalDeviceId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "DEVICE_NOT_FOUND",
+            )
             throw ApiException(HttpStatus.NOT_FOUND, "DEVICE_NOT_FOUND", "Device was not found.")
         }
     }
@@ -117,8 +132,26 @@ class DeviceFacade(
         }
         val targetRole =
             devices.manageableRole(userId, deviceId)
-                ?: throw ApiException(HttpStatus.NOT_FOUND, "DEVICE_NOT_FOUND", "Device was not found.")
+                ?: run {
+                    failureAudit.append(
+                        "DEVICE_REVOKED",
+                        "DENIED",
+                        userId,
+                        principalDeviceId,
+                        correlationId = CorrelationIds.current(),
+                        failureCode = "DEVICE_NOT_FOUND",
+                    )
+                    throw ApiException(HttpStatus.NOT_FOUND, "DEVICE_NOT_FOUND", "Device was not found.")
+                }
         if (principalDeviceId != deviceId && !(principalRole == "MAIN" && targetRole == "SOURCE")) {
+            failureAudit.append(
+                "DEVICE_REVOKED",
+                "DENIED",
+                userId,
+                principalDeviceId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "AUTH_FORBIDDEN",
+            )
             throw ApiException(HttpStatus.FORBIDDEN, "AUTH_FORBIDDEN", "The request is not permitted.")
         }
         if (devices.revoke(userId, deviceId) == 0) {
@@ -139,6 +172,12 @@ class DeviceFacade(
             input.encryptionPublicKey.size != 32 ||
             input.proofSignature.size != 64
         ) {
+            failureAudit.append(
+                "DEVICE_REGISTRATION",
+                "FAILURE",
+                correlationId = CorrelationIds.current(),
+                failureCode = "VALIDATION_FAILED",
+            )
             throw ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request is not valid.")
         }
     }

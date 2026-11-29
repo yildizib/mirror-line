@@ -193,6 +193,13 @@ class IdentityApiIntegrationTest {
                 email,
             ),
         ).isEqualTo(successfulLogin)
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT last_login_device_id FROM users WHERE email_normalized = ?",
+                UUID::class.java,
+                email,
+            ),
+        ).isEqualTo(UUID.fromString(device["deviceId"].asText()))
     }
 
     @Test
