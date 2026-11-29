@@ -23,7 +23,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
 @SpringBootTest(classes = [MirrorLineServerApplication::class])
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 class PersistenceSchemaIntegrationTest {
     @Autowired
     lateinit var jdbcTemplate: JdbcTemplate
