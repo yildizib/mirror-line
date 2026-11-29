@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,12 +14,16 @@ import 'package:mirrorline/features/account/facade/account_composition_provider.
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 void main() {
   late _Gateway gateway;
   late _Store store;
 
-  Future<void> show(WidgetTester tester) async {
+  Future<void> show(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+  }) async {
     gateway = _Gateway();
     store = _Store();
     await tester.pumpWidget(
@@ -29,7 +35,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: buildMirrorLineTheme(Brightness.light),
-          locale: const Locale('en'),
+          locale: locale,
           supportedLocales: const [Locale('en'), Locale('tr')],
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -41,6 +47,133 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('detail read failure and retry (${locale.languageCode})', (
+      tester,
+    ) async {
+      await show(tester, locale: locale);
+      await tester.tap(
+        find.text(
+          locale.languageCode == 'en' ? 'Active sessions' : 'Etkin oturumlar',
+        ),
+      );
+      await tester.pumpAndSettle();
+      gateway.detailError = const AccountApiException(
+        'SERVER_ERROR',
+        statusCode: 500,
+      );
+      await tester.tap(
+        find.text(
+          locale.languageCode == 'en' ? 'View details' : 'Ayrıntıları gör',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          locale.languageCode == 'en'
+              ? 'Couldn’t load session details.'
+              : 'Oturum ayrıntıları yüklenemedi.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(locale.languageCode == 'en' ? 'Phone' : 'Telefon'),
+        findsNothing,
+      );
+      expect(
+        find.text(locale.languageCode == 'en' ? 'Active' : 'Etkin'),
+        findsNothing,
+      );
+      expect(
+        find.text(
+          locale.languageCode == 'en'
+              ? 'Couldn’t revoke the session.'
+              : 'Oturum sonlandırılamadı.',
+        ),
+        findsNothing,
+      );
+      expect(
+        find.text(
+          locale.languageCode == 'en' ? 'Revoke session' : 'Oturumu sonlandır',
+        ),
+        findsNothing,
+      );
+      expect(gateway.revokedIds, isEmpty);
+
+      gateway.detailError = null;
+      await tester.tap(
+        find.text(locale.languageCode == 'en' ? 'Retry' : 'Yeniden dene'),
+      );
+      await tester.pumpAndSettle();
+      expect(gateway.detailIds, ['session-one', 'session-one']);
+      expect(gateway.revokedIds, isEmpty);
+      expect(
+        find.text(locale.languageCode == 'en' ? 'Phone' : 'Telefon'),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets(
+    'pending detail hides stale data and allows back before completion',
+    (tester) async {
+      await show(tester);
+      await tester.tap(find.text('Active sessions'));
+      await tester.pumpAndSettle();
+      final pending = Completer<Map<String, Object?>>();
+      gateway.pendingDetail = pending;
+      await tester.tap(find.text('View details'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ApprovedSkeleton), findsOneWidget);
+      expect(find.text('Phone'), findsNothing);
+      expect(find.text('Active'), findsNothing);
+      expect(find.text('Revoke session'), findsNothing);
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      pending.complete(gateway.session);
+      await tester.pumpAndSettle();
+      expect(find.text('Active sessions'), findsOneWidget);
+      expect(find.text('Session detail'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(gateway.revokedIds, isEmpty);
+    },
+  );
+
+  testWidgets('failed refresh after revoke retries only the detail read', (
+    tester,
+  ) async {
+    await show(tester);
+    await tester.tap(find.text('Active sessions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View details'));
+    await tester.pumpAndSettle();
+    gateway.failDetailAfterRevoke = true;
+    await tester.tap(find.text('Revoke session'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('Revoke session'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(gateway.revokedIds, ['session-one']);
+    expect(gateway.detailIds, ['session-one', 'session-one']);
+    expect(find.text('Couldn’t load session details.'), findsOneWidget);
+    expect(find.text('Phone'), findsNothing);
+    expect(find.text('Active'), findsNothing);
+    expect(find.text('Revoked'), findsNothing);
+    expect(find.text('Revoke session'), findsNothing);
+    gateway.failDetailAfterRevoke = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(gateway.detailIds, ['session-one', 'session-one', 'session-one']);
+    expect(gateway.revokedIds, ['session-one']);
+    expect(find.text('Revoked'), findsOneWidget);
+    expect(find.text('Revoke session'), findsNothing);
+  });
 
   testWidgets(
     'session details confirm revoke and display terminal server state',
@@ -150,6 +283,8 @@ class _Gateway implements AccountApiGateway {
   final detailIds = <String>[];
   final revokedIds = <String>[];
   AccountApiException? detailError;
+  Completer<Map<String, Object?>>? pendingDetail;
+  bool failDetailAfterRevoke = false;
 
   Map<String, Object?> get session => {
     'sessionId': 'session-one',
@@ -182,7 +317,11 @@ class _Gateway implements AccountApiGateway {
   ) async {
     expect(accessToken, 'bearer');
     detailIds.add(sessionId);
+    if (pendingDetail case final pending?) return pending.future;
     if (detailError != null) throw detailError!;
+    if (failDetailAfterRevoke && revokedIds.isNotEmpty) {
+      throw const AccountApiException('SERVER_ERROR', statusCode: 500);
+    }
     return session;
   }
 
