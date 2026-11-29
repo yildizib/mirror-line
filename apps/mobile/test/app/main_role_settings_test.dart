@@ -17,6 +17,7 @@ import 'package:mirrorline/features/permissions/ui_service/permission_status_con
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
+import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -205,6 +206,41 @@ void main() {
       await tester.pump();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
 
+      final diagnostics = find.text(
+        locale == 'en' ? 'Advanced diagnostics' : 'Gelişmiş tanılama',
+      );
+      await tester.ensureVisible(diagnostics);
+      await tester.tap(diagnostics);
+      await tester.pumpAndSettle();
+      final route = find.byType(PassiveDiagnosticsRoute);
+      expect(
+        tester.widget<PassiveDiagnosticsRoute>(route).role,
+        SettingsRole.main,
+      );
+      expect(find.descendant(of: route, matching: diagnostics), findsOneWidget);
+      final report = tester.widget<Text>(
+        find.byKey(const ValueKey('passive-diagnostics-report')),
+      );
+      expect(
+        report.data,
+        locale == 'en'
+            ? 'Role: Main Phone\nLanguage: English\nForwarding and delivery: Not verified'
+            : 'Rol: Ana Telefon\nDil: Türkçe\nAktarım ve teslim: Doğrulanmadı',
+      );
+      final diagnosticsBack = find.descendant(
+        of: route,
+        matching: find.text(locale == 'en' ? 'Back' : 'Geri'),
+      );
+      await tester.ensureVisible(diagnosticsBack);
+      await tester.tap(diagnosticsBack);
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.text(
+          locale == 'en' ? 'Account and security' : 'Hesap ve güvenlik',
+        ),
+      );
       await tester.tap(
         find.text(
           locale == 'en' ? 'Account and security' : 'Hesap ve güvenlik',

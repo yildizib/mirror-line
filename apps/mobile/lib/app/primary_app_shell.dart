@@ -15,6 +15,7 @@ import 'package:mirrorline/features/home/ui/source_status_route.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
+import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
@@ -226,6 +227,7 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               availableDestinations: const {
                 SettingsDestination.permissions,
                 SettingsDestination.language,
+                SettingsDestination.diagnostics,
                 SettingsDestination.signOut,
               },
               onBack: () => Navigator.of(settingsContext).pop(),
@@ -244,6 +246,14 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
                     Navigator.of(settingsContext).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const LanguageSettingsRoute(),
+                      ),
+                    );
+                  case SettingsDestination.diagnostics:
+                    Navigator.of(settingsContext).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const PassiveDiagnosticsRoute(
+                          role: SettingsRole.source,
+                        ),
                       ),
                     );
                   default:
