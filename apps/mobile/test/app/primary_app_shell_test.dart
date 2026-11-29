@@ -33,6 +33,55 @@ import 'package:mirrorline/features/pairing/ui_service/source_role_activation_co
 import 'package:mirrorline/features/sync/base/protocol_v1/canonical_json.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
+import 'package:mirrorline/features/sync/facade/relay_test_facade.dart';
+import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
+import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
+
+class _RelayFacadeStub implements RelayTestFacade {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RelaySpy extends RelayTestController {
+  _RelaySpy(this.label) : super(_RelayFacadeStub());
+  final String label;
+  String? _selected;
+  bool _consent = false;
+  int sent = 0;
+  int checked = 0;
+  int withdrawals = 0;
+  bool disposed = false;
+
+  @override
+  List<RelayTestPeer> get peers => [RelayTestPeer('private-peer-id', label)];
+  @override
+  String? get selectedPeerId => _selected;
+  @override
+  bool get consent => _consent;
+  @override
+  Future<void> selectPeer(String? value) async {
+    _selected = value;
+    _consent = false;
+    notifyListeners();
+  }
+
+  @override
+  void setConsent(bool value) {
+    if (_consent && !value) withdrawals++;
+    _consent = value;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> sendTest() async => sent++;
+  @override
+  Future<void> checkNow() async => checked++;
+  @override
+  void dispose() {
+    disposed = true;
+    super.dispose();
+  }
+}
 
 class _Store implements AccountTokenStore {
   AccountTokenSet? value;
@@ -204,9 +253,16 @@ void main() {
     Future<ServerPairingFacade?> Function()? pairingComposition,
     SourceRoleActivator? sourceRoleActivator,
     Future<Map<SourcePermission, bool>> Function()? loadPermissions,
+    _RelaySpy Function()? relayFactory,
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (relayFactory != null)
+          relayTestControllerProvider.overrideWith((ref) async {
+            final controller = relayFactory();
+            ref.onDispose(controller.dispose);
+            return controller;
+          }),
         accountSessionFacadeProvider.overrideWithValue(
           sessionFacade ??
               AccountSessionFacade(
@@ -288,6 +344,122 @@ void main() {
           capacity: const PairingCapacity(current: 1, maximum: 5),
         ),
       );
+
+  Future<void> loginForRelay(WidgetTester tester) async {
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  Future<void> exerciseRelay(WidgetTester tester, _RelaySpy spy) async {
+    expect(find.byType(RelayTestRoute), findsOneWidget);
+    expect(find.text('private-peer-id'), findsNothing);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+    await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(spy.label).last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(SwitchListTile));
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pump();
+    expect(spy.consent, isTrue);
+    await tester.ensureVisible(find.text('Send test message'));
+    await tester.tap(find.text('Send test message'));
+    await tester.ensureVisible(find.text('Check now'));
+    await tester.tap(find.text('Check now'));
+    expect(spy.sent, 1);
+    expect(spy.checked, 1);
+    await tester.binding.handlePopRoute();
+    expect(spy.consent, isFalse);
+    expect(spy.withdrawals, 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(spy.disposed, isTrue);
+  }
+
+  testWidgets('Main relay route is manual and logout discards old peer', (
+    tester,
+  ) async {
+    final response = {
+      'tokens': {
+        'accessToken': 'a',
+        'refreshToken': 'r',
+        'userId': 'first',
+        'deviceId': 'd',
+      },
+    };
+    final store = _Store();
+    final spies = <_RelaySpy>[];
+    await show(
+      tester,
+      response,
+      store: store,
+      relayFactory: () {
+        final spy = _RelaySpy(
+          store.value?.userId == 'first' ? 'Old phone' : 'New phone',
+        );
+        spies.add(spy);
+        return spy;
+      },
+    );
+    await loginForRelay(tester);
+    await tester.tap(find.byTooltip('Relay test'));
+    await tester.pumpAndSettle();
+    await exerciseRelay(tester, spies.single);
+    await tester.tap(find.byTooltip('Sign out'));
+    await tester.pumpAndSettle();
+    response['tokens']!['userId'] = 'second';
+    await loginForRelay(tester);
+    await tester.tap(find.byTooltip('Relay test'));
+    await tester.pumpAndSettle();
+    expect(spies.length, greaterThanOrEqualTo(2));
+    expect(spies.last.consent, isFalse);
+    expect(find.text('Old phone'), findsNothing);
+    await exerciseRelay(tester, spies.last);
+  });
+
+  testWidgets('returning Source reaches manual relay test and withdraws', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source phone',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    final spy = _RelaySpy('Main phone');
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      relayFactory: () => spy,
+    );
+    await loginForRelay(tester);
+    await tester.tap(find.text('Relay test'));
+    await tester.pumpAndSettle();
+    await exerciseRelay(tester, spy);
+    expect(find.text('Some features need setup'), findsOneWidget);
+  });
 
   test('vault installation failure clears only the enrolled session', () async {
     final gateway = _Gateway(

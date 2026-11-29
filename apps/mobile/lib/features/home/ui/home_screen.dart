@@ -22,12 +22,14 @@ class HomeScreen extends ConsumerStatefulWidget {
     this.onSecurity,
     this.onLogout,
     this.onAddSource,
+    this.onRelayTest,
     super.key,
   });
 
   final VoidCallback? onSecurity;
   final Future<void> Function()? onLogout;
   final VoidCallback? onAddSource;
+  final VoidCallback? onRelayTest;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -172,6 +174,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ],
         ),
         actions: [
+          if (widget.onRelayTest != null)
+            IconButton(
+              tooltip: approvedText(context, 'Bağlantı testi', 'Relay test'),
+              onPressed: widget.onRelayTest,
+              icon: const Icon(Icons.sync_alt),
+            ),
           if (widget.onAddSource != null)
             IconButton(
               tooltip: approvedText(

@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 9;
+  static const int schemaVersion = 10;
 
   AppDatabase._internal();
 
@@ -122,6 +122,9 @@ class AppDatabase {
         'ALTER TABLE replay_tombstone ADD COLUMN dispatched_to_device_id TEXT',
       );
     }
+    if (oldVersion < 10 && newVersion >= 10) {
+      await _createTestRelayTables(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -205,6 +208,22 @@ class AppDatabase {
       )
     ''');
     await _createSyncPersistenceTables(db, includeDispatchClaim: version >= 9);
+    if (version >= 10) await _createTestRelayTables(db);
+  }
+
+  Future<void> _createTestRelayTables(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS test_relay_status (
+      user_id TEXT NOT NULL, device_id TEXT NOT NULL, peer_device_id TEXT NOT NULL,
+      sender_device_id TEXT NOT NULL, message_id TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('queued','accepted','received','uncertain')),
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY(user_id, device_id, sender_device_id, message_id)
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS test_relay_cursor (
+      user_id TEXT NOT NULL, device_id TEXT NOT NULL, peer_device_id TEXT NOT NULL,
+      cursor TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      PRIMARY KEY(user_id, device_id, peer_device_id)
+    )''');
   }
 
   Future<void> _createSyncPersistenceTables(
@@ -285,6 +304,8 @@ class AppDatabase {
   /// Clears user data and restores the default local-history retention.
   @visibleForTesting
   Future<void> resetDatabase(Database db) => db.transaction((txn) async {
+    await txn.delete('test_relay_status');
+    await txn.delete('test_relay_cursor');
     await txn.delete('relay_envelope');
     await txn.delete('replay_tombstone');
     await txn.delete('mailbox_cursor');

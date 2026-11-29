@@ -35,11 +35,183 @@ class EncryptedRelayFacade {
   final Future<bool> Function() _sessionCurrent;
   final DateTime Function() _clock;
 
+  Future<void> _checkTest(Future<bool> Function() consentCurrent) async {
+    await _checkSession();
+    if (!await consentCurrent()) {
+      throw const RelayMailboxException('CONSENT_REQUIRED');
+    }
+  }
+
+  Future<String> enqueueTest(
+    String peerDeviceId, {
+    required Future<bool> Function() consentCurrent,
+  }) async {
+    await _checkTest(consentCurrent);
+    final envelope = await _keys.encryptForPeer(
+      peerDeviceId: peerDeviceId,
+      messageType: syntheticTestMessageType,
+      plaintext: utf8.encode(syntheticTestPayload),
+    );
+    await _checkTest(consentCurrent);
+    await _rememberKeys(envelope);
+    await _checkTest(consentCurrent);
+    final stored = await _dao.storeEnvelope(
+      _record(envelope, 'outbox'),
+      syntheticTest: true,
+    );
+    if (stored != ReplayDisposition.accepted) {
+      throw const RelayMailboxException('ENVELOPE_REPLAYED');
+    }
+    return envelope.messageId;
+  }
+
+  Future<int> flushTestOutbox(
+    String peerDeviceId, {
+    required Future<bool> Function() consentCurrent,
+  }) async {
+    await _checkTest(consentCurrent);
+    final pending = await _dao.pendingEnvelopes(
+      'outbox',
+      userId: _mailbox.userId,
+      deviceId: _mailbox.deviceId,
+      peerDeviceId: peerDeviceId,
+      messageType: syntheticTestMessageType,
+      syntheticTestOnly: true,
+      limit: 50,
+    );
+    var sent = 0;
+    for (final row in pending) {
+      final local = await _keys.synchronize();
+      final peer = await _keys.trustedPeerKey(peerDeviceId);
+      if (local.recoveryRequired ||
+          local.activeKeyVersion != row.senderKeyVersion ||
+          peer.keyVersion != row.recipientKeyVersion) {
+        throw const RelayMailboxException('KEY_VERSION_INVALID');
+      }
+      await _checkTest(consentCurrent);
+      await _mailbox.send(
+        _signed(row),
+        beforeRequest: () => _checkTest(consentCurrent),
+      );
+      // Persist server acceptance even if consent is withdrawn during send:
+      // resending an accepted envelope must not be mistaken for a new result.
+      if (await _dao.completeTestEnvelope(row)) sent++;
+    }
+    return sent;
+  }
+
+  Future<({int dispatched, int uncertain, int rejected})> pullTestNext(
+    String peerDeviceId, {
+    required Future<bool> Function() consentCurrent,
+  }) async {
+    await _checkTest(consentCurrent);
+    final user = _mailbox.userId;
+    final device = _mailbox.deviceId;
+    final cursor = await _dao.testCursor(user, device, peerDeviceId);
+    await _checkTest(consentCurrent);
+    RelayMailboxPage page;
+    try {
+      page = await _mailbox.pull(
+        cursor: cursor,
+        beforeRequest: () => _checkTest(consentCurrent),
+      );
+    } on RelayMailboxException catch (error) {
+      if (error.code != 'MAILBOX_CURSOR_INVALID' || cursor == null) rethrow;
+      await _checkTest(consentCurrent);
+      await _dao.setTestCursor(user, device, peerDeviceId, null);
+      await _checkTest(consentCurrent);
+      page = await _mailbox.pull(
+        beforeRequest: () => _checkTest(consentCurrent),
+      );
+    }
+    var dispatched = 0;
+    var uncertain = 0;
+    var rejected = 0;
+    for (final message in page.envelopes) {
+      final envelope = message.envelope;
+      if (envelope.senderDeviceId != peerDeviceId ||
+          envelope.messageType != syntheticTestMessageType) {
+        continue;
+      }
+      await _checkTest(consentCurrent);
+      if (!message.receipt.expiresAt.isAfter(_clock())) {
+        rejected++;
+        continue;
+      }
+      final row = _record(envelope, 'inbox', receipt: message.receipt);
+      final Uint8List plaintext;
+      try {
+        plaintext = await _keys.decryptFromPeer(envelope);
+      } on KeyLifecycleException catch (error) {
+        if (error.code == 'NETWORK_UNAVAILABLE' ||
+            error.code.startsWith('AUTH_')) {
+          rethrow;
+        }
+        rejected++;
+        continue;
+      }
+      if (base64Encode(plaintext) !=
+          base64Encode(utf8.encode(syntheticTestPayload))) {
+        rejected++;
+        continue;
+      }
+      if (await _dao.completedReplay(row)) {
+        await _checkTest(consentCurrent);
+        await _mailbox.acknowledge(
+          message.receipt.envelopeId,
+          beforeRequest: () => _checkTest(consentCurrent),
+        );
+        continue;
+      }
+      await _checkTest(consentCurrent);
+      await _rememberKeys(envelope);
+      await _checkTest(consentCurrent);
+      final result = await _dao.storeEnvelope(row);
+      if (result == ReplayDisposition.conflict) {
+        rejected++;
+        continue;
+      }
+      await _checkTest(consentCurrent);
+      if (await _dao.completeTestEnvelope(row)) {
+        dispatched++;
+      } else if (!await _dao.completedReplay(row)) {
+        await _checkTest(consentCurrent);
+        await _dao.rememberUncertainTest(row);
+        uncertain++;
+        continue;
+      }
+      await _checkTest(consentCurrent);
+      await _mailbox.acknowledge(
+        message.receipt.envelopeId,
+        beforeRequest: () => _checkTest(consentCurrent),
+      );
+    }
+    await _checkTest(consentCurrent);
+    await _dao.setTestCursor(user, device, peerDeviceId, page.nextCursor);
+    return (dispatched: dispatched, uncertain: uncertain, rejected: rejected);
+  }
+
+  Future<({int queued, int accepted, int received, int uncertain})> testCounts(
+    String peerDeviceId,
+  ) async {
+    await _checkSession();
+    final result = await _dao.testCounts(
+      _mailbox.userId,
+      _mailbox.deviceId,
+      peerDeviceId,
+    );
+    await _checkSession();
+    return result;
+  }
+
   Future<String> enqueue({
     required String peerDeviceId,
     required String messageType,
     required List<int> plaintext,
   }) async {
+    if (messageType == syntheticTestMessageType) {
+      throw const RelayMailboxException('ENVELOPE_TYPE_RESERVED');
+    }
     await _checkSession();
     final envelope = await _keys.encryptForPeer(
       peerDeviceId: peerDeviceId,
@@ -62,6 +234,7 @@ class EncryptedRelayFacade {
       'outbox',
       userId: _mailbox.userId,
       deviceId: _mailbox.deviceId,
+      excludedMessageType: syntheticTestMessageType,
     );
     var sent = 0;
     for (final row in pending) {
@@ -105,6 +278,7 @@ class EncryptedRelayFacade {
     var uncertain = 0;
     var rejected = 0;
     for (final message in page.envelopes) {
+      if (message.envelope.messageType == syntheticTestMessageType) continue;
       await _checkSession();
       if (!message.receipt.expiresAt.isAfter(_clock())) {
         rejected++;

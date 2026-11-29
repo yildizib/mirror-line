@@ -11,6 +11,7 @@ import 'package:mirrorline/features/home/ui/home_screen.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
 import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
+import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 Future<bool> _leaveExpiredSession(
@@ -44,6 +45,9 @@ class AuthenticatedAppShell extends ConsumerWidget {
     // than by whether the security detail route happens to be visible.
     ref.watch(keyLifecycleControllerProvider);
     return HomeScreen(
+      onRelayTest: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const RelayTestRoute())),
       onAddSource: () => Navigator.of(
         context,
       ).push(MaterialPageRoute(builder: (_) => const _MainPairingRoute())),

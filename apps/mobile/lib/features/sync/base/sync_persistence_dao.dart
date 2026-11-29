@@ -275,7 +275,15 @@ class SyncPersistenceDao {
     );
   }
 
-  Future<ReplayDisposition> storeEnvelope(RelayEnvelopeRecord value) async {
+  Future<ReplayDisposition> storeEnvelope(
+    RelayEnvelopeRecord value, {
+    bool syntheticTest = false,
+  }) async {
+    if (syntheticTest &&
+        (value.direction != 'outbox' ||
+            value.messageType != syntheticTestMessageType)) {
+      throw ArgumentError('Invalid synthetic test envelope.');
+    }
     _identity(value.senderUserId, value.senderDeviceId);
     _identity(value.recipientUserId, value.recipientDeviceId);
     if (value.direction != 'inbox' && value.direction != 'outbox') {
@@ -365,7 +373,20 @@ class SyncPersistenceDao {
               value.messageId,
             ],
           );
-          if (replay.isEmpty) return ReplayDisposition.accepted;
+          if (replay.isEmpty) {
+            if (syntheticTest) {
+              await txn.insert('test_relay_status', {
+                'user_id': value.senderUserId,
+                'device_id': value.senderDeviceId,
+                'peer_device_id': value.recipientDeviceId,
+                'sender_device_id': value.senderDeviceId,
+                'message_id': value.messageId,
+                'status': 'queued',
+                'updated_at': _clock().millisecondsSinceEpoch,
+              });
+            }
+            return ReplayDisposition.accepted;
+          }
           await txn.delete(
             'relay_envelope',
             where:
@@ -492,6 +513,11 @@ class SyncPersistenceDao {
     String direction, {
     String? userId,
     String? deviceId,
+    String? peerDeviceId,
+    String? messageType,
+    String? excludedMessageType,
+    int? limit,
+    bool syntheticTestOnly = false,
   }) async {
     if (direction != 'inbox' && direction != 'outbox') {
       throw ArgumentError.value(direction);
@@ -506,14 +532,215 @@ class SyncPersistenceDao {
       where:
           'direction = ? AND acked_at IS NULL AND dispatch_claimed_at IS NULL AND '
           '(expires_at IS NULL OR expires_at > ?)'
-          '${userId == null ? '' : ' AND ${owner}_user_id = ? AND ${owner}_device_id = ?'}',
+          '${userId == null ? '' : ' AND ${owner}_user_id = ? AND ${owner}_device_id = ?'}'
+          '${peerDeviceId == null ? '' : ' AND ${direction == 'outbox' ? 'recipient' : 'sender'}_device_id = ?'}'
+          '${messageType == null ? '' : ' AND message_type = ?'}'
+          '${excludedMessageType == null ? '' : ' AND message_type != ?'}'
+          "${syntheticTestOnly ? " AND EXISTS (SELECT 1 FROM test_relay_status s WHERE s.user_id = relay_envelope.sender_user_id AND s.device_id = relay_envelope.sender_device_id AND s.sender_device_id = relay_envelope.sender_device_id AND s.message_id = relay_envelope.message_id AND s.status = 'queued')" : ''}",
       whereArgs: [
         direction,
         _clock().millisecondsSinceEpoch,
         if (userId != null) ...[userId, deviceId],
+        ?peerDeviceId,
+        ?messageType,
+        ?excludedMessageType,
       ],
+      limit: limit,
     );
     return rows.map(_envelope).toList();
+  }
+
+  Future<String?> testCursor(
+    String userId,
+    String deviceId,
+    String peer,
+  ) async {
+    final db = await _db;
+    await db.delete(
+      'test_relay_cursor',
+      where: 'updated_at <= ?',
+      whereArgs: [
+        _clock().subtract(const Duration(days: 8)).millisecondsSinceEpoch,
+      ],
+    );
+    final rows = await db.query(
+      'test_relay_cursor',
+      where: 'user_id = ? AND device_id = ? AND peer_device_id = ?',
+      whereArgs: [userId, deviceId, peer],
+    );
+    return rows.isEmpty ? null : rows.single['cursor'] as String;
+  }
+
+  Future<void> setTestCursor(
+    String userId,
+    String deviceId,
+    String peer,
+    String? cursor,
+  ) async {
+    final db = await _db;
+    if (cursor == null) {
+      await db.delete(
+        'test_relay_cursor',
+        where: 'user_id = ? AND device_id = ? AND peer_device_id = ?',
+        whereArgs: [userId, deviceId, peer],
+      );
+    } else {
+      await db.insert('test_relay_cursor', {
+        'user_id': userId,
+        'device_id': deviceId,
+        'peer_device_id': peer,
+        'cursor': cursor,
+        'updated_at': _clock().millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  Future<({int queued, int accepted, int received, int uncertain})> testCounts(
+    String userId,
+    String deviceId,
+    String peer,
+  ) async {
+    final db = await _db;
+    // Match replay tombstone retention; queued rows remain while sendable.
+    await db.delete(
+      'test_relay_status',
+      where: "status != 'queued' AND updated_at <= ?",
+      whereArgs: [
+        _clock().subtract(const Duration(days: 8)).millisecondsSinceEpoch,
+      ],
+    );
+    final rows = await db.rawQuery(
+      'SELECT status, COUNT(*) AS n FROM test_relay_status '
+      'WHERE user_id = ? AND device_id = ? AND peer_device_id = ? GROUP BY status',
+      [userId, deviceId, peer],
+    );
+    final counts = {
+      for (final row in rows) row['status'] as String: row['n'] as int,
+    };
+    return (
+      queued: counts['queued'] ?? 0,
+      accepted: counts['accepted'] ?? 0,
+      received: counts['received'] ?? 0,
+      uncertain: counts['uncertain'] ?? 0,
+    );
+  }
+
+  /// Completes only a previously authenticated synthetic inbox or a sent
+  /// synthetic outbox, atomically preserving its scoped result and replay.
+  Future<bool> completeTestEnvelope(RelayEnvelopeRecord row) async {
+    if (row.messageType != syntheticTestMessageType ||
+        (row.direction != 'inbox' && row.direction != 'outbox') ||
+        row.senderUserId != row.recipientUserId) {
+      throw ArgumentError('Invalid test type.');
+    }
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        final existing = await txn.query(
+          'relay_envelope',
+          where:
+              'sender_user_id = ? AND sender_device_id = ? AND message_id = ? AND direction = ? AND message_type = ? AND recipient_user_id = ? AND recipient_device_id = ?',
+          whereArgs: [
+            row.senderUserId,
+            row.senderDeviceId,
+            row.messageId,
+            row.direction,
+            syntheticTestMessageType,
+            row.recipientUserId,
+            row.recipientDeviceId,
+          ],
+        );
+        if (existing.isEmpty ||
+            existing.single['dispatch_claimed_at'] != null ||
+            (row.direction == 'inbox' &&
+                (existing.single['expires_at'] == null ||
+                    (existing.single['expires_at'] as int) <=
+                        _clock().millisecondsSinceEpoch)) ||
+            !listEquals(existing.single['digest'] as Uint8List, row.digest)) {
+          return false;
+        }
+        final inbox = row.direction == 'inbox';
+        if (!inbox) {
+          final status = await txn.query(
+            'test_relay_status',
+            where:
+                "user_id = ? AND device_id = ? AND peer_device_id = ? AND sender_device_id = ? AND message_id = ? AND status = 'queued'",
+            whereArgs: [
+              row.senderUserId,
+              row.senderDeviceId,
+              row.recipientDeviceId,
+              row.senderDeviceId,
+              row.messageId,
+            ],
+          );
+          if (status.isEmpty) return false;
+        }
+        await txn.insert('replay_tombstone', {
+          'sender_user_id': row.senderUserId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'digest': row.digest,
+          'accepted_at': _clock().millisecondsSinceEpoch,
+          'dispatched_to_device_id': inbox ? row.recipientDeviceId : null,
+        }, conflictAlgorithm: ConflictAlgorithm.abort);
+        await txn.insert('test_relay_status', {
+          'user_id': row.senderUserId,
+          'device_id': inbox ? row.recipientDeviceId : row.senderDeviceId,
+          'peer_device_id': inbox ? row.senderDeviceId : row.recipientDeviceId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'status': inbox ? 'received' : 'accepted',
+          'updated_at': _clock().millisecondsSinceEpoch,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.delete(
+          'relay_envelope',
+          where:
+              'sender_user_id = ? AND sender_device_id = ? AND message_id = ?',
+          whereArgs: [row.senderUserId, row.senderDeviceId, row.messageId],
+        );
+        return true;
+      }),
+    );
+  }
+
+  /// Preserve an already claimed inbox as uncertain without executing it again.
+  Future<void> rememberUncertainTest(RelayEnvelopeRecord row) async {
+    if (row.direction != 'inbox' ||
+        row.messageType != syntheticTestMessageType) {
+      throw ArgumentError('Invalid synthetic inbox envelope.');
+    }
+    final db = await _db;
+    await _admit(
+      () => db.transaction((txn) async {
+        final rows = await txn.query(
+          'relay_envelope',
+          where:
+              "direction = 'inbox' AND message_type = ? AND sender_user_id = ? "
+              'AND sender_device_id = ? AND recipient_device_id = ? '
+              'AND message_id = ? AND dispatch_claimed_at IS NOT NULL',
+          whereArgs: [
+            syntheticTestMessageType,
+            row.senderUserId,
+            row.senderDeviceId,
+            row.recipientDeviceId,
+            row.messageId,
+          ],
+        );
+        if (rows.isEmpty ||
+            !listEquals(rows.single['digest'] as Uint8List, row.digest)) {
+          return;
+        }
+        await txn.insert('test_relay_status', {
+          'user_id': row.recipientUserId,
+          'device_id': row.recipientDeviceId,
+          'peer_device_id': row.senderDeviceId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'status': 'uncertain',
+          'updated_at': _clock().millisecondsSinceEpoch,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }),
+    );
   }
 
   /// Fence an external dispatch before invoking a non-transactional handler.
@@ -714,13 +941,31 @@ class SyncPersistenceDao {
               ),
       );
 
-  Future<int> cleanupReplay() async => (await _db).delete(
-    'replay_tombstone',
-    where: 'accepted_at <= ?',
-    whereArgs: [
-      _clock().subtract(const Duration(days: 8)).millisecondsSinceEpoch,
-    ],
-  );
+  Future<int> cleanupReplay() async {
+    final db = await _db;
+    final cutoff = _clock()
+        .subtract(const Duration(days: 8))
+        .millisecondsSinceEpoch;
+    return db.transaction((txn) async {
+      final removed = await txn.delete(
+        'replay_tombstone',
+        where: 'accepted_at <= ?',
+        whereArgs: [cutoff],
+      );
+      await txn.delete(
+        'test_relay_status',
+        where: "status != 'queued' AND updated_at <= ?",
+        whereArgs: [cutoff],
+      );
+      await txn.delete(
+        'test_relay_cursor',
+        where: 'updated_at <= ?',
+        whereArgs: [cutoff],
+      );
+      return removed;
+    });
+  }
+
   Future<LocalHistoryRetention> historyPolicy() async {
     final r = await (await _db).query('local_history_policy', where: 'id = 1');
     return LocalHistoryRetention.values.byName(

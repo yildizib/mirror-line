@@ -90,6 +90,44 @@ void main() {
     await db.close();
   });
 
+  test('version nine upgrade adds isolated synthetic relay metadata', () async {
+    final db = await databaseFactory.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        version: 9,
+        onCreate: AppDatabase.instance.createTables,
+      ),
+    );
+    addTearDown(db.close);
+    await db.insert('peer', {
+      'id': 'retained',
+      'device_name': '',
+      'role': 'source',
+      'ip': '0',
+      'port': 1,
+      'key': 'legacy',
+      'public_key': '',
+      'created_at': 1,
+    });
+    await AppDatabase.instance.upgradeTables(db, 9, 10);
+    expect(
+      await _columnNames(db, 'test_relay_status'),
+      containsAll([
+        'user_id',
+        'device_id',
+        'peer_device_id',
+        'message_id',
+        'status',
+        'updated_at',
+      ]),
+    );
+    expect(await _columnNames(db, 'test_relay_cursor'), contains('cursor'));
+    expect(
+      await db.query('peer', where: 'id = ?', whereArgs: ['retained']),
+      hasLength(1),
+    );
+  });
+
   test(
     'persisted version seven database reopens through version eight upgrade',
     () async {
