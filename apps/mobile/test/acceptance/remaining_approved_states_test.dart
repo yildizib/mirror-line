@@ -31,7 +31,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(app(const AccountLaunchScreen()));
-    expect(find.text('Reading your session…'), findsOneWidget);
+    expect(find.text('Preparing MirrorLine…'), findsOneWidget);
     expect(find.text('Startup is taking longer than expected.'), findsNothing);
     await tester.pumpWidget(app(const AccountLaunchScreen(slow: true)));
     expect(
