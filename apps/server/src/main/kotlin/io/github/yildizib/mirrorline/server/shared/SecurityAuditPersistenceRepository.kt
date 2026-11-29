@@ -4,7 +4,12 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Repository
 import java.util.UUID
 
-/** Append-only security metadata. It intentionally has no update or delete operations. */
+/**
+ * Append-only, allowlisted codes and UUIDs only (enforced by PostgreSQL).
+ * Lifecycle operation IDs use correlationId. No free-form context is accepted.
+ * This writer joins the business transaction; use FailureSecurityAuditService for
+ * evidence that must survive its rollback. Identifiers deliberately have no FKs.
+ */
 @Repository
 class SecurityAuditPersistenceRepository(
     private val jdbcTemplate: JdbcTemplate,

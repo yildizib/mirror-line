@@ -691,7 +691,7 @@ class PairingApiIntegrationTest {
         assertThat(pairingCount(sourceRevoked.id)).isZero()
     }
 
-    @Test
+    @org.junit.jupiter.api.RepeatedTest(10)
     fun `revoke racing final confirmation never returns 500 or completes after revocation wins`() {
         val main = mainAccount()
         val source = sourceFor(main.email)
@@ -711,7 +711,12 @@ class PairingApiIntegrationTest {
                                 contentType = MediaType.APPLICATION_JSON
                                 content = """{"matches":true}"""
                             }.andReturn()
-                            .response.status
+                            .let { result ->
+                                if (result.response.status == 500) {
+                                    throw IllegalStateException("Concurrent pairing failed", result.resolvedException)
+                                }
+                                result.response.status
+                            }
                     },
                 )
             val revoke =
