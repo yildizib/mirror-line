@@ -440,7 +440,7 @@
   "@resetSuccess": {},
   "roleChooseTitle": "Bu telefonu nasıl kullanacaksın?",
   "@roleChooseTitle": {},
-  "roleChooseBody": "",
+  "roleChooseBody": "Bu telefonun MirrorLine hesabınla nasıl çalışacağını seç.",
   "@roleChooseBody": {},
   "roleMainPhone": "Ana Telefon",
   "@roleMainPhone": {},

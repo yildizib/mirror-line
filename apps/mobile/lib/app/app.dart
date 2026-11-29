@@ -4,7 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
-import 'package:mirrorline/features/home/ui/splash_screen.dart';
+import 'package:mirrorline/app/primary_app_shell.dart';
 
 class MirrorLineApp extends ConsumerWidget {
   const MirrorLineApp({super.key});
@@ -27,7 +27,7 @@ class MirrorLineApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const SplashScreen(),
+      home: const PrimaryAppShell(),
     );
   }
 }

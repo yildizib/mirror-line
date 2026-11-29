@@ -59,6 +59,7 @@ void main() {
           getPeerPort: () => 45678,
         );
 
+        addTearDown(scheduler.dispose);
         // A fallback-scan/network-changed continuation on the facade side
         // bumps only the facade's own counter.
         facadeGeneration++;

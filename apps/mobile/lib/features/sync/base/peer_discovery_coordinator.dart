@@ -26,6 +26,7 @@ class PeerDiscoveryCoordinator {
   // _getPeerId, which is this device's own self-identity broadcast
   // alongside listening.
   final String? Function() _getExpectedPeerId;
+  final DateTime Function() _clock;
 
   late final BeaconListener _listener;
   late final SubnetScanner _scanner;
@@ -34,6 +35,7 @@ class PeerDiscoveryCoordinator {
   DateTime? _lastScanAt;
   bool _scanning = false;
   int _scanGeneration = 0;
+  bool _disposed = false;
   final List<String> _beaconIps = [];
 
   PeerDiscoveryCoordinator({
@@ -44,13 +46,18 @@ class PeerDiscoveryCoordinator {
     required this._getDeviceName,
     required this._getAllLocalIps,
     required this._getExpectedPeerId,
-  }) : _listener = BeaconListener(),
-       _scanner = SubnetScanner();
+    BeaconListener? listener,
+    SubnetScanner? scanner,
+    DateTime Function()? clock,
+  }) : _listener = listener ?? BeaconListener(),
+       _scanner = scanner ?? SubnetScanner(),
+       _clock = clock ?? DateTime.now;
 
   List<String> get beaconIps => List.unmodifiable(_beaconIps);
   bool get isDisconnected => _disconnectedSince != null;
 
   Future<void> startListening() async {
+    if (_disposed) return;
     if (!_listener.isListening) {
       final selfId = _getPeerId();
       final selfName = _getDeviceName();
@@ -66,18 +73,21 @@ class PeerDiscoveryCoordinator {
         deviceName: selfName,
         ips: allIps,
       );
+      if (_disposed) await _listener.stop();
     }
   }
 
   void markDisconnected() {
+    if (_disposed) return;
     // First-wins, not overwrite: repeated disconnect signals (e.g. an
     // offline event followed by the socket's own onDisconnected) must not
     // keep resetting the clock the grace period is measured from --
     // matches ReconnectScheduler.markDisconnected()'s same `??=` pattern.
-    _disconnectedSince ??= DateTime.now();
+    _disconnectedSince ??= _clock();
   }
 
   void markConnected() {
+    _scanGeneration++;
     _disconnectedSince = null;
     _beaconIps.clear();
     _lastScanAt = null;
@@ -90,6 +100,7 @@ class PeerDiscoveryCoordinator {
   }
 
   void updateBeaconInfo() {
+    if (_disposed) return;
     final allIps = _getAllLocalIps().isNotEmpty ? _getAllLocalIps() : null;
     _listener.updateBroadcastInfo(
       peerId: _getPeerId(),
@@ -100,6 +111,7 @@ class PeerDiscoveryCoordinator {
   }
 
   void setThrottle(bool connected) {
+    if (_disposed) return;
     _listener.setThrottle(connected);
   }
 
@@ -113,7 +125,7 @@ class PeerDiscoveryCoordinator {
     bool immediate = false,
     bool force = false,
   }) async {
-    if (_scanning) return;
+    if (_disposed || _scanning) return;
 
     final port = _getPeerPort();
     if (port <= 0 || port > 65535) {
@@ -124,21 +136,20 @@ class PeerDiscoveryCoordinator {
     if (!immediate) {
       final disconnectedSince = _disconnectedSince;
       if (disconnectedSince == null) return;
-      if (DateTime.now().difference(disconnectedSince) < _scanGraceDuration) {
+      if (_clock().difference(disconnectedSince) < _scanGraceDuration) {
         return;
       }
     }
 
     if (!force) {
       final lastScan = _lastScanAt;
-      if (lastScan != null &&
-          DateTime.now().difference(lastScan) < _scanBackoff) {
+      if (lastScan != null && _clock().difference(lastScan) < _scanBackoff) {
         return;
       }
     }
 
     _scanning = true;
-    _lastScanAt = DateTime.now();
+    _lastScanAt = _clock();
     final generation = _scanGeneration;
 
     try {
@@ -166,6 +177,7 @@ class PeerDiscoveryCoordinator {
   }
 
   Future<void> _onBeacon(BeaconInfo info) async {
+    if (_disposed) return;
     final expectedPeerId = _getExpectedPeerId();
     if (expectedPeerId != null && info.peerId != expectedPeerId) {
       _logger.w('Ignoring beacon from unknown peer: ${info.peerId}');
@@ -183,11 +195,9 @@ class PeerDiscoveryCoordinator {
 
     // Replace wholesale (not accumulate/dedupe): stale IPs from an earlier
     // beacon shouldn't linger once a newer beacon reports a different set.
-    if (info.ips.isNotEmpty) {
-      _beaconIps
-        ..clear()
-        ..addAll(info.ips);
-    }
+    _beaconIps
+      ..clear()
+      ..addAll(info.ips);
 
     await _onDiscovered(bestIp, info.tcpPort, fromScan: false);
   }
@@ -224,6 +234,9 @@ class PeerDiscoveryCoordinator {
   }
 
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    invalidate();
     stopListening();
   }
 }

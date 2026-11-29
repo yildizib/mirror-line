@@ -8,27 +8,41 @@ import 'package:mirrorline/features/sync/base/legacy_lan/lan_beacon.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('broadcaster -> listener end to end', () async {
-    final received = Completer<BeaconInfo>();
-    final listener = BeaconListener();
-    await listener.start(onBeacon: received.complete);
+  test(
+    'broadcaster -> listener end to end over deterministic loopback target',
+    () async {
+      final received = Completer<BeaconInfo>();
+      final listener = BeaconListener();
+      addTearDown(listener.stop);
+      await listener.start(
+        onBeacon: (info) {
+          if (!received.isCompleted && info.peerId == 'peer-777') {
+            received.complete(info);
+          }
+        },
+      );
 
-    final broadcaster = BeaconBroadcaster();
-    await broadcaster.start(
-      peerId: 'peer-777',
-      tcpPort: 45678,
-      deviceName: 'Pixel 8',
-    );
+      // Exercise the production broadcaster/send/bind/decode path on every OS.
+      // Only target discovery is overridden: macOS does not loop broadcast
+      // packets back reliably, whereas loopback UDP delivery is deterministic.
+      final broadcaster = _LoopbackBroadcaster();
+      addTearDown(broadcaster.stop);
+      await broadcaster.start(
+        peerId: 'peer-777',
+        tcpPort: 45678,
+        deviceName: 'Pixel 8',
+      );
 
-    final info = await received.future.timeout(const Duration(seconds: 5));
-    expect(info.peerId, 'peer-777');
-    expect(info.tcpPort, 45678);
-    expect(info.deviceName, 'Pixel 8');
-    expect(info.ip, isNotEmpty);
+      final info = await received.future.timeout(const Duration(seconds: 5));
+      expect(info.peerId, 'peer-777');
+      expect(info.tcpPort, 45678);
+      expect(info.deviceName, 'Pixel 8');
+      expect(info.ip, isNotEmpty);
 
-    await broadcaster.stop();
-    await listener.stop();
-  }, skip: !Platform.isLinux && !Platform.isWindows);
+      await broadcaster.stop();
+      await listener.stop();
+    },
+  );
 
   test('beacon is delivered via unicast to the local interface', () async {
     // Deterministic check of the full UDP path (send -> bind -> decode)
@@ -73,6 +87,13 @@ void main() {
     );
     expect(BeaconCodec.decode('not json', '1.2.3.4'), isNull);
   });
+}
+
+class _LoopbackBroadcaster extends BeaconBroadcaster {
+  @override
+  Future<List<InternetAddress>> broadcastTargets() async => [
+    InternetAddress.loopbackIPv4,
+  ];
 }
 
 Future<String?> _localIp() async {

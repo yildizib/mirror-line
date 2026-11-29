@@ -81,6 +81,8 @@ class AccountSession {
     required this.expiresAt,
     required this.status,
     this.lastUsedAt,
+    this.endedAt,
+    this.endReason,
   });
 
   final String sessionId;
@@ -89,6 +91,47 @@ class AccountSession {
   final DateTime expiresAt;
   final DateTime? lastUsedAt;
   final String status;
+  final DateTime? endedAt;
+  final String? endReason;
+}
+
+class AccountPage<T> {
+  const AccountPage({required this.items, this.nextCursor});
+
+  final List<T> items;
+  final String? nextCursor;
+}
+
+class AccountLastLogin {
+  const AccountLastLogin({this.occurredAt, this.deviceId});
+
+  final DateTime? occurredAt;
+  final String? deviceId;
+}
+
+/// Deliberately contains only the server's safe, allowlisted audit fields.
+class AccountAuditEvent {
+  const AccountAuditEvent({
+    required this.id,
+    required this.eventType,
+    required this.result,
+    required this.occurredAt,
+    this.deviceId,
+    this.sessionId,
+    this.pairingSessionId,
+    this.correlationId,
+    this.reasonCode,
+  });
+
+  final int id;
+  final String eventType;
+  final String result;
+  final String? deviceId;
+  final String? sessionId;
+  final String? pairingSessionId;
+  final String? correlationId;
+  final String? reasonCode;
+  final DateTime occurredAt;
 }
 
 class AccountDevice {

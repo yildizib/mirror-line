@@ -1,0 +1,232 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
+import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller.dart';
+
+enum PairingDestination {
+  introduction,
+  manual,
+  code,
+  waiting,
+  comparison,
+  review,
+  completed,
+  failed,
+  capacityLimited,
+  alreadyPaired,
+}
+
+/// Presentation orchestration over the existing UI service. No keys, native
+/// camera, transport, or facade construction belongs in the widget tree.
+class PairingFlowPresenter extends ChangeNotifier {
+  PairingFlowPresenter({
+    required this._controller,
+    required this.isMain,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  final ServerPairingController _controller;
+  final DateTime Function() _clock;
+  final bool isMain;
+  Timer? _timer;
+  bool _disposed = false;
+  bool busy = false;
+  bool _reviewing = false;
+  bool _confirmed = false;
+  int _ticks = 0;
+  ServerPairingUiState get state => _controller.state;
+
+  void start() {
+    if (_timer != null || _disposed) return;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_disposed) return;
+      notifyListeners();
+      final transaction = state.transaction;
+      if (++_ticks % 3 == 0 &&
+          !busy &&
+          transaction != null &&
+          !transaction.state.isTerminal &&
+          !expired) {
+        unawaited(refresh());
+      }
+    });
+  }
+
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  Duration get remaining {
+    final expires = state.expiresAt;
+    if (expires == null) return Duration.zero;
+    final value = expires.difference(_clock());
+    return value.isNegative ? Duration.zero : value;
+  }
+
+  bool get expired => state.expiresAt != null && remaining == Duration.zero;
+  bool get expiring => !expired && remaining <= const Duration(minutes: 1);
+  String get remainingLabel {
+    final seconds = remaining.inSeconds;
+    return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  String? get transferCode => expired ? null : state.transaction?.code?.code;
+  String? get qrPayload => expired || state.transaction?.code == null
+      ? null
+      : jsonEncode(state.transaction!.code!.toQrPayload());
+  String? get comparison =>
+      !expired && state.transaction?.needsComparison == true
+      ? state.transaction?.comparison?.value
+      : null;
+  bool get rejected =>
+      state.transaction?.state == ServerPairingState.rejected ||
+      state.failure?.code == ServerPairingFailureCode.comparisonMismatch;
+  bool get invalidCode => switch (state.failure?.code) {
+    ServerPairingFailureCode.codeInvalid ||
+    ServerPairingFailureCode.codeExpired ||
+    ServerPairingFailureCode.codeUsed => true,
+    _ => false,
+  };
+
+  PairingDestination get destination {
+    if (busy && !isMain && state.transaction == null) {
+      return PairingDestination.manual;
+    }
+    if (state.phase == ServerPairingUiPhase.capacityLimited) {
+      return PairingDestination.capacityLimited;
+    }
+    if (state.phase == ServerPairingUiPhase.alreadyPaired) {
+      return PairingDestination.alreadyPaired;
+    }
+    if (state.transaction?.state == ServerPairingState.completed) {
+      return PairingDestination.completed;
+    }
+    if (state.failure != null) {
+      return invalidCode && !isMain
+          ? PairingDestination.manual
+          : PairingDestination.failed;
+    }
+    if (state.transaction?.state.isTerminal == true || expired) {
+      return isMain && state.transaction?.code != null
+          ? PairingDestination.code
+          : PairingDestination.failed;
+    }
+    if (_reviewing) return PairingDestination.review;
+    if (comparison != null && !_confirmed) return PairingDestination.comparison;
+    if (state.transaction?.code != null &&
+        state.transaction?.state == ServerPairingState.created) {
+      return PairingDestination.code;
+    }
+    if (state.transaction != null || busy) return PairingDestination.waiting;
+    return isMain ? PairingDestination.introduction : PairingDestination.manual;
+  }
+
+  Future<void> create() => _run(() async {
+    final previous = state.transaction;
+    if (previous != null && !previous.state.isTerminal && !expired) {
+      final result = await _controller.cancel();
+      if (result is ServerPairingFailureResult<ServerPairingTransaction>) {
+        return;
+      }
+    }
+    _reviewing = false;
+    _confirmed = false;
+    await _controller.createMain();
+  });
+
+  Future<void> redeemManual(String value) => _run(() async {
+    _reviewing = false;
+    _confirmed = false;
+    await _controller.redeemCode(value);
+    await _provideProofIfNeeded();
+  });
+
+  Future<void> redeemQr(Map<String, Object?> payload) => _run(() async {
+    final PairingTransferPayload transfer;
+    try {
+      transfer = PairingTransferPayload.fromQrPayload(payload);
+    } on FormatException {
+      // Reuse the controller's safe invalid-code state, without forwarding
+      // unvalidated QR fields or inventing a pairing identifier.
+      await _controller.redeemCode('');
+      return;
+    }
+    _reviewing = false;
+    _confirmed = false;
+    await _controller.redeem(transfer);
+    await _provideProofIfNeeded();
+  });
+
+  Future<void> refresh() => _run(() async {
+    await _controller.refresh();
+    await _provideProofIfNeeded();
+  });
+
+  Future<void> _provideProofIfNeeded() async {
+    if (state.failure == null && state.transaction?.canSubmitProof == true) {
+      await _controller.submitProof();
+    }
+  }
+
+  void match() {
+    if (busy || comparison == null) return;
+    if (isMain) {
+      _reviewing = true;
+      notifyListeners();
+    } else {
+      unawaited(confirmReview());
+    }
+  }
+
+  Future<void> confirmReview() => _run(() async {
+    if (comparison == null) return;
+    final result = await _controller.confirmComparison(true);
+    if (result is ServerPairingSuccess<ServerPairingTransaction>) {
+      _confirmed = true;
+      _reviewing = false;
+    }
+  });
+
+  Future<void> mismatch() => _run(() async {
+    if (comparison == null) return;
+    _reviewing = false;
+    await _controller.confirmComparison(false);
+  });
+
+  Future<bool> cancel() async {
+    if (busy) return false;
+    var cancelled = false;
+    await _run(() async {
+      if (state.transaction == null || state.transaction!.state.isTerminal) {
+        cancelled = true;
+      } else {
+        cancelled =
+            await _controller.cancel()
+                is ServerPairingSuccess<ServerPairingTransaction>;
+      }
+    });
+    return cancelled;
+  }
+
+  Future<void> _run(Future<void> Function() operation) async {
+    if (busy || _disposed) return;
+    busy = true;
+    notifyListeners();
+    try {
+      await operation();
+    } finally {
+      busy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    stop();
+    super.dispose();
+  }
+}

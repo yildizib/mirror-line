@@ -13,10 +13,106 @@ import 'package:mirrorline/features/pairing/base/server_pairing_transport.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
 import 'package:mirrorline/features/pairing/facade/server_pairing_facade.dart';
 import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller.dart';
+import 'package:mirrorline/features/pairing/ui_service/pairing_flow_presenter.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
 
 void main() {
   final pairingContract = _pairingContractFixture();
+
+  group('approved pairing flow orchestration', () {
+    test(
+      'manual Source proof progresses to comparison without optimistic membership',
+      () async {
+        final gateway = _Gateway()
+          ..proofResponse = _transaction(
+            role: 'SOURCE',
+            state: 'proofs_verified',
+          )
+          ..confirmationResponse = _transaction(
+            role: 'SOURCE',
+            state: 'proofs_verified',
+          )
+          ..statusResponse = _transaction(role: 'SOURCE', state: 'completed');
+        final presenter = PairingFlowPresenter(
+          controller: ServerPairingController(
+            _facade(gateway, _Tokens(deviceId: _sourceId)),
+          ),
+          isMain: false,
+          clock: () => DateTime.utc(2026),
+        );
+        addTearDown(presenter.dispose);
+        expect(presenter.destination, PairingDestination.manual);
+        await presenter.redeemManual('ABCDEFGHJK');
+        expect(presenter.destination, PairingDestination.comparison);
+        expect(presenter.comparison, '123456');
+        await presenter.confirmReview();
+        expect(presenter.destination, PairingDestination.waiting);
+        await presenter.refresh();
+        expect(presenter.destination, PairingDestination.completed);
+        expect(presenter.comparison, isNull);
+      },
+    );
+
+    test(
+      'Main reviews before confirmation and expired code is removed from presentation',
+      () async {
+        final gateway = _Gateway()
+          ..statusResponse = _transaction(state: 'proofs_verified');
+        var now = DateTime.utc(2026);
+        final presenter = PairingFlowPresenter(
+          controller: ServerPairingController(_facade(gateway, _Tokens())),
+          isMain: true,
+          clock: () => now,
+        );
+        addTearDown(presenter.dispose);
+        await presenter.create();
+        expect(presenter.transferCode, 'ABCDEFGHJK');
+        expect(
+          jsonDecode(presenter.qrPayload!),
+          containsPair('pairingId', _pairId),
+        );
+        now = _expiry;
+        expect(presenter.expired, isTrue);
+        expect(presenter.qrPayload, isNull);
+        expect(presenter.transferCode, isNull);
+        now = DateTime.utc(2026);
+        await presenter.refresh();
+        presenter.match();
+        expect(presenter.destination, PairingDestination.review);
+        expect(
+          presenter.state.transaction!.state,
+          ServerPairingState.proofsVerified,
+        );
+        await presenter.confirmReview();
+        expect(presenter.destination, PairingDestination.completed);
+      },
+    );
+
+    test(
+      'invalid QR and failed cancellation cannot advance or leave active pairing',
+      () async {
+        final gateway = _Gateway();
+        final presenter = PairingFlowPresenter(
+          controller: ServerPairingController(_facade(gateway, _Tokens())),
+          isMain: true,
+          clock: () => DateTime.utc(2026),
+        );
+        addTearDown(presenter.dispose);
+        await presenter.redeemQr({
+          'code': 'ABCDEFGHJK',
+          'privateKey': 'forbidden',
+        });
+        expect(presenter.invalidCode, isTrue);
+        expect(gateway.manualCodes, isEmpty);
+        gateway.error = null;
+        await presenter.create();
+        gateway.error = 'NETWORK_ERROR';
+        expect(await presenter.cancel(), isFalse);
+        expect(presenter.destination, PairingDestination.failed);
+        expect(presenter.state.transaction, isNotNull);
+      },
+    );
+  });
 
   group('HTTP pairing contract', () {
     test(

@@ -716,7 +716,8 @@ class AppLocalizationsTr extends AppLocalizations {
   String get roleChooseTitle => 'Bu telefonu nasıl kullanacaksın?';
 
   @override
-  String get roleChooseBody => '';
+  String get roleChooseBody =>
+      'Bu telefonun MirrorLine hesabınla nasıl çalışacağını seç.';
 
   @override
   String get roleMainPhone => 'Ana Telefon';

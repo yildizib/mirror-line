@@ -13,6 +13,10 @@ class AccountSessionFacade {
   final AccountApiGateway gateway;
   final AccountTokenStore tokenStore;
   final DateTime Function() _clock;
+  int _authEpoch = 0;
+  int _tokenGeneration = 0;
+  Future<void> _tokenQueue = Future.value();
+  Future<AccountResult<AccountTokenSet>>? _refreshInFlight;
 
   /// Injectable time source reserved for expiry-aware UI refresh policies.
   DateTime now() => _clock();
@@ -33,30 +37,33 @@ class AccountSessionFacade {
   Future<AccountResult<LoginOutcome>> login(
     AccountCredentials credentials, {
     String? deviceId,
-  }) => _guard(_AccountOperation.login, () async {
-    final body = await gateway.login({
-      'email': credentials.email,
-      'password': credentials.password,
-      'deviceId': ?deviceId,
+  }) {
+    final epoch = ++_authEpoch;
+    return _guard(_AccountOperation.login, () async {
+      final body = await gateway.login({
+        'email': credentials.email,
+        'password': credentials.password,
+        'deviceId': ?deviceId,
+      });
+      final tokens = body['tokens'];
+      if (tokens is Map) {
+        final tokenSet = _tokens(Map<String, Object?>.from(tokens));
+        await _writeIfCurrent(epoch, tokenSet);
+        return AuthenticatedLogin(tokenSet);
+      }
+      final enrollment = body['enrollment'];
+      if (enrollment is Map) {
+        final value = Map<String, Object?>.from(enrollment);
+        return EnrollmentRequiredLogin(
+          DeviceEnrollmentChallenge(
+            enrollmentToken: _requiredString(value, 'enrollmentToken'),
+            challenge: _requiredString(value, 'enrollmentChallenge'),
+          ),
+        );
+      }
+      throw const AccountApiException('MALFORMED_RESPONSE');
     });
-    final tokens = body['tokens'];
-    if (tokens is Map) {
-      final tokenSet = _tokens(Map<String, Object?>.from(tokens));
-      await tokenStore.write(tokenSet);
-      return AuthenticatedLogin(tokenSet);
-    }
-    final enrollment = body['enrollment'];
-    if (enrollment is Map) {
-      final value = Map<String, Object?>.from(enrollment);
-      return EnrollmentRequiredLogin(
-        DeviceEnrollmentChallenge(
-          enrollmentToken: _requiredString(value, 'enrollmentToken'),
-          challenge: _requiredString(value, 'enrollmentChallenge'),
-        ),
-      );
-    }
-    throw const AccountApiException('MALFORMED_RESPONSE');
-  });
+  }
 
   /// Deliberately returns the same accepted result for known and unknown
   /// emails; the server is the authority that prevents account enumeration.
@@ -75,24 +82,42 @@ class AccountSessionFacade {
 
   Future<AccountResult<AccountTokenSet>> enroll(
     DeviceEnrollmentRequest request,
-  ) => _guard(_AccountOperation.enrollment, () async {
-    final body = await gateway.enroll({
-      'enrollmentToken': request.enrollmentToken,
-      'role': request.role,
-      'platform': request.platform,
-      'appVersion': request.appVersion,
-      'displayName': request.displayName,
-      'signingPublicKey': request.signingPublicKey,
-      'encryptionPublicKey': request.encryptionPublicKey,
-      'proofSignature': request.proofSignature,
+  ) {
+    final epoch = ++_authEpoch;
+    return _guard(_AccountOperation.enrollment, () async {
+      final body = await gateway.enroll({
+        'enrollmentToken': request.enrollmentToken,
+        'role': request.role,
+        'platform': request.platform,
+        'appVersion': request.appVersion,
+        'displayName': request.displayName,
+        'signingPublicKey': request.signingPublicKey,
+        'encryptionPublicKey': request.encryptionPublicKey,
+        'proofSignature': request.proofSignature,
+      });
+      final tokens = _tokens(body);
+      await _writeIfCurrent(epoch, tokens);
+      return tokens;
     });
-    final tokens = _tokens(body);
-    await tokenStore.write(tokens);
-    return tokens;
-  });
+  }
 
-  Future<AccountResult<AccountTokenSet>> refresh() async {
-    final saved = await tokenStore.read();
+  Future<AccountResult<AccountTokenSet>> refresh() {
+    return _refreshInFlight ??= _refreshImpl().whenComplete(
+      () => _refreshInFlight = null,
+    );
+  }
+
+  Future<AccountResult<AccountTokenSet>> _refreshImpl() async {
+    final epoch = _authEpoch;
+    late final _TokenSnapshot snapshot;
+    try {
+      snapshot = await _readSnapshot();
+    } catch (_) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.network),
+      );
+    }
+    final saved = snapshot.tokens;
     if (saved == null) {
       return const AccountFailureResult(
         AccountFailure(AccountFailureCode.sessionExpired),
@@ -102,19 +127,23 @@ class AccountSessionFacade {
       final rotated = _tokens(await gateway.refresh(saved.refreshToken));
       if (rotated.userId != saved.userId ||
           rotated.deviceId != saved.deviceId) {
-        await tokenStore.clear();
+        await _clearIfGeneration(snapshot.generation);
         throw const AccountApiException('MALFORMED_RESPONSE');
       }
-      await tokenStore.write(rotated);
+      await _writeIfCurrent(
+        epoch,
+        rotated,
+        expectedTokenGeneration: snapshot.generation,
+      );
       return rotated;
     });
-    await _clearStaleTokens(result);
-    return result;
+    return _withStaleTokenCleanup(result, snapshot.generation);
   }
 
   Future<AccountResult<void>> logout() async {
-    final saved = await tokenStore.read();
+    final epoch = ++_authEpoch;
     try {
+      final saved = await _takeTokensForLogout(epoch);
       if (saved != null) await gateway.logout(saved.accessToken);
       return const AccountSuccess(null);
     } on AccountApiException catch (error) {
@@ -123,16 +152,97 @@ class AccountSessionFacade {
       return const AccountFailureResult(
         AccountFailure(AccountFailureCode.network),
       );
-    } finally {
-      await tokenStore.clear();
     }
   }
+
+  /// Removes a locally unusable session after post-registration key storage
+  /// fails. The UI cannot use this primitive directly.
+  Future<void> clearLocalSession() async {
+    ++_authEpoch;
+    await _withTokenLock(() async {
+      _tokenGeneration++;
+      await tokenStore.clear();
+    });
+  }
+
+  Future<AccountSessionLease?> leaseFor(AccountTokenSet tokens) =>
+      _withTokenLock(() async {
+        final current = await tokenStore.read();
+        if (!_sameTokens(current, tokens)) return null;
+        return AccountSessionLease._(tokens, _tokenGeneration);
+      });
+
+  /// Clears only the session written by the enrollment that owns [lease].
+  /// A later login/refresh must retain its newer credentials.
+  Future<void> clearLocalSessionIfLeaseCurrent(AccountSessionLease lease) =>
+      _withTokenLock(() async {
+        if (lease._generation != _tokenGeneration ||
+            !_sameTokens(await tokenStore.read(), lease._tokens)) {
+          return;
+        }
+        await tokenStore.clear();
+        _tokenGeneration++;
+      });
 
   Future<AccountResult<List<AccountSession>>> listSessions() => _authorized(
     _AccountOperation.session,
     (token) async =>
         (await gateway.sessions(token)).map(_session).toList(growable: false),
   );
+
+  Future<AccountResult<AccountPage<AccountSession>>> sessionHistory({
+    int limit = 50,
+    String? before,
+    bool activeOnly = false,
+  }) {
+    if (!_validLimit(limit) || (before?.isEmpty ?? false)) {
+      return _validationFailure();
+    }
+    return _authorized(_AccountOperation.session, (token) async {
+      final items = (await gateway.sessions(
+        token,
+        limit: limit,
+        before: before,
+        activeOnly: activeOnly,
+      )).map(_session).toList(growable: false);
+      return AccountPage(
+        items: items,
+        nextCursor: items.length == limit ? items.last.sessionId : null,
+      );
+    });
+  }
+
+  Future<AccountResult<AccountSession>> sessionDetail(String sessionId) =>
+      _authorized(
+        _AccountOperation.session,
+        (token) async =>
+            _session(await gateway.sessionDetail(token, sessionId)),
+      );
+
+  Future<AccountResult<AccountLastLogin>> lastLogin() => _authorized(
+    _AccountOperation.session,
+    (token) async => _lastLogin(await gateway.lastLogin(token)),
+  );
+
+  Future<AccountResult<AccountPage<AccountAuditEvent>>> securityAudit({
+    int limit = 50,
+    int? before,
+  }) {
+    if (!_validLimit(limit) || (before != null && before <= 0)) {
+      return _validationFailure();
+    }
+    return _authorized(_AccountOperation.session, (token) async {
+      final items = (await gateway.securityAudit(
+        token,
+        limit: limit,
+        before: before,
+      )).map(_audit).toList(growable: false);
+      return AccountPage(
+        items: items,
+        nextCursor: items.length == limit ? '${items.last.id}' : null,
+      );
+    });
+  }
 
   Future<AccountResult<void>> revokeSession(String sessionId) async {
     final result = await _authorized(
@@ -149,22 +259,37 @@ class AccountSessionFacade {
   );
 
   Future<AccountResult<void>> updateOwnFcmToken(String? fcmToken) async {
-    final saved = await tokenStore.read();
+    final snapshot = await _safeSnapshot();
+    if (snapshot == null) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.network),
+      );
+    }
+    final saved = snapshot.tokens;
     if (saved == null) {
       return const AccountFailureResult(
         AccountFailure(AccountFailureCode.sessionExpired),
       );
     }
-    return _authorized(
+    return _authorizedSnapshot(
       _AccountOperation.device,
+      snapshot,
       (token) => gateway.updateFcmToken(token, saved.deviceId, fcmToken),
     );
   }
 
   Future<AccountResult<void>> revokeDevice(String deviceId) async {
-    final saved = await tokenStore.read();
-    final result = await _authorized(
+    final epoch = _authEpoch;
+    final snapshot = await _safeSnapshot();
+    if (snapshot == null) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.network),
+      );
+    }
+    final saved = snapshot.tokens;
+    final result = await _authorizedSnapshot(
       _AccountOperation.device,
+      snapshot,
       (token) => gateway.revokeDevice(token, deviceId),
     );
     final code = result is AccountFailureResult ? result.failure.code : null;
@@ -172,24 +297,46 @@ class AccountSessionFacade {
         (result is AccountSuccess ||
             code == AccountFailureCode.deviceRevoked ||
             code == AccountFailureCode.sessionExpired)) {
-      await tokenStore.clear();
+      try {
+        await _clearRevokedDevice(saved!, epoch);
+      } catch (_) {
+        return const AccountFailureResult(
+          AccountFailure(AccountFailureCode.network),
+        );
+      }
     }
     return result;
   }
+
+  Future<bool> isCurrentDevice(String deviceId) async =>
+      (await _readSnapshot()).tokens?.deviceId == deviceId;
 
   Future<AccountResult<T>> _authorized<T>(
     _AccountOperation operation,
     Future<T> Function(String accessToken) request,
   ) async {
-    final saved = await tokenStore.read();
+    final snapshot = await _safeSnapshot();
+    if (snapshot == null) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.network),
+      );
+    }
+    return _authorizedSnapshot(operation, snapshot, request);
+  }
+
+  Future<AccountResult<T>> _authorizedSnapshot<T>(
+    _AccountOperation operation,
+    _TokenSnapshot snapshot,
+    Future<T> Function(String accessToken) request,
+  ) async {
+    final saved = snapshot.tokens;
     if (saved == null) {
       return const AccountFailureResult(
         AccountFailure(AccountFailureCode.sessionExpired),
       );
     }
     final result = await _guard(operation, () => request(saved.accessToken));
-    await _clearStaleTokens(result);
-    return result;
+    return _withStaleTokenCleanup(result, snapshot.generation);
   }
 
   Future<AccountResult<T>> _guard<T>(
@@ -214,24 +361,34 @@ class AccountSessionFacade {
     deviceId: _requiredString(body, 'deviceId'),
   );
 
-  Future<void> _clearStaleTokens<T>(AccountResult<T> result) async {
+  Future<AccountResult<T>> _withStaleTokenCleanup<T>(
+    AccountResult<T> result,
+    int tokenGeneration,
+  ) async {
     final failure = switch (result) {
       AccountFailureResult<T>(failure: final value) => value,
       AccountSuccess<T>() => null,
     };
     if (failure?.code == AccountFailureCode.sessionExpired ||
         failure?.code == AccountFailureCode.deviceRevoked) {
-      await tokenStore.clear();
+      try {
+        await _clearIfGeneration(tokenGeneration);
+      } catch (_) {
+        return const AccountFailureResult(
+          AccountFailure(AccountFailureCode.network),
+        );
+      }
     }
+    return result;
   }
 
   AccountSession _session(Map<String, Object?> body) => AccountSession(
     sessionId: _requiredString(body, 'sessionId'),
     deviceId: _requiredString(body, 'deviceId'),
     issuedAt: _date(body, 'issuedAt'),
-    lastUsedAt: body['lastUsedAt'] is String
-        ? DateTime.tryParse(body['lastUsedAt'] as String)
-        : null,
+    lastUsedAt: _optionalDate(body, 'lastUsedAt'),
+    endedAt: _optionalDate(body, 'endedAt'),
+    endReason: _optionalString(body, 'endReason'),
     expiresAt: _date(body, 'expiresAt'),
     status: _requiredString(body, 'status'),
   );
@@ -251,6 +408,54 @@ class AccountSessionFacade {
     return parsed;
   }
 
+  DateTime? _optionalDate(Map<String, Object?> body, String field) {
+    final value = body[field];
+    if (value == null) return null;
+    if (value is! String || value.isEmpty) {
+      throw const AccountApiException('MALFORMED_RESPONSE');
+    }
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) throw const AccountApiException('MALFORMED_RESPONSE');
+    return parsed;
+  }
+
+  String? _optionalString(Map<String, Object?> body, String field) {
+    final value = body[field];
+    if (value == null) return null;
+    if (value is! String || value.isEmpty) {
+      throw const AccountApiException('MALFORMED_RESPONSE');
+    }
+    return value;
+  }
+
+  AccountLastLogin _lastLogin(Map<String, Object?> body) => AccountLastLogin(
+    occurredAt: _optionalDate(body, 'occurredAt'),
+    deviceId: _optionalString(body, 'deviceId'),
+  );
+
+  AccountAuditEvent _audit(Map<String, Object?> body) {
+    final id = body['id'];
+    if (id is! int || id <= 0) {
+      throw const AccountApiException('MALFORMED_RESPONSE');
+    }
+    return AccountAuditEvent(
+      id: id,
+      eventType: _requiredString(body, 'eventType'),
+      result: _requiredString(body, 'result'),
+      occurredAt: _date(body, 'occurredAt'),
+      deviceId: _optionalString(body, 'deviceId'),
+      sessionId: _optionalString(body, 'sessionId'),
+      pairingSessionId: _optionalString(body, 'pairingSessionId'),
+      correlationId: _optionalString(body, 'correlationId'),
+      reasonCode: _optionalString(body, 'reasonCode'),
+    );
+  }
+
+  bool _validLimit(int limit) => limit >= 1 && limit <= 100;
+
+  Future<AccountResult<T>> _validationFailure<T>() async =>
+      const AccountFailureResult(AccountFailure(AccountFailureCode.validation));
+
   String _requiredString(Map<String, Object?> body, String field) {
     final value = body[field];
     if (value is! String || value.isEmpty) {
@@ -269,6 +474,11 @@ class AccountSessionFacade {
       operation == _AccountOperation.login
           ? AccountFailureCode.emailVerificationRequired
           : AccountFailureCode.forbidden,
+    // A neutral target-session 404 says nothing about the caller's login.
+    'AUTH_SESSION_EXPIRED'
+        when operation == _AccountOperation.session &&
+            error.statusCode == 404 =>
+      AccountFailureCode.sessionNotFound,
     'AUTH_SESSION_EXPIRED' => AccountFailureCode.sessionExpired,
     'DEVICE_REVOKED' => AccountFailureCode.deviceRevoked,
     'DEVICE_NOT_FOUND' => AccountFailureCode.deviceNotFound,
@@ -280,6 +490,91 @@ class AccountSessionFacade {
           ? AccountFailureCode.forbidden
           : AccountFailureCode.unavailable,
   });
+
+  Future<_TokenSnapshot> _readSnapshot() => _withTokenLock(
+    () async => _TokenSnapshot(await tokenStore.read(), _tokenGeneration),
+  );
+
+  Future<_TokenSnapshot?> _safeSnapshot() async {
+    try {
+      return await _readSnapshot();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeIfCurrent(
+    int epoch,
+    AccountTokenSet tokens, {
+    int? expectedTokenGeneration,
+  }) => _withTokenLock(() async {
+    if (epoch != _authEpoch ||
+        (expectedTokenGeneration != null &&
+            expectedTokenGeneration != _tokenGeneration)) {
+      throw const AccountApiException('AUTH_SESSION_EXPIRED');
+    }
+    await tokenStore.write(tokens);
+    _tokenGeneration++;
+    if (epoch != _authEpoch) {
+      throw const AccountApiException('AUTH_SESSION_EXPIRED');
+    }
+  });
+
+  Future<void> _clearIfGeneration(int generation) => _withTokenLock(() async {
+    if (generation != _tokenGeneration) return;
+    await tokenStore.clear();
+    _tokenGeneration++;
+  });
+
+  Future<void> _clearRevokedDevice(AccountTokenSet revoked, int epoch) =>
+      _withTokenLock(() async {
+        if (epoch != _authEpoch) return;
+        final current = await tokenStore.read();
+        // Refresh changes the token generation, but it cannot restore access
+        // to a revoked device. A newer login owns a separate auth epoch.
+        if (epoch != _authEpoch ||
+            current?.userId != revoked.userId ||
+            current?.deviceId != revoked.deviceId) {
+          return;
+        }
+        await tokenStore.clear();
+        _tokenGeneration++;
+      });
+
+  Future<AccountTokenSet?> _takeTokensForLogout(int epoch) =>
+      _withTokenLock(() async {
+        if (epoch != _authEpoch) return null;
+        final tokens = await tokenStore.read();
+        await tokenStore.clear();
+        _tokenGeneration++;
+        return tokens;
+      });
+
+  Future<T> _withTokenLock<T>(Future<T> Function() action) {
+    final future = _tokenQueue.then((_) => action());
+    _tokenQueue = future.then<void>((_) {}, onError: (_, _) {});
+    return future;
+  }
+
+  bool _sameTokens(AccountTokenSet? left, AccountTokenSet right) =>
+      left?.accessToken == right.accessToken &&
+      left?.refreshToken == right.refreshToken &&
+      left?.userId == right.userId &&
+      left?.deviceId == right.deviceId;
+}
+
+/// Opaque ownership marker for a specific persisted account session.
+class AccountSessionLease {
+  const AccountSessionLease._(this._tokens, this._generation);
+
+  final AccountTokenSet _tokens;
+  final int _generation;
+}
+
+class _TokenSnapshot {
+  const _TokenSnapshot(this.tokens, this.generation);
+  final AccountTokenSet? tokens;
+  final int generation;
 }
 
 enum _AccountOperation {

@@ -1,5 +1,5 @@
 name: mirrorline
-description: "Sunucusuz, uçtan uca şifreli iki telefon arası arama ve SMS senkronizasyonu."
+description: "Sunucu aracılı, uçtan uca şifreli telefon etkinliği eşitleme."
 
 publish_to: 'none'
 
@@ -81,3 +81,10 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
+  fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist.ttf
+    - family: Geist Mono
+      fonts:
+        - asset: assets/fonts/GeistMono.ttf

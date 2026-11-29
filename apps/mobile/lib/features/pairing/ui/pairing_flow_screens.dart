@@ -344,9 +344,10 @@ class MainPairingCodeScreen extends StatelessWidget {
                 child: Text(
                   _formatTransferCode(code),
                   textAlign: TextAlign.center,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.headlineMedium?.copyWith(letterSpacing: 3),
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    letterSpacing: 3,
+                    fontFamily: 'Geist Mono',
+                  ),
                 ),
               ),
             ),

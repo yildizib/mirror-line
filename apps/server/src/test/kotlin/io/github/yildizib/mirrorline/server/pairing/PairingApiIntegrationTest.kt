@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.server.identity.IdentityApiIntegrationTest
 import io.github.yildizib.mirrorline.server.shared.protocolv1.CanonicalJson
 import io.github.yildizib.mirrorline.server.shared.protocolv1.ProtocolCrypto
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -16,12 +17,14 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockHttpServletRequestDsl
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -37,7 +40,7 @@ import java.util.concurrent.TimeUnit
 
 @SpringBootTest(classes = [MirrorLineServerApplication::class])
 @AutoConfigureMockMvc
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 @Import(IdentityApiIntegrationTest.MailConfiguration::class)
 @TestPropertySource(
     properties = [
@@ -197,6 +200,181 @@ class PairingApiIntegrationTest {
     }
 
     @Test
+    fun `manual redemption is account scoped and unknown codes do not disclose a transaction`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        val other = mainAccount()
+        val created = create(other, "foreign-code")
+        val foreignCode = created["code"].asText()
+        val unknownCode = if (foreignCode == "AAAAAAAAAA") "BBBBBBBBBB" else "AAAAAAAAAA"
+        val correlation = UUID.randomUUID().toString()
+        val responses =
+            listOf(foreignCode, unknownCode).map { code ->
+                mockMvc
+                    .post("/v1/pairings/redeem") {
+                        bearer(source.token)
+                        header("Idempotency-Key", "manual-invalid")
+                        header("X-Correlation-Id", correlation)
+                        contentType = MediaType.APPLICATION_JSON
+                        content = """{"code":"$code"}"""
+                    }.andExpect {
+                        status { isForbidden() }
+                        jsonPath("$.code") { value("PAIRING_CODE_INVALID") }
+                    }.andReturn()
+                    .response.contentAsString
+            }
+        assertThat(read(responses[0])).isEqualTo(read(responses[1]))
+        assertThat(pairs.get(UUID.fromString(created["pairingId"].asText()))!!.state).isEqualTo("CREATED")
+        val evidence =
+            jdbc.queryForObject(
+                "SELECT json_agg(e)::text FROM security_audit_events e WHERE correlation_id=?",
+                String::class.java,
+                UUID.fromString(correlation),
+            )!!
+        assertThat(evidence).doesNotContain(foreignCode, unknownCode, source.token, created["pairingId"].asText())
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM security_audit_events WHERE correlation_id=? AND failure_code='PAIRING_CODE_INVALID'",
+                Int::class.java,
+                UUID.fromString(correlation),
+            ),
+        ).isEqualTo(2)
+    }
+
+    @Test
+    fun `manual redemption requires a valid Source session and valid request`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        val created = create(main, "manual-auth")
+        val code = created["code"].asText()
+        listOf<String?>(null, "invalid-token").forEach { token ->
+            mockMvc
+                .post("/v1/pairings/redeem") {
+                    token?.let { bearer(it) }
+                    header("Idempotency-Key", "manual-auth")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"code":"$code"}"""
+                }.andExpect { status { isUnauthorized() } }
+        }
+        mockMvc
+            .post("/v1/pairings/redeem") {
+                bearer(main.token)
+                header("Idempotency-Key", "manual-main")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"code":"$code"}"""
+            }.andExpect {
+                status { isForbidden() }
+                jsonPath("$.code") { value("PAIRING_STATE_INVALID") }
+            }
+        mockMvc
+            .post("/v1/pairings/redeem") {
+                bearer(source.token)
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"code":"$code"}"""
+            }.andExpect { status { isBadRequest() } }
+        listOf("SHORT", "0000000000", "aaaaaaaaaa").forEach { invalid ->
+            mockMvc
+                .post("/v1/pairings/redeem") {
+                    bearer(source.token)
+                    header("Idempotency-Key", "manual-malformed")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"code":"$invalid"}"""
+                }.andExpect { status { isBadRequest() } }
+        }
+        jdbc.update("UPDATE sessions SET access_expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE session_id=?", source.sessionId)
+        mockMvc
+            .post("/v1/pairings/redeem") {
+                bearer(source.token)
+                header("Idempotency-Key", "manual-expired-session")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"code":"$code"}"""
+            }.andExpect { status { isUnauthorized() } }
+        jdbc.update(
+            "UPDATE sessions SET access_expires_at=CURRENT_TIMESTAMP + INTERVAL '5 minutes',status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE session_id=?",
+            source.sessionId,
+        )
+        mockMvc
+            .post("/v1/pairings/redeem") {
+                bearer(source.token)
+                header("Idempotency-Key", "manual-revoked-session")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"code":"$code"}"""
+            }.andExpect { status { isUnauthorized() } }
+        assertThat(pairs.get(UUID.fromString(created["pairingId"].asText()))!!.state).isEqualTo("CREATED")
+    }
+
+    @Test
+    fun `manual and QR redemption share idempotency and keep membership pending`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        val created = create(main, "manual-replay")
+        val code = created["code"].asText()
+        val id = created["pairingId"].asText()
+        val first = redeemCode(source, code, "shared-redemption")
+        assertThat(first["pairingId"].asText()).isEqualTo(id)
+        assertThat(first["state"].asText()).isEqualTo("redeemed")
+        assertThat(redeemCode(source, code, "shared-redemption")).isEqualTo(first)
+        assertThat(redeem(source, id, code, "shared-redemption")).isEqualTo(first)
+        assertThat(pairingCount(id)).isZero()
+        assertThat(audit(UUID.fromString(id), "PAIRING_REDEEMED", "SUCCESS")).isEqualTo(1)
+        val anotherSource = sourceFor(main.email)
+        mockMvc
+            .post("/v1/pairings/redeem") {
+                bearer(anotherSource.token)
+                header("Idempotency-Key", "second-source")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"code":"$code"}"""
+            }.andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("PAIRING_NOT_FOUND") }
+                jsonPath("$.transcript") { doesNotExist() }
+            }
+    }
+
+    @Test
+    fun `manual redemption preserves expiry and cancellation`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        val expired = create(main, "manual-expiry")
+        val expiredId = UUID.fromString(expired["pairingId"].asText())
+        jdbc.update(
+            "UPDATE pairing_sessions SET created_at=CURRENT_TIMESTAMP - INTERVAL '6 minutes',expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE pairing_session_id=?",
+            expiredId,
+        )
+        repeat(2) {
+            mockMvc
+                .post("/v1/pairings/redeem") {
+                    bearer(source.token)
+                    header("Idempotency-Key", "manual-expired")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"code":"${expired["code"].asText()}"}"""
+                }.andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.code") { value("PAIRING_CODE_EXPIRED") }
+                }
+        }
+        assertThat(pairs.get(expiredId)!!.state).isEqualTo("EXPIRED")
+        val cancelled = create(main, "manual-cancel")
+        val cancelledId = cancelled["pairingId"].asText()
+        mockMvc
+            .delete("/v1/pairings/$cancelledId") {
+                bearer(main.token)
+                header("Idempotency-Key", "cancel-manual")
+            }.andExpect { status { isOk() } }
+        mockMvc
+            .post("/v1/pairings/redeem") {
+                bearer(source.token)
+                header("Idempotency-Key", "redeem-cancelled")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"code":"${cancelled["code"].asText()}"}"""
+            }.andExpect {
+                status { isForbidden() }
+                jsonPath("$.code") { value("PAIRING_CODE_USED") }
+            }
+        assertThat(pairs.get(UUID.fromString(cancelledId))!!.state).isEqualTo("CANCELLED")
+    }
+
+    @Test
     fun `pending source is pairing only and both canonical proofs complete activation`() {
         val main = mainAccount()
         val source = sourceFor(main.email)
@@ -209,7 +387,7 @@ class PairingApiIntegrationTest {
             }
         val created = create(main, "create-flow")
         val id = created["pairingId"].asText()
-        val redeemed = redeem(source, id, created["code"].asText(), "redeem-flow")
+        val redeemed = redeemCode(source, created["code"].asText(), "redeem-flow")
         assertThat(redeemed["state"].asText()).isEqualTo("redeemed")
         assertThat(redeemed["transcript"]["main"]["role"].asText()).isEqualTo("MAIN")
         assertThat(redeemed["transcript"]["source"]["role"].asText()).isEqualTo("SOURCE")
@@ -692,6 +870,45 @@ class PairingApiIntegrationTest {
     }
 
     @Test
+    fun `completion eligibility locks allow revocation foreign key checks`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        val dataSource = requireNotNull(jdbc.dataSource)
+        val transaction = TransactionTemplate(DataSourceTransactionManager(dataSource))
+        transaction.executeWithoutResult {
+            pairs.lockAccountForCompletion(main.userId)
+            assertThat(
+                pairs.lockCompletionEligibility(
+                    requireNotNull(pairs.device(main.userId, main.deviceId)),
+                    requireNotNull(pairs.device(source.userId, source.deviceId)),
+                ),
+            ).isTrue()
+            // An independent revocation transaction must be able to reference
+            // Main while completion holds its eligibility lock and awaits Source.
+            dataSource.connection.use { connection ->
+                connection.autoCommit = false
+                try {
+                    connection.createStatement().use { it.execute("SET LOCAL lock_timeout = '1s'") }
+                    connection
+                        .prepareStatement(
+                            """INSERT INTO device_revoke_idempotency
+                        (actor_user_id,actor_device_id,target_device_id,idempotency_key,expires_at)
+                        VALUES (?,?,?,?,CURRENT_TIMESTAMP + INTERVAL '5 minutes')""",
+                        ).use { statement ->
+                            statement.setObject(1, main.userId)
+                            statement.setObject(2, main.deviceId)
+                            statement.setObject(3, source.deviceId)
+                            statement.setString(4, "eligibility-lock-compatibility")
+                            assertThat(statement.executeUpdate()).isEqualTo(1)
+                        }
+                } finally {
+                    connection.rollback()
+                }
+            }
+        }
+    }
+
+    @RepeatedTest(10)
     fun `revoke racing final confirmation never returns 500 or completes after revocation wins`() {
         val main = mainAccount()
         val source = sourceFor(main.email)
@@ -711,7 +928,6 @@ class PairingApiIntegrationTest {
                                 contentType = MediaType.APPLICATION_JSON
                                 content = """{"matches":true}"""
                             }.andReturn()
-                            .response.status
                     },
                 )
             val revoke =
@@ -727,9 +943,12 @@ class PairingApiIntegrationTest {
                     },
                 )
             gate.countDown()
-            val confirmationStatus = confirmation.get(10, TimeUnit.SECONDS)
+            val confirmationResult = confirmation.get(10, TimeUnit.SECONDS)
+            val confirmationStatus = confirmationResult.response.status
             assertThat(revoke.get(10, TimeUnit.SECONDS)).isEqualTo(204)
-            assertThat(confirmationStatus).isNotEqualTo(500)
+            assertThat(confirmationStatus)
+                .withFailMessage("Confirmation failed: %s", confirmationResult.resolvedException?.stackTraceToString())
+                .isNotEqualTo(500)
             if (confirmationStatus != 200) {
                 assertThat(pairingCount(prepared.id)).isZero()
             }
@@ -956,6 +1175,23 @@ class PairingApiIntegrationTest {
                 .post("/v1/pairings") {
                     bearer(main.token)
                     header("Idempotency-Key", key)
+                }.andExpect { status { isOk() } }
+                .andReturn()
+                .response.contentAsString,
+        )
+
+    private fun redeemCode(
+        source: Device,
+        code: String,
+        key: String,
+    ): JsonNode =
+        read(
+            mockMvc
+                .post("/v1/pairings/redeem") {
+                    bearer(source.token)
+                    header("Idempotency-Key", key)
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"code":"$code"}"""
                 }.andExpect { status { isOk() } }
                 .andReturn()
                 .response.contentAsString,

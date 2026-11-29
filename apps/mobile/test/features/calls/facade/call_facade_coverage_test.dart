@@ -1,0 +1,283 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:logger/logger.dart';
+import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/core/services/notification_service.dart';
+import 'package:mirrorline/features/calls/domain/call_event.dart';
+import 'package:mirrorline/features/calls/facade/call_facade.dart';
+import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _PathProvider extends PathProviderPlatform
+    with MockPlatformInterfaceMixin {
+  _PathProvider(this.path);
+  final String path;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => path;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory tempDir;
+  late List<MapEntry<String, Map<String, dynamic>>> sent;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+    tempDir = await Directory.systemTemp.createTemp('call_facade_coverage');
+    PathProviderPlatform.instance = _PathProvider(tempDir.path);
+    sent = [];
+  });
+
+  tearDown(() async {
+    await AppDatabase.instance.close();
+    await tempDir.delete(recursive: true);
+  });
+
+  ProviderContainer container() {
+    final value = ProviderContainer(
+      overrides: [
+        callFacadeProvider.overrideWith(
+          (ref) => CallFacade(
+            ref: ref,
+            logger: Logger(),
+            isSource: () => false,
+            sendOrQueue: (type, payload) async {
+              sent.add(MapEntry(type, payload));
+              return true;
+            },
+            notify:
+                ({
+                  required int id,
+                  required String title,
+                  required String body,
+                  NotificationPayload? payload,
+                }) async {},
+          ),
+        ),
+      ],
+    );
+    addTearDown(value.dispose);
+    return value;
+  }
+
+  CallEvent call(String id, {String status = 'ringing'}) => CallEvent(
+    id: id,
+    direction: 'incoming',
+    number: '+15550001',
+    contactName: 'Ada',
+    timestamp: DateTime.utc(2026, 1, 1),
+    encrypted: '',
+    status: status,
+    createdAt: DateTime.utc(2026, 1, 1),
+  );
+
+  test(
+    'upsert, status delivery, grouping, and cleanup persist together',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      await facade.load();
+
+      await facade.add(call('one'));
+      await facade.add(call('one', status: 'answered'));
+      await facade.add(call('two', status: 'missed'));
+      expect(facade.state, hasLength(2));
+      expect(facade.state.every((event) => event.groupKey == 'Ada'), isTrue);
+
+      await facade.updateStatus('two', 'ended');
+      expect(
+        facade.state.singleWhere((event) => event.id == 'two').status,
+        'ended',
+      );
+      await facade.removeMany(['one', 'missing']);
+      expect(facade.state.map((event) => event.id), ['two']);
+      await facade.removeAll();
+      expect(facade.state, isEmpty);
+      expect(await facade.loadRecent(limit: 10), isEmpty);
+    },
+  );
+
+  test(
+    'outgoing call notifications preserve optional identity and rejection',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      await facade.load();
+
+      expect(
+        await facade.sendCallNotification(
+          '+15550002',
+          id: 'call-2',
+          contactName: 'Grace',
+        ),
+        isTrue,
+      );
+      expect(await facade.sendCallRejected('call-2'), isTrue);
+
+      expect(sent.map((entry) => entry.key), [
+        'call_incoming',
+        'call_rejected',
+      ]);
+      expect(sent.first.value, containsPair('contact_name', 'Grace'));
+      expect(sent.last.value['id'], 'call-2');
+    },
+  );
+
+  test(
+    'out-of-order status is applied when its incoming call arrives',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      await facade.load();
+      final now = DateTime.now();
+      final message = MirrorMessage(
+        type: MessageTypes.callIncoming,
+        id: 'call-3',
+        timestamp: now.millisecondsSinceEpoch,
+        payload: '',
+      );
+
+      await facade.handleIncomingMessage(
+        MessageTypes.callStatus,
+        {'id': 'call-3', 'status': 'missed'},
+        message,
+        now,
+      );
+      expect(facade.state, isEmpty);
+      await facade.handleIncomingMessage(
+        MessageTypes.callIncoming,
+        {
+          'id': 'call-3',
+          'number': '+15550003',
+          'contact_name': 'Lin',
+          'timestamp': now.millisecondsSinceEpoch,
+        },
+        message,
+        now,
+      );
+
+      expect(facade.state.single.status, 'missed');
+    },
+  );
+
+  test(
+    'native lifecycle serializes ringing then terminal peer delivery',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      await facade.load();
+      final now = DateTime.now();
+
+      await facade.handleNativeEvent(
+        {'state': 'RINGING', 'number': '+15550004', 'contactName': 'Mina'},
+        id: 'call-4',
+        now: now,
+      );
+      await facade.handleNativeEvent(
+        {'state': 'MISSED', 'number': '+15550004'},
+        id: 'ignored-by-active-id',
+        now: now,
+      );
+
+      expect(facade.state.single.status, 'missed');
+      expect(sent.map((entry) => entry.key), [
+        MessageTypes.callIncoming,
+        MessageTypes.callInfo,
+        MessageTypes.callStatus,
+      ]);
+    },
+  );
+
+  test(
+    'native caller enrichment and answered-to-ended lifecycle are queued',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      await facade.load();
+      final now = DateTime.now();
+
+      await facade.handleNativeEvent(
+        {'state': 'RINGING', 'number': '+15550009'},
+        id: 'native-call',
+        now: now,
+      );
+      await facade.handleNativeEvent(
+        {'state': 'RINGING_UPDATE', 'contactName': 'Resolved'},
+        id: 'ignored',
+        now: now,
+      );
+      await facade.handleNativeEvent(
+        {'state': 'ANSWERED'},
+        id: 'ignored',
+        now: now,
+      );
+      await facade.handleNativeEvent(
+        {'state': 'ENDED', 'number': '+15550999'},
+        id: 'ignored',
+        now: now,
+      );
+
+      expect(facade.state.single.status, 'ended');
+      expect(facade.state.single.contactName, 'Resolved');
+      expect(facade.state.single.number, '+15550999');
+      expect(sent.map((entry) => entry.key), [
+        MessageTypes.callIncoming,
+        MessageTypes.callInfo,
+        MessageTypes.callStatus,
+        MessageTypes.callInfo,
+        MessageTypes.callStatus,
+      ]);
+    },
+  );
+
+  test(
+    'peer caller updates and rejects preserve a terminal user decision',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      await facade.load();
+      final now = DateTime.now();
+      final message = MirrorMessage(
+        type: MessageTypes.callIncoming,
+        id: 'peer-call',
+        timestamp: now.millisecondsSinceEpoch,
+        payload: '',
+      );
+      await facade.handleIncomingMessage(
+        MessageTypes.callIncoming,
+        {'number': '+15550008', 'contact_name': 'Initial'},
+        message,
+        now,
+      );
+      await facade.handleIncomingMessage(
+        MessageTypes.callInfo,
+        {'id': 'peer-call', 'contact_name': 'Resolved'},
+        message,
+        now,
+      );
+      await facade.handleIncomingMessage(
+        MessageTypes.callRejected,
+        {'id': 'peer-call'},
+        message,
+        now,
+      );
+      await facade.handleIncomingMessage(
+        MessageTypes.callStatus,
+        {'id': 'peer-call', 'status': 'missed'},
+        message,
+        now,
+      );
+      await facade.handleIncomingMessage('unknown', const {}, message, now);
+
+      expect(facade.state.single.contactName, 'Resolved');
+      expect(facade.state.single.status, 'rejected');
+    },
+  );
+}

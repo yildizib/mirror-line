@@ -15,9 +15,13 @@ import 'package:mirrorline/features/sms/ui/sms_screen.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/notifications/ui_service/notification_navigation_service.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({this.onSecurity, this.onLogout, super.key});
+
+  final VoidCallback? onSecurity;
+  final Future<void> Function()? onLogout;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -161,6 +165,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
+        actions: [
+          if (widget.onSecurity != null)
+            IconButton(
+              tooltip: approvedText(context, 'Güvenlik', 'Security'),
+              onPressed: widget.onSecurity,
+              icon: const Icon(Icons.security_outlined),
+            ),
+          if (widget.onLogout != null)
+            IconButton(
+              tooltip: l.actionSignOut,
+              onPressed: () => widget.onLogout!(),
+              icon: const Icon(Icons.logout),
+            ),
+        ],
       ),
       body: Column(
         children: [

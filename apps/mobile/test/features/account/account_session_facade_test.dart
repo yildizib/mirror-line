@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -224,7 +225,10 @@ void main() {
   test('expired session revocation clears stale local tokens', () async {
     final store = _MemoryTokenStore(_tokens());
     final gateway = _FakeGateway()
-      ..revokeSessionError = const AccountApiException('AUTH_SESSION_EXPIRED');
+      ..revokeSessionError = const AccountApiException(
+        'AUTH_SESSION_EXPIRED',
+        statusCode: 401,
+      );
     final result = await AccountSessionFacade(
       gateway: gateway,
       tokenStore: store,
@@ -233,6 +237,32 @@ void main() {
     expect(result, isA<AccountFailureResult<void>>());
     expect(store.value, isNull);
   });
+
+  test(
+    'missing target session preserves the caller login and access',
+    () async {
+      final tokens = _tokens();
+      final store = _MemoryTokenStore(tokens);
+      final gateway = _FakeGateway()
+        ..revokeSessionError = const AccountApiException(
+          'AUTH_SESSION_EXPIRED',
+          statusCode: 404,
+        );
+      final facade = AccountSessionFacade(gateway: gateway, tokenStore: store);
+
+      final result = await facade.revokeSession('missing-or-foreign-session');
+
+      expect(
+        (result as AccountFailureResult<void>).failure.code,
+        AccountFailureCode.sessionNotFound,
+      );
+      expect(store.value, same(tokens));
+      expect(
+        await facade.listSessions(),
+        isA<AccountSuccess<List<AccountSession>>>(),
+      );
+    },
+  );
 
   test(
     'stale device and FCM operations clear local tokens centrally',
@@ -390,6 +420,300 @@ void main() {
     expect(gateway.passwordResetEmail, 'person@example.com');
     expect(controller.state.failure, isNull);
   });
+
+  test(
+    'security history maps terminal metadata, cursors, and last login',
+    () async {
+      final gateway = _FakeGateway()
+        ..sessionsResponse = [
+          {
+            'sessionId': 'session-2',
+            'deviceId': 'server-device',
+            'issuedAt': '2026-11-24T02:00:00Z',
+            'lastUsedAt': null,
+            'expiresAt': '2026-12-24T00:00:00Z',
+            'status': 'REVOKED',
+            'endedAt': '2026-11-24T03:00:00Z',
+            'endReason': 'USER_REVOKED',
+          },
+        ]
+        ..lastLoginResponse = {
+          'occurredAt': '2026-11-24T02:00:00Z',
+          'deviceId': 'server-device',
+        }
+        ..securityAuditResponse = [
+          {
+            'id': 42,
+            'eventType': 'SESSION_REVOKED',
+            'result': 'SUCCESS',
+            'deviceId': 'server-device',
+            'sessionId': 'session-2',
+            'reasonCode': 'USER_REVOKED',
+            'occurredAt': '2026-11-24T03:00:00Z',
+            'rawIp': 'must-not-be-exposed',
+            'token': 'must-not-be-exposed',
+          },
+        ];
+      final facade = AccountSessionFacade(
+        gateway: gateway,
+        tokenStore: _MemoryTokenStore(_tokens()),
+      );
+
+      final sessions = await facade.sessionHistory(limit: 1, activeOnly: true);
+      final lastLogin = await facade.lastLogin();
+      final audit = await facade.securityAudit(limit: 1);
+
+      final session =
+          (sessions as AccountSuccess<AccountPage<AccountSession>>).value;
+      expect(session.nextCursor, 'session-2');
+      expect(session.items.single.endReason, 'USER_REVOKED');
+      expect(session.items.single.endedAt, isNotNull);
+      expect(
+        (lastLogin as AccountSuccess<AccountLastLogin>).value.deviceId,
+        'server-device',
+      );
+      final event = (audit as AccountSuccess<AccountPage<AccountAuditEvent>>)
+          .value
+          .items
+          .single;
+      expect(event.id, 42);
+      expect(event.reasonCode, 'USER_REVOKED');
+      expect(event.toString(), isNot(contains('must-not-be-exposed')));
+      expect(gateway.sessionLimit, 1);
+      expect(gateway.sessionActiveOnly, isTrue);
+      expect(gateway.auditLimit, 1);
+
+      await facade.sessionHistory(limit: 1, before: session.nextCursor);
+      await facade.securityAudit(limit: 1, before: event.id);
+      expect(gateway.sessionBefore, 'session-2');
+      expect(gateway.auditBefore, 42);
+    },
+  );
+
+  test(
+    'history malformed responses and auth invalidation are typed safely',
+    () async {
+      final malformed = await AccountSessionFacade(
+        gateway: _FakeGateway()
+          ..securityAuditResponse = [
+            {
+              'id': 'not-a-number',
+              'eventType': 'LOGIN',
+              'result': 'SUCCESS',
+              'occurredAt': '2026-11-24T00:00:00Z',
+            },
+          ],
+        tokenStore: _MemoryTokenStore(_tokens()),
+      ).securityAudit();
+      final tokens = _tokens();
+      final store = _MemoryTokenStore(tokens);
+      final neutral = await AccountSessionFacade(
+        gateway: _FakeGateway()
+          ..auditError = const AccountApiException(
+            'AUTH_SESSION_EXPIRED',
+            statusCode: 404,
+          ),
+        tokenStore: store,
+      ).securityAudit();
+
+      expect(
+        (malformed as AccountFailureResult<AccountPage<AccountAuditEvent>>)
+            .failure
+            .code,
+        AccountFailureCode.malformedResponse,
+      );
+      expect(
+        (neutral as AccountFailureResult<AccountPage<AccountAuditEvent>>)
+            .failure
+            .code,
+        AccountFailureCode.sessionNotFound,
+      );
+      expect(store.value, same(tokens));
+    },
+  );
+
+  test(
+    'controller exposes presentation-ready security history state',
+    () async {
+      final controller = AccountController(
+        AccountSessionFacade(
+          gateway: _FakeGateway()
+            ..lastLoginResponse = {
+              'occurredAt': '2026-11-24T00:00:00Z',
+              'deviceId': 'server-device',
+            }
+            ..sessionDetailResponse = _sessionJson('session-detail')
+            ..securityAuditResponse = [
+              {
+                'id': 7,
+                'eventType': 'LOGIN',
+                'result': 'SUCCESS',
+                'occurredAt': '2026-11-24T00:00:00Z',
+              },
+            ],
+          tokenStore: _MemoryTokenStore(_tokens()),
+        ),
+      );
+
+      await controller.loadLastLogin();
+      await controller.loadSecurityAudit();
+      await controller.loadSessionDetail('session-detail');
+
+      expect(controller.state.lastLogin?.deviceId, 'server-device');
+      expect(controller.state.auditEvents.single.eventType, 'LOGIN');
+      expect(controller.state.selectedSession?.sessionId, 'session-detail');
+      expect(controller.state.failure, isNull);
+    },
+  );
+
+  test(
+    'controller does not refetch an exhausted page or mix filters',
+    () async {
+      final gateway = _FakeGateway()
+        ..sessionsResponse = [_sessionJson('only-session')];
+      final controller = AccountController(
+        AccountSessionFacade(
+          gateway: gateway,
+          tokenStore: _MemoryTokenStore(_tokens()),
+        ),
+      );
+
+      await controller.loadSessionHistory(activeOnly: true);
+      await controller.loadSessionHistory(activeOnly: true, append: true);
+      await controller.loadSessionHistory(activeOnly: false, append: true);
+
+      expect(gateway.sessionCalls, 2);
+      expect(controller.state.sessions, hasLength(1));
+      expect(controller.state.sessionActiveOnly, isFalse);
+    },
+  );
+
+  test(
+    'stale history completion cannot restore a logged-out account',
+    () async {
+      final gateway = _FakeGateway()
+        ..sessionsCompleter = Completer<List<Map<String, Object?>>>();
+      final controller = AccountController(
+        AccountSessionFacade(
+          gateway: gateway,
+          tokenStore: _MemoryTokenStore(_tokens()),
+        ),
+      );
+
+      final pending = controller.loadSessionHistory();
+      await controller.logout();
+      gateway.sessionsCompleter!.complete([_sessionJson('stale-session')]);
+      await pending;
+
+      expect(controller.state.sessions, isEmpty);
+      expect(controller.state.auditEvents, isEmpty);
+      expect(controller.state.lastLogin, isNull);
+    },
+  );
+
+  test('real auth invalidation clears controller security state', () async {
+    final controller = AccountController(
+      AccountSessionFacade(
+        gateway: _FakeGateway()
+          ..sessionsError = const AccountApiException('AUTH_SESSION_EXPIRED'),
+        tokenStore: _MemoryTokenStore(_tokens()),
+      ),
+    );
+    controller.state = AccountUiState(
+      sessions: [
+        AccountSession(
+          sessionId: 'old',
+          deviceId: 'device',
+          issuedAt: DateTime(2026),
+          expiresAt: DateTime(2027),
+          status: 'ACTIVE',
+        ),
+      ],
+      auditEvents: [
+        AccountAuditEvent(
+          id: 1,
+          eventType: 'LOGIN',
+          result: 'SUCCESS',
+          occurredAt: DateTime(2026),
+        ),
+      ],
+    );
+
+    await controller.loadSessionHistory();
+
+    expect(controller.state.sessions, isEmpty);
+    expect(controller.state.auditEvents, isEmpty);
+  });
+
+  test('neutral session 404 keeps existing controller history', () async {
+    final controller = AccountController(
+      AccountSessionFacade(
+        gateway: _FakeGateway()
+          ..sessionsError = const AccountApiException(
+            'AUTH_SESSION_EXPIRED',
+            statusCode: 404,
+          ),
+        tokenStore: _MemoryTokenStore(_tokens()),
+      ),
+    );
+    controller.state = AccountUiState(sessions: [_session('retained')]);
+
+    await controller.loadSessionHistory();
+
+    expect(controller.state.sessions.single.sessionId, 'retained');
+    expect(controller.state.failure?.code, AccountFailureCode.sessionNotFound);
+  });
+
+  test(
+    'newer same-account history request wins over stale completion',
+    () async {
+      final first = Completer<List<Map<String, Object?>>>();
+      final second = Completer<List<Map<String, Object?>>>();
+      final gateway = _FakeGateway()..sessionCompleters = [first, second];
+      final controller = AccountController(
+        AccountSessionFacade(
+          gateway: gateway,
+          tokenStore: _MemoryTokenStore(_tokens()),
+        ),
+      );
+
+      final oldRequest = controller.loadSessionHistory(activeOnly: true);
+      final newRequest = controller.loadSessionHistory(activeOnly: false);
+      second.complete([_sessionJson('new')]);
+      await newRequest;
+      first.complete([_sessionJson('old')]);
+      await oldRequest;
+
+      expect(controller.state.sessions.single.sessionId, 'new');
+      expect(controller.state.sessionActiveOnly, isFalse);
+    },
+  );
+
+  test('facade does not write a late login after logout', () async {
+    final login = Completer<Map<String, Object?>>();
+    final store = _MemoryTokenStore();
+    final facade = AccountSessionFacade(
+      gateway: _FakeGateway()..loginCompleter = login,
+      tokenStore: store,
+    );
+
+    final pending = facade.login(
+      const AccountCredentials(email: 'person@example.com', password: 'secret'),
+    );
+    await facade.logout();
+    login.complete({
+      'tokens': {
+        'accessToken': 'late-access',
+        'refreshToken': 'late-refresh',
+        'userId': 'server-user',
+        'deviceId': 'server-device',
+      },
+    });
+    final result = await pending;
+
+    expect(result, isA<AccountFailureResult<LoginOutcome>>());
+    expect(store.value, isNull);
+  });
 }
 
 AccountTokenSet _tokens() => const AccountTokenSet(
@@ -397,6 +721,22 @@ AccountTokenSet _tokens() => const AccountTokenSet(
   refreshToken: 'refresh-token',
   userId: 'server-user',
   deviceId: 'server-device',
+);
+
+Map<String, Object?> _sessionJson(String id) => {
+  'sessionId': id,
+  'deviceId': 'server-device',
+  'issuedAt': '2026-11-24T00:00:00Z',
+  'expiresAt': '2026-12-24T00:00:00Z',
+  'status': 'ACTIVE',
+};
+
+AccountSession _session(String id) => AccountSession(
+  sessionId: id,
+  deviceId: 'server-device',
+  issuedAt: DateTime(2026),
+  expiresAt: DateTime(2027),
+  status: 'ACTIVE',
 );
 
 class _MemoryTokenStore implements AccountTokenStore {
@@ -442,6 +782,12 @@ class _FakeGateway implements AccountApiGateway {
     'deviceId': 'server-device',
   };
   List<Map<String, Object?>> sessionsResponse = const [];
+  Map<String, Object?> sessionDetailResponse = const {};
+  Map<String, Object?> lastLoginResponse = const {
+    'occurredAt': null,
+    'deviceId': null,
+  };
+  List<Map<String, Object?>> securityAuditResponse = const [];
   List<Map<String, Object?>> devicesResponse = const [];
   AccountApiException? loginError;
   AccountApiException? logoutError;
@@ -450,10 +796,20 @@ class _FakeGateway implements AccountApiGateway {
   AccountApiException? devicesError;
   AccountApiException? fcmError;
   AccountApiException? revokeSessionError;
+  AccountApiException? auditError;
   String? updatedFcmDeviceId;
   String? revokedDeviceId;
   String? passwordResetEmail;
   String? resetToken;
+  int? sessionLimit;
+  String? sessionBefore;
+  bool? sessionActiveOnly;
+  int? auditLimit;
+  int? auditBefore;
+  int sessionCalls = 0;
+  Completer<List<Map<String, Object?>>>? sessionsCompleter;
+  List<Completer<List<Map<String, Object?>>>> sessionCompleters = [];
+  Completer<Map<String, Object?>>? loginCompleter;
 
   @override
   Future<List<Map<String, Object?>>> devices(String accessToken) async {
@@ -473,6 +829,7 @@ class _FakeGateway implements AccountApiGateway {
   @override
   Future<Map<String, Object?>> login(Map<String, Object?> request) async {
     if (loginError != null) throw loginError!;
+    if (loginCompleter != null) return loginCompleter!.future;
     return const {
       'tokens': {
         'accessToken': 'access-token',
@@ -518,9 +875,43 @@ class _FakeGateway implements AccountApiGateway {
   }
 
   @override
-  Future<List<Map<String, Object?>>> sessions(String accessToken) async {
+  Future<List<Map<String, Object?>>> sessions(
+    String accessToken, {
+    int limit = 50,
+    String? before,
+    bool activeOnly = false,
+  }) async {
     if (sessionsError != null) throw sessionsError!;
-    return sessionsResponse;
+    sessionCalls++;
+    sessionLimit = limit;
+    sessionBefore = before;
+    sessionActiveOnly = activeOnly;
+    if (sessionCompleters.isNotEmpty) {
+      return sessionCompleters.removeAt(0).future;
+    }
+    return sessionsCompleter?.future ?? sessionsResponse;
+  }
+
+  @override
+  Future<Map<String, Object?>> sessionDetail(
+    String accessToken,
+    String sessionId,
+  ) async => sessionDetailResponse;
+
+  @override
+  Future<Map<String, Object?>> lastLogin(String accessToken) async =>
+      lastLoginResponse;
+
+  @override
+  Future<List<Map<String, Object?>>> securityAudit(
+    String accessToken, {
+    int limit = 50,
+    int? before,
+  }) async {
+    if (auditError != null) throw auditError!;
+    auditLimit = limit;
+    auditBefore = before;
+    return securityAuditResponse;
   }
 
   @override

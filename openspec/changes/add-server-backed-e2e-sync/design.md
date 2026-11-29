@@ -103,12 +103,17 @@ relay address, IP address, port, shared AES key, or a direct-connect secret.
 
 The version-one pairing endpoint contract is `POST /v1/pairings` to create a
 Main-owned transaction, `POST /v1/pairings/{pairingId}/redeem` for a Source to
-consume its code, `GET /v1/pairings/{pairingId}` for either participant's
+consume a QR-transferred code, `POST /v1/pairings/redeem` to redeem a manually
+entered code without a transaction ID, `GET /v1/pairings/{pairingId}` for either participant's
 redacted state, `POST /v1/pairings/{pairingId}/proofs` for signed proofs,
 `POST /v1/pairings/{pairingId}/comparison-confirmations` for each explicit
 comparison result, and `DELETE /v1/pairings/{pairingId}` to cancel before
 completion. State-changing calls use request idempotency keys; an expired or
-terminal transaction never reopens.
+terminal transaction never reopens. Manual redemption resolves only a code in
+the authenticated Source's account, returns the authoritative transaction ID,
+and uses the same locked redemption and subsequent proof/comparison flow.
+Unknown and cross-account codes produce the same safe error without revealing
+another account's transaction.
 
 An authenticated Main may idempotently revoke a managed Source; self-revocation
 invalidates its own session, so a lost-response retry terminates safely at

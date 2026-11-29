@@ -3,6 +3,7 @@ enum AccountFailureCode {
   invalidCredentials,
   emailVerificationRequired,
   sessionExpired,
+  sessionNotFound,
   deviceRevoked,
   deviceNotFound,
   deviceLimitReached,

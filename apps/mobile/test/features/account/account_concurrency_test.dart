@@ -1,0 +1,575 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/features/account/base/account_api_gateway.dart';
+import 'package:mirrorline/features/account/domain/account_failure.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_session_facade.dart';
+import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/account/ui_service/account_controller.dart';
+
+void main() {
+  const first = AccountTokenSet(
+    accessToken: 'first-access',
+    refreshToken: 'first-refresh',
+    userId: 'first',
+    deviceId: 'first-device',
+  );
+  const second = AccountTokenSet(
+    accessToken: 'second-access',
+    refreshToken: 'second-refresh',
+    userId: 'second',
+    deviceId: 'second-device',
+  );
+
+  AccountSessionFacade facade(_Gateway gateway, _Store store) =>
+      AccountSessionFacade(gateway: gateway, tokenStore: store);
+
+  test(
+    'login write delayed then logout leaves no resurrected tokens',
+    () async {
+      final store = _Store()..writeGate = Completer<void>();
+      final gateway = _Gateway()..loginResponses.add(_tokens(first));
+      final subject = facade(gateway, store);
+
+      final login = subject.login(_credentials);
+      await store.writeStarted.future;
+      final logout = subject.logout();
+      store.writeGate!.complete();
+      await logout;
+
+      expect(
+        await login,
+        isA<AccountFailureResult<LoginOutcome>>().having(
+          (result) => result.failure.code,
+          'failure code',
+          AccountFailureCode.sessionExpired,
+        ),
+      );
+      expect(store.value, isNull);
+    },
+  );
+
+  test('logout clear delayed then newer login persists', () async {
+    final store = _Store(first)..clearGate = Completer<void>();
+    final gateway = _Gateway()..loginResponses.add(_tokens(second));
+    final subject = facade(gateway, store);
+
+    final logout = subject.logout();
+    await store.clearStarted.future;
+    final login = subject.login(_credentials);
+    store.clearGate!.complete();
+    await logout;
+    await login;
+
+    expect(store.value?.userId, 'second');
+  });
+
+  test('old logout HTTP completion cannot clear newer login', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()
+      ..logoutGate = Completer<void>()
+      ..loginResponses.add(_tokens(second));
+    final subject = facade(gateway, store);
+
+    final logout = subject.logout();
+    await gateway.logoutStarted.future;
+    final login = subject.login(_credentials);
+    await login;
+    gateway.logoutGate!.complete();
+    await logout;
+
+    expect(store.value?.userId, 'second');
+    expect(gateway.logoutBearer, 'first-access');
+  });
+
+  test('two logins resolving reverse order retain newest identity', () async {
+    final store = _Store();
+    final oldGate = Completer<Map<String, Object?>>();
+    final newGate = Completer<Map<String, Object?>>();
+    final gateway = _Gateway()..loginGates = [oldGate, newGate];
+    final subject = facade(gateway, store);
+    final old = subject.login(_credentials);
+    final newest = subject.login(_credentials);
+    newGate.complete(_tokens(second));
+    await newest;
+    oldGate.complete(_tokens(first));
+    await old;
+
+    expect(store.value?.userId, 'second');
+  });
+
+  test('stale sessions 401 after new login preserves newer tokens', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()
+      ..sessionsGate = Completer<List<Map<String, Object?>>>()
+      ..loginResponses.add(_tokens(second));
+    final subject = facade(gateway, store);
+    final old = subject.listSessions();
+    await gateway.sessionsStarted.future;
+    await subject.login(_credentials);
+    gateway.sessionsGate!.completeError(
+      const AccountApiException('AUTH_SESSION_EXPIRED'),
+    );
+    expect(
+      await old,
+      isA<AccountFailureResult<List<AccountSession>>>().having(
+        (result) => result.failure.code,
+        'failure code',
+        AccountFailureCode.sessionExpired,
+      ),
+    );
+
+    expect(store.value?.userId, 'second');
+    expect(gateway.sessionsBearer, 'first-access');
+  });
+
+  test('refresh is single-flight', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()..refreshGate = Completer<Map<String, Object?>>();
+    final subject = facade(gateway, store);
+    final a = subject.refresh();
+    final b = subject.refresh();
+    gateway.refreshGate!.complete(_flat(first));
+    final results = await Future.wait([a, b]);
+
+    expect(gateway.refreshCalls, 1);
+    expect(results, everyElement(isA<AccountSuccess<AccountTokenSet>>()));
+    expect(store.value?.accessToken, 'first-access');
+  });
+
+  test(
+    'refresh identity mismatch after newer login preserves newer tokens',
+    () async {
+      final store = _Store(first);
+      final gateway = _Gateway()
+        ..refreshGate = Completer<Map<String, Object?>>()
+        ..loginResponses.add(_tokens(second));
+      final subject = facade(gateway, store);
+      final pending = subject.refresh();
+      await gateway.refreshStarted.future;
+      await subject.login(_credentials);
+      gateway.refreshGate!.complete({
+        'accessToken': 'bad',
+        'refreshToken': 'bad',
+        'userId': 'different',
+        'deviceId': 'different',
+      });
+      expect(
+        await pending,
+        isA<AccountFailureResult<AccountTokenSet>>().having(
+          (result) => result.failure.code,
+          'failure code',
+          AccountFailureCode.malformedResponse,
+        ),
+      );
+
+      expect(store.value?.userId, 'second');
+    },
+  );
+
+  test(
+    'late own-device revoke preserves a newer login to the same device',
+    () async {
+      final store = _Store(first);
+      final gateway = _Gateway()
+        ..revokeGate = Completer<void>()
+        ..loginResponses.add({
+          'tokens': {
+            ..._flat(first),
+            'accessToken': 'new-login-access',
+            'refreshToken': 'new-login-refresh',
+          },
+        });
+      final subject = facade(gateway, store);
+      final revoke = subject.revokeDevice(first.deviceId);
+      await gateway.revokeStarted.future;
+      expect(
+        await subject.login(_credentials),
+        isA<AccountSuccess<LoginOutcome>>(),
+      );
+      gateway.revokeGate!.complete();
+      expect(await revoke, isA<AccountSuccess<void>>());
+      expect(store.value?.accessToken, 'new-login-access');
+    },
+  );
+
+  test(
+    'own-device revoke clear failure is typed and a retry clears tokens',
+    () async {
+      final store = _Store(first)..clearError = StateError('clear failed');
+      final subject = facade(_Gateway(), store);
+      expect(
+        await subject.revokeDevice(first.deviceId),
+        isA<AccountFailureResult<void>>().having(
+          (result) => result.failure.code,
+          'failure code',
+          AccountFailureCode.network,
+        ),
+      );
+      store.clearError = null;
+      expect(
+        await subject.revokeDevice(first.deviceId),
+        isA<AccountSuccess<void>>(),
+      );
+      expect(store.value, isNull);
+    },
+  );
+
+  test(
+    'own-device revoke clears credentials rotated before its response',
+    () async {
+      final store = _Store(first);
+      final gateway = _Gateway()..revokeGate = Completer<void>();
+      final subject = facade(gateway, store);
+      final revoke = subject.revokeDevice(first.deviceId);
+      await gateway.revokeStarted.future;
+      gateway.refreshGate = Completer<Map<String, Object?>>()
+        ..complete({
+          ..._flat(first),
+          'accessToken': 'rotated-access',
+          'refreshToken': 'rotated-refresh',
+        });
+      expect(await subject.refresh(), isA<AccountSuccess<AccountTokenSet>>());
+      expect(store.value?.accessToken, 'rotated-access');
+      gateway.revokeGate!.complete();
+      expect(await revoke, isA<AccountSuccess<void>>());
+      expect(store.value, isNull);
+    },
+  );
+
+  test(
+    'authorization clear failure stays typed and token queue recovers',
+    () async {
+      final store = _Store(first)..clearError = StateError('clear failed');
+      final gateway = _Gateway()
+        ..sessionsGate = Completer<List<Map<String, Object?>>>();
+      final subject = facade(gateway, store);
+      final request = subject.listSessions();
+      await gateway.sessionsStarted.future;
+      gateway.sessionsGate!.completeError(
+        const AccountApiException('AUTH_SESSION_EXPIRED'),
+      );
+      expect(
+        await request,
+        isA<AccountFailureResult<List<AccountSession>>>().having(
+          (result) => result.failure.code,
+          'failure code',
+          AccountFailureCode.network,
+        ),
+      );
+      store.clearError = null;
+      expect(await subject.logout(), isA<AccountSuccess<void>>());
+      expect(store.value, isNull);
+    },
+  );
+
+  test(
+    'own-device revoke prevents a pending refresh from resurrecting tokens',
+    () async {
+      final store = _Store(first);
+      final gateway = _Gateway()
+        ..refreshGate = Completer<Map<String, Object?>>()
+        ..revokeGate = Completer<void>();
+      final subject = facade(gateway, store);
+      final pendingRefresh = subject.refresh();
+      await gateway.refreshStarted.future;
+      final pendingRevoke = subject.revokeDevice('first-device');
+      await gateway.revokeStarted.future;
+      gateway.revokeGate!.complete();
+      expect(await pendingRevoke, isA<AccountSuccess<void>>());
+      gateway.refreshGate!.complete(_flat(first));
+      expect(
+        await pendingRefresh,
+        isA<AccountFailureResult<AccountTokenSet>>().having(
+          (result) => result.failure.code,
+          'failure code',
+          AccountFailureCode.sessionExpired,
+        ),
+      );
+
+      expect(store.value, isNull);
+    },
+  );
+
+  test('storage errors are typed and do not poison later operations', () async {
+    final store = _Store()..readError = StateError('secure store unavailable');
+    final gateway = _Gateway();
+    final subject = facade(gateway, store);
+
+    final failed = await subject.refresh();
+    store.readError = null;
+    gateway.loginResponses.add(_tokens(second));
+    final recovered = await subject.login(_credentials);
+
+    expect(failed, isA<AccountFailureResult<AccountTokenSet>>());
+    expect(recovered, isA<AccountSuccess<LoginOutcome>>());
+    expect(store.value?.userId, 'second');
+  });
+
+  test(
+    'storage write and clear failures are typed and queue recovers',
+    () async {
+      final store = _Store()..writeError = StateError('write failed');
+      final gateway = _Gateway()
+        ..loginResponses.addAll([_tokens(first), _tokens(second)]);
+      final subject = facade(gateway, store);
+
+      expect(
+        await subject.login(_credentials),
+        isA<AccountFailureResult<LoginOutcome>>(),
+      );
+      store.writeError = null;
+      expect(
+        await subject.login(_credentials),
+        isA<AccountSuccess<LoginOutcome>>(),
+      );
+      store.clearError = StateError('clear failed');
+      expect(await subject.logout(), isA<AccountFailureResult<void>>());
+      store.clearError = null;
+      expect(await subject.logout(), isA<AccountSuccess<void>>());
+      expect(store.value, isNull);
+    },
+  );
+
+  test(
+    'controller revoke identity read crossing login issues no stale revoke',
+    () async {
+      final readGate = Completer<AccountTokenSet?>();
+      final store = _Store(first)..readGates = [readGate];
+      final gateway = _Gateway()..loginResponses.add(_tokens(second));
+      final controller = AccountController(facade(gateway, store));
+
+      final revoke = controller.revokeDevice('first-device');
+      await store.readStarted.future;
+      final login = controller.login(_credentials);
+      readGate.complete(first);
+      await login;
+      await revoke;
+
+      expect(gateway.revokeCalls, 0);
+      expect(store.value?.userId, 'second');
+    },
+  );
+
+  test('successful remote-device revoke preserves controller state', () async {
+    final store = _Store(first);
+    final gateway = _Gateway();
+    final controller = AccountController(facade(gateway, store));
+    controller.state = AccountUiState(sessions: [_session('retained')]);
+
+    final result = await controller.revokeDevice('remote-device');
+
+    expect(result, isA<AccountSuccess<void>>());
+    expect(controller.state.sessions.single.sessionId, 'retained');
+    expect(store.value?.userId, 'first');
+    expect(gateway.revokeCalls, 1);
+  });
+
+  test(
+    'controller identity-read failure is typed before device revoke',
+    () async {
+      final store = _Store(first)..readError = StateError('read failed');
+      final gateway = _Gateway();
+      final controller = AccountController(facade(gateway, store));
+      addTearDown(controller.dispose);
+      expect(
+        await controller.revokeDevice(first.deviceId),
+        isA<AccountFailureResult<void>>().having(
+          (result) => result.failure.code,
+          'failure code',
+          AccountFailureCode.network,
+        ),
+      );
+      expect(gateway.revokeCalls, 0);
+      expect(controller.state.failure?.code, AccountFailureCode.network);
+      expect(controller.state.isWorking, isFalse);
+      store.readError = null;
+      expect(
+        await controller.revokeDevice('remote-device'),
+        isA<AccountSuccess<void>>(),
+      );
+      expect(controller.state.failure, isNull);
+      expect(store.value, same(first));
+    },
+  );
+
+  test('disposed controller public entrypoints never start work', () async {
+    final store = _Store(first);
+    final gateway = _Gateway();
+    final controller = AccountController(facade(gateway, store))..dispose();
+
+    await controller.login(_credentials);
+    await controller.register(_credentials);
+    await controller.enroll(
+      const DeviceEnrollmentRequest(
+        enrollmentToken: 'token',
+        role: 'SOURCE',
+        platform: 'android',
+        appVersion: '1',
+        displayName: 'name',
+        signingPublicKey: 'signing',
+        encryptionPublicKey: 'encryption',
+        proofSignature: 'proof',
+      ),
+    );
+    await controller.refresh();
+    await controller.logout();
+    await controller.loadSessionHistory();
+    await controller.loadSecurityAudit();
+    await controller.loadLastLogin();
+    await controller.loadSessionDetail('session');
+    await controller.revokeSession('session');
+    await controller.updateOwnFcmToken('token');
+    await controller.revokeDevice('first-device');
+    await controller.requestPasswordReset('a@b.c');
+    await controller.resetPassword(token: 'reset', password: 'password');
+    await controller.loadSessionsAndDevices();
+
+    expect(gateway.calls, 0);
+    expect(store.calls, 0);
+  });
+}
+
+const _credentials = AccountCredentials(email: 'a@b.c', password: 'password');
+
+AccountSession _session(String id) => AccountSession(
+  sessionId: id,
+  deviceId: 'device',
+  issuedAt: DateTime(2026),
+  expiresAt: DateTime(2027),
+  status: 'ACTIVE',
+);
+
+Map<String, Object?> _tokens(AccountTokenSet tokens) => {
+  'tokens': {
+    'accessToken': tokens.accessToken,
+    'refreshToken': tokens.refreshToken,
+    'userId': tokens.userId,
+    'deviceId': tokens.deviceId,
+  },
+};
+
+Map<String, Object?> _flat(AccountTokenSet tokens) => {
+  'accessToken': tokens.accessToken,
+  'refreshToken': tokens.refreshToken,
+  'userId': tokens.userId,
+  'deviceId': tokens.deviceId,
+};
+
+class _Store implements AccountTokenStore {
+  _Store([this.value]);
+  AccountTokenSet? value;
+  Completer<void>? writeGate;
+  Completer<void>? clearGate;
+  Object? readError;
+  Object? writeError;
+  Object? clearError;
+  List<Completer<AccountTokenSet?>> readGates = [];
+  final writeStarted = Completer<void>();
+  final readStarted = Completer<void>();
+  final clearStarted = Completer<void>();
+  int calls = 0;
+  @override
+  Future<void> clear() async {
+    calls++;
+    if (clearError != null) throw clearError!;
+    if (!clearStarted.isCompleted) clearStarted.complete();
+    await clearGate?.future;
+    value = null;
+  }
+
+  @override
+  Future<AccountTokenSet?> read() async {
+    calls++;
+    if (!readStarted.isCompleted) readStarted.complete();
+    if (readError != null) throw readError!;
+    if (readGates.isNotEmpty) return readGates.removeAt(0).future;
+    return value;
+  }
+
+  @override
+  Future<void> write(AccountTokenSet tokens) async {
+    calls++;
+    if (writeError != null) throw writeError!;
+    if (!writeStarted.isCompleted) writeStarted.complete();
+    await writeGate?.future;
+    value = tokens;
+  }
+}
+
+class _Gateway implements AccountApiGateway {
+  final loginResponses = <Map<String, Object?>>[];
+  List<Completer<Map<String, Object?>>> loginGates = [];
+  Completer<void>? logoutGate;
+  final logoutStarted = Completer<void>();
+  String? logoutBearer;
+  Completer<List<Map<String, Object?>>>? sessionsGate;
+  final sessionsStarted = Completer<void>();
+  String? sessionsBearer;
+  Completer<Map<String, Object?>>? refreshGate;
+  final refreshStarted = Completer<void>();
+  Completer<void>? revokeGate;
+  final revokeStarted = Completer<void>();
+  int refreshCalls = 0;
+  int revokeCalls = 0;
+  int calls = 0;
+  @override
+  Future<Map<String, Object?>> login(Map<String, Object?> r) async {
+    calls++;
+    if (loginGates.isNotEmpty) return loginGates.removeAt(0).future;
+    return loginResponses.removeAt(0);
+  }
+
+  @override
+  Future<void> logout(String a) async {
+    calls++;
+    logoutBearer = a;
+    if (!logoutStarted.isCompleted) logoutStarted.complete();
+    await logoutGate?.future;
+  }
+
+  @override
+  Future<Map<String, Object?>> refresh(String r) async {
+    calls++;
+    refreshCalls++;
+    if (!refreshStarted.isCompleted) refreshStarted.complete();
+    return refreshGate != null
+        ? refreshGate!.future
+        : _flat(
+            const AccountTokenSet(
+              accessToken: 'a',
+              refreshToken: 'r',
+              userId: 'u',
+              deviceId: 'd',
+            ),
+          );
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> sessions(
+    String a, {
+    int limit = 50,
+    String? before,
+    bool activeOnly = false,
+  }) async {
+    calls++;
+    sessionsBearer = a;
+    if (!sessionsStarted.isCompleted) sessionsStarted.complete();
+    return sessionsGate != null ? sessionsGate!.future : [];
+  }
+
+  @override
+  Future<void> revokeDevice(String accessToken, String deviceId) async {
+    calls++;
+    revokeCalls++;
+    if (!revokeStarted.isCompleted) revokeStarted.complete();
+    await revokeGate?.future;
+  }
+
+  @override
+  noSuchMethod(Invocation invocation) {
+    calls++;
+    return super.noSuchMethod(invocation);
+  }
+}

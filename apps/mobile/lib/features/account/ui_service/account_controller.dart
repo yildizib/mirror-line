@@ -8,24 +8,58 @@ class AccountUiState {
     this.failure,
     this.sessions = const [],
     this.devices = const [],
+    this.auditEvents = const [],
+    this.lastLogin,
+    this.sessionNextCursor,
+    this.auditNextCursor,
+    this.sessionActiveOnly,
+    this.selectedSession,
   });
 
   final bool isWorking;
   final AccountFailure? failure;
   final List<AccountSession> sessions;
   final List<AccountDevice> devices;
+  final List<AccountAuditEvent> auditEvents;
+  final AccountLastLogin? lastLogin;
+  final String? sessionNextCursor;
+  final String? auditNextCursor;
+  final bool? sessionActiveOnly;
+  final AccountSession? selectedSession;
 
   AccountUiState copyWith({
     bool? isWorking,
     AccountFailure? failure,
     List<AccountSession>? sessions,
     List<AccountDevice>? devices,
+    List<AccountAuditEvent>? auditEvents,
+    AccountLastLogin? lastLogin,
+    String? sessionNextCursor,
+    String? auditNextCursor,
+    bool clearLastLogin = false,
+    bool clearSessionNextCursor = false,
+    bool clearAuditNextCursor = false,
+    bool? sessionActiveOnly,
+    AccountSession? selectedSession,
+    bool clearSelectedSession = false,
     bool clearFailure = false,
   }) => AccountUiState(
     isWorking: isWorking ?? this.isWorking,
     failure: clearFailure ? null : failure ?? this.failure,
     sessions: sessions ?? this.sessions,
     devices: devices ?? this.devices,
+    auditEvents: auditEvents ?? this.auditEvents,
+    lastLogin: clearLastLogin ? null : lastLogin ?? this.lastLogin,
+    sessionNextCursor: clearSessionNextCursor
+        ? null
+        : sessionNextCursor ?? this.sessionNextCursor,
+    auditNextCursor: clearAuditNextCursor
+        ? null
+        : auditNextCursor ?? this.auditNextCursor,
+    sessionActiveOnly: sessionActiveOnly ?? this.sessionActiveOnly,
+    selectedSession: clearSelectedSession
+        ? null
+        : selectedSession ?? this.selectedSession,
   );
 }
 
@@ -36,14 +70,22 @@ class AccountController {
 
   final AccountSessionFacade _facade;
   AccountUiState state = const AccountUiState();
+  int _generation = 0;
+  int _sessionGeneration = 0;
+  int _auditGeneration = 0;
+  int _lastLoginGeneration = 0;
+  int _detailGeneration = 0;
+  bool _disposed = false;
 
   Future<AccountResult<LoginOutcome>> login(
     AccountCredentials credentials, {
     String? deviceId,
   }) async {
-    state = state.copyWith(isWorking: true, clearFailure: true);
+    if (_disposed) return _disposedFailure();
+    final generation = _beginAccountTransition();
+    state = const AccountUiState(isWorking: true);
     final result = await _facade.login(credentials, deviceId: deviceId);
-    state = _withResult(result);
+    if (_isCurrent(generation)) state = _withResult(result);
     return result;
   }
 
@@ -58,25 +100,210 @@ class AccountController {
     DeviceEnrollmentRequest request,
   ) => _run(() => _facade.enroll(request));
 
-  Future<AccountResult<AccountTokenSet>> refresh() =>
-      _run(() => _facade.refresh());
+  Future<AccountResult<AccountTokenSet>> refresh() async {
+    if (_disposed) return _disposedFailure();
+    final generation = _generation;
+    state = state.copyWith(isWorking: true, clearFailure: true);
+    final result = await _facade.refresh();
+    if (_isCurrent(generation)) {
+      if (_invalidatesAccount(result)) {
+        _clearSensitiveState(_failureOf(result));
+      } else {
+        state = _withResult(result);
+      }
+    }
+    return result;
+  }
 
-  Future<AccountResult<void>> logout() => _runVoid(_facade.logout);
+  Future<AccountResult<void>> logout() async {
+    if (_disposed) return _disposedFailure();
+    final generation = _beginAccountTransition();
+    state = const AccountUiState(isWorking: true);
+    final result = await _facade.logout();
+    if (_isCurrent(generation)) state = const AccountUiState();
+    return result;
+  }
 
   Future<AccountResult<void>> revokeSession(String sessionId) =>
       _runVoid(() => _facade.revokeSession(sessionId));
 
+  Future<AccountResult<AccountPage<AccountSession>>> loadSessionHistory({
+    bool activeOnly = false,
+    bool append = false,
+  }) async {
+    if (_disposed) return _disposedFailure();
+    if (append && state.sessionActiveOnly != activeOnly) append = false;
+    if (append && state.sessionNextCursor == null) {
+      return AccountSuccess(
+        AccountPage(items: state.sessions, nextCursor: null),
+      );
+    }
+    final generation = _generation;
+    final requestGeneration = ++_sessionGeneration;
+    state = state.copyWith(isWorking: true, clearFailure: true);
+    final result = await _facade.sessionHistory(
+      activeOnly: activeOnly,
+      before: append ? state.sessionNextCursor : null,
+    );
+    if (!_isCurrent(generation) || requestGeneration != _sessionGeneration) {
+      return result;
+    }
+    if (_invalidatesAccount(result)) {
+      _clearSensitiveState(_failureOf(result));
+      return result;
+    }
+    state = switch (result) {
+      AccountSuccess<AccountPage<AccountSession>>(value: final page) =>
+        state.copyWith(
+          isWorking: false,
+          sessions: append ? [...state.sessions, ...page.items] : page.items,
+          sessionNextCursor: page.nextCursor,
+          clearSessionNextCursor: page.nextCursor == null,
+          sessionActiveOnly: activeOnly,
+          clearSelectedSession: !append,
+          clearFailure: true,
+        ),
+      AccountFailureResult<AccountPage<AccountSession>>(
+        failure: final failure,
+      ) =>
+        state.copyWith(isWorking: false, failure: failure),
+    };
+    return result;
+  }
+
+  Future<AccountResult<AccountPage<AccountAuditEvent>>> loadSecurityAudit({
+    bool append = false,
+  }) async {
+    if (_disposed) return _disposedFailure();
+    if (append && state.auditNextCursor == null) {
+      return AccountSuccess(
+        AccountPage(items: state.auditEvents, nextCursor: null),
+      );
+    }
+    final generation = _generation;
+    final requestGeneration = ++_auditGeneration;
+    state = state.copyWith(isWorking: true, clearFailure: true);
+    final before = append ? int.tryParse(state.auditNextCursor ?? '') : null;
+    final result = await _facade.securityAudit(before: before);
+    if (!_isCurrent(generation) || requestGeneration != _auditGeneration) {
+      return result;
+    }
+    if (_invalidatesAccount(result)) {
+      _clearSensitiveState(_failureOf(result));
+      return result;
+    }
+    state = switch (result) {
+      AccountSuccess<AccountPage<AccountAuditEvent>>(value: final page) =>
+        state.copyWith(
+          isWorking: false,
+          auditEvents: append
+              ? [...state.auditEvents, ...page.items]
+              : page.items,
+          auditNextCursor: page.nextCursor,
+          clearAuditNextCursor: page.nextCursor == null,
+          clearFailure: true,
+        ),
+      AccountFailureResult<AccountPage<AccountAuditEvent>>(
+        failure: final failure,
+      ) =>
+        state.copyWith(isWorking: false, failure: failure),
+    };
+    return result;
+  }
+
+  Future<AccountResult<AccountLastLogin>> loadLastLogin() async {
+    if (_disposed) return _disposedFailure();
+    final generation = _generation;
+    final requestGeneration = ++_lastLoginGeneration;
+    state = state.copyWith(isWorking: true, clearFailure: true);
+    final result = await _facade.lastLogin();
+    if (!_isCurrent(generation) || requestGeneration != _lastLoginGeneration) {
+      return result;
+    }
+    if (_invalidatesAccount(result)) {
+      _clearSensitiveState(_failureOf(result));
+      return result;
+    }
+    state = switch (result) {
+      AccountSuccess<AccountLastLogin>(value: final value) => state.copyWith(
+        isWorking: false,
+        lastLogin: value,
+        clearFailure: true,
+      ),
+      AccountFailureResult<AccountLastLogin>(failure: final failure) =>
+        state.copyWith(isWorking: false, failure: failure),
+    };
+    return result;
+  }
+
+  Future<AccountResult<AccountSession>> loadSessionDetail(
+    String sessionId,
+  ) async {
+    if (_disposed) return _disposedFailure();
+    final generation = _generation;
+    final requestGeneration = ++_detailGeneration;
+    state = state.copyWith(isWorking: true, clearFailure: true);
+    final result = await _facade.sessionDetail(sessionId);
+    if (!_isCurrent(generation) || requestGeneration != _detailGeneration) {
+      return result;
+    }
+    if (_invalidatesAccount(result)) {
+      _clearSensitiveState(_failureOf(result));
+      return result;
+    }
+    state = switch (result) {
+      AccountSuccess<AccountSession>(value: final session) => state.copyWith(
+        isWorking: false,
+        selectedSession: session,
+        clearFailure: true,
+      ),
+      AccountFailureResult<AccountSession>(failure: final failure) =>
+        state.copyWith(isWorking: false, failure: failure),
+    };
+    return result;
+  }
+
   Future<AccountResult<void>> updateOwnFcmToken(String? token) =>
       _runVoid(() => _facade.updateOwnFcmToken(token));
 
-  Future<AccountResult<void>> revokeDevice(String deviceId) =>
-      _runVoid(() => _facade.revokeDevice(deviceId));
+  Future<AccountResult<void>> revokeDevice(String deviceId) async {
+    if (_disposed) return _disposedFailure();
+    final generation = _generation;
+    final bool isOwnDevice;
+    try {
+      isOwnDevice = await _facade.isCurrentDevice(deviceId);
+    } catch (_) {
+      const failure = AccountFailure(AccountFailureCode.network);
+      if (_isCurrent(generation)) {
+        state = state.copyWith(isWorking: false, failure: failure);
+      }
+      return const AccountFailureResult(failure);
+    }
+    if (!_isCurrent(generation)) return _disposedFailure();
+    final result = await _runVoid(() => _facade.revokeDevice(deviceId));
+    if (isOwnDevice &&
+        result is AccountSuccess<void> &&
+        _isCurrent(generation)) {
+      _clearSensitiveState();
+    }
+    return result;
+  }
 
   Future<void> loadSessionsAndDevices() async {
+    if (_disposed) return;
+    final generation = _generation;
+    final sessionGeneration = ++_sessionGeneration;
     state = state.copyWith(isWorking: true, clearFailure: true);
     final sessions = await _facade.listSessions();
     final devices = await _facade.listDevices();
     final failure = _failureOf(sessions) ?? _failureOf(devices);
+    if (!_isCurrent(generation) || sessionGeneration != _sessionGeneration) {
+      return;
+    }
+    if (_invalidatesAccount(sessions) || _invalidatesAccount(devices)) {
+      _clearSensitiveState(failure);
+      return;
+    }
     state = state.copyWith(
       isWorking: false,
       failure: failure,
@@ -100,18 +327,32 @@ class AccountController {
   Future<AccountResult<void>> _runVoid(
     Future<AccountResult<void>> Function() action,
   ) async {
+    if (_disposed) return _disposedFailure();
+    final generation = _generation;
     state = state.copyWith(isWorking: true, clearFailure: true);
     final result = await action();
-    state = _withResult(result);
+    if (!_isCurrent(generation)) return result;
+    if (_invalidatesAccount(result)) {
+      _clearSensitiveState(_failureOf(result));
+    } else {
+      state = _withResult(result);
+    }
     return result;
   }
 
   Future<AccountResult<T>> _run<T>(
     Future<AccountResult<T>> Function() action,
   ) async {
+    if (_disposed) return _disposedFailure();
+    final generation = _generation;
     state = state.copyWith(isWorking: true, clearFailure: true);
     final result = await action();
-    state = _withResult(result);
+    if (!_isCurrent(generation)) return result;
+    if (_invalidatesAccount(result)) {
+      _clearSensitiveState(_failureOf(result));
+    } else {
+      state = _withResult(result);
+    }
     return result;
   }
 
@@ -128,4 +369,34 @@ class AccountController {
     AccountFailureResult<T>(failure: final failure) => failure,
     AccountSuccess<T>() => null,
   };
+
+  int _beginAccountTransition() => ++_generation;
+
+  bool _isCurrent(int generation) => !_disposed && generation == _generation;
+
+  bool _invalidatesAccount<T>(AccountResult<T> result) =>
+      _failureOf(result)?.code == AccountFailureCode.sessionExpired ||
+      _failureOf(result)?.code == AccountFailureCode.deviceRevoked;
+
+  void _clearSensitiveState([AccountFailure? failure]) {
+    _generation++;
+    _sessionGeneration++;
+    _auditGeneration++;
+    _lastLoginGeneration++;
+    _detailGeneration++;
+    state = AccountUiState(failure: failure);
+  }
+
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    _sessionGeneration++;
+    _auditGeneration++;
+    _lastLoginGeneration++;
+    _detailGeneration++;
+  }
+
+  AccountFailureResult<T> _disposedFailure<T>() => const AccountFailureResult(
+    AccountFailure(AccountFailureCode.sessionExpired),
+  );
 }

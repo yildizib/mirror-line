@@ -1,0 +1,351 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/features/account/domain/account_failure.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/ui/key_lifecycle_screen.dart';
+import 'package:mirrorline/features/account/ui/security_screens.dart';
+import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
+import 'package:mirrorline/features/account/ui_service/authenticated_session_controller.dart';
+import 'package:mirrorline/features/home/ui/home_screen.dart';
+import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
+
+Future<bool> _leaveExpiredSession(
+  BuildContext context,
+  WidgetRef ref,
+  AccountResult<Object?> result,
+) async {
+  if (result is! AccountFailureResult ||
+      (result.failure.code != AccountFailureCode.sessionExpired &&
+          result.failure.code != AccountFailureCode.deviceRevoked)) {
+    return false;
+  }
+  await ref.read(authenticatedSessionControllerProvider).logout();
+  if (context.mounted) {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const PrimaryAppShell()),
+      (_) => false,
+    );
+  }
+  return true;
+}
+
+/// Signed-in navigation boundary. Home remains the product's primary content,
+/// while account security routes are available only after authentication.
+class AuthenticatedAppShell extends ConsumerWidget {
+  const AuthenticatedAppShell({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Keep lifecycle scheduling owned by the authenticated session, rather
+    // than by whether the security detail route happens to be visible.
+    ref.watch(keyLifecycleControllerProvider);
+    return HomeScreen(
+      onSecurity: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const SecurityHubScreen())),
+      onLogout: () async {
+        await ref.read(authenticatedSessionControllerProvider).logout();
+        if (!context.mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const PrimaryAppShell()),
+          (_) => false,
+        );
+      },
+    );
+  }
+}
+
+class SecurityHubScreen extends StatelessWidget {
+  const SecurityHubScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: approvedText(context, 'Güvenlik', 'Security'),
+    onBack: () => Navigator.of(context).pop(),
+    children: [
+      ApprovedAction(
+        label: approvedText(context, 'Güvenlik etkinliği', 'Security activity'),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const SecurityActivityRoute()),
+        ),
+      ),
+      ApprovedAction(
+        label: approvedText(context, 'Etkin oturumlar', 'Active sessions'),
+        onPressed: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const SessionHistoryRoute())),
+      ),
+      ApprovedAction(
+        label: approvedText(
+          context,
+          'Anahtarlar ve eşitleme',
+          'Keys and sync security',
+        ),
+        onPressed: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const KeyLifecycleRoute())),
+      ),
+    ],
+  );
+}
+
+class SessionHistoryRoute extends ConsumerStatefulWidget {
+  const SessionHistoryRoute({super.key});
+
+  @override
+  ConsumerState<SessionHistoryRoute> createState() =>
+      _SessionHistoryRouteState();
+}
+
+class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
+  var _loading = true;
+  var _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    final result = await ref
+        .read(accountControllerProvider)
+        .loadSessionHistory(activeOnly: false);
+    if (!mounted) return;
+    if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
+    setState(() {
+      _loading = false;
+      _failed = result is! AccountSuccess<AccountPage<AccountSession>>;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.read(accountControllerProvider).state;
+    return ActiveSessionsScreen(
+      state: _loading
+          ? SecurityListState.loading
+          : _failed
+          ? SecurityListState.failed
+          : state.sessions.isEmpty
+          ? SecurityListState.empty
+          : SecurityListState.populated,
+      sessions: state.sessions
+          .map(_sessionPresentation)
+          .toList(growable: false),
+      onSession: (index) async {
+        final session = state.sessions[index];
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => SessionDetailRoute(session: session),
+          ),
+        );
+        if (mounted) await _load();
+      },
+      onRetry: _load,
+      onBack: () => Navigator.of(context).pop(),
+    );
+  }
+}
+
+SessionPresentation _sessionPresentation(AccountSession session) =>
+    SessionPresentation(
+      label: session.deviceId,
+      lastLogin: session.lastUsedAt ?? session.issuedAt,
+      status: switch (session.status.toUpperCase()) {
+        'CURRENT' => SessionPresentationStatus.current,
+        'REVOKED' || 'ENDED' || 'EXPIRED' => SessionPresentationStatus.revoked,
+        _ => SessionPresentationStatus.active,
+      },
+    );
+
+class SessionDetailRoute extends ConsumerStatefulWidget {
+  const SessionDetailRoute({required this.session, super.key});
+  final AccountSession session;
+
+  @override
+  ConsumerState<SessionDetailRoute> createState() => _SessionDetailRouteState();
+}
+
+class _SessionDetailRouteState extends ConsumerState<SessionDetailRoute> {
+  late AccountSession _session = widget.session;
+  var _busy = true;
+  var _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final result = await ref
+        .read(accountControllerProvider)
+        .loadSessionDetail(widget.session.sessionId);
+    if (!mounted) return;
+    if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
+    setState(() {
+      _busy = false;
+      _failed = result is! AccountSuccess<AccountSession>;
+      if (result case AccountSuccess<AccountSession>(value: final session)) {
+        _session = session;
+      }
+    });
+  }
+
+  Future<void> _revoke() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    final result = await ref
+        .read(accountControllerProvider)
+        .revokeSession(_session.sessionId);
+    if (!mounted) return;
+    if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
+    if (result is AccountSuccess<void>) {
+      await _load();
+    } else {
+      setState(() {
+        _busy = false;
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SessionDetailScreen(
+    session: _sessionPresentation(_session),
+    processing: _busy,
+    failed: _failed,
+    onRevoke: _revoke,
+    onBack: () => Navigator.of(context).pop(),
+  );
+}
+
+class SecurityActivityRoute extends ConsumerStatefulWidget {
+  const SecurityActivityRoute({super.key});
+
+  @override
+  ConsumerState<SecurityActivityRoute> createState() =>
+      _SecurityActivityRouteState();
+}
+
+class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
+  var _loading = true;
+  var _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    final result = await ref
+        .read(accountControllerProvider)
+        .loadSecurityAudit();
+    if (!mounted) return;
+    if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
+    setState(() {
+      _loading = false;
+      _failed = result is! AccountSuccess<AccountPage<AccountAuditEvent>>;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final events = ref.read(accountControllerProvider).state.auditEvents;
+    return SecurityActivityScreen(
+      state: _loading
+          ? SecurityListState.loading
+          : _failed
+          ? SecurityListState.failed
+          : events.isEmpty
+          ? SecurityListState.empty
+          : SecurityListState.populated,
+      events: events
+          .map((event) {
+            final kind = event.result != 'SUCCESS'
+                ? SecurityActivityKind.securityCheck
+                : switch (event.eventType) {
+                    'SESSION_CREATED' => SecurityActivityKind.signIn,
+                    'SESSION_ENDED' => SecurityActivityKind.signOut,
+                    'DEVICE_REGISTERED' =>
+                      SecurityActivityKind.deviceRegistered,
+                    'DEVICE_REVOKED' => SecurityActivityKind.deviceRemoved,
+                    'PAIRING_COMPLETED' =>
+                      SecurityActivityKind.pairingCompleted,
+                    'KEY_ROTATION_ACTIVATED' =>
+                      SecurityActivityKind.keysUpdated,
+                    _ => SecurityActivityKind.securityCheck,
+                  };
+            return SecurityActivityPresentation(
+              kind: kind,
+              occurredAt: event.occurredAt,
+            );
+          })
+          .toList(growable: false),
+      onRetry: _load,
+      onBack: () => Navigator.of(context).pop(),
+    );
+  }
+}
+
+class KeyLifecycleRoute extends ConsumerWidget {
+  const KeyLifecycleRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ref
+      .watch(keyLifecycleControllerProvider)
+      .when(
+        loading: () => ApprovedPage(
+          title: approvedText(
+            context,
+            'Anahtarlar ve eşitleme',
+            'Keys and sync security',
+          ),
+          children: const [ApprovedSkeleton(shape: SkeletonShape.devices)],
+        ),
+        error: (_, _) => ApprovedPage(
+          title: approvedText(
+            context,
+            'Anahtarlar ve eşitleme',
+            'Keys and sync security',
+          ),
+          children: [
+            Text(
+              approvedText(
+                context,
+                'Güvenlik durumu alınamadı.',
+                'Security status could not be loaded.',
+              ),
+            ),
+          ],
+        ),
+        data: (controller) => controller == null
+            ? ApprovedPage(
+                title: approvedText(
+                  context,
+                  'Anahtarlar ve eşitleme',
+                  'Keys and sync security',
+                ),
+                children: const [],
+              )
+            : KeyLifecycleScreen(
+                controller: controller,
+                onBack: () => Navigator.of(context).pop(),
+              ),
+      );
+}

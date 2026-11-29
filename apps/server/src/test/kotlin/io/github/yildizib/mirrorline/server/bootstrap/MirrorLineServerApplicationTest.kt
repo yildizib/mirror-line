@@ -15,7 +15,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 class MirrorLineServerApplicationTest {
     @Autowired
     lateinit var mockMvc: MockMvc

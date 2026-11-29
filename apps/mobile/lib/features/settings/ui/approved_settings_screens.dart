@@ -1,0 +1,802 @@
+import 'package:flutter/material.dart';
+import 'package:mirrorline/features/account/ui/security_screens.dart';
+import 'package:mirrorline/features/account/ui/widgets/auth_widgets.dart';
+import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
+
+enum SettingsRole { main, source }
+
+enum SettingsDestination {
+  account,
+  notifications,
+  privacy,
+  language,
+  history,
+  updates,
+  diagnostics,
+  security,
+  signOut,
+  mainInformation,
+  permissions,
+  reliability,
+  selectedApps,
+  removeConnection,
+}
+
+extension SettingsDestinationCopy on SettingsDestination {
+  String title(BuildContext context) {
+    final (tr, en) = switch (this) {
+      SettingsDestination.account => (
+        'Hesap ve güvenlik',
+        'Account and security',
+      ),
+      SettingsDestination.notifications => (
+        'Bildirim tercihleri',
+        'Notification preferences',
+      ),
+      SettingsDestination.privacy => (
+        'Gizlilik ve görünüm',
+        'Privacy and appearance',
+      ),
+      SettingsDestination.language => ('Dil', 'Language'),
+      SettingsDestination.history => (
+        'Depolama ve geçmiş',
+        'Storage and history',
+      ),
+      SettingsDestination.updates => (
+        'Güncellemeleri kontrol et',
+        'Check for updates',
+      ),
+      SettingsDestination.diagnostics => (
+        'Gelişmiş tanılama',
+        'Advanced diagnostics',
+      ),
+      SettingsDestination.security => (
+        'Anahtarlar ve eşitleme güvenliği',
+        'Keys and sync security',
+      ),
+      SettingsDestination.signOut => ('Çıkış yap', 'Sign out'),
+      SettingsDestination.mainInformation => (
+        'Ana Telefon bilgisi',
+        'Main information',
+      ),
+      SettingsDestination.permissions => (
+        'Android izinleri',
+        'Android permissions',
+      ),
+      SettingsDestination.reliability => (
+        'Pil ve otomatik başlatma',
+        'Battery and auto-start',
+      ),
+      SettingsDestination.selectedApps => (
+        'Seçili uygulamalar',
+        'Selected apps',
+      ),
+      SettingsDestination.removeConnection => (
+        'Bağlantıyı kaldır',
+        'Remove connection',
+      ),
+    };
+    return approvedText(context, tr, en);
+  }
+
+  IconData get icon => switch (this) {
+    SettingsDestination.account => Icons.person_outline,
+    SettingsDestination.notifications => Icons.notifications_outlined,
+    SettingsDestination.privacy => Icons.visibility_off_outlined,
+    SettingsDestination.language => Icons.language,
+    SettingsDestination.history => Icons.history,
+    SettingsDestination.updates => Icons.system_update,
+    SettingsDestination.diagnostics => Icons.fact_check_outlined,
+    SettingsDestination.security => Icons.shield_outlined,
+    SettingsDestination.signOut => Icons.logout,
+    SettingsDestination.mainInformation => Icons.phone_android,
+    SettingsDestination.permissions => Icons.verified_user_outlined,
+    SettingsDestination.reliability => Icons.battery_saver_outlined,
+    SettingsDestination.selectedApps => Icons.apps,
+    SettingsDestination.removeConnection => Icons.link_off,
+  };
+}
+
+/// MS01 / SS01 use explicit role lists, so Source-only controls cannot leak
+/// into Main settings.
+class RoleSettingsScreen extends StatelessWidget {
+  const RoleSettingsScreen({
+    required this.role,
+    required this.onOpen,
+    super.key,
+  });
+  final SettingsRole role;
+  final ValueChanged<SettingsDestination> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final destinations = role == SettingsRole.main
+        ? const [
+            SettingsDestination.account,
+            SettingsDestination.notifications,
+            SettingsDestination.privacy,
+            SettingsDestination.language,
+            SettingsDestination.history,
+            SettingsDestination.updates,
+            SettingsDestination.diagnostics,
+            SettingsDestination.security,
+            SettingsDestination.signOut,
+          ]
+        : const [
+            SettingsDestination.mainInformation,
+            SettingsDestination.permissions,
+            SettingsDestination.reliability,
+            SettingsDestination.selectedApps,
+            SettingsDestination.history,
+            SettingsDestination.language,
+            SettingsDestination.updates,
+            SettingsDestination.diagnostics,
+            SettingsDestination.security,
+            SettingsDestination.removeConnection,
+            SettingsDestination.signOut,
+          ];
+    return ApprovedPage(
+      title: approvedText(context, 'Ayarlar', 'Settings'),
+      children: [
+        for (final destination in destinations)
+          SettingsNavigationRow(
+            title: destination.title(context),
+            icon: destination.icon,
+            destructive:
+                destination == SettingsDestination.signOut ||
+                destination == SettingsDestination.removeConnection,
+            onTap: () => onOpen(destination),
+          ),
+      ],
+    );
+  }
+}
+
+class SettingsNavigationRow extends StatelessWidget {
+  const SettingsNavigationRow({
+    required this.title,
+    required this.icon,
+    required this.onTap,
+    this.summary,
+    this.destructive = false,
+    super.key,
+  });
+  final String title;
+  final String? summary;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          leading: Icon(icon),
+          title: Text(
+            title,
+            style: destructive
+                ? TextStyle(color: Theme.of(context).colorScheme.error)
+                : null,
+          ),
+          subtitle: summary == null ? null : Text(summary!),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: onTap,
+        ),
+      ),
+      const Divider(height: 1),
+    ],
+  );
+}
+
+class NotificationPreferencesScreen extends StatelessWidget {
+  const NotificationPreferencesScreen({
+    required this.calls,
+    required this.sms,
+    required this.apps,
+    required this.permission,
+    required this.onChanged,
+    required this.onSettings,
+    super.key,
+  });
+  final bool calls;
+  final bool sms;
+  final bool apps;
+  final PermissionPresentation permission;
+  final void Function(SourceCapability, bool) onChanged;
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: SettingsDestination.notifications.title(context),
+    children: [
+      PermissionStatus(permission),
+      if (permission != PermissionPresentation.granted)
+        TextButton(
+          onPressed: onSettings,
+          child: Text(approvedText(context, 'Ayarları aç', 'Open Settings')),
+        ),
+      for (final entry in {
+        SourceCapability.calls: calls,
+        SourceCapability.sms: sms,
+        SourceCapability.apps: apps,
+      }.entries)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(entry.key.title(context)),
+          value: entry.value,
+          onChanged: (value) => onChanged(entry.key, value),
+        ),
+    ],
+  );
+}
+
+class PrivacyAppearanceScreen extends StatelessWidget {
+  const PrivacyAppearanceScreen({
+    required this.hidePreviews,
+    required this.onHidePreviews,
+    super.key,
+  });
+  final bool hidePreviews;
+  final ValueChanged<bool> onHidePreviews;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: SettingsDestination.privacy.title(context),
+    children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          approvedText(context, 'Önizlemeleri gizle', 'Hide previews'),
+        ),
+        value: hidePreviews,
+        onChanged: onHidePreviews,
+      ),
+      ApprovedRow(
+        title: approvedText(context, 'Görünüm', 'Appearance'),
+        description: approvedText(context, 'Açık tema', 'Light theme'),
+        icon: Icons.light_mode_outlined,
+      ),
+    ],
+  );
+}
+
+class HistorySettingsScreen extends StatelessWidget {
+  const HistorySettingsScreen({
+    required this.days,
+    required this.summary,
+    required this.onDaysChanged,
+    required this.onClear,
+    this.processing = false,
+    this.failed = false,
+    super.key,
+  }) : assert(days == 7 || days == 30 || days == 90 || days == 180);
+  final int days;
+  final String summary;
+  final ValueChanged<int> onDaysChanged;
+  final VoidCallback onClear;
+  final bool processing;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: SettingsDestination.history.title(context),
+    children: [
+      Text(summary),
+      const SizedBox(height: 16),
+      Text(approvedText(context, 'Yerel geçmişi sakla', 'Keep local history')),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final value in [7, 30, 90, 180])
+            ChoiceChip(
+              label: Text(approvedText(context, '$value gün', '$value days')),
+              selected: days == value,
+              onSelected: processing ? null : (_) => onDaysChanged(value),
+            ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      Text(
+        approvedText(
+          context,
+          'Yerel geçmiş seçimi, yedi günlük teslim süresini veya sekiz günlük tekrar korumasını değiştirmez.',
+          'Local history does not change the seven-day delivery window or eight-day duplicate protection.',
+        ),
+      ),
+      if (failed)
+        RecoveryNotice(
+          message: approvedText(
+            context,
+            'Yerel geçmiş temizlenemedi.',
+            'Couldn’t clear local history.',
+          ),
+        ),
+      ApprovedAction(
+        label: approvedText(
+          context,
+          'Yerel geçmişi temizle',
+          'Clear local history',
+        ),
+        busy: processing,
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (dialogContext) => SecurityConfirmationDialog(
+            title: approvedText(
+              context,
+              'Yerel geçmişi temizle?',
+              'Clear local history?',
+            ),
+            consequences: approvedText(
+              context,
+              'Bu telefondaki etkinlik geçmişi silinecek. Eşleştirme ve güvenlik geçmişi korunur.',
+              'Activity history on this phone will be deleted. Pairing and security history are kept.',
+            ),
+            confirmLabel: approvedText(context, 'Temizle', 'Clear'),
+            onCancel: () => Navigator.pop(dialogContext),
+            onConfirm: () {
+              Navigator.pop(dialogContext);
+              onClear();
+            },
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class AccountSecuritySettingsScreen extends StatelessWidget {
+  const AccountSecuritySettingsScreen({
+    required this.email,
+    required this.verified,
+    required this.onSessions,
+    required this.onActivity,
+    required this.onPassword,
+    required this.onReplaceMain,
+    super.key,
+  });
+  final String email;
+  final bool verified;
+  final VoidCallback onSessions;
+  final VoidCallback onActivity;
+  final VoidCallback onPassword;
+  final VoidCallback onReplaceMain;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: SettingsDestination.account.title(context),
+    children: [
+      ApprovedRow(
+        title: email,
+        icon: Icons.mail_outline,
+        status: Text(
+          verified
+              ? approvedText(context, 'E-posta doğrulandı.', 'Email verified.')
+              : approvedText(
+                  context,
+                  'E-posta doğrulaması bekleniyor.',
+                  'Email verification pending.',
+                ),
+        ),
+      ),
+      SettingsNavigationRow(
+        title: approvedText(context, 'Etkin oturumlar', 'Active sessions'),
+        icon: Icons.devices,
+        onTap: onSessions,
+      ),
+      SettingsNavigationRow(
+        title: approvedText(context, 'Güvenlik etkinliği', 'Security activity'),
+        icon: Icons.history,
+        onTap: onActivity,
+      ),
+      SettingsNavigationRow(
+        title: approvedText(context, 'Parolayı değiştir', 'Change password'),
+        icon: Icons.lock_outline,
+        onTap: onPassword,
+      ),
+      SettingsNavigationRow(
+        title: approvedText(
+          context,
+          'Ana Telefonu değiştir',
+          'Replace Main Phone',
+        ),
+        icon: Icons.phonelink_setup,
+        onTap: onReplaceMain,
+      ),
+    ],
+  );
+}
+
+class LanguageSettingsScreen extends StatelessWidget {
+  const LanguageSettingsScreen({
+    required this.language,
+    required this.onChanged,
+    super.key,
+  });
+  final String language;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: SettingsDestination.language.title(context),
+    children: [
+      for (final entry in {'tr': 'Türkçe', 'en': 'English'}.entries)
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          title: Text(entry.value),
+          selected: language == entry.key,
+          trailing: language == entry.key ? const Icon(Icons.check) : null,
+          onTap: () => onChanged(entry.key),
+        ),
+    ],
+  );
+}
+
+enum UpdatePresentation { checking, current, available, failed }
+
+class UpdateStatusScreen extends StatelessWidget {
+  const UpdateStatusScreen({
+    required this.installedVersion,
+    required this.state,
+    required this.onRetry,
+    required this.onUpdate,
+    required this.onLater,
+    this.availableVersion,
+    super.key,
+  });
+  final String installedVersion;
+  final String? availableVersion;
+  final UpdatePresentation state;
+  final VoidCallback onRetry;
+  final VoidCallback onUpdate;
+
+  /// The offered version is passed back; Later must defer this exact version.
+  final ValueChanged<String> onLater;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: SettingsDestination.updates.title(context),
+    children: [
+      Text(
+        approvedText(
+          context,
+          'Yüklü sürüm: $installedVersion',
+          'Installed version: $installedVersion',
+        ),
+      ),
+      const SizedBox(height: 16),
+      if (state == UpdatePresentation.checking) ...[
+        Text(
+          approvedText(
+            context,
+            'Güncellemeler kontrol ediliyor…',
+            'Checking for updates…',
+          ),
+        ),
+        const ApprovedSkeleton(shape: SkeletonShape.form),
+      ],
+      if (state == UpdatePresentation.current)
+        Text(
+          approvedText(
+            context,
+            'MirrorLine güncel.',
+            'MirrorLine is up to date.',
+          ),
+        ),
+      if (state == UpdatePresentation.failed)
+        RecoveryNotice(
+          message: approvedText(
+            context,
+            'Güncellemeler kontrol edilemedi.',
+            'Couldn’t check for updates.',
+          ),
+          action: approvedText(context, 'Yeniden dene', 'Retry'),
+          onAction: onRetry,
+        ),
+      if (state == UpdatePresentation.available) ...[
+        Text(
+          approvedText(
+            context,
+            'MirrorLine’ın yeni bir sürümü mevcut.',
+            'A new version of MirrorLine is available.',
+          ),
+        ),
+        if (availableVersion != null) Text(availableVersion!),
+        ApprovedAction(
+          label: approvedText(context, 'Güncelle', 'Update'),
+          onPressed: availableVersion == null ? null : onUpdate,
+        ),
+        TextButton(
+          onPressed: availableVersion == null
+              ? null
+              : () => onLater(availableVersion!),
+          child: Text(approvedText(context, 'Daha sonra', 'Later')),
+        ),
+      ],
+    ],
+  );
+}
+
+/// A10: non-modal, no update failure is shown during automatic checks.
+class OptionalUpdateBanner extends StatelessWidget {
+  const OptionalUpdateBanner({
+    required this.version,
+    required this.onUpdate,
+    required this.onLater,
+    this.dismissed = false,
+    super.key,
+  });
+  final String version;
+  final VoidCallback onUpdate;
+  final ValueChanged<String> onLater;
+  final bool dismissed;
+
+  @override
+  Widget build(BuildContext context) => dismissed
+      ? const SizedBox.shrink()
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InlineMessage(
+              message: approvedText(
+                context,
+                'MirrorLine’ın yeni bir sürümü mevcut.',
+                'A new version of MirrorLine is available.',
+              ),
+              tone: MessageTone.neutral,
+            ),
+            Text(version),
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: onUpdate,
+                  child: Text(approvedText(context, 'Güncelle', 'Update')),
+                ),
+                TextButton(
+                  onPressed: () => onLater(version),
+                  child: Text(approvedText(context, 'Daha sonra', 'Later')),
+                ),
+              ],
+            ),
+          ],
+        );
+}
+
+/// Only typed capability states are accepted. Neither raw log lines nor
+/// transport identifiers can be injected into the displayed report.
+class SafeDiagnosticsScreen extends StatelessWidget {
+  const SafeDiagnosticsScreen({
+    required this.role,
+    required this.features,
+    required this.onCopy,
+    this.copied = false,
+    super.key,
+  });
+  final SettingsRole role;
+  final Map<SourceCapability, ApprovedStatus> features;
+  final VoidCallback onCopy;
+  final bool copied;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: SettingsDestination.diagnostics.title(context),
+    children: [
+      Text(
+        role == SettingsRole.main
+            ? approvedText(context, 'Ana Telefon', 'Main Phone')
+            : approvedText(context, 'Kaynak Telefon', 'Source Phone'),
+      ),
+      for (final entry in features.entries)
+        ApprovedRow(
+          title: entry.key.title(context),
+          icon: entry.key.icon,
+          status: FeatureStatusLabel(entry.value),
+        ),
+      ApprovedAction(
+        label: approvedText(context, 'Raporu kopyala', 'Copy report'),
+        onPressed: onCopy,
+      ),
+      if (copied)
+        InlineMessage(
+          message: approvedText(context, 'Rapor kopyalandı.', 'Report copied.'),
+          tone: MessageTone.success,
+        ),
+    ],
+  );
+}
+
+class SignOutConfirmationScreen extends StatelessWidget {
+  const SignOutConfirmationScreen({
+    required this.role,
+    required this.onConfirm,
+    required this.onCancel,
+    this.processing = false,
+    this.failed = false,
+    super.key,
+  });
+  final SettingsRole role;
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
+  final bool processing;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: approvedText(
+      context,
+      'Çıkış yapmak istiyor musun?',
+      'Do you want to sign out?',
+    ),
+    children: [
+      Text(
+        role == SettingsRole.main
+            ? approvedText(
+                context,
+                'Bu Ana Telefonda yeni etkinlikleri göremezsin.',
+                'You won’t see new activity on this Main Phone.',
+              )
+            : approvedText(
+                context,
+                'Çıkış yaptıktan sonra bu Kaynak yeni etkinlikleri aktaramaz.',
+                'After signing out, this Source can’t forward new activity.',
+              ),
+      ),
+      if (failed)
+        RecoveryNotice(
+          message: approvedText(
+            context,
+            'Çıkış yapılamadı. Tekrar dene.',
+            'Couldn’t sign out. Try again.',
+          ),
+        ),
+      TextButton(
+        onPressed: processing ? null : onCancel,
+        child: Text(approvedText(context, 'Vazgeç', 'Cancel')),
+      ),
+      ApprovedAction(
+        label: SettingsDestination.signOut.title(context),
+        onPressed: onConfirm,
+        busy: processing,
+        destructive: true,
+      ),
+    ],
+  );
+}
+
+class ReliabilitySettingsScreen extends StatelessWidget {
+  const ReliabilitySettingsScreen({
+    required this.battery,
+    required this.autoStart,
+    required this.onOpen,
+    this.guidance,
+    super.key,
+  });
+  final PermissionPresentation battery;
+  final PermissionPresentation autoStart;
+  final String? guidance;
+  final ValueChanged<SourceCapability> onOpen;
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: SettingsDestination.reliability.title(context),
+    children: [
+      if (guidance != null) Text(guidance!),
+      for (final entry in {
+        SourceCapability.battery: battery,
+        SourceCapability.autoStart: autoStart,
+      }.entries)
+        ApprovedRow(
+          title: entry.key.title(context),
+          description: entry.key.rationale(context),
+          icon: entry.key.icon,
+          status: PermissionStatus(entry.value),
+          action: entry.value == PermissionPresentation.unavailable
+              ? null
+              : approvedText(context, 'Ayarları aç', 'Open Settings'),
+          onAction: () => onOpen(entry.key),
+        ),
+    ],
+  );
+}
+
+enum KeySecurityPresentation {
+  current,
+  rotationDue,
+  awaitingAcknowledgement,
+  recoveryRequired,
+}
+
+class KeysSyncSecurityScreen extends StatelessWidget {
+  const KeysSyncSecurityScreen({
+    required this.state,
+    required this.onRotate,
+    required this.onRecover,
+    this.lastRotation,
+    this.processing = false,
+    this.actionAvailable = true,
+    super.key,
+  });
+  final KeySecurityPresentation state;
+  final DateTime? lastRotation;
+  final VoidCallback onRotate;
+  final VoidCallback onRecover;
+  final bool processing;
+  final bool actionAvailable;
+
+  @override
+  Widget build(BuildContext context) {
+    final (tr, en) = switch (state) {
+      KeySecurityPresentation.current => (
+        'Güvenlik güncel',
+        'Security is current',
+      ),
+      KeySecurityPresentation.rotationDue => (
+        'Güvenlik anahtarlarını yenile',
+        'Renew security keys',
+      ),
+      KeySecurityPresentation.awaitingAcknowledgement => (
+        'Diğer telefonların onayı bekleniyor',
+        'Waiting for other phones to acknowledge',
+      ),
+      KeySecurityPresentation.recoveryRequired => (
+        'Güvenliği yeniden doğrula',
+        'Verify security again',
+      ),
+    };
+    return ApprovedPage(
+      title: SettingsDestination.security.title(context),
+      children: [
+        Text(approvedText(context, tr, en)),
+        if (lastRotation != null)
+          Text(localActivityTime(context, lastRotation!)),
+        const SizedBox(height: 16),
+        Text(
+          approvedText(
+            context,
+            'Güvenlik anahtarları 90 günde bir yenilenir. Teslim bekleyen etkinlikler yedi gün, tekrar koruması sekiz gün saklanır.',
+            'Security keys are renewed every 90 days. Pending activity is kept for seven days; duplicate protection lasts eight days.',
+          ),
+        ),
+        if (state == KeySecurityPresentation.awaitingAcknowledgement) ...[
+          const SizedBox(height: 16),
+          Text(
+            approvedText(
+              context,
+              'Yenileme, onaylar tamamlandığında veya en geç 24 saatte etkinleşir. Önceki doğrulama 14 gün desteklenir.',
+              'Renewal activates when acknowledgements complete or within 24 hours. Previous verification remains supported for 14 days.',
+            ),
+          ),
+        ],
+        if (!actionAvailable)
+          RecoveryNotice(
+            message: approvedText(
+              context,
+              'Bu işlem şu anda kullanılamıyor.',
+              'This action is currently unavailable.',
+            ),
+          ),
+        if (state != KeySecurityPresentation.awaitingAcknowledgement)
+          ApprovedAction(
+            label: state == KeySecurityPresentation.recoveryRequired
+                ? approvedText(context, 'Kurtarmayı başlat', 'Start recovery')
+                : approvedText(
+                    context,
+                    'Güvenlik anahtarlarını yenile',
+                    'Renew security keys',
+                  ),
+            onPressed: !actionAvailable
+                ? null
+                : state == KeySecurityPresentation.recoveryRequired
+                ? onRecover
+                : onRotate,
+            busy: processing,
+          ),
+      ],
+    );
+  }
+}

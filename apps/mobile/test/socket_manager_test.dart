@@ -81,7 +81,8 @@ void main() {
   test('disconnect cancels the active client stream subscription', () async {
     final key = CryptoManager.generateKey();
     final server = SocketManager(onMessage: (_) {});
-    await server.startServer(45911, key);
+    await server.startServer(0, key);
+    addTearDown(server.disconnect);
     final stream = StreamController<List<int>>();
     final client = SocketManager(
       onMessage: (_) {},
@@ -89,7 +90,8 @@ void main() {
           stream.stream.listen(onData, onError: onError, onDone: onDone),
     );
 
-    expect(await client.connect('127.0.0.1', 45911, key), isTrue);
+    addTearDown(client.disconnect);
+    expect(await client.connect('127.0.0.1', server.boundPort!, key), isTrue);
     expect(stream.hasListener, isTrue);
     await client.disconnect();
     await Future<void>.delayed(Duration.zero);

@@ -1,0 +1,595 @@
+import 'dart:async';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/features/account/base/account_api_gateway.dart';
+import 'package:mirrorline/features/account/domain/account_failure.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
+import 'package:mirrorline/features/account/facade/device_enrollment_facade.dart';
+import 'package:mirrorline/features/account/facade/account_session_facade.dart';
+import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/core/security/secure_account_token_store.dart';
+import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
+import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
+import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
+import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller.dart';
+import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
+import 'package:mirrorline/l10n/app_localizations.dart';
+import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
+import 'package:mirrorline/features/pairing/base/server_pairing_proof_signer.dart';
+import 'package:mirrorline/features/pairing/facade/server_pairing_facade.dart';
+import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
+import 'package:mirrorline/features/pairing/ui_service/pairing_flow_presenter.dart';
+import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller.dart';
+import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
+import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/canonical_json.dart';
+import 'package:mirrorline/core/theme/theme.dart';
+
+class _Store implements AccountTokenStore {
+  AccountTokenSet? value;
+  var clearCount = 0;
+
+  @override
+  Future<void> clear() async {
+    clearCount++;
+    value = null;
+  }
+
+  @override
+  Future<AccountTokenSet?> read() async => value;
+  @override
+  Future<void> write(AccountTokenSet value) async => this.value = value;
+}
+
+class _Gateway implements AccountApiGateway {
+  _Gateway(
+    this.response, {
+    this.sessionsResponse = const [],
+    this.enrollResponse = const {},
+    this.enrollFails = false,
+  });
+  final Map<String, Object?> response;
+  final List<Map<String, Object?>> sessionsResponse;
+  final Map<String, Object?> enrollResponse;
+  final bool enrollFails;
+  var sessionRequests = 0;
+  var logoutRequests = 0;
+  Map<String, Object?>? enrollRequest;
+
+  @override
+  Future<Map<String, Object?>> login(Map<String, Object?> request) async =>
+      response;
+
+  @override
+  Future<List<Map<String, Object?>>> sessions(
+    String accessToken, {
+    int limit = 50,
+    String? before,
+    bool activeOnly = false,
+  }) async {
+    sessionRequests++;
+    return sessionsResponse;
+  }
+
+  @override
+  Future<void> logout(String accessToken) async {
+    logoutRequests++;
+  }
+
+  @override
+  Future<Map<String, Object?>> enroll(Map<String, Object?> request) async {
+    enrollRequest = request;
+    if (enrollFails) throw const AccountApiException('AUTH_FORBIDDEN');
+    return enrollResponse;
+  }
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _KeyStore implements AccountSecureKeyValueStore {
+  final values = <String, String>{};
+
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+}
+
+class _DelayedFailingVault extends DeviceKeyVault {
+  _DelayedFailingVault(this.started, this.release)
+    : super(userId: 'user', deviceId: 'device', storage: _KeyStore());
+
+  final Completer<void> started;
+  final Completer<void> release;
+
+  @override
+  Future<void> installRegisteredKeys({
+    required SimpleKeyPair signing,
+    required SimpleKeyPair encryption,
+    required DateTime activatedAt,
+  }) async {
+    started.complete();
+    await release.future;
+    throw StateError('storage unavailable');
+  }
+}
+
+class _PairingGateway implements ServerPairingGateway {
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PairingSigner implements ServerPairingProofSigner {
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SuccessfulSourceActivator implements SourceRoleActivator {
+  @override
+  Future<SourceRoleActivationResult> activate() async =>
+      SourceRoleActivationResult.activated;
+}
+
+class _LifecycleActions implements KeyLifecycleActions {
+  const _LifecycleActions();
+
+  DeviceKeyLifecycleState get _state => const DeviceKeyLifecycleState(
+    activeKeyVersion: 10,
+    keys: [],
+    recoveryRequired: false,
+  );
+
+  @override
+  Future<void> acknowledgePeerRotation(
+    String rotationId, {
+    bool recoveryComparisonConfirmed = false,
+  }) async {}
+
+  @override
+  Future<DeviceKeyLifecycleState> rotate(KeyRotationReason reason) async =>
+      _state;
+
+  @override
+  Future<DeviceKeyLifecycleState> rotateIfDue() async => _state;
+
+  @override
+  Future<DeviceKeyLifecycleState> state() async => _state;
+
+  @override
+  Future<DeviceKeyLifecycleState> synchronize() async => _state;
+}
+
+void main() {
+  Future<void> show(
+    WidgetTester tester,
+    Map<String, Object?> response, {
+    _Gateway? gateway,
+    _Store? store,
+    AccountSessionFacade? sessionFacade,
+    KeyLifecycleController? lifecycleController,
+    DeviceEnrollmentFacade? enrollmentFacade,
+    PairingFlowPresenter? sourcePairingPresenter,
+    SourceRoleActivator? sourceRoleActivator,
+  }) => tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        accountSessionFacadeProvider.overrideWithValue(
+          sessionFacade ??
+              AccountSessionFacade(
+                gateway: gateway ?? _Gateway(response),
+                tokenStore: store ?? _Store(),
+              ),
+        ),
+        if (lifecycleController != null)
+          keyLifecycleControllerProvider.overrideWith(
+            (_) async => lifecycleController,
+          ),
+        if (enrollmentFacade != null)
+          deviceEnrollmentFacadeProvider.overrideWithValue(enrollmentFacade),
+        if (sourcePairingPresenter != null)
+          sourceEnrollmentPairingPresenterProvider.overrideWith(
+            (_) async => sourcePairingPresenter,
+          ),
+        if (sourceRoleActivator != null)
+          sourceRoleActivationControllerProvider.overrideWithValue(
+            sourceRoleActivator,
+          ),
+      ],
+      child: MaterialApp(
+        theme: buildMirrorLineTheme(Brightness.light),
+        supportedLocales: const [Locale('en'), Locale('tr')],
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        home: const PrimaryAppShell(),
+      ),
+    ),
+  );
+
+  DeviceEnrollmentChallenge challenge() => const DeviceEnrollmentChallenge(
+    enrollmentToken: 'enrollment-token',
+    challenge: 'Y2hhbGxlbmdl',
+  );
+
+  test('vault installation failure clears only the enrolled session', () async {
+    final gateway = _Gateway(
+      const {},
+      enrollResponse: const {
+        'accessToken': 'enrolled-access',
+        'refreshToken': 'enrolled-refresh',
+        'userId': 'user',
+        'deviceId': 'device',
+      },
+    );
+    final store = _Store();
+    final release = Completer<void>()..complete();
+    final facade = DeviceEnrollmentFacade(
+      AccountSessionFacade(gateway: gateway, tokenStore: store),
+      vaultFor: (_) => _DelayedFailingVault(Completer<void>(), release),
+    );
+
+    final result = await facade.enroll(
+      challenge: challenge(),
+      role: EnrollmentRole.main,
+      platform: 'android',
+      appVersion: '0.4.0',
+      displayName: 'Android phone',
+    );
+
+    expect(
+      result,
+      isA<AccountFailureResult<void>>().having(
+        (failure) => failure.failure.code,
+        'failure code',
+        AccountFailureCode.unavailable,
+      ),
+    );
+    expect(store.value, isNull);
+  });
+
+  test('delayed vault failure cannot clear a newer login session', () async {
+    final gateway = _Gateway(
+      {
+        'tokens': {
+          'accessToken': 'new-access',
+          'refreshToken': 'new-refresh',
+          'userId': 'new-user',
+          'deviceId': 'new-device',
+        },
+      },
+      enrollResponse: const {
+        'accessToken': 'enrolled-access',
+        'refreshToken': 'enrolled-refresh',
+        'userId': 'user',
+        'deviceId': 'device',
+      },
+    );
+    final store = _Store();
+    final account = AccountSessionFacade(gateway: gateway, tokenStore: store);
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final facade = DeviceEnrollmentFacade(
+      account,
+      vaultFor: (_) => _DelayedFailingVault(started, release),
+    );
+
+    final enrollment = facade.enroll(
+      challenge: challenge(),
+      role: EnrollmentRole.main,
+      platform: 'android',
+      appVersion: '0.4.0',
+      displayName: 'Android phone',
+    );
+    await started.future;
+    await account.login(
+      const AccountCredentials(email: 'new@example.test', password: 'password'),
+      deviceId: 'new-device',
+    );
+    release.complete();
+
+    expect(enrollment, completion(isA<AccountFailureResult<void>>()));
+    expect(store.value?.accessToken, 'new-access');
+    expect(store.value?.deviceId, 'new-device');
+  });
+
+  testWidgets('authenticated LoginOutcome reaches Home', (tester) async {
+    await show(tester, {
+      'tokens': {
+        'accessToken': 'a',
+        'refreshToken': 'r',
+        'userId': 'u',
+        'deviceId': 'd',
+      },
+    });
+    await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
+    await tester.enterText(find.byType(TextField).at(1), 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(PrimaryAppShell), findsNothing);
+  });
+  testWidgets('enrollment result opens role selection', (tester) async {
+    await show(tester, {
+      'enrollment': {
+        'enrollmentToken': 't',
+        'enrollmentChallenge': 'Y2hhbGxlbmdl',
+      },
+    });
+    await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
+    await tester.enterText(find.byType(TextField).at(1), 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    expect(find.text('How will you use this phone?'), findsOneWidget);
+    expect(find.byType(PrimaryAppShell), findsOneWidget);
+  });
+
+  testWidgets('source enrollment opens pairing and never Main Home', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      const {
+        'enrollment': {
+          'enrollmentToken': 'enrollment-token',
+          'enrollmentChallenge': 'Y2hhbGxlbmdl',
+        },
+      },
+      enrollResponse: const {
+        'accessToken': 'access',
+        'refreshToken': 'refresh',
+        'userId': 'user',
+        'deviceId': 'device',
+      },
+    );
+    final store = _Store();
+    final session = AccountSessionFacade(gateway: gateway, tokenStore: store);
+    final vaultStorage = _KeyStore();
+    final sourceController =
+        ServerPairingController(
+            ServerPairingFacade(
+              gateway: _PairingGateway(),
+              tokenStore: store,
+              signer: _PairingSigner(),
+            ),
+          )
+          ..state = ServerPairingUiState(
+            transaction: ServerPairingTransaction(
+              pairingId: '00000000-0000-4000-8000-000000000001',
+              state: ServerPairingState.completed,
+              localRole: ServerPairingRole.source,
+              expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+              capacity: const PairingCapacity(current: 1, maximum: 5),
+            ),
+          );
+    final sourcePresenter = PairingFlowPresenter(
+      isMain: false,
+      controller: sourceController,
+    );
+    addTearDown(sourcePresenter.dispose);
+
+    await show(
+      tester,
+      gateway.response,
+      sessionFacade: session,
+      enrollmentFacade: DeviceEnrollmentFacade(
+        session,
+        vaultFor: (tokens) => DeviceKeyVault(
+          userId: tokens.userId,
+          deviceId: tokens.deviceId,
+          storage: vaultStorage,
+        ),
+      ),
+      sourcePairingPresenter: sourcePresenter,
+      sourceRoleActivator: _SuccessfulSourceActivator(),
+    );
+    await tester.enterText(find.byType(TextField).first, 'person@example.test');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Source Phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Register this device'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Source Phone added'), findsOneWidget);
+    expect(find.text('Home'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Set up permissions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Some features need setup'), findsOneWidget);
+    expect(find.text('Source protection is active'), findsNothing);
+    expect(find.text('Home'), findsNothing);
+    await tester.tap(find.text('Review missing features'));
+    await tester.pumpAndSettle();
+    expect(find.text('Call monitoring'), findsOneWidget);
+  });
+
+  testWidgets('enrollment submits proof, installs keys, then signs in', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      {
+        'enrollment': {
+          'enrollmentToken': 't',
+          'enrollmentChallenge': 'Y2hhbGxlbmdl',
+        },
+      },
+      enrollResponse: {
+        'accessToken': 'access',
+        'refreshToken': 'refresh',
+        'userId': 'user',
+        'deviceId': 'device',
+      },
+    );
+    final vaultStorage = _KeyStore();
+    final store = _Store();
+    final session = AccountSessionFacade(gateway: gateway, tokenStore: store);
+    await show(
+      tester,
+      gateway.response,
+      sessionFacade: session,
+      enrollmentFacade: DeviceEnrollmentFacade(
+        session,
+        vaultFor: (tokens) => DeviceKeyVault(
+          userId: tokens.userId,
+          deviceId: tokens.deviceId,
+          storage: vaultStorage,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
+    await tester.enterText(find.byType(TextField).at(1), 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Main Phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Register this device'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final request = gateway.enrollRequest!;
+    expect(request['proofSignature'], isNotEmpty);
+    expect(
+      await KeyRotationCrypto.verify(
+        request['signingPublicKey']! as String,
+        CanonicalJson.utf8Bytes({
+          'appVersion': request['appVersion'],
+          'challenge': 'Y2hhbGxlbmdl',
+          'displayName': request['displayName'],
+          'encryptionPublicKey': request['encryptionPublicKey'],
+          'platform': request['platform'],
+          'purpose': 'mirrorline-device-enrollment-v1',
+          'role': 'MAIN',
+          'signingPublicKey': request['signingPublicKey'],
+        }),
+        request['proofSignature']! as String,
+      ),
+      isTrue,
+    );
+    final record = await DeviceKeyVault(
+      userId: 'user',
+      deviceId: 'device',
+      storage: vaultStorage,
+    ).read();
+    expect(store.value?.accessToken, 'access');
+    expect(store.value?.deviceId, 'device');
+    expect(record, isNotNull);
+    final key = Map<String, Object?>.from((record!['keys']! as List).single);
+    expect(key['signingPublicKey'], request['signingPublicKey']);
+    expect(key['encryptionPublicKey'], request['encryptionPublicKey']);
+    expect(find.byType(PrimaryAppShell), findsNothing);
+  });
+
+  testWidgets('failed enrollment stays on safe retry screen', (tester) async {
+    final gateway = _Gateway({
+      'enrollment': {
+        'enrollmentToken': 't',
+        'enrollmentChallenge': 'Y2hhbGxlbmdl',
+      },
+    }, enrollFails: true);
+    await show(tester, gateway.response, gateway: gateway);
+    await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
+    await tester.enterText(find.byType(TextField).at(1), 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Source Phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Register this device'));
+    await tester.pumpAndSettle();
+
+    expect(gateway.enrollRequest, isNotNull);
+    expect(
+      find.text('This device could not be registered. Try again.'),
+      findsOneWidget,
+    );
+    expect(find.byType(PrimaryAppShell), findsOneWidget);
+  });
+
+  testWidgets(
+    'authenticated user can inspect sessions and SS10 then logout securely',
+    (tester) async {
+      final gateway = _Gateway(
+        {
+          'tokens': {
+            'accessToken': 'a',
+            'refreshToken': 'r',
+            'userId': 'u',
+            'deviceId': 'd',
+          },
+        },
+        sessionsResponse: [
+          {
+            'sessionId': 'session-1',
+            'deviceId': 'Main phone',
+            'issuedAt': '2026-11-24T00:00:00Z',
+            'lastUsedAt': '2026-11-24T01:00:00Z',
+            'expiresAt': '2026-12-24T00:00:00Z',
+            'status': 'ACTIVE',
+          },
+        ],
+      );
+      final store = _Store();
+      final lifecycle = KeyLifecycleController(const _LifecycleActions());
+      addTearDown(lifecycle.dispose);
+      await show(
+        tester,
+        gateway.response,
+        gateway: gateway,
+        store: store,
+        lifecycleController: lifecycle,
+      );
+
+      await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
+      await tester.enterText(find.byType(TextField).at(1), 'password');
+      await tester.tap(find.byType(FilledButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.tap(find.byTooltip('Security'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Active sessions'));
+      await tester.pumpAndSettle();
+      expect(gateway.sessionRequests, 1);
+      expect(find.text('Main phone'), findsOneWidget);
+
+      await tester.tap(find.text('Back'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('Keys and sync security'));
+      await tester.pumpAndSettle();
+      expect(find.text('Active key version 10'), findsOneWidget);
+
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Back'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byTooltip('Sign out'));
+      await tester.pumpAndSettle();
+      expect(gateway.logoutRequests, 1);
+      expect(store.value, isNull);
+      expect(find.text('Sign in'), findsWidgets);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in'), findsWidgets);
+    },
+  );
+}

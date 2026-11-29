@@ -1,8 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './coverage-fixture';
 import { screens } from '../src/screens';
-
-test.describe.configure({ mode: 'serial' });
 
 test('registry renders every screen ID and required state', async ({ page }) => {
   test.setTimeout(180_000);
@@ -78,4 +76,34 @@ test('role-specific permission boundaries stay separate', async ({ page }) => {
   await page.goto('/#/screen/SP01?variant=fresh&locale=tr&capture=1');
   await expect(page.getByText('Arama izleme')).toBeVisible();
   await expect(page.getByText('SMS')).toBeVisible();
+});
+
+test('gallery filters, locale switch, and preview controls navigate real routes', async ({ page }) => {
+  // The prototype's authoring toolbar is intentionally desktop-only.
+  await page.setViewportSize({ width: 1280, height: 915 });
+  await page.goto('/#/gallery?locale=en');
+  await expect(page.getByRole('heading', { name: 'Mobile wireframe gallery' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search screens' }).fill('A03');
+  await expect(page.locator('.screen-tile')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Open screen' }).click();
+  await expect(page.locator('[data-screen-id]')).toHaveAttribute('data-screen-id', 'A03');
+  await page.getByRole('combobox', { name: 'Screen', exact: true }).selectOption('P05');
+  await expect(page.locator('[data-screen-id]')).toHaveAttribute('data-screen-id', 'P05');
+  const definition = screens.find((screen) => screen.id === 'P05')!;
+  await page.getByRole('combobox', { name: 'State', exact: true }).selectOption(definition.variants.at(-1)!);
+  await expect(page.locator('[data-screen-id]')).toHaveAttribute('data-variant', definition.variants.at(-1)!);
+  await page.getByRole('button', { name: 'TR', exact: true }).click();
+  await page.getByRole('link', { name: 'Galeri', exact: true }).click();
+  await page.getByRole('link', { name: 'Dili değiştir' }).click();
+  await page.getByRole('combobox', { name: 'Group', exact: true }).selectOption('main-app');
+  await expect(page.locator('.screen-tile')).toHaveCount(screens.filter((screen) => screen.group === 'main-app').length);
+});
+
+test('unknown screen and invalid variant recover to safe destinations', async ({ page }) => {
+  await page.goto('/#/screen/Z99?locale=en');
+  await expect(page.getByRole('heading', { name: 'Screen not found' })).toBeVisible();
+  await page.getByRole('link', { name: 'Return to gallery' }).click();
+  await expect(page.locator('.screen-tile')).toHaveCount(screens.length);
+  await page.goto('/#/screen/A03?variant=not-a-state&locale=en&capture=1');
+  await expect(page.locator('[data-screen-id]')).toHaveAttribute('data-variant', screens.find((screen) => screen.id === 'A03')!.variants[0]);
 });

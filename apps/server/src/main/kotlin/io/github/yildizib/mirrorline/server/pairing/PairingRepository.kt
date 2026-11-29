@@ -84,8 +84,9 @@ class PairingRepository(
         ) ?: false
 
     /**
-     * Locks both participant rows in a stable order. The caller already holds the
-     * account advisory lock, so a revoke cannot interleave with activation.
+     * Locks participant status in stable order, serializing revoke with activation.
+     * NO KEY UPDATE permits revocation's foreign-key checks on Main while this
+     * transaction awaits Source; FOR UPDATE can deadlock those two transactions.
      */
     fun lockCompletionEligibility(
         main: PairingDevice,
@@ -95,7 +96,7 @@ class PairingRepository(
             jdbc.query(
                 """SELECT user_id,device_id,role::text,status::text FROM devices
                 WHERE (user_id=? AND device_id=?) OR (user_id=? AND device_id=?)
-                ORDER BY user_id,device_id FOR UPDATE""",
+                ORDER BY user_id,device_id FOR NO KEY UPDATE""",
                 RowMapper { r, _ ->
                     CompletionDevice(
                         r.getObject(1, UUID::class.java),
@@ -199,6 +200,19 @@ class PairingRepository(
             capacityCurrent,
         )
     }
+
+    /** Resolve a manually entered code only within the authenticated account. */
+    fun findByCode(
+        userId: UUID,
+        codeHash: ByteArray,
+    ): UUID? =
+        jdbc
+            .query(
+                "SELECT pairing_session_id FROM pairing_sessions WHERE initiator_user_id=? AND code_hash=?",
+                RowMapper { r, _ -> r.getObject(1, UUID::class.java) },
+                userId,
+                codeHash,
+            ).firstOrNull()
 
     fun get(
         id: UUID,

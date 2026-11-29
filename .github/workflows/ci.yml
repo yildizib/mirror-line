@@ -30,6 +30,41 @@ jobs:
       - run: dart format --set-exit-if-changed lib/ test/
       - run: dart analyze --fatal-infos
 
+  wireframe:
+    name: Wireframe / Validate and Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/mobile-wireframe
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+          cache: npm
+          cache-dependency-path: tools/mobile-wireframe/package-lock.json
+      - run: npm ci
+      - name: Install pinned local Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: .playwright-browsers
+        run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run validate
+      - name: Run wireframe tests
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: .playwright-browsers
+        run: npm test
+      - name: Upload wireframe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wireframe-quality-evidence
+          path: |
+            tools/mobile-wireframe/build/
+            tools/mobile-wireframe/coverage/
+            tools/mobile-wireframe/build/playwright-report/
+          if-no-files-found: warn
+
   openspec:
     name: OpenSpec
     runs-on: ubuntu-latest
@@ -46,17 +81,263 @@ jobs:
   mobile-test:
     name: Mobile / Test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: "3.47.1"
       - run: flutter pub get
-      - run: flutter test --test-randomize-ordering-seed random
+      - name: Test mobile quality checker
+        run: python3 -m unittest discover -s ../../tools/mobile-quality
+      - name: Collect mobile-quality tooling coverage
+        run: |
+          mkdir -p coverage/tooling-python-trace-interim
+          tooling_root="$(cd ../../tools/mobile-quality && pwd -P)"
+          python3 -m trace --count --missing --coverdir coverage/tooling-python-trace-interim \
+            --file coverage/tooling-python-counts.dat \
+            --module unittest discover -s "$tooling_root"
+          python3 -m trace --count --missing --coverdir coverage/tooling-python-trace-interim \
+            --file coverage/tooling-python-counts.dat \
+            "$tooling_root/generate_acceptance_manifest.py" \
+            ../../docs/stitch-wireframe/03_SCREEN_MANIFEST.md \
+            coverage/tooling-acceptance-manifest.json
+          python3 -m trace --count --missing --coverdir coverage/tooling-python-trace-interim \
+            --file coverage/tooling-python-counts.dat \
+            "$tooling_root/generate_all_lib_imports.py" lib \
+            coverage/tooling_all_lib_imports_test.dart
+          dart --enable-vm-service=0 --pause-isolates-on-exit \
+            --packages=.dart_tool/package_config.json run \
+            ../../tools/mobile-quality/collect_empty_source_evidence_test.dart lib \
+            > coverage/tooling-collector-vm.log 2>&1 &
+          collector_pid=$!
+          for _ in $(seq 1 30); do
+            if grep -q 'The Dart VM service is listening on' \
+              coverage/tooling-collector-vm.log; then
+              break
+            fi
+            sleep 1
+          done
+          collector_url=$(sed -n \
+            's|.*listening on \(http://[^ ]*\).*|\1|p' \
+            coverage/tooling-collector-vm.log | head -n 1)
+          test -n "$collector_url"
+          cat > "$RUNNER_TEMP/collect_tooling_source_report.dart" <<'DART'
+          import 'dart:async';
+          import 'dart:convert';
+          import 'dart:io';
+
+          Future<void> main(List<String> arguments) async {
+            final socket = await WebSocket.connect(
+              arguments.single.replaceFirst('http://', 'ws://') + 'ws',
+            );
+            final responses = <String, Completer<Map<String, dynamic>>>{};
+            var nextId = 0;
+            socket.listen((message) {
+              final response = jsonDecode(message as String)
+                  as Map<String, dynamic>;
+              final id = response['id']?.toString();
+              if (id != null) responses.remove(id)?.complete(response);
+            });
+            Future<Map<String, dynamic>> call(
+              String method, [
+              Map<String, dynamic>? params,
+            ]) {
+              final id = '${++nextId}';
+              final completion = Completer<Map<String, dynamic>>();
+              responses[id] = completion;
+              final request = <String, dynamic>{
+                'jsonrpc': '2.0',
+                'id': id,
+                'method': method,
+              };
+              if (params != null) request['params'] = params;
+              socket.add(jsonEncode(request));
+              return completion.future;
+            }
+
+            final vm = await call('getVM');
+            final isolateId =
+                ((vm['result'] as Map<String, dynamic>)['isolates'] as List)
+                    .single['id'] as String;
+            while (true) {
+              final isolate = await call('getIsolate', {'isolateId': isolateId});
+              final pauseEvent =
+                  (isolate['result'] as Map<String, dynamic>)['pauseEvent']
+                      as Map<String, dynamic>?;
+              if (pauseEvent?['kind'] == 'PauseExit') break;
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            }
+            final report = await call('getSourceReport', {
+              'isolateId': isolateId,
+              'reports': ['Coverage'],
+              'forceCompile': true,
+            });
+            if (report.containsKey('error')) {
+              throw StateError('${report['error']}');
+            }
+            await File('coverage/tooling-collector-vm-source-report.json')
+                .writeAsString(
+                  '${const JsonEncoder.withIndent('  ').convert(report['result'])}\n',
+                );
+            final resumed = await call('resume', {'isolateId': isolateId});
+            if (resumed.containsKey('error')) {
+              throw StateError('${resumed['error']}');
+            }
+            await socket.close();
+          }
+          DART
+          dart --packages=.dart_tool/package_config.json run \
+            "$RUNNER_TEMP/collect_tooling_source_report.dart" "$collector_url"
+          wait "$collector_pid"
+      - name: Run all mobile tests with coverage
+        run: |
+          mkdir -p coverage
+          python3 ../../tools/mobile-quality/generate_acceptance_manifest.py \
+            ../../docs/stitch-wireframe/03_SCREEN_MANIFEST.md \
+            test/fixtures/approved_screen_manifest.json
+          python3 ../../tools/mobile-quality/generate_all_lib_imports.py lib \
+            test/coverage/all_lib_imports_test.dart \
+            coverage/empty-source-evidence.json
+          flutter test --no-pub --timeout 45s --coverage --machine --test-randomize-ordering-seed random > coverage/test-results.jsonl
+      - name: Enforce successful tests, zero skips, and coverage at least 80%
+        if: always()
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            BASE_SHA=HEAD^
+          fi
+          git -C ../.. diff --name-only "$BASE_SHA" HEAD -- apps/mobile/lib > coverage/changed-files.txt
+          python3 ../../tools/mobile-quality/check_mobile_quality.py \
+             --tests coverage/test-results.jsonl --coverage coverage/lcov.info \
+             --changed coverage/changed-files.txt --source-root lib \
+             --empty-source-evidence coverage/empty-source-evidence.json \
+            --output coverage/quality-summary.json
+      - name: Enforce mobile-quality tooling coverage at least 80%
+        run: |
+          tooling_root="$(cd ../../tools/mobile-quality && pwd -P)"
+          python3 -m trace --count --missing --coverdir coverage/tooling-python-trace-interim \
+            --file coverage/tooling-python-counts.dat \
+            "$tooling_root/check_mobile_quality.py" \
+            --tests coverage/test-results.jsonl --coverage coverage/lcov.info \
+            --source-root lib \
+            --empty-source-evidence coverage/empty-source-evidence.json \
+            --output coverage/tooling-quality-summary.json
+          python3 -m trace --report --missing --file coverage/tooling-python-counts.dat \
+            --coverdir coverage/tooling-python-trace
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          coverage = Path("coverage")
+          tooling_root = Path("../../tools/mobile-quality")
+          expected_python = {
+              source.name
+              for source in tooling_root.glob("*.py")
+              if not source.name.startswith("test_")
+          }
+          python_counts = {}
+          reports = list(coverage.joinpath("tooling-python-trace").glob("*.cover"))
+          for name in expected_python:
+              suffix = Path(name).stem + ".cover"
+              matches = [
+                  source for source in reports
+                  if source.name == suffix or source.name.endswith("." + suffix)
+              ]
+              if len(matches) != 1:
+                  raise SystemExit(f"missing or ambiguous trace report: {name}")
+              hit = total = 0
+              for line in matches[0].read_text().splitlines():
+                  marker = re.match(r"^(?:\s*(\d+):|(>>>>>>))", line)
+                  if marker is None:
+                      continue
+                  total += 1
+                  hit += marker.group(1) is not None
+              python_counts[name] = (hit, total)
+          if set(python_counts) != expected_python or any(
+              total == 0 for _, total in python_counts.values()
+          ):
+              raise SystemExit(
+                  f"incomplete Python tooling coverage: {python_counts}"
+              )
+
+          report = json.loads(
+              coverage.joinpath("tooling-collector-vm-source-report.json")
+              .read_text()
+          )
+          expected_dart = {
+              source.name
+              for source in tooling_root.glob("*.dart")
+              if not source.name.endswith("_test.dart")
+          }
+          dart_counts = {}
+          dart_hit = dart_total = 0
+          for name in expected_dart:
+              needle = f"/tools/mobile-quality/{name}"
+              index = next(
+                  (
+                      index
+                      for index, script in enumerate(report["scripts"])
+                      if script["uri"].endswith(needle)
+                  ),
+                  None,
+              )
+              if index is None:
+                  raise SystemExit(f"unmeasured Dart tooling source: {name}")
+              hit = total = 0
+              for entry in report["ranges"]:
+                  if entry.get("scriptIndex") != index:
+                      continue
+                  source_coverage = entry.get("coverage", {})
+                  hit += len(source_coverage.get("hits", []))
+                  total += len(source_coverage.get("misses", []))
+                  total += len(source_coverage.get("hits", []))
+              if total == 0:
+                  raise SystemExit(
+                      f"Dart tooling source has no coverage points: {name}"
+                  )
+              dart_counts[name] = (hit, total)
+              dart_hit += hit
+              dart_total += total
+
+          hit = sum(item[0] for item in python_counts.values()) + dart_hit
+          total = sum(item[1] for item in python_counts.values()) + dart_total
+          result = {
+              "scope": (
+                  "complete owned production tools/mobile-quality sources; "
+                  "separate from apps/mobile/lib coverage"
+              ),
+              "python": python_counts,
+              "dart": dart_counts,
+              "aggregate": {
+                  "hit": hit,
+                  "total": total,
+                  "percent": hit * 100 / total,
+                  "threshold": 80,
+              },
+          }
+          coverage.joinpath("tooling-coverage-summary.json").write_text(
+              json.dumps(result, indent=2) + "\n"
+          )
+          print(json.dumps(result, indent=2))
+          if hit * 100 < total * 80:
+              raise SystemExit("mobile-quality tooling coverage is below 80%")
+          PY
+      - name: Upload mobile QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-quality-evidence
+          path: apps/mobile/coverage/
+          if-no-files-found: error
 
   mobile-build:
     name: Mobile / Build
