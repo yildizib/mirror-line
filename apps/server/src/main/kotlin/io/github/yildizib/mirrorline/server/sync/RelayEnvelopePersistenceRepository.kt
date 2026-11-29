@@ -1,13 +1,18 @@
 package io.github.yildizib.mirrorline.server.sync
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import io.github.yildizib.mirrorline.server.shared.CorrelationIds
 import io.github.yildizib.mirrorline.server.shared.FailureSecurityAuditService
 import io.github.yildizib.mirrorline.server.shared.SecurityAuditPersistenceRepository
+import io.github.yildizib.mirrorline.server.shared.protocolv1.SignedEnvelope
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
+import java.sql.ResultSet
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.util.Base64
 import java.util.UUID
 
 /** Persists opaque relay envelopes and removes payload bytes after a recipient acknowledgement. */
@@ -45,7 +50,7 @@ class RelayEnvelopePersistenceRepository(
     }
 
     private fun acceptEnvelope(input: RelayEnvelopeInput): RelayEnvelopeAcceptance {
-        val insertedEnvelopeId =
+        val inserted =
             jdbcTemplate
                 .query(
                     """
@@ -67,9 +72,9 @@ class RelayEnvelopePersistenceRepository(
                         envelope_digest
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (sender_user_id, sender_device_id, message_id) DO NOTHING
-                    RETURNING envelope_id
+                    RETURNING envelope_id, server_accepted_at, expires_at, expires_at <= statement_timestamp() AS expired
                     """.trimIndent(),
-                    { resultSet, _ -> resultSet.getObject("envelope_id", UUID::class.java) },
+                    { resultSet, _ -> acceptance(resultSet, false) },
                     input.senderUserId,
                     input.senderDeviceId,
                     input.recipientUserId,
@@ -87,24 +92,26 @@ class RelayEnvelopePersistenceRepository(
                     input.envelopeDigest,
                 ).singleOrNull()
 
-        if (insertedEnvelopeId != null) {
-            return RelayEnvelopeAcceptance(insertedEnvelopeId, idempotent = false)
+        if (inserted != null) {
+            return inserted
         }
         val existing =
-            jdbcTemplate.queryForMap(
-                """
-                SELECT envelope_id, envelope_digest
-                FROM relay_envelopes
-                WHERE sender_user_id = ?
-                  AND sender_device_id = ?
-                  AND message_id = ?
-                """.trimIndent(),
-                input.senderUserId,
-                input.senderDeviceId,
-                input.messageId,
-            )
-        val existingDigest = existing.getValue("envelope_digest") as ByteArray
-        if (!existingDigest.contentEquals(input.envelopeDigest)) {
+            jdbcTemplate
+                .query(
+                    """
+                    SELECT envelope_id, envelope_digest, server_accepted_at, expires_at,
+                        expires_at <= statement_timestamp() AS expired
+                    FROM relay_envelopes
+                    WHERE sender_user_id = ?
+                      AND sender_device_id = ?
+                      AND message_id = ?
+                    """.trimIndent(),
+                    { resultSet, _ -> acceptance(resultSet, true) to resultSet.getBytes("envelope_digest") },
+                    input.senderUserId,
+                    input.senderDeviceId,
+                    input.messageId,
+                ).single()
+        if (!existing.second.contentEquals(input.envelopeDigest)) {
             failureAudit.append(
                 "RELAY_REJECTED",
                 "DENIED",
@@ -113,27 +120,157 @@ class RelayEnvelopePersistenceRepository(
                 correlationId = CorrelationIds.current(),
                 failureCode = "REPLAY_CONFLICT",
             )
-            error("message ID is already bound to a different envelope")
+            throw RelayReplayConflictException()
         }
-        return RelayEnvelopeAcceptance(existing.getValue("envelope_id") as UUID, idempotent = true)
+        return existing.first
     }
 
-    fun acknowledgeAndPurge(envelopeId: UUID): Int =
+    private fun acceptance(
+        row: ResultSet,
+        idempotent: Boolean,
+    ): RelayEnvelopeAcceptance =
+        RelayEnvelopeAcceptance(
+            row.getObject("envelope_id", UUID::class.java),
+            idempotent = idempotent,
+            acceptedAt = row.getObject("server_accepted_at", OffsetDateTime::class.java).withOffsetSameInstant(ZoneOffset.UTC),
+            expiresAt = row.getObject("expires_at", OffsetDateTime::class.java).withOffsetSameInstant(ZoneOffset.UTC),
+            expired = row.getBoolean("expired"),
+        )
+
+    fun acknowledgeAndPurge(
+        recipientUserId: UUID,
+        recipientDeviceId: UUID,
+        envelopeId: UUID,
+    ): Int =
         jdbcTemplate.update(
             """
             UPDATE relay_envelopes
             SET status = 'ACKNOWLEDGED',
-                acknowledged_at = CURRENT_TIMESTAMP,
-                payload_purged_at = CURRENT_TIMESTAMP,
+                acknowledged_at = statement_timestamp(),
+                payload_purged_at = statement_timestamp(),
                 nonce = NULL,
                 ciphertext = NULL,
                 associated_data = NULL,
                 signature = NULL
             WHERE envelope_id = ?
+              AND recipient_user_id = ?
+              AND recipient_device_id = ?
+              AND status IN ('PENDING', 'DELIVERED')
+              AND expires_at > statement_timestamp()
               AND payload_purged_at IS NULL
             """.trimIndent(),
             envelopeId,
+            recipientUserId,
+            recipientDeviceId,
         )
+
+    /** Only currently authorized, unexpired opaque payloads enter a page. */
+    fun activeDevice(
+        userId: UUID,
+        deviceId: UUID,
+    ): Boolean =
+        jdbcTemplate.queryForObject(
+            """SELECT EXISTS(SELECT 1 FROM devices d JOIN users u ON u.user_id = d.user_id
+                WHERE d.user_id = ? AND d.device_id = ? AND d.status = 'ACTIVE' AND u.status = 'ACTIVE')""",
+            Boolean::class.java,
+            userId,
+            deviceId,
+        )!!
+
+    fun pull(
+        userId: UUID,
+        deviceId: UUID,
+        afterSequence: Long,
+        limit: Int,
+    ): List<RelayMailboxRow> =
+        jdbcTemplate.query(
+            """
+            SELECT e.*
+            FROM relay_envelopes e
+            JOIN users u ON u.user_id = e.recipient_user_id AND u.status = 'ACTIVE'
+            JOIN devices s ON s.user_id = e.sender_user_id AND s.device_id = e.sender_device_id
+                AND s.status = 'ACTIVE'
+            JOIN devices d ON d.user_id = e.recipient_user_id AND d.device_id = e.recipient_device_id
+                AND d.status = 'ACTIVE'
+            JOIN device_key_versions sk ON sk.user_id = s.user_id AND sk.device_id = s.device_id
+                AND sk.key_version = e.sender_key_version
+            JOIN device_key_versions rk ON rk.user_id = d.user_id AND rk.device_id = d.device_id
+                AND rk.key_version = e.recipient_key_version
+            WHERE e.recipient_user_id = ? AND e.recipient_device_id = ?
+              AND e.sender_user_id = e.recipient_user_id
+              AND e.mailbox_sequence > ?
+              AND e.status IN ('PENDING', 'DELIVERED') AND e.payload_purged_at IS NULL
+              AND e.expires_at > statement_timestamp()
+              AND (sk.status = 'ACTIVE' OR (sk.status = 'RETIRING'
+                  AND sk.retiring_at + INTERVAL '336 hours' > statement_timestamp()))
+              AND (rk.status = 'ACTIVE' OR (rk.status = 'RETIRING'
+                  AND rk.retiring_at + INTERVAL '336 hours' > statement_timestamp()))
+              AND EXISTS (
+                  SELECT 1 FROM pairings p WHERE p.main_user_id = e.recipient_user_id AND p.status = 'ACTIVE'
+                    AND ((p.main_device_id = e.sender_device_id AND p.source_device_id = e.recipient_device_id)
+                      OR (p.source_device_id = e.sender_device_id AND p.main_device_id = e.recipient_device_id))
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM key_rotations r JOIN key_rotation_required_peers p ON p.rotation_id = r.rotation_id
+                  WHERE r.user_id = e.recipient_user_id AND r.reason = 'EMERGENCY' AND r.state <> 'REVOKED'
+                    AND ((r.device_id = e.sender_device_id AND p.peer_device_id = e.recipient_device_id)
+                      OR (r.device_id = e.recipient_device_id AND p.peer_device_id = e.sender_device_id))
+                    AND NOT EXISTS (
+                        SELECT 1 FROM key_rotation_acks a WHERE a.rotation_id = r.rotation_id
+                          AND a.peer_user_id = p.peer_user_id AND a.peer_device_id = p.peer_device_id
+                          AND a.trust_confirmed
+                    )
+              )
+            ORDER BY e.mailbox_sequence LIMIT ?
+            """.trimIndent(),
+            { row, _ ->
+                RelayMailboxRow(
+                    row.getLong("mailbox_sequence"),
+                    row.getObject("envelope_id", UUID::class.java),
+                    row.getObject("server_accepted_at", OffsetDateTime::class.java).withOffsetSameInstant(ZoneOffset.UTC),
+                    row.getObject("expires_at", OffsetDateTime::class.java).withOffsetSameInstant(ZoneOffset.UTC),
+                    SignedEnvelope(
+                        row.getInt("protocol_version"),
+                        row.getObject("sender_user_id", UUID::class.java).toString(),
+                        row.getObject("sender_device_id", UUID::class.java).toString(),
+                        row.getObject("recipient_user_id", UUID::class.java).toString(),
+                        row.getObject("recipient_device_id", UUID::class.java).toString(),
+                        row.getInt("sender_key_version"),
+                        row.getInt("recipient_key_version"),
+                        row.getObject("message_id", UUID::class.java).toString(),
+                        row.getString("message_type"),
+                        row.getObject("client_created_at", OffsetDateTime::class.java).toInstant().toEpochMilli(),
+                        Base64.getEncoder().encodeToString(row.getBytes("nonce")),
+                        Base64.getEncoder().encodeToString(row.getBytes("ciphertext")),
+                        Base64.getEncoder().encodeToString(row.getBytes("signature")),
+                    ),
+                )
+            },
+            userId,
+            deviceId,
+            afterSequence,
+            limit,
+        )
+
+    fun acknowledgementStatus(
+        userId: UUID,
+        deviceId: UUID,
+        envelopeId: UUID,
+    ): String? =
+        jdbcTemplate
+            .query(
+                """
+                SELECT CASE WHEN status = 'ACKNOWLEDGED' THEN 'ACKNOWLEDGED'
+                    WHEN expires_at <= statement_timestamp() OR status = 'EXPIRED' THEN 'EXPIRED'
+                    ELSE status::text END
+                FROM relay_envelopes
+                WHERE recipient_user_id = ? AND recipient_device_id = ? AND envelope_id = ?
+                """.trimIndent(),
+                { row, _ -> row.getString(1) },
+                userId,
+                deviceId,
+                envelopeId,
+            ).singleOrNull()
 }
 
 data class RelayEnvelopeInput(
@@ -157,4 +294,22 @@ data class RelayEnvelopeInput(
 data class RelayEnvelopeAcceptance(
     val envelopeId: UUID,
     val idempotent: Boolean,
+    val acceptedAt: OffsetDateTime,
+    val expiresAt: OffsetDateTime,
+    @get:JsonIgnore val expired: Boolean,
+)
+
+class RelayReplayConflictException : IllegalStateException("Message ID conflicts with an existing envelope.")
+
+data class RelayMailboxRow(
+    @get:JsonIgnore val sequence: Long,
+    val envelopeId: UUID,
+    val acceptedAt: OffsetDateTime,
+    val expiresAt: OffsetDateTime,
+    val envelope: SignedEnvelope,
+)
+
+data class RelayMailboxPage(
+    val envelopes: List<RelayMailboxRow>,
+    val nextCursor: String?,
 )

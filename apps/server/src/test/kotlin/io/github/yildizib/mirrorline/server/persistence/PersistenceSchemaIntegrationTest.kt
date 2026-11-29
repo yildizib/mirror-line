@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.annotation.Transactional
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -155,8 +156,10 @@ class PersistenceSchemaIntegrationTest {
 
         val first = relayEnvelopeRepository.accept(relayInput(userId, senderOne, recipient, messageId))
         assertThat(first.idempotent).isFalse()
-        assertThat(relayEnvelopeRepository.accept(relayInput(userId, senderOne, recipient, messageId)).idempotent)
-            .isTrue()
+        assertThat(first.acceptedAt.offset.totalSeconds).isZero()
+        assertThat(first.expiresAt).isEqualTo(first.acceptedAt.plusHours(168))
+        val retry = relayEnvelopeRepository.accept(relayInput(userId, senderOne, recipient, messageId))
+        assertThat(retry).isEqualTo(first.copy(idempotent = true))
         assertThatThrownBy {
             relayEnvelopeRepository.accept(
                 relayInput(userId, senderOne, recipient, messageId, digest = ByteArray(32) { 99 }),
@@ -196,7 +199,19 @@ class PersistenceSchemaIntegrationTest {
         val digest = ByteArray(32) { 14 }
         val envelopeId = relayEnvelopeRepository.accept(relayInput(userId, sender, recipient, messageId, digest)).envelopeId
 
-        assertThat(relayEnvelopeRepository.acknowledgeAndPurge(envelopeId)).isEqualTo(1)
+        val otherUser = userRepository.createUser()
+        val otherDevice = registerDeviceWithKey(otherUser, "MAIN")
+        assertThat(relayEnvelopeRepository.acknowledgeAndPurge(otherUser, otherDevice, envelopeId)).isZero()
+        assertThat(relayEnvelopeRepository.acknowledgeAndPurge(userId, sender, envelopeId)).isZero()
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT ciphertext IS NOT NULL FROM relay_envelopes WHERE envelope_id = ?",
+                Boolean::class.java,
+                envelopeId,
+            ),
+        ).isTrue()
+        assertThat(relayEnvelopeRepository.acknowledgeAndPurge(userId, recipient, envelopeId)).isEqualTo(1)
+        assertThat(relayEnvelopeRepository.acknowledgeAndPurge(userId, recipient, envelopeId)).isZero()
         val replay = relayEnvelopeRepository.accept(relayInput(userId, sender, recipient, messageId, digest))
         assertThat(replay.envelopeId).isEqualTo(envelopeId)
         assertThat(replay.idempotent).isTrue()
@@ -222,7 +237,7 @@ class PersistenceSchemaIntegrationTest {
                 """
                 SELECT message_id, status::text AS status, ciphertext, nonce, signature,
                        associated_data, envelope_digest, payload_purged_at,
-                       expires_at = server_accepted_at + INTERVAL '7 days' AS exact_ttl
+                       expires_at = server_accepted_at + INTERVAL '168 hours' AS exact_ttl
                 FROM relay_envelopes
                 WHERE envelope_id = ?
                 """.trimIndent(),
@@ -244,6 +259,55 @@ class PersistenceSchemaIntegrationTest {
                 envelopeId,
             )
         }.isInstanceOf(DataAccessException::class.java)
+    }
+
+    @Test
+    @Transactional
+    fun `expired relay cannot transition to acknowledged`() {
+        val userId = userRepository.createUser()
+        val sender = registerDeviceWithKey(userId, "MAIN")
+        val recipient = registerDeviceWithKey(userId, "SOURCE")
+        val envelopeId = relayEnvelopeRepository.accept(relayInput(userId, sender, recipient, UUID.randomUUID())).envelopeId
+
+        // Privileged fixture only: simulate an already expired envelope without waiting seven days.
+        jdbcTemplate.execute("ALTER TABLE relay_envelopes DISABLE TRIGGER trg_relay_envelopes_enforce_ttl")
+        try {
+            jdbcTemplate.update(
+                """
+                UPDATE relay_envelopes
+                SET server_accepted_at = statement_timestamp() - INTERVAL '168 hours',
+                    expires_at = statement_timestamp()
+                WHERE envelope_id = ?
+                """.trimIndent(),
+                envelopeId,
+            )
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE relay_envelopes ENABLE TRIGGER trg_relay_envelopes_enforce_ttl")
+        }
+        assertThat(relayEnvelopeRepository.acknowledgeAndPurge(userId, recipient, envelopeId)).isZero()
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT status::text FROM relay_envelopes WHERE envelope_id = ?",
+                String::class.java,
+                envelopeId,
+            ),
+        ).isEqualTo("PENDING")
+    }
+
+    @Test
+    @Transactional
+    fun `relay retention uses elapsed time across daylight saving transitions`() {
+        jdbcTemplate.execute("SET LOCAL TIME ZONE 'America/New_York'")
+        for (accepted in listOf("2026-03-07T12:00:00-05:00", "2026-10-31T12:00:00-04:00")) {
+            val instant = OffsetDateTime.parse(accepted)
+            val expires =
+                jdbcTemplate.queryForObject(
+                    "SELECT relay_expires_at(CAST(? AS timestamptz))",
+                    OffsetDateTime::class.java,
+                    instant,
+                )
+            assertThat(expires!!.toInstant()).isEqualTo(instant.plusHours(168).toInstant())
+        }
     }
 
     @Test

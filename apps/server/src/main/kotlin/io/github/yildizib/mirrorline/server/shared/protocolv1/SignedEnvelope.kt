@@ -1,5 +1,7 @@
 package io.github.yildizib.mirrorline.server.shared.protocolv1
 
+import com.fasterxml.jackson.core.JsonParser
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Base64
@@ -84,8 +86,10 @@ data class SignedEnvelope(
         const val NONCE_LENGTH = 12
         const val SIGNATURE_LENGTH = 64
         private const val MAX_IDENTIFIER_LENGTH = 256
-        private val base64Pattern = Regex("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$")
-        private val mapper = jacksonObjectMapper()
+        private val mapper =
+            jacksonObjectMapper()
+                .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
         private val requiredFields =
             setOf(
                 "protocolVersion",
@@ -153,7 +157,7 @@ data class SignedEnvelope(
         private fun long(
             root: com.fasterxml.jackson.databind.JsonNode,
             name: String,
-        ): Long = root[name]?.takeIf { it.isIntegralNumber }?.longValue() ?: malformed()
+        ): Long = root[name]?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.longValue() ?: malformed()
 
         private fun decodeBase64(
             value: String,
@@ -164,7 +168,6 @@ data class SignedEnvelope(
             if (value.length > ((maxLength + 2) / 3) * 4) {
                 throw ProtocolException(ProtocolErrorCode.OVERSIZED_INPUT, "$field exceeds the protocol size limit.")
             }
-            if (!base64Pattern.matches(value)) malformed()
             val decoded =
                 try {
                     Base64.getDecoder().decode(value)
@@ -177,6 +180,7 @@ data class SignedEnvelope(
             if (exact && decoded.size != maxLength) {
                 throw ProtocolException(ProtocolErrorCode.MALFORMED_INPUT, "Invalid $field length.")
             }
+            if (Base64.getEncoder().encodeToString(decoded) != value) malformed()
             return decoded
         }
 

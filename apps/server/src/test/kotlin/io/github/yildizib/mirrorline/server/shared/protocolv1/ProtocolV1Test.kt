@@ -117,5 +117,23 @@ class ProtocolV1Test {
             .isEqualTo(ProtocolErrorCode.OVERSIZED_INPUT)
     }
 
+    @Test
+    fun `decoder requires a single well formed envelope with representable fields`() {
+        val invalid =
+            listOf(
+                envelope.encode() + " {}",
+                envelope.encode().replaceFirst("{", """{"protocolVersion":1,"""),
+                envelope.encode().replace(
+                    "\"createdAt\":${envelope.createdAt}",
+                    "\"createdAt\":9223372036854775808",
+                ),
+            )
+        invalid.forEach {
+            assertThatThrownBy { SignedEnvelope.decode(it) }
+                .extracting("code")
+                .isEqualTo(ProtocolErrorCode.MALFORMED_INPUT)
+        }
+    }
+
     private fun hex(value: String): ByteArray = value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }
