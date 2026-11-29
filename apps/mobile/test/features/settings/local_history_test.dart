@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
@@ -230,7 +231,10 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [localHistoryFacadeProvider.overrideWithValue(facade)],
-          child: const MaterialApp(home: HistorySettingsRoute()),
+          child: MaterialApp(
+            theme: buildMirrorLineTheme(Brightness.light),
+            home: const HistorySettingsRoute(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -256,6 +260,7 @@ void main() {
       await tester.tap(find.text('Clear', skipOffstage: false));
       await tester.pumpAndSettle();
       expect(facade.clears, 1);
+      expect(find.text('Local history clear completed.'), findsOneWidget);
     },
   );
 }

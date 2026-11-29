@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/account/ui/widgets/auth_widgets.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
@@ -12,10 +13,16 @@ class HistorySettingsRoute extends ConsumerStatefulWidget {
       _HistorySettingsRouteState();
 }
 
+enum _HistoryMutation { retention, clear }
+
 class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
   int? _days;
-  bool _busy = true;
-  bool _failed = false;
+  bool _busy = false;
+  final _failedMutations = <_HistoryMutation>{};
+  bool _clearCompleted = false;
+
+  bool get _canAct =>
+      mounted && !_busy && ModalRoute.of(context)?.isCurrent != false;
 
   @override
   void initState() {
@@ -23,33 +30,95 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
     _load();
   }
 
-  Future<void> _load() => _apply((controller) async {});
+  Future<void> _load() => _apply();
 
-  Future<void> _apply(Future<void> Function(SettingsController) action) async {
+  Future<void> _apply({
+    Future<void> Function(SettingsController)? action,
+    _HistoryMutation? mutation,
+  }) async {
+    if (!mounted || _busy) return;
     setState(() {
       _busy = true;
-      _failed = false;
+      if (action != null) _clearCompleted = false;
     });
     final controller = ref.read(settingsControllerProvider);
+    final failedMutations = {..._failedMutations};
+    var clearCompleted = _clearCompleted;
+    if (action != null && mutation != null) {
+      try {
+        await action(controller);
+        failedMutations.remove(mutation);
+        clearCompleted = mutation == _HistoryMutation.clear;
+      } catch (_) {
+        failedMutations.add(mutation);
+      }
+    }
+    if (!mounted) return;
+
+    // Read the authoritative selection even when a mutation reports an
+    // error: the write may have completed before its follow-up failed.
+    int? days;
     try {
-      await action(controller);
-      final days = await controller.historyDays();
-      if (mounted) setState(() => _days = days);
+      days = await controller.historyDays();
     } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      // Do not present a stale selection or repeat a mutation on Retry.
+    }
+    if (!mounted) return;
+    setState(() {
+      _days = days;
+      _failedMutations
+        ..clear()
+        ..addAll(failedMutations);
+      _clearCompleted = clearCompleted;
+      _busy = false;
+    });
+  }
+
+  String _failureMessage(BuildContext context, _HistoryMutation mutation) =>
+      switch (mutation) {
+        _HistoryMutation.retention => approvedText(
+          context,
+          'Yerel geçmiş saklama süresi değişikliği doğrulanamadı.',
+          'Couldn’t confirm the local history retention change.',
+        ),
+        _HistoryMutation.clear => approvedText(
+          context,
+          'Yerel geçmişin temizlendiği doğrulanamadı.',
+          'Couldn’t confirm local history was cleared.',
+        ),
+      };
+
+  void _back() {
+    if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+      Navigator.of(context).pop();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final days = _days;
+    final failureMessages = [
+      for (final mutation in _HistoryMutation.values)
+        if (_failedMutations.contains(mutation))
+          _failureMessage(context, mutation),
+    ];
+    final successMessage = _clearCompleted
+        ? approvedText(
+            context,
+            'Yerel geçmiş temizleme işlemi tamamlandı.',
+            'Local history clear completed.',
+          )
+        : null;
     if (days == null) {
       return ApprovedPage(
         title: SettingsDestination.history.title(context),
+        onBack: _back,
         children: [
-          if (_failed)
+          for (final message in failureMessages)
+            RecoveryNotice(message: message),
+          if (successMessage != null)
+            InlineMessage(message: successMessage, tone: MessageTone.success),
+          if (!_busy)
             RecoveryNotice(
               message: approvedText(
                 context,
@@ -57,7 +126,9 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
                 'Couldn’t load history settings.',
               ),
               action: approvedText(context, 'Yeniden dene', 'Retry'),
-              onAction: _load,
+              onAction: () {
+                if (_canAct) _load();
+              },
             )
           else
             const ApprovedSkeleton(),
@@ -72,15 +143,25 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
         'Call, message and notification history on this phone.',
       ),
       onDaysChanged: (value) {
-        if (!_busy && days != value) {
-          _apply((controller) => controller.setHistoryDays(value));
+        if (_canAct && _days != value) {
+          _apply(
+            action: (controller) => controller.setHistoryDays(value),
+            mutation: _HistoryMutation.retention,
+          );
         }
       },
       onClear: () {
-        if (!_busy) _apply((controller) => controller.clearHistory());
+        if (_canAct) {
+          _apply(
+            action: (controller) => controller.clearHistory(),
+            mutation: _HistoryMutation.clear,
+          );
+        }
       },
+      onBack: _back,
       processing: _busy,
-      failed: _failed,
+      failureMessages: failureMessages,
+      successMessage: successMessage,
     );
   }
 }

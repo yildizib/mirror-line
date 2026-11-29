@@ -297,20 +297,25 @@ class HistorySettingsScreen extends StatelessWidget {
     required this.summary,
     required this.onDaysChanged,
     required this.onClear,
+    this.onBack,
     this.processing = false,
-    this.failed = false,
+    this.failureMessages = const [],
+    this.successMessage,
     super.key,
   }) : assert(days == 7 || days == 30 || days == 90 || days == 180);
   final int days;
   final String summary;
   final ValueChanged<int> onDaysChanged;
   final VoidCallback onClear;
+  final VoidCallback? onBack;
   final bool processing;
-  final bool failed;
+  final List<String> failureMessages;
+  final String? successMessage;
 
   @override
   Widget build(BuildContext context) => ApprovedPage(
     title: SettingsDestination.history.title(context),
+    onBack: onBack,
     children: [
       Text(summary),
       const SizedBox(height: 16),
@@ -336,14 +341,9 @@ class HistorySettingsScreen extends StatelessWidget {
           'Local history does not change the seven-day delivery window or eight-day duplicate protection.',
         ),
       ),
-      if (failed)
-        RecoveryNotice(
-          message: approvedText(
-            context,
-            'Yerel geçmiş temizlenemedi.',
-            'Couldn’t clear local history.',
-          ),
-        ),
+      for (final message in failureMessages) RecoveryNotice(message: message),
+      if (successMessage != null)
+        InlineMessage(message: successMessage!, tone: MessageTone.success),
       ApprovedAction(
         label: approvedText(
           context,
@@ -367,6 +367,10 @@ class HistorySettingsScreen extends StatelessWidget {
             confirmLabel: approvedText(context, 'Temizle', 'Clear'),
             onCancel: () => Navigator.pop(dialogContext),
             onConfirm: () {
+              if (!dialogContext.mounted ||
+                  ModalRoute.of(dialogContext)?.isCurrent != true) {
+                return;
+              }
               Navigator.pop(dialogContext);
               onClear();
             },
