@@ -37,6 +37,8 @@ class _Gateway implements AccountApiGateway {
   int logouts = 0;
   List<Map<String, Object?>> audit = [];
   bool pagedSessions = false;
+  int failSessions = 0;
+  int failAudit = 0;
   final sessionCursors = <String?>[];
   final auditCursors = <int?>[];
 
@@ -57,6 +59,10 @@ class _Gateway implements AccountApiGateway {
     bool activeOnly = false,
   }) async {
     sessionCursors.add(before);
+    if (failSessions > 0) {
+      failSessions--;
+      throw const AccountApiException('NETWORK_ERROR');
+    }
     if (pagedSessions) {
       return before == null
           ? List.generate(
@@ -106,6 +112,10 @@ class _Gateway implements AccountApiGateway {
     int? before,
   }) async {
     auditCursors.add(before);
+    if (failAudit > 0) {
+      failAudit--;
+      throw const AccountApiException('NETWORK_ERROR');
+    }
     return audit
         .where((event) => before == null || (event['id']! as int) < before)
         .take(limit)
@@ -116,14 +126,19 @@ class _Gateway implements AccountApiGateway {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Widget _app(Widget child, _Gateway gateway, _Tokens tokens) => ProviderScope(
+Widget _app(
+  Widget child,
+  _Gateway gateway,
+  _Tokens tokens, {
+  Locale locale = const Locale('en'),
+}) => ProviderScope(
   overrides: [
     accountSessionFacadeProvider.overrideWithValue(
       AccountSessionFacade(gateway: gateway, tokenStore: tokens),
     ),
   ],
   child: MaterialApp(
-    locale: const Locale('en'),
+    locale: locale,
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     theme: buildMirrorLineTheme(Brightness.light),
@@ -206,6 +221,162 @@ void main() {
     expect(find.text('Pairing completed'), findsOneWidget);
     expect(more, findsNothing);
   });
+
+  for (final tr in [false, true]) {
+    final locale = Locale(tr ? 'tr' : 'en');
+    final current = tr ? 'Bu oturum' : 'This session';
+    final more = tr ? 'Daha fazla göster' : 'Load more';
+    final retry = tr ? 'Yeniden dene' : 'Retry';
+    final sessionFailure = tr
+        ? 'Oturumlar yüklenemedi.'
+        : 'Couldn’t load sessions.';
+    final sessionAppendFailure = tr
+        ? 'Daha fazla oturum yüklenemedi.'
+        : 'Couldn’t load more sessions.';
+    final auditFailure = tr
+        ? 'Güvenlik etkinliği yüklenemedi.'
+        : 'Couldn’t load security activity.';
+    final auditAppendFailure = tr
+        ? 'Daha fazla güvenlik etkinliği yüklenemedi.'
+        : 'Couldn’t load more security activity.';
+    final signIn = tr ? 'Başarılı giriş' : 'Successful sign-in';
+    final pairing = tr ? 'Eşleştirme tamamlandı' : 'Pairing completed';
+
+    testWidgets(
+      '${locale.languageCode}: session first-page failure hides cached rows and retries first page',
+      (tester) async {
+        final gateway = _Gateway()..pagedSessions = true;
+        final tokens = _Tokens();
+        await tester.pumpWidget(
+          _app(
+            const SessionHistoryRoute(key: ValueKey(1)),
+            gateway,
+            tokens,
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(current), findsOneWidget);
+        gateway.failSessions = 1;
+        await tester.pumpWidget(
+          _app(
+            const SessionHistoryRoute(key: ValueKey(2)),
+            gateway,
+            tokens,
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(sessionFailure), findsOneWidget);
+        expect(find.text(current), findsNothing);
+        expect(find.text(more), findsNothing);
+        final retryAgain = tester
+            .widget<ActiveSessionsScreen>(find.byType(ActiveSessionsScreen))
+            .onRetry;
+        await tester.tap(find.text(retry));
+        retryAgain();
+        await tester.pumpAndSettle();
+        expect(gateway.sessionCursors, [null, null, null]);
+        expect(find.text(current), findsOneWidget);
+        expect(find.text(more), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '${locale.languageCode}: session append failure retains rows and retries same cursor',
+      (tester) async {
+        final gateway = _Gateway()..pagedSessions = true;
+        await tester.pumpWidget(
+          _app(const SessionHistoryRoute(), gateway, _Tokens(), locale: locale),
+        );
+        await tester.pumpAndSettle();
+        gateway.failSessions = 1;
+        await tester.ensureVisible(find.text(more));
+        await tester.tap(find.text(more));
+        await tester.pumpAndSettle();
+        expect(find.text(current), findsOneWidget);
+        expect(find.text(sessionAppendFailure), findsOneWidget);
+        expect(find.text(more), findsNothing);
+        await tester.ensureVisible(find.text(retry));
+        await tester.tap(find.text(retry));
+        await tester.pumpAndSettle();
+        expect(gateway.sessionCursors, [null, 'session-49', 'session-49']);
+        expect(find.text('My phone'), findsNWidgets(51));
+        expect(find.text(sessionAppendFailure), findsNothing);
+        expect(find.text(more), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${locale.languageCode}: audit first-page failure hides cached rows and retries first page',
+      (tester) async {
+        final gateway = _Gateway()..audit = _auditPages();
+        final tokens = _Tokens();
+        await tester.pumpWidget(
+          _app(
+            const SecurityActivityRoute(key: ValueKey(1)),
+            gateway,
+            tokens,
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(signIn), findsWidgets);
+        gateway.failAudit = 1;
+        await tester.pumpWidget(
+          _app(
+            const SecurityActivityRoute(key: ValueKey(2)),
+            gateway,
+            tokens,
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(auditFailure), findsOneWidget);
+        expect(find.text(signIn), findsNothing);
+        expect(find.text(more), findsNothing);
+        final retryAgain = tester
+            .widget<SecurityActivityScreen>(find.byType(SecurityActivityScreen))
+            .onRetry;
+        await tester.tap(find.text(retry));
+        retryAgain();
+        await tester.pumpAndSettle();
+        expect(gateway.auditCursors, [null, null, null]);
+        expect(find.text(signIn), findsWidgets);
+        expect(find.text(more), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '${locale.languageCode}: audit append failure retains rows and retries same cursor',
+      (tester) async {
+        final gateway = _Gateway()..audit = _auditPages();
+        await tester.pumpWidget(
+          _app(
+            const SecurityActivityRoute(),
+            gateway,
+            _Tokens(),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        gateway.failAudit = 1;
+        await tester.ensureVisible(find.text(more));
+        await tester.tap(find.text(more));
+        await tester.pumpAndSettle();
+        expect(find.text(signIn), findsWidgets);
+        expect(find.text(auditAppendFailure), findsOneWidget);
+        expect(find.text(more), findsNothing);
+        await tester.ensureVisible(find.text(retry));
+        await tester.tap(find.text(retry));
+        await tester.pumpAndSettle();
+        expect(gateway.auditCursors, [null, 2, 2]);
+        expect(find.text(pairing), findsOneWidget);
+        expect(find.text(auditAppendFailure), findsNothing);
+        expect(find.text(more), findsNothing);
+      },
+    );
+  }
 
   testWidgets('revoking another session on this device does not sign out', (
     tester,
@@ -300,3 +471,13 @@ void main() {
     }
   });
 }
+
+List<Map<String, Object?>> _auditPages() => [
+  for (var id = 51; id > 0; id--)
+    {
+      'id': id,
+      'eventType': id == 1 ? 'PAIRING_COMPLETION' : 'SESSION_CREATED',
+      'result': 'SUCCESS',
+      'occurredAt': _issued,
+    },
+];

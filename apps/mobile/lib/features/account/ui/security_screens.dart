@@ -9,7 +9,7 @@ String localActivityTime(BuildContext context, DateTime instant) {
       '${material.formatTimeOfDay(TimeOfDay.fromDateTime(local), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}';
 }
 
-enum SecurityListState { loading, populated, empty, failed }
+enum SecurityListState { loading, populated, empty, failed, moreFailed }
 
 enum SessionPresentationStatus { current, active, revoked }
 
@@ -93,21 +93,36 @@ class ActiveSessionsScreen extends StatelessWidget {
               'No other active sessions.',
             ),
           ),
-        for (var index = 0; index < sessions.length; index++)
-          MergeSemantics(
-            child: ApprovedRow(
-              title: sessions[index].label,
-              icon: Icons.phone_android,
-              description: localActivityTime(
-                context,
-                sessions[index].lastLogin,
+        if (state != SecurityListState.failed)
+          for (var index = 0; index < sessions.length; index++)
+            MergeSemantics(
+              child: ApprovedRow(
+                title: sessions[index].label,
+                icon: Icons.phone_android,
+                description: localActivityTime(
+                  context,
+                  sessions[index].lastLogin,
+                ),
+                status: Text(_sessionStatus(context, sessions[index].status)),
+                action: approvedText(
+                  context,
+                  'Ayrıntıları gör',
+                  'View details',
+                ),
+                onAction: () => onSession(index),
               ),
-              status: Text(_sessionStatus(context, sessions[index].status)),
-              action: approvedText(context, 'Ayrıntıları gör', 'View details'),
-              onAction: () => onSession(index),
             ),
+        if (state == SecurityListState.moreFailed)
+          RecoveryNotice(
+            message: approvedText(
+              context,
+              'Daha fazla oturum yüklenemedi.',
+              'Couldn’t load more sessions.',
+            ),
+            action: approvedText(context, 'Yeniden dene', 'Retry'),
+            onAction: onRetry,
           ),
-        if (onMore != null)
+        if (state == SecurityListState.populated && onMore != null)
           ApprovedAction(
             label: approvedText(context, 'Daha fazla göster', 'Load more'),
             onPressed: onMore!,
@@ -276,18 +291,30 @@ class SecurityActivityScreen extends StatelessWidget {
               'No security activity yet.',
             ),
           ),
-        for (final event in events)
-          ApprovedRow(
-            title: _title(context, event.kind),
-            icon: Icons.shield_outlined,
-            description: [
-              if (event.deviceLabel != null) event.deviceLabel!,
-              localActivityTime(context, event.occurredAt),
-              if (event.reasonCode != null) _reason(context, event.reasonCode!),
-              if (event.correlationId != null) event.correlationId!,
-            ].join('\n'),
+        if (state != SecurityListState.failed)
+          for (final event in events)
+            ApprovedRow(
+              title: _title(context, event.kind),
+              icon: Icons.shield_outlined,
+              description: [
+                if (event.deviceLabel != null) event.deviceLabel!,
+                localActivityTime(context, event.occurredAt),
+                if (event.reasonCode != null)
+                  _reason(context, event.reasonCode!),
+                if (event.correlationId != null) event.correlationId!,
+              ].join('\n'),
+            ),
+        if (state == SecurityListState.moreFailed)
+          RecoveryNotice(
+            message: approvedText(
+              context,
+              'Daha fazla güvenlik etkinliği yüklenemedi.',
+              'Couldn’t load more security activity.',
+            ),
+            action: approvedText(context, 'Yeniden dene', 'Retry'),
+            onAction: onRetry,
           ),
-        if (onMore != null)
+        if (state == SecurityListState.populated && onMore != null)
           ApprovedAction(
             label: approvedText(context, 'Daha fazla göster', 'Load more'),
             onPressed: onMore!,

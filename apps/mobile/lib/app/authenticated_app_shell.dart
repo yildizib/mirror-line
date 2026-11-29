@@ -437,8 +437,9 @@ class SessionHistoryRoute extends ConsumerStatefulWidget {
 }
 
 class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
-  var _loading = true;
+  var _loading = false;
   var _failed = false;
+  var _appendFailed = false;
   var _lastLoginUnavailable = false;
   Map<String, String> _deviceLabels = const {};
 
@@ -449,9 +450,11 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
   }
 
   Future<void> _load({bool append = false}) async {
+    if (!mounted || _loading) return;
     setState(() {
       _loading = true;
       _failed = false;
+      _appendFailed = false;
     });
     final result = await ref
         .read(accountControllerProvider)
@@ -466,14 +469,17 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
         : null;
     if (!mounted) return;
     setState(() {
-      _deviceLabels = {
-        for (final device in devices ?? const <AccountDevice>[])
-          if (device.displayName.trim().isNotEmpty &&
-              device.displayName != device.deviceId)
-            device.deviceId: device.displayName,
-      };
+      if (!append || devices != null) {
+        _deviceLabels = {
+          for (final device in devices ?? const <AccountDevice>[])
+            if (device.displayName.trim().isNotEmpty &&
+                device.displayName != device.deviceId)
+              device.deviceId: device.displayName,
+        };
+      }
       _loading = false;
       _failed = result is! AccountSuccess<AccountPage<AccountSession>>;
+      _appendFailed = _failed && append;
       _lastLoginUnavailable = login is! AccountSuccess<AccountLastLogin>;
     });
   }
@@ -485,7 +491,9 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
       state: _loading
           ? SecurityListState.loading
           : _failed
-          ? SecurityListState.failed
+          ? _appendFailed && state.sessions.isNotEmpty
+                ? SecurityListState.moreFailed
+                : SecurityListState.failed
           : state.sessions.isEmpty
           ? SecurityListState.empty
           : SecurityListState.populated,
@@ -498,8 +506,8 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
             ),
           )
           .toList(growable: false),
-      lastLogin: state.lastLogin?.occurredAt,
-      lastLoginUnavailable: _lastLoginUnavailable,
+      lastLogin: _loading ? null : state.lastLogin?.occurredAt,
+      lastLoginUnavailable: !_loading && _lastLoginUnavailable,
       onSession: (index) async {
         final session = state.sessions[index];
         await Navigator.of(context).push(
@@ -512,8 +520,8 @@ class _SessionHistoryRouteState extends ConsumerState<SessionHistoryRoute> {
         );
         if (mounted) await _load();
       },
-      onRetry: _load,
-      onMore: state.sessionNextCursor == null || _loading
+      onRetry: () => _load(append: _appendFailed && state.sessions.isNotEmpty),
+      onMore: state.sessionNextCursor == null || _loading || _failed
           ? null
           : () => _load(append: true),
       onBack: () => Navigator.of(context).pop(),
@@ -656,8 +664,9 @@ class SecurityActivityRoute extends ConsumerStatefulWidget {
 }
 
 class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
-  var _loading = true;
+  var _loading = false;
   var _failed = false;
+  var _appendFailed = false;
 
   @override
   void initState() {
@@ -666,9 +675,11 @@ class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
   }
 
   Future<void> _load({bool append = false}) async {
+    if (!mounted || _loading) return;
     setState(() {
       _loading = true;
       _failed = false;
+      _appendFailed = false;
     });
     final result = await ref
         .read(accountControllerProvider)
@@ -678,6 +689,7 @@ class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
     setState(() {
       _loading = false;
       _failed = result is! AccountSuccess<AccountPage<AccountAuditEvent>>;
+      _appendFailed = _failed && append;
     });
   }
 
@@ -689,7 +701,9 @@ class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
       state: _loading
           ? SecurityListState.loading
           : _failed
-          ? SecurityListState.failed
+          ? _appendFailed && events.isNotEmpty
+                ? SecurityListState.moreFailed
+                : SecurityListState.failed
           : events.isEmpty
           ? SecurityListState.empty
           : SecurityListState.populated,
@@ -725,8 +739,8 @@ class _SecurityActivityRouteState extends ConsumerState<SecurityActivityRoute> {
             );
           })
           .toList(growable: false),
-      onRetry: _load,
-      onMore: state.auditNextCursor == null || _loading
+      onRetry: () => _load(append: _appendFailed && events.isNotEmpty),
+      onMore: state.auditNextCursor == null || _loading || _failed
           ? null
           : () => _load(append: true),
       onBack: () => Navigator.of(context).pop(),
