@@ -1,6 +1,7 @@
 package io.github.yildizib.mirrorline.server.sync
 
 import com.fasterxml.jackson.annotation.JsonIgnore
+import io.github.yildizib.mirrorline.server.push.PushWakeRepository
 import io.github.yildizib.mirrorline.server.shared.CorrelationIds
 import io.github.yildizib.mirrorline.server.shared.FailureSecurityAuditService
 import io.github.yildizib.mirrorline.server.shared.SecurityAuditPersistenceRepository
@@ -21,12 +22,14 @@ class RelayEnvelopePersistenceRepository(
     private val jdbcTemplate: JdbcTemplate,
     private val audit: SecurityAuditPersistenceRepository,
     private val failureAudit: FailureSecurityAuditService,
+    private val push: PushWakeRepository,
 ) {
     @Transactional
     fun accept(input: RelayEnvelopeInput): RelayEnvelopeAcceptance {
         try {
             return acceptEnvelope(input).also {
                 if (!it.idempotent) {
+                    push.enqueue(input.recipientUserId, input.recipientDeviceId)
                     audit.append(
                         "RELAY_ACCEPTED",
                         "SUCCESS",
@@ -93,6 +96,7 @@ class RelayEnvelopePersistenceRepository(
                 ).singleOrNull()
 
         if (inserted != null) {
+            reserveReplay(input, inserted)
             return inserted
         }
         val existing =
@@ -110,7 +114,7 @@ class RelayEnvelopePersistenceRepository(
                     input.senderUserId,
                     input.senderDeviceId,
                     input.messageId,
-                ).single()
+                ).singleOrNull() ?: throw RelayEnvelopeExpiredException()
         if (!existing.second.contentEquals(input.envelopeDigest)) {
             failureAudit.append(
                 "RELAY_REJECTED",
@@ -123,6 +127,50 @@ class RelayEnvelopePersistenceRepository(
             throw RelayReplayConflictException()
         }
         return existing.first
+    }
+
+    private fun reserveReplay(
+        input: RelayEnvelopeInput,
+        receipt: RelayEnvelopeAcceptance,
+    ) {
+        val inserted =
+            jdbcTemplate.update(
+                """
+                INSERT INTO relay_replay_tombstones
+                    (sender_user_id,sender_device_id,message_id,envelope_digest,retained_until)
+                VALUES (?,?,?,?,?)
+                ON CONFLICT (sender_user_id,sender_device_id,message_id) DO NOTHING
+                """.trimIndent(),
+                input.senderUserId,
+                input.senderDeviceId,
+                input.messageId,
+                input.envelopeDigest,
+                receipt.acceptedAt.plusHours(192),
+            )
+        if (inserted == 1) return
+        // A replay whose mailbox row has been physically removed must not
+        // create a fresh acceptance window while its digest is retained.
+        val digest =
+            jdbcTemplate
+                .query(
+                    "SELECT envelope_digest FROM relay_replay_tombstones WHERE sender_user_id=? AND sender_device_id=? AND message_id=?",
+                    { row, _ -> row.getBytes(1) },
+                    input.senderUserId,
+                    input.senderDeviceId,
+                    input.messageId,
+                ).singleOrNull() ?: throw RelayEnvelopeExpiredException()
+        if (!input.envelopeDigest.contentEquals(digest)) {
+            failureAudit.append(
+                "RELAY_REJECTED",
+                "DENIED",
+                input.senderUserId,
+                input.senderDeviceId,
+                correlationId = CorrelationIds.current(),
+                failureCode = "REPLAY_CONFLICT",
+            )
+            throw RelayReplayConflictException()
+        }
+        throw RelayEnvelopeExpiredException()
     }
 
     private fun acceptance(
@@ -300,6 +348,8 @@ data class RelayEnvelopeAcceptance(
 )
 
 class RelayReplayConflictException : IllegalStateException("Message ID conflicts with an existing envelope.")
+
+class RelayEnvelopeExpiredException : IllegalStateException("Envelope expired during admission.")
 
 data class RelayMailboxRow(
     @get:JsonIgnore val sequence: Long,

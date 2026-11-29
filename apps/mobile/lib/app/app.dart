@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/features/sync/ui_service/replay_retention_provider.dart';
 
 class MirrorLineApp extends ConsumerWidget {
   const MirrorLineApp({super.key});
@@ -12,6 +13,7 @@ class MirrorLineApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final savedLocale = ref.watch(localeProvider);
+    ref.watch(replayRetentionProvider);
 
     return MaterialApp(
       title: 'MirrorLine',

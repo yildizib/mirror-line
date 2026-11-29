@@ -3,9 +3,16 @@ package io.github.yildizib.mirrorline.server.persistence
 import io.github.yildizib.mirrorline.server.bootstrap.MirrorLineServerApplication
 import io.github.yildizib.mirrorline.server.devices.DevicePersistenceRepository
 import io.github.yildizib.mirrorline.server.identity.UserPersistenceRepository
+import io.github.yildizib.mirrorline.server.push.PushDeliveryResult
+import io.github.yildizib.mirrorline.server.push.PushWakeRepository
+import io.github.yildizib.mirrorline.server.push.PushWakeScheduler
+import io.github.yildizib.mirrorline.server.shared.MaintenanceMetrics
 import io.github.yildizib.mirrorline.server.shared.SecurityAuditPersistenceRepository
+import io.github.yildizib.mirrorline.server.shared.SyncRetentionJobs
+import io.github.yildizib.mirrorline.server.sync.RelayEnvelopeExpiredException
 import io.github.yildizib.mirrorline.server.sync.RelayEnvelopeInput
 import io.github.yildizib.mirrorline.server.sync.RelayEnvelopePersistenceRepository
+import io.github.yildizib.mirrorline.server.sync.RelayReplayConflictException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -14,16 +21,23 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.time.Clock
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-@SpringBootTest(classes = [MirrorLineServerApplication::class])
+@SpringBootTest(
+    classes = [MirrorLineServerApplication::class],
+    properties = ["mirrorline.push-wake-delay-ms=3600000"],
+)
 @Testcontainers
 class PersistenceSchemaIntegrationTest {
     @Autowired
@@ -40,6 +54,178 @@ class PersistenceSchemaIntegrationTest {
 
     @Autowired
     lateinit var securityAuditRepository: SecurityAuditPersistenceRepository
+
+    @Autowired
+    lateinit var push: PushWakeRepository
+
+    @Autowired
+    lateinit var retention: SyncRetentionJobs
+
+    @Autowired
+    lateinit var metrics: MaintenanceMetrics
+
+    @Autowired
+    lateinit var transactions: PlatformTransactionManager
+
+    @Test
+    fun `expired mailbox cannot be recreated while the replay digest is retained`() {
+        val user = userRepository.createUser()
+        val sender = registerDeviceWithKey(user, "MAIN")
+        val recipient = registerDeviceWithKey(user, "SOURCE")
+        val input = relayInput(user, sender, recipient, UUID.randomUUID())
+        val receipt = relayEnvelopeRepository.accept(input)
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT retained_until FROM relay_replay_tombstones WHERE message_id=?",
+                OffsetDateTime::class.java,
+                input.messageId,
+            ),
+        ).isEqualTo(receipt.acceptedAt.plusHours(192))
+        TransactionTemplate(transactions).executeWithoutResult {
+            jdbcTemplate.execute("ALTER TABLE relay_envelopes DISABLE TRIGGER trg_relay_envelopes_enforce_ttl")
+            try {
+                jdbcTemplate.update(
+                    """
+                    UPDATE relay_envelopes SET server_accepted_at=statement_timestamp()-INTERVAL '168 hours',
+                        expires_at=statement_timestamp() WHERE envelope_id=?
+                    """.trimIndent(),
+                    receipt.envelopeId,
+                )
+            } finally {
+                jdbcTemplate.execute("ALTER TABLE relay_envelopes ENABLE TRIGGER trg_relay_envelopes_enforce_ttl")
+            }
+        }
+        retention.expireMailbox()
+        assertThatThrownBy { relayEnvelopeRepository.accept(input) }.isInstanceOf(RelayEnvelopeExpiredException::class.java)
+        assertThatThrownBy { relayEnvelopeRepository.accept(input.copy(envelopeDigest = ByteArray(32) { 99 })) }
+            .isInstanceOf(RelayReplayConflictException::class.java)
+        assertThat(
+            jdbcTemplate.queryForObject("SELECT count(*) FROM relay_envelopes WHERE message_id=?", Int::class.java, input.messageId),
+        ).isZero()
+        jdbcTemplate.update("UPDATE relay_replay_tombstones SET retained_until=statement_timestamp() WHERE message_id=?", input.messageId)
+        retention.expireReplay()
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM relay_replay_tombstones WHERE message_id=?",
+                Int::class.java,
+                input.messageId,
+            ),
+        ).isZero()
+    }
+
+    @Test
+    fun `concurrent wake runners claim a recipient only once`() {
+        val user = userRepository.createUser()
+        val sender = registerDeviceWithKey(user, "MAIN")
+        val recipient = registerDeviceWithKey(user, "SOURCE")
+        relayEnvelopeRepository.accept(relayInput(user, sender, recipient, UUID.randomUUID()))
+        jdbcTemplate.update("UPDATE devices SET fcm_token='concurrent-qa-token' WHERE device_id=?", recipient)
+        val now = OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val claims = pool.invokeAll(List(2) { Callable { push.claim(now) } }).mapNotNull { it.get() }
+            assertThat(claims).hasSize(1)
+            assertThat(claims.single().deviceId).isEqualTo(recipient)
+            push.complete(claims.single(), now)
+            assertThat(push.claim(now)).isNull()
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    @Transactional
+    fun `wake claims coalesce retries and recover abandoned leases`() {
+        val user = userRepository.createUser()
+        val sender = registerDeviceWithKey(user, "MAIN")
+        val recipient = registerDeviceWithKey(user, "SOURCE")
+        val input = relayInput(user, sender, recipient, UUID.randomUUID())
+        relayEnvelopeRepository.accept(input)
+        relayEnvelopeRepository.accept(input)
+        val now = OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(1)
+        assertThat(push.claim(now)).isNull()
+        jdbcTemplate.update("UPDATE devices SET fcm_token='qa-token' WHERE device_id=?", recipient)
+        val firstClaim = push.claim(now)!!
+        assertThat(firstClaim.generation).isEqualTo(1)
+        assertThat(push.claim(now)).isNull()
+        val recovered = push.claim(now.plusMinutes(2))!!
+        assertThat(recovered.leaseId).isNotEqualTo(firstClaim.leaseId)
+        push.complete(firstClaim, now)
+        assertThat(push.claim(now.plusMinutes(2))).isNull()
+        push.enqueue(user, recipient)
+        push.complete(recovered, now.plusMinutes(2))
+        val next = now.plusMinutes(2)
+        var calls = 0
+        val failed =
+            PushWakeScheduler(push, {
+                calls++
+                throw IllegalStateException("provider failure")
+            }, Clock.fixed(next.toInstant(), ZoneOffset.UTC), metrics)
+        assertThat(failed.deliverOne()).isTrue()
+        assertThat(calls).isEqualTo(1)
+        assertThat(failed.deliverOne()).isFalse()
+        val healthy =
+            PushWakeScheduler(push, { token ->
+                assertThat(token).isEqualTo("qa-token")
+                calls++
+                PushDeliveryResult(true)
+            }, Clock.fixed(next.plusSeconds(5).toInstant(), ZoneOffset.UTC), metrics)
+        assertThat(healthy.deliverOne()).isTrue()
+        assertThat(healthy.deliverOne()).isFalse()
+        assertThat(calls).isEqualTo(2)
+    }
+
+    @Test
+    @Transactional
+    fun `retention deletes expired mailbox rows and only expires due pairing sessions`() {
+        val user = userRepository.createUser()
+        val sender = registerDeviceWithKey(user, "MAIN")
+        val recipient = registerDeviceWithKey(user, "SOURCE")
+        val expired = relayEnvelopeRepository.accept(relayInput(user, sender, recipient, UUID.randomUUID())).envelopeId
+        val fresh = relayEnvelopeRepository.accept(relayInput(user, sender, recipient, UUID.randomUUID())).envelopeId
+        jdbcTemplate.execute("ALTER TABLE relay_envelopes DISABLE TRIGGER trg_relay_envelopes_enforce_ttl")
+        try {
+            jdbcTemplate.update(
+                """
+                UPDATE relay_envelopes SET server_accepted_at=statement_timestamp()-INTERVAL '168 hours',
+                    expires_at=statement_timestamp() WHERE envelope_id=?
+                """.trimIndent(),
+                expired,
+            )
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE relay_envelopes ENABLE TRIGGER trg_relay_envelopes_enforce_ttl")
+        }
+        val pairing =
+            jdbcTemplate.queryForObject(
+                """
+                INSERT INTO pairing_sessions(initiator_user_id,initiator_device_id,initiator_public_key,created_at,expires_at)
+                VALUES (?,?,?,statement_timestamp()-INTERVAL '5 minutes',statement_timestamp()) RETURNING pairing_session_id
+                """.trimIndent(),
+                UUID::class.java,
+                user,
+                sender,
+                ByteArray(32),
+            )!!
+        retention.sweep()
+        assertThat(jdbcTemplate.queryForList("SELECT envelope_id FROM relay_envelopes WHERE sender_user_id=?", UUID::class.java, user))
+            .containsExactly(fresh)
+        assertThat(
+            jdbcTemplate.queryForObject("SELECT state::text FROM pairing_sessions WHERE pairing_session_id=?", String::class.java, pairing),
+        ).isEqualTo("EXPIRED")
+        retention.sweep()
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM security_audit_events WHERE pairing_session_id=? AND event_type='PAIRING_EXPIRED'",
+                Int::class.java,
+                pairing,
+            ),
+        ).isEqualTo(1)
+        relayEnvelopeRepository.acknowledgeAndPurge(user, recipient, fresh)
+        push.removeIdle()
+        assertThat(
+            jdbcTemplate.queryForObject("SELECT count(*) FROM push_wake_jobs WHERE recipient_device_id=?", Int::class.java, recipient),
+        ).isZero()
+    }
 
     @Test
     fun `clean database receives the marker and synchronization schema`() {
