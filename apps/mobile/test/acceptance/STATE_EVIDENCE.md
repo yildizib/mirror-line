@@ -333,3 +333,14 @@ Physical package metadata, public request and external browser acceptance remain
 Tests use fake account results and exercise both locales at narrow width and
 large text. Email delivery, verification and reset completion, and physical
 accessibility acceptance remain unverified.
+
+### Local appearance preference (#171)
+
+| ID | Verified partial production evidence | Suite |
+|---|---|---|
+| MS03 | Main Settings opens appearance preferences, with a visible Back action, localized System/Light/Dark choices, rendered brightness and exclusive checked semantics. The preference is persisted locally and applied by the app root; failed saves preserve the last successful choice and support retry. | [`appearance_settings_route_test.dart`](../features/settings/appearance_settings_route_test.dart), [`appearance_preference_test.dart`](../features/settings/appearance_preference_test.dart), [`appearance_app_test.dart`](../app/appearance_app_test.dart), [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) |
+
+Preview visibility remains unavailable on this route. The preference tests
+include in-memory platform persistence, initial-load/write races and
+disposal. Actual device persistence, visual parity and assistive-technology
+acceptance remain open.

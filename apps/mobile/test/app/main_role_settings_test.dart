@@ -15,12 +15,15 @@ import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_contr
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/settings/facade/appearance_preference_facade.dart';
 import 'package:mirrorline/features/settings/facade/release_information_facade.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
+import 'package:mirrorline/features/settings/ui/appearance_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/settings/ui_service/release_information_controller.dart';
+import 'package:mirrorline/features/settings/ui_service/appearance_preference_controller.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,6 +52,21 @@ class _History implements LocalHistoryFacade {
       throw StateError('Unexpected write');
   @override
   Future<void> sweep() async {}
+}
+
+class _Appearance extends AppearancePreferenceFacade {
+  ThemeMode value = ThemeMode.dark;
+  final writes = <ThemeMode>[];
+
+  @override
+  Future<ThemeMode> read() async => value;
+
+  @override
+  Future<bool> write(ThemeMode mode) async {
+    writes.add(mode);
+    value = mode;
+    return true;
+  }
 }
 
 class _ReleaseInformation implements ReleaseInformationFacade {
@@ -151,7 +169,7 @@ void main() {
             widget.icon == SettingsDestination.privacy.icon,
       ),
     );
-    expect(privacy.onTap, isNull);
+    expect(privacy.onTap, isNotNull);
   });
 
   for (final locale in ['en', 'tr']) {
@@ -160,12 +178,14 @@ void main() {
     ) async {
       final session = _Session();
       final release = _ReleaseInformation();
+      final appearance = _Appearance();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             authenticatedSessionControllerProvider.overrideWithValue(session),
             localHistoryFacadeProvider.overrideWithValue(_History()),
             releaseInformationFacadeProvider.overrideWithValue(release),
+            appearancePreferenceFacadeProvider.overrideWithValue(appearance),
             keyLifecycleControllerProvider.overrideWith((ref) async => null),
             permissionStatusProvider(true).overrideWith(
               (ref) async => {
@@ -173,15 +193,19 @@ void main() {
               },
             ),
           ],
-          child: MaterialApp(
-            theme: buildMirrorLineTheme(Brightness.light),
-            locale: Locale(locale),
-            supportedLocales: const [Locale('en'), Locale('tr')],
-            localizationsDelegates: const [
-              AppLocalizations.delegate,
-              ...GlobalMaterialLocalizations.delegates,
-            ],
-            home: const AuthenticatedAppShell(),
+          child: Consumer(
+            builder: (context, ref, _) => MaterialApp(
+              theme: buildMirrorLineTheme(Brightness.light),
+              darkTheme: buildMirrorLineTheme(Brightness.dark),
+              themeMode: ref.watch(appearanceModeProvider),
+              locale: Locale(locale),
+              supportedLocales: const [Locale('en'), Locale('tr')],
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              home: const AuthenticatedAppShell(),
+            ),
           ),
         ),
       );
@@ -252,11 +276,15 @@ void main() {
       );
       expect(
         screen.availableDestinations,
-        isNot(contains(SettingsDestination.privacy)),
+        contains(SettingsDestination.privacy),
       );
       expect(
-        find.textContaining(locale == 'en' ? 'Unavailable' : 'kullanılamıyor'),
-        findsWidgets,
+        find.text(
+          locale == 'en'
+              ? 'Appearance only; preview controls unavailable'
+              : 'Yalnızca görünüm; önizleme kontrolleri kullanılamıyor',
+        ),
+        findsOneWidget,
       );
       final privacy = find.ancestor(
         of: find.text(
@@ -264,9 +292,62 @@ void main() {
         ),
         matching: find.byType(ListTile),
       );
-      expect(tester.widget<ListTile>(privacy).onTap, isNull);
-      await tester.tap(privacy, warnIfMissed: false);
-      await tester.pump();
+      expect(tester.widget<ListTile>(privacy).onTap, isNotNull);
+      await tester.ensureVisible(privacy);
+      await tester.tap(privacy);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppearanceSettingsRoute), findsOneWidget);
+      final appearanceRoute = find.byType(AppearanceSettingsRoute);
+      final dark = find.widgetWithText(
+        ListTile,
+        locale == 'en' ? 'Dark' : 'Koyu',
+      );
+      expect(tester.widget<ListTile>(dark).selected, isTrue);
+      expect(
+        find.text(
+          locale == 'en' ? 'Currently: Dark theme' : 'Şu an: Koyu tema',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          locale == 'en' ? 'Unavailable here.' : 'Burada kullanılamıyor.',
+        ),
+        findsOneWidget,
+      );
+      final preview = find.widgetWithText(
+        ListTile,
+        locale == 'en' ? 'Hide previews' : 'Önizlemeleri gizle',
+      );
+      expect(tester.widget<ListTile>(preview).onTap, isNull);
+      final light = find.widgetWithText(
+        ListTile,
+        locale == 'en' ? 'Light' : 'Açık',
+      );
+      await tester.ensureVisible(light);
+      await tester.tap(light);
+      await tester.pumpAndSettle();
+      expect(appearance.writes, [ThemeMode.light]);
+      expect(
+        ProviderScope.containerOf(
+          tester.element(appearanceRoute),
+        ).read(appearanceModeProvider),
+        ThemeMode.light,
+      );
+      expect(tester.widget<ListTile>(light).selected, isTrue);
+      expect(
+        find.text(
+          locale == 'en' ? 'Currently: Light theme' : 'Şu an: Açık tema',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppearanceSettingsRoute),
+          matching: find.text(locale == 'en' ? 'Back' : 'Geri'),
+        ),
+      );
+      await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
 
       final diagnostics = find.text(
