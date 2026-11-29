@@ -7,6 +7,7 @@ import 'package:mirrorline/app/primary_app_shell.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/ui/account_screens.dart';
 import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
@@ -116,6 +117,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.tokens, isNull);
     expect(find.byType(PrimaryAppShell), findsOneWidget);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(
+      find.widgetWithText(OutlinedButton, 'Create account'),
+      findsOneWidget,
+    );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(PrimaryAppShell), findsOneWidget);

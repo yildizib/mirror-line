@@ -10,6 +10,7 @@ import 'package:mirrorline/app/primary_app_shell.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/ui/account_screens.dart';
 import 'package:mirrorline/features/account/ui_service/authenticated_session_controller.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
@@ -566,6 +567,12 @@ void main() {
     expect(session.calls, 1);
     expect(find.byType(PrimaryAppShell), findsOneWidget);
     expect(find.byType(AuthenticatedAppShell), findsNothing);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(
+      find.widgetWithText(OutlinedButton, 'Create account'),
+      findsOneWidget,
+    );
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(PrimaryAppShell), findsOneWidget);

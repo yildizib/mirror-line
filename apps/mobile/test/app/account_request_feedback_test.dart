@@ -51,8 +51,9 @@ class _Account implements AccountController {
 Future<AppLocalizations> _show(
   WidgetTester tester,
   _Account account,
-  Locale locale,
-) async {
+  Locale locale, {
+  bool signIn = true,
+}) async {
   tester.view.physicalSize = const Size(320, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -78,7 +79,13 @@ Future<AppLocalizations> _show(
       ),
     ),
   );
-  return AppLocalizations.of(tester.element(find.byType(SignInScreen)));
+  final l = AppLocalizations.of(tester.element(find.byType(WelcomeScreen)));
+  if (signIn) {
+    await _tap(tester, find.widgetWithText(FilledButton, l.authSignIn));
+    await tester.pumpAndSettle();
+    expect(find.byType(SignInScreen), findsOneWidget);
+  }
+  return l;
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
@@ -103,6 +110,115 @@ Future<void> _openReset(WidgetTester tester, AppLocalizations l) async {
 
 void main() {
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('welcome actions and sign-in Back ${locale.languageCode}', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final l = await _show(tester, _Account(), locale, signIn: false);
+      for (final label in [l.authSignIn, l.authCreateAccount]) {
+        final button = find.bySemanticsLabel(label);
+        expect(button, findsOneWidget);
+        await tester.ensureVisible(button);
+        await tester.pump();
+        expect(
+          tester.getSemantics(button),
+          matchesSemantics(
+            label: label,
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            hasTapAction: true,
+            isFocusable: true,
+            hasFocusAction: true,
+          ),
+        );
+      }
+      await _tap(tester, find.widgetWithText(FilledButton, l.authSignIn));
+      await tester.pumpAndSettle();
+      expect(find.byType(SignInScreen), findsOneWidget);
+      await _tap(tester, find.widgetWithText(TextButton, l.actionBack));
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      await _tap(tester, find.widgetWithText(FilledButton, l.authSignIn));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+
+    testWidgets('direct registration navigation ${locale.languageCode}', (
+      tester,
+    ) async {
+      final l = await _show(tester, _Account(), locale, signIn: false);
+      await _tap(
+        tester,
+        find.widgetWithText(OutlinedButton, l.authCreateAccount),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CreateAccountScreen), findsOneWidget);
+      await _tap(tester, find.widgetWithText(TextButton, l.authSignIn));
+      await tester.pumpAndSettle();
+      expect(find.byType(SignInScreen), findsOneWidget);
+      await _tap(tester, find.widgetWithText(TextButton, l.actionBack));
+      await tester.pumpAndSettle();
+      await _tap(
+        tester,
+        find.widgetWithText(OutlinedButton, l.authCreateAccount),
+      );
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(SignInScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'stale welcome callbacks cannot stack routes ${locale.languageCode}',
+      (tester) async {
+        final account = _Account();
+        final l = await _show(tester, account, locale, signIn: false);
+        final welcome = tester.widget<WelcomeScreen>(
+          find.byType(WelcomeScreen),
+        );
+        welcome.onCreateAccount();
+        welcome.onCreateAccount();
+        welcome.onSignIn();
+        await tester.pumpAndSettle();
+        expect(find.byType(CreateAccountScreen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(WelcomeScreen), findsOneWidget);
+        welcome.onSignIn();
+        welcome.onCreateAccount();
+        await tester.pumpAndSettle();
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(find.byType(CreateAccountScreen), findsNothing);
+        final oldSignIn = tester.widget<SignInScreen>(
+          find.byType(SignInScreen),
+        );
+        await _tap(tester, find.widgetWithText(TextButton, l.actionBack));
+        await tester.pumpAndSettle();
+        expect(find.byType(WelcomeScreen), findsOneWidget);
+        welcome.onCreateAccount();
+        welcome.onSignIn();
+        await tester.pumpAndSettle();
+        expect(find.byType(WelcomeScreen), findsOneWidget);
+        await _tap(tester, find.widgetWithText(FilledButton, l.authSignIn));
+        await tester.pumpAndSettle();
+        oldSignIn.onSubmit('person@example.test', 'Password123!');
+        oldSignIn.onCreateAccount();
+        oldSignIn.onBack?.call();
+        await tester.pumpAndSettle();
+        expect(account.signIns, 0);
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(find.byType(CreateAccountScreen), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets(
       'reset acceptance and pending controls ${locale.languageCode}',
       (tester) async {
@@ -276,10 +392,15 @@ void main() {
         stale.onSubmit('duplicate@example.test', 'Password123!');
         stale.onForgotPassword();
         stale.onCreateAccount();
+        stale.onBack?.call();
         await tester.pump();
         expect(account.signIns, 1);
         expect(find.byType(SignInScreen), findsOneWidget);
-        for (final label in [l.authForgotPassword, l.authCreateAccount]) {
+        for (final label in [
+          l.authForgotPassword,
+          l.authCreateAccount,
+          l.actionBack,
+        ]) {
           expect(
             tester
                 .widget<TextButton>(find.widgetWithText(TextButton, label))
@@ -291,6 +412,13 @@ void main() {
           tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
           isNull,
         );
+        expect(
+          await Navigator.of(
+            tester.element(find.byType(SignInScreen)),
+          ).maybePop(),
+          isFalse,
+        );
+        expect(find.byType(SignInScreen), findsOneWidget);
         account.signIn.complete(
           const AccountFailureResult(
             AccountFailure(AccountFailureCode.unavailable),

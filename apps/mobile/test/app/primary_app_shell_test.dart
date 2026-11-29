@@ -10,6 +10,7 @@ import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/ui/account_screens.dart';
 import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
 import 'package:mirrorline/features/account/facade/device_enrollment_facade.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
@@ -286,6 +287,17 @@ class _LifecycleActions implements KeyLifecycleActions {
 }
 
 void main() {
+  Future<void> openSignIn(WidgetTester tester) async {
+    final welcome = find.byType(WelcomeScreen);
+    expect(welcome, findsOneWidget);
+    final l10n = AppLocalizations.of(tester.element(welcome));
+    final signIn = find.widgetWithText(FilledButton, l10n.authSignIn);
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
+    await tester.pumpAndSettle();
+    expect(find.byType(SignInScreen), findsOneWidget);
+  }
+
   Future<void> show(
     WidgetTester tester,
     Map<String, Object?> response, {
@@ -422,6 +434,7 @@ void main() {
       );
 
   Future<void> loginForRelay(WidgetTester tester) async {
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -628,7 +641,19 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsNothing);
-      expect(find.byType(TextField), findsWidgets);
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(WelcomeScreen)),
+      );
+      expect(
+        find.widgetWithText(FilledButton, l10n.authSignIn),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(OutlinedButton, l10n.authCreateAccount),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   }
@@ -992,6 +1017,7 @@ void main() {
         'deviceId': 'd',
       },
     });
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
     await tester.enterText(find.byType(TextField).at(1), 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1020,6 +1046,7 @@ void main() {
         'deviceId': 'd',
       },
     }, mainPairingPresenter: presenter);
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1052,6 +1079,7 @@ void main() {
         'deviceId': 'd',
       },
     }, mainPairingPresenter: pairing);
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1109,6 +1137,7 @@ void main() {
         mainPairingPresenter: pairing,
       );
       Future<void> login() async {
+        await openSignIn(tester);
         await tester.enterText(find.byType(TextField).first, 'a@b.c');
         await tester.enterText(find.byType(TextField).last, 'password');
         await tester.tap(find.byType(FilledButton));
@@ -1191,6 +1220,7 @@ void main() {
         );
       },
     );
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1235,6 +1265,7 @@ void main() {
       ],
     );
     await show(tester, gateway.response, gateway: gateway);
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1292,6 +1323,7 @@ void main() {
       gateway: gateway,
       sourcePairingPresenter: presenter,
     );
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1340,6 +1372,7 @@ void main() {
       sourcePairingPresenter: pairing,
       sourceRoleActivator: activator,
     );
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1392,6 +1425,7 @@ void main() {
         );
       },
     );
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1418,6 +1452,7 @@ void main() {
       },
     }, devicesResponse: const []);
     await show(tester, gateway.response, gateway: gateway);
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1458,6 +1493,7 @@ void main() {
         return {SourcePermission.calls: false};
       },
     );
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'a@b.c');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1476,6 +1512,7 @@ void main() {
         'enrollmentChallenge': 'Y2hhbGxlbmdl',
       },
     });
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
     await tester.enterText(find.byType(TextField).at(1), 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1542,6 +1579,7 @@ void main() {
       sourcePairingPresenter: sourcePresenter,
       sourceRoleActivator: _SuccessfulSourceActivator(),
     );
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).first, 'person@example.test');
     await tester.enterText(find.byType(TextField).last, 'password');
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
@@ -1599,6 +1637,7 @@ void main() {
         ),
       ),
     );
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
     await tester.enterText(find.byType(TextField).at(1), 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1652,6 +1691,7 @@ void main() {
       },
     }, enrollFails: true);
     await show(tester, gateway.response, gateway: gateway);
+    await openSignIn(tester);
     await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
     await tester.enterText(find.byType(TextField).at(1), 'password');
     await tester.tap(find.byType(FilledButton));
@@ -1705,6 +1745,7 @@ void main() {
         lifecycleController: lifecycle,
       );
 
+      await openSignIn(tester);
       await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
       await tester.enterText(find.byType(TextField).at(1), 'password');
       await tester.tap(find.byType(FilledButton));
@@ -1737,6 +1778,12 @@ void main() {
       expect(gateway.logoutRequests, 1);
       expect(store.value, isNull);
       expect(find.text('Sign in'), findsWidgets);
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(
+        find.widgetWithText(OutlinedButton, 'Create account'),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Security'), findsNothing);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

@@ -344,3 +344,13 @@ Preview visibility remains unavailable on this route. The preference tests
 include in-memory platform persistence, initial-load/write races and
 disposal. Actual device persistence, visual parity and assistive-technology
 acceptance remain open.
+
+### Signed-out Welcome (#173)
+
+| ID | Verified partial production evidence | Suite |
+|---|---|---|
+| A02 | The app launches into the localized Welcome screen with enabled Sign in and Create account actions. Both enter the existing account journeys, visible Back returns from sign-in, and direct registration supports return to Welcome or explicit sign-in. Confirmed exit and expired-session journeys render a fresh Welcome without previous private content. | [`widget_test.dart`](../widget_test.dart), [`account_request_feedback_test.dart`](../app/account_request_feedback_test.dart), [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart), [`main_role_settings_test.dart`](../app/main_role_settings_test.dart), [`security_routes_test.dart`](../app/security_routes_test.dart) |
+
+Narrow English/Turkish layouts and accessible action semantics are
+widget-tested. A01 still requires a real local-session loading contract;
+physical visual and assistive-technology acceptance remain open.

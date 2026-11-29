@@ -63,6 +63,7 @@ class SignInScreen extends StatefulWidget {
     required this.onSubmit,
     required this.onForgotPassword,
     required this.onCreateAccount,
+    this.onBack,
     super.key,
   });
 
@@ -70,6 +71,7 @@ class SignInScreen extends StatefulWidget {
   final void Function(String email, String password) onSubmit;
   final VoidCallback onForgotPassword;
   final VoidCallback onCreateAccount;
+  final VoidCallback? onBack;
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
@@ -147,6 +149,11 @@ class _SignInScreenState extends State<SignInScreen> {
           action: l10n.authCreateAccount,
           onPressed: submitting ? null : widget.onCreateAccount,
         ),
+        if (widget.onBack != null)
+          TextButton(
+            onPressed: submitting ? null : widget.onBack,
+            child: Text(l10n.actionBack),
+          ),
       ],
     );
   }

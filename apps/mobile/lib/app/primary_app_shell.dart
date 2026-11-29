@@ -33,7 +33,14 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   var _request = AccountRequestState.idle;
   bool _unavailableFailure = false;
   bool _accountRouteOpen = false;
-  _AccountRoute _route = _AccountRoute.signIn;
+  _AccountRoute _currentRoute = _AccountRoute.welcome;
+  int _routeVisit = 0;
+  _AccountRoute get _route => _currentRoute;
+  set _route(_AccountRoute value) {
+    if (_currentRoute != value) _routeVisit++;
+    _currentRoute = value;
+  }
+
   DeviceEnrollmentChallenge? _challenge;
   PhoneRole? _role;
   bool _returningSource = false;
@@ -60,8 +67,11 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     }
   }
 
-  Future<void> _login(String email, String password) async {
+  Future<void> _login(String email, String password, int visit) async {
     if (!mounted ||
+        visit != _routeVisit ||
+        _route != _AccountRoute.signIn ||
+        ModalRoute.of(context)?.isCurrent == false ||
         _accountRouteOpen ||
         _request == AccountRequestState.submitting) {
       return;
@@ -74,7 +84,11 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       final result = await ref
           .read(accountControllerProvider)
           .login(AccountCredentials(email: email, password: password));
-      if (!mounted) return;
+      if (!mounted ||
+          visit != _routeVisit ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
       switch (result) {
         case AccountSuccess<LoginOutcome>(
           value: AuthenticatedLogin(tokens: final tokens),
@@ -82,7 +96,11 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
           final role = await ref
               .read(accountControllerProvider)
               .authenticatedDeviceRole(tokens.deviceId);
-          if (!mounted) return;
+          if (!mounted ||
+              visit != _routeVisit ||
+              ModalRoute.of(context)?.isCurrent == false) {
+            return;
+          }
           if (role == 'MAIN') {
             _showAuthenticatedHome();
           } else if (role == 'SOURCE') {
@@ -115,7 +133,9 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
           });
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted &&
+          visit == _routeVisit &&
+          ModalRoute.of(context)?.isCurrent != false) {
         setState(() {
           _request = AccountRequestState.failed;
           _unavailableFailure = true;
@@ -130,30 +150,83 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     );
   }
 
-  Future<void> _openAccountRoute(Widget page) async {
+  Future<void> _openAccountRoute(
+    Widget page,
+    _AccountRoute origin,
+    int visit,
+  ) async {
     if (!mounted ||
+        visit != _routeVisit ||
+        _route != origin ||
+        ModalRoute.of(context)?.isCurrent == false ||
         _request == AccountRequestState.submitting ||
         _accountRouteOpen) {
       return;
     }
     _accountRouteOpen = true;
     try {
-      await Navigator.of(
+      final signIn = await Navigator.of(
         context,
-      ).push(MaterialPageRoute<void>(builder: (_) => page));
+      ).push(MaterialPageRoute<bool>(builder: (_) => page));
+      if (mounted &&
+          signIn == true &&
+          _route == origin &&
+          visit == _routeVisit) {
+        setState(() {
+          _request = AccountRequestState.idle;
+          _unavailableFailure = false;
+          _route = _AccountRoute.signIn;
+        });
+      }
     } finally {
       _accountRouteOpen = false;
     }
   }
 
-  Widget _signInScreen() => SignInScreen(
+  void _showSignIn(int visit) {
+    if (!mounted ||
+        visit != _routeVisit ||
+        _route != _AccountRoute.welcome ||
+        _accountRouteOpen ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    setState(() => _route = _AccountRoute.signIn);
+  }
+
+  void _showWelcome(int visit) {
+    if (!mounted ||
+        visit != _routeVisit ||
+        _route != _AccountRoute.signIn ||
+        _accountRouteOpen ||
+        _request == AccountRequestState.submitting ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    setState(() {
+      _request = AccountRequestState.idle;
+      _unavailableFailure = false;
+      _route = _AccountRoute.welcome;
+    });
+  }
+
+  Widget _signInScreen(int visit) => SignInScreen(
     viewModel: SignInViewModel(
       state: _request,
       unavailableFailure: _unavailableFailure,
     ),
-    onSubmit: _login,
-    onForgotPassword: () => _openAccountRoute(const _ForgotPasswordRoute()),
-    onCreateAccount: () => _openAccountRoute(const _CreateAccountRoute()),
+    onSubmit: (email, password) => _login(email, password, visit),
+    onForgotPassword: () => _openAccountRoute(
+      const _ForgotPasswordRoute(),
+      _AccountRoute.signIn,
+      visit,
+    ),
+    onCreateAccount: () => _openAccountRoute(
+      const _CreateAccountRoute(),
+      _AccountRoute.signIn,
+      visit,
+    ),
+    onBack: () => _showWelcome(visit),
   );
 
   void _selectRole(PhoneRole role) => setState(() {
@@ -216,8 +289,23 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   @override
   Widget build(BuildContext context) {
     final role = _role;
+    final visit = _routeVisit;
     return switch (_route) {
-      _AccountRoute.signIn => _signInScreen(),
+      _AccountRoute.welcome => WelcomeScreen(
+        onSignIn: () => _showSignIn(visit),
+        onCreateAccount: () => _openAccountRoute(
+          const _CreateAccountRoute(),
+          _AccountRoute.welcome,
+          visit,
+        ),
+      ),
+      _AccountRoute.signIn => PopScope(
+        canPop: _request == AccountRequestState.submitting,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _showWelcome(visit);
+        },
+        child: _signInScreen(visit),
+      ),
       _AccountRoute.chooseRole => ChooseRoleScreen(onSelect: _selectRole),
       _AccountRoute.confirmRole when role != null => ConfirmRoleScreen(
         role: role,
@@ -315,12 +403,33 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
           context,
         ).push(MaterialPageRoute(builder: (_) => const RelayTestRoute())),
       ),
-      _ => _signInScreen(),
+      _ => ApprovedPage(
+        title: AppLocalizations.of(context).authSignIn,
+        children: [
+          Text(AppLocalizations.of(context).authSignInUnavailable),
+          ApprovedAction(
+            label: AppLocalizations.of(context).actionBack,
+            onPressed: () {
+              if (!mounted ||
+                  visit != _routeVisit ||
+                  ModalRoute.of(context)?.isCurrent == false) {
+                return;
+              }
+              setState(() {
+                _request = AccountRequestState.idle;
+                _unavailableFailure = false;
+                _route = _AccountRoute.welcome;
+              });
+            },
+          ),
+        ],
+      ),
     };
   }
 }
 
 enum _AccountRoute {
+  welcome,
   signIn,
   chooseRole,
   confirmRole,
@@ -519,7 +628,7 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
           _state == AccountRequestState.submitting) {
         return;
       }
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(true);
     },
   );
 }
