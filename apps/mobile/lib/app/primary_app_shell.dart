@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/account/domain/account_action_link.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';
+import 'package:mirrorline/features/account/ui/account_action_screen.dart';
+import 'package:mirrorline/features/account/ui/terms_document_screen.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
 import 'package:mirrorline/features/account/ui_service/device_enrollment_controller.dart';
 import 'package:mirrorline/app/authenticated_app_shell.dart';
@@ -26,10 +29,29 @@ class PrimaryAppShell extends ConsumerStatefulWidget {
   const PrimaryAppShell({this.remoteSignOutUnconfirmed = false, super.key});
   final bool remoteSignOutUnconfirmed;
   @override
-  ConsumerState<PrimaryAppShell> createState() => _PrimaryAppShellState();
+  ConsumerState<PrimaryAppShell> createState() => PrimaryAppShellState();
 }
 
-class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
+/// Allows the app's link coordinator to observe whichever signed-out shell
+/// is mounted, including a new shell created after logout.
+class PrimaryShellNavigationScope extends InheritedWidget {
+  const PrimaryShellNavigationScope({
+    required this.onChanged,
+    required super.child,
+    super.key,
+  });
+
+  final ValueChanged<PrimaryAppShellState> onChanged;
+
+  static PrimaryShellNavigationScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PrimaryShellNavigationScope>();
+
+  @override
+  bool updateShouldNotify(PrimaryShellNavigationScope oldWidget) =>
+      onChanged != oldWidget.onChanged;
+}
+
+class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   var _request = AccountRequestState.idle;
   bool _unavailableFailure = false;
   bool _accountRouteOpen = false;
@@ -44,6 +66,26 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   DeviceEnrollmentChallenge? _challenge;
   PhoneRole? _role;
   bool _returningSource = false;
+
+  /// Only the signed-out entry flow may return to sign-in after an account
+  /// action. Never replace a different active account or device enrollment.
+  bool get canReturnToSignIn =>
+      _route == _AccountRoute.welcome || _route == _AccountRoute.signIn;
+
+  bool get accountNavigationBusy =>
+      _route == _AccountRoute.sourceActivating ||
+      (_request == AccountRequestState.submitting &&
+          (_route == _AccountRoute.signIn ||
+              _route == _AccountRoute.registerDevice));
+
+  void returnToSignInAfterAccountAction() {
+    if (!mounted || !canReturnToSignIn) return;
+    setState(() {
+      _request = AccountRequestState.idle;
+      _unavailableFailure = false;
+      _route = _AccountRoute.signIn;
+    });
+  }
 
   @override
   void initState() {
@@ -148,6 +190,7 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const AuthenticatedAppShell()),
     );
+    PrimaryShellNavigationScope.maybeOf(context)?.onChanged(this);
   }
 
   Future<void> _openAccountRoute(
@@ -288,6 +331,7 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
 
   @override
   Widget build(BuildContext context) {
+    PrimaryShellNavigationScope.maybeOf(context)?.onChanged(this);
     final role = _role;
     final visit = _routeVisit;
     return switch (_route) {
@@ -544,6 +588,8 @@ class _ForgotPasswordRouteState extends ConsumerState<_ForgotPasswordRoute> {
   Widget build(BuildContext context) {
     if (_state == AccountRequestState.success) {
       return ResetEmailSentScreen(
+        onEnterCode: () =>
+            _openManualAccountAction(context, AccountActionKind.resetPassword),
         onDone: () {
           if (!mounted ||
               ModalRoute.of(context)?.isCurrent == false ||
@@ -557,6 +603,8 @@ class _ForgotPasswordRouteState extends ConsumerState<_ForgotPasswordRoute> {
     return ForgotPasswordScreen(
       state: _state,
       onSubmit: _submit,
+      onEnterCode: () =>
+          _openManualAccountAction(context, AccountActionKind.resetPassword),
       onBack: () {
         if (!mounted ||
             ModalRoute.of(context)?.isCurrent == false ||
@@ -637,6 +685,18 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
           : null,
     ),
     onSubmit: _submit,
+    onOpenTerms: () {
+      if (!mounted ||
+          ModalRoute.of(context)?.isCurrent == false ||
+          _state == AccountRequestState.submitting) {
+        return;
+      }
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const TermsDocumentScreen()));
+    },
+    onEnterVerificationCode: () =>
+        _openManualAccountAction(context, AccountActionKind.verifyEmail),
     onSignIn: () {
       if (!mounted ||
           ModalRoute.of(context)?.isCurrent == false ||
@@ -646,4 +706,24 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
       Navigator.of(context).pop(true);
     },
   );
+}
+
+Future<void> _openManualAccountAction(
+  BuildContext context,
+  AccountActionKind kind,
+) async {
+  if (ModalRoute.of(context)?.isCurrent == false) return;
+  final completed = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (actionContext) => AccountActionScreen(
+        kind: kind,
+        onComplete: () => Navigator.of(actionContext).pop(true),
+      ),
+    ),
+  );
+  if (context.mounted &&
+      completed == true &&
+      ModalRoute.of(context)?.isCurrent != false) {
+    Navigator.of(context).pop(true);
+  }
 }

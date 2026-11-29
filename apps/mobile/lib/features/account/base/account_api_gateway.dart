@@ -42,12 +42,20 @@ abstract interface class AccountApiGateway {
   Future<void> revokeDevice(String accessToken, String deviceId);
 }
 
+abstract interface class TermsDocumentGateway {
+  Future<Map<String, Object?>> currentTerms(String locale);
+}
+
 /// HTTP adapter kept behind [AccountApiGateway] so the facade remains
 /// deterministic and can be tested without network or platform dependencies.
-class HttpAccountApiGateway implements AccountApiGateway {
+class HttpAccountApiGateway implements AccountApiGateway, TermsDocumentGateway {
   HttpAccountApiGateway(this._transport);
 
   final AccountHttpTransport _transport;
+
+  @override
+  Future<Map<String, Object?>> currentTerms(String locale) =>
+      _map('GET', _query('/v1/legal/terms', {'locale': locale}));
 
   @override
   Future<Map<String, Object?>> register(Map<String, Object?> request) =>

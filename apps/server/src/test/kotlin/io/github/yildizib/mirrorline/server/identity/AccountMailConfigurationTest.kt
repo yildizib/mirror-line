@@ -46,6 +46,41 @@ class AccountMailConfigurationTest {
         )
     }
 
+    @Test
+    fun `configured SMTP sends reset links using local and production origins`() {
+        assertResetLink(emptyMap(), "http://localhost/v1/auth/reset-password#synthetic-token")
+        assertResetLink(
+            mapOf("mirrorline.local-public-url" to "http://192.0.2.10:8080"),
+            "http://192.0.2.10:8080/v1/auth/reset-password#synthetic-token",
+        )
+        assertResetLink(
+            mapOf("mirrorline.public-domain" to "mirrorline.ibrahimyildiz.dev"),
+            "https://mirrorline.ibrahimyildiz.dev/v1/auth/reset-password#synthetic-token",
+            "prod",
+        )
+    }
+
+    private fun assertResetLink(
+        properties: Map<String, String>,
+        expectedLink: String,
+        profile: String = "test",
+    ) {
+        val sender = mock(JavaMailSender::class.java)
+        AnnotationConfigApplicationContext().use { context ->
+            context.environment.setActiveProfiles(profile)
+            context.environment.propertySources.addFirst(MapPropertySource("test", properties))
+            context.register(AccountMailConfiguration::class.java)
+            context.beanFactory.registerSingleton("mailSender", sender)
+            context.refresh()
+            context.getBean(AccountMailGateway::class.java).sendPasswordReset("qa@example.test", "synthetic-token")
+            val message = ArgumentCaptor.forClass(SimpleMailMessage::class.java)
+            verify(sender).send(message.capture())
+            assertThat(message.value.to).containsExactly("qa@example.test")
+            assertThat(message.value.subject).isEqualTo("MirrorLine password reset")
+            assertThat(message.value.text).contains(expectedLink)
+        }
+    }
+
     private fun assertVerificationLink(
         properties: Map<String, String>,
         expectedLink: String,

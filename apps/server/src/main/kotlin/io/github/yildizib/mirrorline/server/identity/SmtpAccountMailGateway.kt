@@ -26,7 +26,17 @@ class SmtpAccountMailGateway(
     override fun sendPasswordReset(
         email: String,
         rawToken: String,
-    ) = send(email, "MirrorLine password reset", rawToken)
+    ) {
+        val link = publicOrigin.resolve("/v1/auth/reset-password#$rawToken")
+        send(
+            email,
+            "MirrorLine password reset",
+            "Reset your MirrorLine password:\n\n$link\n\n" +
+                "If you did not request this, ignore this email.\n\n" +
+                "MirrorLine şifrenizi sıfırlamak için yukarıdaki bağlantıyı açın. " +
+                "Bu isteği siz yapmadıysanız e-postayı dikkate almayın.",
+        )
+    }
 
     private fun send(
         email: String,
