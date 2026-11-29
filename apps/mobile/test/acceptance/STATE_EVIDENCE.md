@@ -522,3 +522,21 @@ live-region semantics in both supported locales.
 
 These assertions use local fixtures or fake results, and do not prove
 physical TalkBack behavior or full production screen acceptance.
+
+### MS04 history feedback follow-up
+
+The existing Main history route exposes Back during loading, failure and
+normal presentation. Retention-change and clear-operation failures have
+distinct localized, unconfirmed-outcome feedback. The route rereads the
+persisted selection after an operation, even if the operation reports an
+error; if that read fails, the old selection is hidden. Retry in that state
+performs a read only. Clearing still requires explicit confirmation; a
+pending operation or an obsolete dialog action cannot launch another clear.
+Unresolved operation feedback survives an unrelated action, and a successful
+clear receives explicit completion feedback. The
+[`history_settings_route_test.dart`](../features/settings/history_settings_route_test.dart)
+route fixtures exercise these transitions with a fake history facade,
+including EN/TR failures, confirmation/cancellation, persisted rereads,
+read-only retries, late completion and Back.
+The Source history destination and full approved storage-summary
+presentation remain unestablished.
