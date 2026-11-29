@@ -27,13 +27,26 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics
   endpoint:
     health:
       probes:
         enabled: true
       show-details: never
+      group:
+        readiness:
+          include: readinessState,db
 
 mirrorline:
   public-domain: ${MIRRORLINE_PUBLIC_DOMAIN:}
   pairing-code-hmac-key: ${MIRRORLINE_PAIRING_CODE_HMAC_KEY:}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}

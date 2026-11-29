@@ -50,6 +50,38 @@ class SecurityHistoryIntegrationTest {
     @Autowired lateinit var transactions: PlatformTransactionManager
 
     @Test
+    fun `only loopback requests can read the allowlisted operational metrics`() {
+        val path = "/actuator/metrics/mirrorline.maintenance.runs"
+        mvc.get(path).andExpect {
+            status { isOk() }
+            jsonPath("$.name") { value("mirrorline.maintenance.runs") }
+        }
+        mvc.get("/actuator/metrics/mirrorline.maintenance.last_success_epoch_seconds").andExpect {
+            status { isOk() }
+            jsonPath("$.name") { value("mirrorline.maintenance.last_success_epoch_seconds") }
+        }
+        mvc
+            .get(path) {
+                with { request ->
+                    request.remoteAddr = "192.0.2.10"
+                    request
+                }
+            }.andExpect { status { isUnauthorized() } }
+        val caller = fixture()
+        mvc
+            .get(path) {
+                header("Authorization", bearer(caller))
+                with { request ->
+                    request.remoteAddr = "192.0.2.10"
+                    request
+                }
+            }.andExpect { status { isForbidden() } }
+        for (other in listOf("/actuator/metrics", "/actuator/metrics/http.server.requests", "/actuator/env")) {
+            mvc.get(other).andExpect { status { isUnauthorized() } }
+        }
+    }
+
+    @Test
     fun `history is bounded account scoped and exposes only redacted metadata`() {
         val first = fixture()
         val other = fixture()

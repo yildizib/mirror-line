@@ -7,7 +7,9 @@ import io.github.yildizib.mirrorline.server.shared.CorrelationIdFilter
 import io.github.yildizib.mirrorline.server.shared.CorrelationIds
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
+import org.springframework.security.authorization.AuthorizationDecision
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.web.SecurityFilterChain
@@ -48,6 +50,16 @@ class SecurityConfiguration(
                         "/v1/auth/reset-password",
                         "/v1/devices/enroll",
                     ).permitAll()
+                it
+                    .requestMatchers(
+                        HttpMethod.GET,
+                        "/actuator/metrics/mirrorline.maintenance.runs",
+                        "/actuator/metrics/mirrorline.maintenance.last_success_epoch_seconds",
+                    ).access { _, context ->
+                        AuthorizationDecision(
+                            context.request.remoteAddr in setOf("127.0.0.1", "::1", "0:0:0:0:0:0:0:1"),
+                        )
+                    }
                 it.requestMatchers("/v1/**").authenticated()
                 it.anyRequest().denyAll()
             }.build()

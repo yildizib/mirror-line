@@ -1,4 +1,10 @@
-{$MIRRORLINE_DOMAIN:localhost} {
+{$MIRRORLINE_DOMAIN} {
     encode zstd gzip
-    reverse_proxy server:8080
+    @public path /v1 /v1/* /actuator/health /actuator/health/liveness /actuator/health/readiness
+    handle @public {
+        reverse_proxy server:8080
+    }
+    handle {
+        respond 404
+    }
 }
