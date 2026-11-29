@@ -7,7 +7,9 @@ import 'package:mirrorline/features/settings/ui_service/settings_controller.dart
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class SourceStatusRoute extends ConsumerStatefulWidget {
-  const SourceStatusRoute({super.key});
+  const SourceStatusRoute({this.onPairing, super.key});
+
+  final VoidCallback? onPairing;
 
   @override
   ConsumerState<SourceStatusRoute> createState() => _SourceStatusRouteState();
@@ -69,6 +71,7 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
       state: SourceProtection.needsAttention,
       features: features,
       mainName: mainName,
+      onPairing: widget.onPairing,
       onRetry: permissionResult.hasError
           ? () => ref.invalidate(sourcePermissionStatusProvider)
           : null,

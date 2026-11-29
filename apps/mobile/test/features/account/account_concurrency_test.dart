@@ -83,6 +83,22 @@ void main() {
     expect(gateway.logoutBearer, 'first-access');
   });
 
+  test('feature session cleanup shares the lock with a newer login', () async {
+    final store = _Store(first)..clearGate = Completer<void>();
+    final gateway = _Gateway()..loginResponses.add(_tokens(second));
+    final subject = facade(gateway, store);
+    final cleanup = subject.clearLocalSessionIfCurrent(first);
+    await store.clearStarted.future;
+    final login = subject.login(_credentials);
+    store.clearGate!.complete();
+    await cleanup;
+    await login;
+    expect(store.value?.userId, second.userId);
+
+    await subject.clearLocalSessionIfCurrent(first);
+    expect(store.value?.userId, second.userId);
+  });
+
   test('two logins resolving reverse order retain newest identity', () async {
     final store = _Store();
     final oldGate = Completer<Map<String, Object?>>();
@@ -122,6 +138,34 @@ void main() {
 
     expect(store.value?.userId, 'second');
     expect(gateway.sessionsBearer, 'first-access');
+  });
+
+  test('device list crossing an account change is discarded', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()
+      ..devicesGate = Completer<List<Map<String, Object?>>>()
+      ..loginResponses.add(_tokens(second));
+    final controller = AccountController(facade(gateway, store));
+    final pending = controller.accountDevices();
+    await gateway.devicesStarted.future;
+    await controller.login(_credentials);
+    gateway.devicesGate!.complete([_device(first)]);
+    expect(await pending, isNull);
+    expect(store.value?.userId, second.userId);
+  });
+
+  test('role lookup crossing an account change is discarded', () async {
+    final store = _Store(first);
+    final gateway = _Gateway()
+      ..devicesGate = Completer<List<Map<String, Object?>>>()
+      ..loginResponses.add(_tokens(second));
+    final controller = AccountController(facade(gateway, store));
+    final pending = controller.authenticatedDeviceRole(first.deviceId);
+    await gateway.devicesStarted.future;
+    await controller.login(_credentials);
+    gateway.devicesGate!.complete([_device(first)]);
+    expect(await pending, isNull);
+    expect(store.value?.userId, second.userId);
   });
 
   test('refresh is single-flight', () async {
@@ -425,6 +469,8 @@ void main() {
     await controller.requestPasswordReset('a@b.c');
     await controller.resetPassword(token: 'reset', password: 'password');
     await controller.loadSessionsAndDevices();
+    expect(await controller.accountDevices(), isNull);
+    expect(await controller.authenticatedDeviceRole('first-device'), isNull);
 
     expect(gateway.calls, 0);
     expect(store.calls, 0);
@@ -432,6 +478,14 @@ void main() {
 }
 
 const _credentials = AccountCredentials(email: 'a@b.c', password: 'password');
+
+Map<String, Object?> _device(AccountTokenSet tokens) => {
+  'deviceId': tokens.deviceId,
+  'role': 'MAIN',
+  'status': 'ACTIVE',
+  'displayName': 'Synthetic phone',
+  'createdAt': '2026-01-01T00:00:00Z',
+};
 
 AccountSession _session(String id) => AccountSession(
   sessionId: id,
@@ -506,6 +560,8 @@ class _Gateway implements AccountApiGateway {
   String? logoutBearer;
   Completer<List<Map<String, Object?>>>? sessionsGate;
   final sessionsStarted = Completer<void>();
+  Completer<List<Map<String, Object?>>>? devicesGate;
+  final devicesStarted = Completer<void>();
   String? sessionsBearer;
   Completer<Map<String, Object?>>? refreshGate;
   final refreshStarted = Completer<void>();
@@ -557,6 +613,13 @@ class _Gateway implements AccountApiGateway {
     sessionsBearer = a;
     if (!sessionsStarted.isCompleted) sessionsStarted.complete();
     return sessionsGate != null ? sessionsGate!.future : [];
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> devices(String accessToken) async {
+    calls++;
+    if (!devicesStarted.isCompleted) devicesStarted.complete();
+    return devicesGate != null ? devicesGate!.future : [];
   }
 
   @override

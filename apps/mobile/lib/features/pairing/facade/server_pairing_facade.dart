@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/pairing/base/compared_peer_store.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
@@ -38,6 +39,7 @@ class ServerPairingFacade {
     ServerPairingIdempotencyKeyProvider? idempotencyKeys,
     ServerPairingDeviceManager? deviceManager,
     ServerPairingReauthenticator? reauthenticator,
+    Future<void> Function(AccountTokenSet)? clearSessionIfCurrent,
     this._comparedPeers,
     DateTime Function()? clock,
   }) : _idempotencyKeys =
@@ -47,6 +49,7 @@ class ServerPairingFacade {
         deviceManager ??
         GatewayServerPairingDeviceManager(gateway, _idempotencyKeys);
     _reauthenticator = reauthenticator;
+    _clearSessionIfCurrent = clearSessionIfCurrent ?? _clearMatchingTokens;
   }
 
   final ServerPairingGateway gateway;
@@ -55,8 +58,12 @@ class ServerPairingFacade {
   final ServerPairingIdempotencyKeyProvider _idempotencyKeys;
   late final ServerPairingDeviceManager _deviceManager;
   late final ServerPairingReauthenticator? _reauthenticator;
+  late final Future<void> Function(AccountTokenSet) _clearSessionIfCurrent;
   final DateTime Function() _clock;
   final ComparedPeerStore? _comparedPeers;
+  List<ServerPairingTransaction> _recoveredTransactions = const [];
+  List<ServerPairingTransaction> get recoveredTransactions =>
+      _recoveredTransactions;
 
   Future<ServerPairingResult<ServerPairingTransaction>> createMain() => _auth((
     accessToken,
@@ -127,6 +134,7 @@ class ServerPairingFacade {
       previousCode: previous.code,
       previousTranscript: previous.transcript,
     );
+    await _checkAccount(userId, deviceId, accessToken);
     await _comparedPeers?.observe(value);
     return value;
   });
@@ -183,6 +191,7 @@ class ServerPairingFacade {
         _malformed();
       }
       await signer.sign(transcript, transaction.localRole);
+      await _checkAccount(userId, deviceId, accessToken);
       await _comparedPeers.confirm(transaction);
     } else if (!matches) {
       await _comparedPeers?.discard(transaction.pairingId);
@@ -201,6 +210,7 @@ class ServerPairingFacade {
       expectedDeviceId: deviceId,
       previousTranscript: transaction.transcript,
     );
+    await _checkAccount(userId, deviceId, accessToken);
     await _comparedPeers?.observe(value);
     return value;
   });
@@ -222,6 +232,7 @@ class ServerPairingFacade {
       previousTranscript: transaction.transcript,
     );
     if (value.state != ServerPairingState.cancelled) _malformed();
+    await _checkAccount(userId, deviceId, accessToken);
     await _comparedPeers?.observe(value);
     return value;
   });
@@ -234,22 +245,92 @@ class ServerPairingFacade {
 
   /// A lost confirmation response or process restart must not require a
   /// second trust decision. Only previously confirmed transcripts qualify.
-  Future<ServerPairingResult<void>> recoverComparedPeers() =>
-      _auth((accessToken, userId, deviceId) async {
-        final store = _comparedPeers;
-        if (store == null) return;
-        for (final pairing in (await store.pendingPairings()).entries) {
-          final response = await gateway.status(accessToken, pairing.key);
-          final value = _transaction(
-            response,
-            expectedPairingId: pairing.key,
-            expectedRole: pairing.value,
-            expectedUserId: userId,
-            expectedDeviceId: deviceId,
-          );
-          await store.observe(value);
-        }
-      });
+  Future<ServerPairingResult<List<ServerPairingTransaction>>>
+  recoverPendingTransactions({String? pairingId}) => _auth((
+    accessToken,
+    userId,
+    deviceId,
+  ) async {
+    final store = _comparedPeers;
+    if (store == null) return <ServerPairingTransaction>[];
+    final recovered = <ServerPairingTransaction>[];
+    for (final pairing in (await store.pendingPairings()).entries) {
+      if (pairingId != null && pairing.key != pairingId) continue;
+      final response = await gateway.status(accessToken, pairing.key);
+      var value = _transaction(
+        response,
+        expectedPairingId: pairing.key,
+        expectedRole: pairing.value,
+        expectedUserId: userId,
+        expectedDeviceId: deviceId,
+      );
+      await _checkAccount(userId, deviceId, accessToken);
+      if (value.transcript != null) {
+        await store.validatePending(value);
+        await signer.sign(value.transcript!, value.localRole);
+        await _checkAccount(userId, deviceId, accessToken);
+      } else if (!value.state.isTerminal) {
+        _malformed();
+      }
+      // A persisted confirmation is explicit local human intent. Replay it
+      // if the response was lost, even when the other party confirmed first.
+      if (value.needsComparison) {
+        final confirmed = await gateway.confirmComparison(
+          accessToken,
+          value.pairingId,
+          true,
+          _idempotencyKeys.next(),
+        );
+        value = _transaction(
+          confirmed,
+          expectedPairingId: value.pairingId,
+          expectedRole: value.localRole,
+          expectedUserId: userId,
+          expectedDeviceId: deviceId,
+          previousTranscript: value.transcript,
+        );
+        await _checkAccount(userId, deviceId, accessToken);
+      }
+      await store.observe(value);
+      recovered.add(value);
+    }
+    return recovered;
+  });
+
+  Future<ServerPairingResult<void>> recoverComparedPeers() async {
+    final result = await recoverPendingTransactions();
+    return switch (result) {
+      ServerPairingSuccess<List<ServerPairingTransaction>>(
+        value: final values,
+      ) =>
+        _saveRecovered(values),
+      ServerPairingFailureResult<List<ServerPairingTransaction>>(
+        failure: final failure,
+      ) =>
+        ServerPairingFailureResult(failure),
+    };
+  }
+
+  ServerPairingSuccess<void> _saveRecovered(
+    List<ServerPairingTransaction> values,
+  ) {
+    _recoveredTransactions = List.unmodifiable(values);
+    return const ServerPairingSuccess(null);
+  }
+
+  Future<void> _checkAccount(
+    String userId,
+    String deviceId,
+    String accessToken,
+  ) async {
+    final current = await tokenStore.read();
+    if (current == null ||
+        current.userId != userId ||
+        current.deviceId != deviceId ||
+        current.accessToken != accessToken) {
+      throw const ServerPairingApiException('ACCOUNT_CHANGED');
+    }
+  }
 
   Future<ServerPairingResult<void>> unpair(
     String deviceId,
@@ -270,8 +351,10 @@ class ServerPairingFacade {
       }
       await _deviceManager.revokeDevice(accessToken, deviceId);
     });
-    if (saved?.deviceId == deviceId && result is ServerPairingSuccess<void>) {
-      await tokenStore.clear();
+    if (saved != null &&
+        saved.deviceId == deviceId &&
+        result is ServerPairingSuccess<void>) {
+      await _clearSessionIfCurrent(saved);
     }
     return result;
   }
@@ -294,19 +377,33 @@ class ServerPairingFacade {
       );
     }
     try {
-      return ServerPairingSuccess(
-        await request(tokens.accessToken, tokens.userId, tokens.deviceId),
+      final value = await request(
+        tokens.accessToken,
+        tokens.userId,
+        tokens.deviceId,
       );
+      await _checkAccount(tokens.userId, tokens.deviceId, tokens.accessToken);
+      return ServerPairingSuccess(value);
     } on ServerPairingApiException catch (error) {
       final failure = _failure(error);
       if (failure.code == ServerPairingFailureCode.sessionExpired) {
-        await tokenStore.clear();
+        await _clearSessionIfCurrent(tokens);
       }
       return ServerPairingFailureResult(failure);
     } on Exception {
       return const ServerPairingFailureResult(
         ServerPairingFailure(ServerPairingFailureCode.unavailable),
       );
+    }
+  }
+
+  Future<void> _clearMatchingTokens(AccountTokenSet tokens) async {
+    final current = await tokenStore.read();
+    if (current?.accessToken == tokens.accessToken &&
+        current?.refreshToken == tokens.refreshToken &&
+        current?.userId == tokens.userId &&
+        current?.deviceId == tokens.deviceId) {
+      await tokenStore.clear();
     }
   }
 

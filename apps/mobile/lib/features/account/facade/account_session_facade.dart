@@ -265,6 +265,15 @@ class AccountSessionFacade {
         _tokenGeneration++;
       });
 
+  /// Used by authenticated feature facades after an expired response.
+  /// Share the account token lock so a later login cannot be cleared.
+  Future<void> clearLocalSessionIfCurrent(AccountTokenSet tokens) =>
+      _withTokenLock(() async {
+        if (!_sameTokens(await tokenStore.read(), tokens)) return;
+        await tokenStore.clear();
+        _tokenGeneration++;
+      });
+
   Future<AccountResult<List<AccountSession>>> listSessions() => _authorized(
     _AccountOperation.session,
     (token) async =>

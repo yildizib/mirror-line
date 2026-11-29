@@ -13,6 +13,7 @@ class SourceStatusScreen extends StatelessWidget {
     required this.onResume,
     this.mainName,
     this.onRetry,
+    this.onPairing,
     super.key,
   });
   final SourceProtection state;
@@ -22,6 +23,7 @@ class SourceStatusScreen extends StatelessWidget {
   final VoidCallback? onMain;
   final VoidCallback? onResume;
   final VoidCallback? onRetry;
+  final VoidCallback? onPairing;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +49,13 @@ class SourceStatusScreen extends StatelessWidget {
       title: approvedText(context, 'Durum', 'Status'),
       children: [
         Text(approvedText(context, tr, en)),
+        if (onPairing != null)
+          TextButton(
+            onPressed: onPairing,
+            child: Text(
+              approvedText(context, 'Eşleştirmeye devam et', 'Resume pairing'),
+            ),
+          ),
         if (onRetry != null)
           TextButton(
             onPressed: onRetry,

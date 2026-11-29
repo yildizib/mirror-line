@@ -4,8 +4,11 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/core/security/secure_account_token_store.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/key_lifecycle/base/device_key_vault.dart';
+import 'package:mirrorline/features/pairing/base/compared_peer_store.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_idempotency_key_provider.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_proof_signer.dart';
@@ -20,6 +23,273 @@ void main() {
   final pairingContract = _pairingContractFixture();
 
   group('approved pairing flow orchestration', () {
+    test(
+      'multiple recovered transactions fail visibly instead of being dropped',
+      () async {
+        final facade = _facade(_Gateway(), _Tokens());
+        final initial = _success(await facade.createMain());
+        final gateway = _Gateway()
+          ..statusResponse = _transaction(state: 'comparison_confirmed');
+        final transaction = _success(
+          await _facade(gateway, _Tokens()).refresh(initial),
+        );
+        expect(
+          () => ServerPairingController(
+            _RecoveredFacade([transaction, transaction]),
+            resumeRole: ServerPairingRole.main,
+          ),
+          throwsStateError,
+        );
+      },
+    );
+    test(
+      'preloaded unconfirmed server state still requires human comparison',
+      () async {
+        final controller = ServerPairingController(
+          _facade(_Gateway(), _Tokens()),
+        );
+        final initial = _success(
+          await _facade(_Gateway(), _Tokens()).createMain(),
+        );
+        final gateway = _Gateway()
+          ..statusResponse = _transaction(state: 'comparison_confirmed');
+        final compared = _success(
+          await _facade(gateway, _Tokens()).refresh(initial),
+        );
+        controller.state = ServerPairingUiState(transaction: compared);
+        final presenter = PairingFlowPresenter(
+          controller: controller,
+          isMain: true,
+          clock: () => DateTime.utc(2026),
+        );
+        addTearDown(presenter.dispose);
+        expect(presenter.destination, PairingDestination.comparison);
+      },
+    );
+
+    for (final isMain in [true, false]) {
+      for (final alreadyConfirmedByOther in [false, true]) {
+        test(
+          'open ${isMain ? "Main" : "Source"} recovers lost response, other=$alreadyConfirmedByOther',
+          () async {
+            final role = isMain
+                ? ServerPairingRole.main
+                : ServerPairingRole.source;
+            final deviceId = isMain ? _mainId : _sourceId;
+            final vault = DeviceKeyVault(
+              userId: _userId,
+              deviceId: deviceId,
+              storage: _MemoryStorage(),
+            );
+            await vault.write({});
+            final store = ComparedPeerStore(
+              vault: vault,
+              userId: _userId,
+              deviceId: deviceId,
+            );
+            final state = alreadyConfirmedByOther
+                ? 'comparison_confirmed'
+                : 'proofs_verified';
+            final gateway = _Gateway()
+              ..proofResponse = _transaction(role: role.wireValue, state: state)
+              ..statusResponse = _transaction(
+                role: role.wireValue,
+                state: state,
+              )
+              ..confirmationResponse = _transaction(
+                role: role.wireValue,
+                state: 'completed',
+              );
+            final facade = ServerPairingFacade(
+              gateway: gateway,
+              tokenStore: _Tokens(deviceId: deviceId),
+              signer: _Signer(),
+              comparedPeers: store,
+              clock: () => DateTime.utc(2026),
+            );
+            final presenter = PairingFlowPresenter(
+              controller: ServerPairingController(facade),
+              isMain: isMain,
+              clock: () => DateTime.utc(2026),
+            );
+            addTearDown(presenter.dispose);
+            if (isMain) {
+              await presenter.create();
+              await presenter.refresh();
+            } else {
+              await presenter.redeemManual('ABCDEFGHJK');
+            }
+            gateway.confirmHandler = () async =>
+                throw const ServerPairingApiException('NETWORK');
+            await presenter.confirmReview();
+            expect(presenter.destination, PairingDestination.failed);
+            expect(await store.pendingPairings(), {_pairId: role});
+            gateway.confirmHandler = null;
+            await presenter.retry();
+            expect(presenter.destination, PairingDestination.completed);
+            expect((await vault.read())!['comparedPeers'], isNotNull);
+          },
+        );
+      }
+    }
+
+    for (final operation in ['status', 'confirmation', 'expired']) {
+      test(
+        'account switch during delayed $operation never trusts or clears new tokens',
+        () async {
+          final tokens = _Tokens();
+          final vault = DeviceKeyVault(
+            userId: _userId,
+            deviceId: _mainId,
+            storage: _MemoryStorage(),
+          );
+          await vault.write({});
+          final store = ComparedPeerStore(
+            vault: vault,
+            userId: _userId,
+            deviceId: _mainId,
+          );
+          final gateway = _Gateway()
+            ..statusResponse = _transaction(state: 'proofs_verified');
+          final facade = ServerPairingFacade(
+            gateway: gateway,
+            tokenStore: tokens,
+            signer: _Signer(),
+            comparedPeers: store,
+            clock: () => DateTime.utc(2026),
+          );
+          final initial = _success(await facade.createMain());
+          final compared = _success(await facade.refresh(initial));
+          final delayed = Completer<Map<String, Object?>>();
+          if (operation == 'confirmation') {
+            gateway.confirmHandler = () => delayed.future;
+          } else {
+            gateway.statusHandler = () => delayed.future;
+          }
+          final request = operation == 'confirmation'
+              ? facade.confirm(compared, true)
+              : facade.refresh(compared);
+          await Future<void>.delayed(Duration.zero);
+          tokens.value = const AccountTokenSet(
+            accessToken: 'new',
+            refreshToken: 'new',
+            userId: _userId,
+            deviceId: _sourceId,
+          );
+          if (operation == 'expired') {
+            delayed.completeError(
+              const ServerPairingApiException('AUTH_SESSION_EXPIRED'),
+            );
+          } else {
+            delayed.complete(_transaction(state: 'completed'));
+          }
+          expect(
+            await request,
+            isA<ServerPairingFailureResult<ServerPairingTransaction>>(),
+          );
+          expect(tokens.cleared, isFalse);
+          expect(tokens.value!.accessToken, 'new');
+          expect((await vault.read())!['comparedPeers'], isNull);
+        },
+      );
+    }
+    for (final isMain in [true, false]) {
+      test(
+        'recover ${isMain ? "Main" : "Source"} local confirmation after lost response',
+        () async {
+          final role = isMain
+              ? ServerPairingRole.main
+              : ServerPairingRole.source;
+          final wireRole = role.wireValue;
+          final deviceId = isMain ? _mainId : _sourceId;
+          final storage = _MemoryStorage();
+          final vault = DeviceKeyVault(
+            userId: _userId,
+            deviceId: deviceId,
+            storage: storage,
+          );
+          await vault.write({});
+          final store = ComparedPeerStore(
+            vault: vault,
+            userId: _userId,
+            deviceId: deviceId,
+          );
+          final gateway = _Gateway()
+            ..proofResponse = _transaction(
+              role: wireRole,
+              state: 'proofs_verified',
+            )
+            ..statusResponse = _transaction(
+              role: wireRole,
+              state: 'proofs_verified',
+            )
+            ..confirmationResponse = _transaction(
+              role: wireRole,
+              state: 'comparison_confirmed',
+            );
+          final facade = ServerPairingFacade(
+            gateway: gateway,
+            tokenStore: _Tokens(deviceId: deviceId),
+            signer: _Signer(),
+            comparedPeers: store,
+            clock: () => DateTime.utc(2026),
+          );
+          final initial = isMain
+              ? _success(await facade.createMain())
+              : _success(await facade.redeemCode('ABCDEFGHJK'));
+          final compared = _success(await facade.refresh(initial));
+          await store.confirm(compared);
+          final result = await facade.recoverComparedPeers();
+          expect(result, isA<ServerPairingSuccess<void>>());
+          expect(gateway.confirmations, 1);
+          final resumed = PairingFlowPresenter(
+            controller: ServerPairingController(facade, resumeRole: role),
+            isMain: isMain,
+            clock: () => DateTime.utc(2026),
+          );
+          addTearDown(resumed.dispose);
+          expect(resumed.destination, PairingDestination.waiting);
+          expect(await store.pendingPairings(), {_pairId: role});
+        },
+      );
+    }
+    for (final isMain in [true, false]) {
+      test(
+        '${isMain ? "Main" : "Source"} compares after the other confirms',
+        () async {
+          final role = isMain ? 'MAIN' : 'SOURCE';
+          final gateway = _Gateway()
+            ..proofResponse = _transaction(role: role, state: 'proofs_verified')
+            ..statusResponse = _transaction(
+              role: role,
+              state: 'comparison_confirmed',
+            )
+            ..confirmationResponse = _transaction(
+              role: role,
+              state: 'completed',
+            );
+          final presenter = PairingFlowPresenter(
+            controller: ServerPairingController(
+              _facade(gateway, _Tokens(deviceId: isMain ? _mainId : _sourceId)),
+            ),
+            isMain: isMain,
+            clock: () => DateTime.utc(2026),
+          );
+          addTearDown(presenter.dispose);
+          if (isMain) {
+            await presenter.create();
+          } else {
+            await presenter.redeemManual('ABCDEFGHJK');
+          }
+          await presenter.refresh();
+          expect(presenter.destination, PairingDestination.comparison);
+          expect(gateway.confirmations, 0);
+          await presenter.confirmReview();
+          expect(gateway.confirmations, 1);
+          expect(presenter.destination, PairingDestination.completed);
+        },
+      );
+    }
     test(
       'manual Source proof progresses to comparison without optimistic membership',
       () async {
@@ -1381,7 +1651,26 @@ class _Manager implements ServerPairingDeviceManager {
   }
 }
 
+class _RecoveredFacade implements ServerPairingFacade {
+  _RecoveredFacade(this.recoveredTransactions);
+  @override
+  final List<ServerPairingTransaction> recoveredTransactions;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _MemoryStorage implements AccountSecureKeyValueStore {
+  final values = <String, String>{};
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+  @override
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+}
+
 class _Gateway implements ServerPairingGateway {
+  int confirmations = 0;
   final manualCodes = <String>[];
   String? error;
   Map<String, Object?> createResponse = _transaction();
@@ -1395,6 +1684,8 @@ class _Gateway implements ServerPairingGateway {
   Map<String, Object?> cancelResponse = _transaction(state: 'cancelled');
   List<Map<String, Object?>> deviceRows = [];
   Future<Map<String, Object?>> Function()? createHandler;
+  Future<Map<String, Object?>> Function()? statusHandler;
+  Future<Map<String, Object?>> Function()? confirmHandler;
   void _fail() {
     if (error != null) throw ServerPairingApiException(error!);
   }
@@ -1436,7 +1727,7 @@ class _Gateway implements ServerPairingGateway {
     String pairingId,
   ) async {
     _fail();
-    return statusResponse;
+    return statusHandler?.call() ?? statusResponse;
   }
 
   @override
@@ -1458,7 +1749,8 @@ class _Gateway implements ServerPairingGateway {
     String idempotencyKey,
   ) async {
     _fail();
-    return confirmationResponse;
+    confirmations++;
+    return confirmHandler?.call() ?? confirmationResponse;
   }
 
   @override

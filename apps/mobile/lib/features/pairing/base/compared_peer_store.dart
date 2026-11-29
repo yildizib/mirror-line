@@ -64,6 +64,18 @@ class ComparedPeerStore {
     });
   }
 
+  /// Compare the entire locally confirmed transcript, not just the short code.
+  Future<void> validatePending(ServerPairingTransaction transaction) =>
+      _vault.exclusive(() async {
+        final pending = _entries(await _record(), 'pendingPeerComparisons');
+        final evidence = pending[transaction.pairingId];
+        if (evidence == null ||
+            CanonicalJson.encode(evidence) !=
+                CanonicalJson.encode(_evidence(transaction))) {
+          throw const ServerPairingApiException('MALFORMED_RESPONSE');
+        }
+      });
+
   Future<Map<String, ServerPairingRole>> pendingPairings() =>
       _vault.exclusive(() async {
         final record = await _record();

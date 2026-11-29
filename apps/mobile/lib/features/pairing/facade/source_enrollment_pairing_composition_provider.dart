@@ -18,6 +18,14 @@ final sourcePairingTokenStoreProvider = Provider<AccountTokenStore>(
   (ref) => ref.read(accountSessionFacadeProvider).tokenStore,
 );
 
+final sourcePairingSessionClearerProvider =
+    Provider<Future<void> Function(AccountTokenSet)>(
+      (ref) =>
+          (tokens) => ref
+              .read(accountSessionFacadeProvider)
+              .clearLocalSessionIfCurrent(tokens),
+    );
+
 final sourcePairingTransportProvider =
     Provider.autoDispose<AccountHttpTransport>((ref) {
       final transport = IoAccountHttpTransport();
@@ -55,6 +63,7 @@ final sourceEnrollmentPairingFacadeProvider =
           _AccountServerPairingTransport(transport),
         ),
         tokenStore: store,
+        clearSessionIfCurrent: ref.read(sourcePairingSessionClearerProvider),
         signer: _ActiveEnrollmentProofSigner(signing),
         comparedPeers: ComparedPeerStore(
           vault: vault,
@@ -62,17 +71,22 @@ final sourceEnrollmentPairingFacadeProvider =
           deviceId: tokens.deviceId,
         ),
       );
-      await facade.recoverComparedPeers();
+      final recovery = await facade.recoverComparedPeers();
+      if (recovery is ServerPairingFailureResult<void>) {
+        throw StateError(
+          'Pairing recovery failed: ${recovery.failure.code.name}',
+        );
+      }
       return disposed ? null : facade;
     });
 
 Future<_ActiveSigningKey> _activeSigningKey(Map<String, Object?> record) async {
   final activeVersion = record['activeKeyVersion'];
   final keys = record['keys'];
-  if (activeVersion is! int || keys is! List) {
+  if (activeVersion is! int || activeVersion < 1 || keys is! List) {
     throw StateError('Invalid enrolled key record.');
   }
-  final active = keys
+  final activeKeys = keys
       .whereType<Map>()
       .map((key) => Map<String, Object?>.from(key))
       .where(
@@ -80,11 +94,15 @@ Future<_ActiveSigningKey> _activeSigningKey(Map<String, Object?> record) async {
             key['keyVersion'] == activeVersion && key['status'] == 'ACTIVE',
       )
       .cast<Map<String, Object?>>()
-      .firstOrNull;
-  final seed = active?['signingSeed'];
-  final publicKey = active?['signingPublicKey'];
-  final encryptionSeed = active?['encryptionSeed'];
-  final encryptionPublicKey = active?['encryptionPublicKey'];
+      .toList();
+  if (activeKeys.length != 1) {
+    throw StateError('Active enrolled key is ambiguous or unavailable.');
+  }
+  final active = activeKeys.single;
+  final seed = active['signingSeed'];
+  final publicKey = active['signingPublicKey'];
+  final encryptionSeed = active['encryptionSeed'];
+  final encryptionPublicKey = active['encryptionPublicKey'];
   if (seed is! String ||
       publicKey is! String ||
       encryptionSeed is! String ||

@@ -9,6 +9,8 @@ import 'package:mirrorline/features/account/ui_service/account_controller_provid
 import 'package:mirrorline/features/account/ui_service/authenticated_session_controller.dart';
 import 'package:mirrorline/features/home/ui/home_screen.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
+import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
+import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 Future<bool> _leaveExpiredSession(
@@ -42,6 +44,9 @@ class AuthenticatedAppShell extends ConsumerWidget {
     // than by whether the security detail route happens to be visible.
     ref.watch(keyLifecycleControllerProvider);
     return HomeScreen(
+      onAddSource: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const _MainPairingRoute())),
       onSecurity: () => Navigator.of(
         context,
       ).push(MaterialPageRoute(builder: (_) => const SecurityHubScreen())),
@@ -55,6 +60,114 @@ class AuthenticatedAppShell extends ConsumerWidget {
       },
     );
   }
+}
+
+class _MainPairingRoute extends ConsumerWidget {
+  const _MainPairingRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    void exit() => Navigator.of(context).pop();
+    Widget unavailable() => ApprovedPage(
+      title: approvedText(
+        context,
+        'Eşleştirme kullanılamıyor',
+        'Pairing unavailable',
+      ),
+      onBack: exit,
+      children: [
+        ApprovedAction(
+          label: approvedText(context, 'Yeniden dene', 'Retry'),
+          onPressed: () => retryPairingPresenter(ref, isMain: true),
+        ),
+      ],
+    );
+    return ref
+        .watch(mainPairingPresenterProvider)
+        .when(
+          loading: () =>
+              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          error: (_, _) => unavailable(),
+          data: (presenter) => presenter == null
+              ? unavailable()
+              : ApprovedPairingFlow(
+                  presenter: presenter,
+                  onExit: exit,
+                  onCompleted: () => Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (_) => const AccountDevicesRoute(),
+                    ),
+                  ),
+                  onManageDevices: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const AccountDevicesRoute(),
+                    ),
+                  ),
+                ),
+        );
+  }
+}
+
+class AccountDevicesRoute extends ConsumerStatefulWidget {
+  const AccountDevicesRoute({super.key});
+
+  @override
+  ConsumerState<AccountDevicesRoute> createState() =>
+      _AccountDevicesRouteState();
+}
+
+class _AccountDevicesRouteState extends ConsumerState<AccountDevicesRoute> {
+  late Future<List<AccountDevice>?> _devices;
+
+  @override
+  void initState() {
+    super.initState();
+    _devices = ref.read(accountControllerProvider).accountDevices();
+  }
+
+  @override
+  Widget build(BuildContext context) => ApprovedPage(
+    title: approvedText(context, 'Cihazlar', 'Devices'),
+    onBack: () => Navigator.of(context).pop(),
+    children: [
+      FutureBuilder<List<AccountDevice>?>(
+        future: _devices,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const CircularProgressIndicator();
+          }
+          final devices = snapshot.data;
+          if (snapshot.hasError || devices == null) {
+            return TextButton(
+              onPressed: () => setState(() {
+                _devices = ref.read(accountControllerProvider).accountDevices();
+              }),
+              child: Text(approvedText(context, 'Yeniden dene', 'Retry')),
+            );
+          }
+          if (devices.isEmpty) {
+            return Text(approvedText(context, 'Cihaz yok.', 'No devices.'));
+          }
+          return Column(
+            children: [
+              for (final device in devices)
+                ListTile(
+                  title: Text(
+                    device.displayName.trim().isEmpty ||
+                            devices.any(
+                              (other) =>
+                                  other.deviceId == device.displayName.trim(),
+                            )
+                        ? approvedText(context, 'Telefon', 'Phone')
+                        : device.displayName.trim(),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
 }
 
 class SecurityHubScreen extends StatelessWidget {

@@ -26,6 +26,7 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   _AccountRoute _route = _AccountRoute.signIn;
   DeviceEnrollmentChallenge? _challenge;
   PhoneRole? _role;
+  bool _returningSource = false;
 
   Future<void> _login(String email, String password) async {
     setState(() {
@@ -47,7 +48,10 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
           if (role == 'MAIN') {
             _showAuthenticatedHome();
           } else if (role == 'SOURCE') {
-            setState(() => _route = _AccountRoute.sourceStatus);
+            setState(() {
+              _returningSource = true;
+              _route = _AccountRoute.sourceStatus;
+            });
           } else {
             setState(() => _request = AccountRequestState.failed);
           }
@@ -103,7 +107,10 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
         if (role == PhoneRole.main) {
           _showAuthenticatedHome();
         } else {
-          setState(() => _route = _AccountRoute.sourcePairing);
+          setState(() {
+            _returningSource = false;
+            _route = _AccountRoute.sourcePairing;
+          });
         }
       } else {
         setState(() => _request = AccountRequestState.failed);
@@ -159,7 +166,11 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
         onRegister: _enroll,
       ),
       _AccountRoute.sourcePairing => _SourceEnrollmentPairingRoute(
-        onExit: () => setState(() => _route = _AccountRoute.signIn),
+        onExit: () => setState(
+          () => _route = _returningSource
+              ? _AccountRoute.sourceStatus
+              : _AccountRoute.signIn,
+        ),
         onCompleted: _activateSource,
       ),
       _AccountRoute.sourceActivating => const Scaffold(
@@ -179,7 +190,9 @@ class _PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
           ),
         ],
       ),
-      _AccountRoute.sourceStatus => const SourceStatusRoute(),
+      _AccountRoute.sourceStatus => SourceStatusRoute(
+        onPairing: () => setState(() => _route = _AccountRoute.sourcePairing),
+      ),
       _ => SignInScreen(
         viewModel: const SignInViewModel(),
         onSubmit: _login,
@@ -214,19 +227,16 @@ class _SourceEnrollmentPairingRoute extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final presenter = ref.watch(sourceEnrollmentPairingPresenterProvider);
     return presenter.when(
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (_, _) => Scaffold(
-        body: Center(
-          child: TextButton(onPressed: onExit, child: const Text('Back')),
-        ),
+      loading: () => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) onExit();
+        },
+        child: const Scaffold(body: Center(child: CircularProgressIndicator())),
       ),
+      error: (_, _) => _unavailable(context, ref),
       data: (value) => value == null
-          ? Scaffold(
-              body: Center(
-                child: TextButton(onPressed: onExit, child: const Text('Back')),
-              ),
-            )
+          ? _unavailable(context, ref)
           : ApprovedPairingFlow(
               presenter: value,
               onExit: onExit,
@@ -235,10 +245,33 @@ class _SourceEnrollmentPairingRoute extends ConsumerWidget {
                 // failures after this server-verified completion.
                 unawaited(onCompleted());
               },
-              onManageDevices: onExit,
+              onManageDevices: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const AccountDevicesRoute()),
+              ),
             ),
     );
   }
+
+  Widget _unavailable(BuildContext context, WidgetRef ref) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) onExit();
+    },
+    child: ApprovedPage(
+      title: approvedText(
+        context,
+        'Eşleştirme kullanılamıyor',
+        'Pairing unavailable',
+      ),
+      onBack: onExit,
+      children: [
+        ApprovedAction(
+          label: approvedText(context, 'Yeniden dene', 'Retry'),
+          onPressed: () => retryPairingPresenter(ref, isMain: false),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ForgotPasswordRoute extends ConsumerStatefulWidget {

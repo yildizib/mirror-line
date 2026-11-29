@@ -23,8 +23,10 @@ import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_proof_signer.dart';
 import 'package:mirrorline/features/pairing/facade/server_pairing_facade.dart';
+import 'package:mirrorline/features/pairing/facade/source_enrollment_pairing_composition_provider.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
 import 'package:mirrorline/features/pairing/ui_service/pairing_flow_presenter.dart';
+import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
@@ -151,9 +153,12 @@ class _PairingSigner implements ServerPairingProofSigner {
 }
 
 class _SuccessfulSourceActivator implements SourceRoleActivator {
+  int calls = 0;
   @override
-  Future<SourceRoleActivationResult> activate() async =>
-      SourceRoleActivationResult.activated;
+  Future<SourceRoleActivationResult> activate() async {
+    calls++;
+    return SourceRoleActivationResult.activated;
+  }
 }
 
 class _LifecycleActions implements KeyLifecycleActions {
@@ -195,6 +200,8 @@ void main() {
     KeyLifecycleController? lifecycleController,
     DeviceEnrollmentFacade? enrollmentFacade,
     PairingFlowPresenter? sourcePairingPresenter,
+    PairingFlowPresenter? mainPairingPresenter,
+    Future<ServerPairingFacade?> Function()? pairingComposition,
     SourceRoleActivator? sourceRoleActivator,
     Future<Map<SourcePermission, bool>> Function()? loadPermissions,
   }) => tester.pumpWidget(
@@ -216,6 +223,14 @@ void main() {
         if (sourcePairingPresenter != null)
           sourceEnrollmentPairingPresenterProvider.overrideWith(
             (_) async => sourcePairingPresenter,
+          ),
+        if (mainPairingPresenter != null)
+          mainPairingPresenterProvider.overrideWith(
+            (_) async => mainPairingPresenter,
+          ),
+        if (pairingComposition != null)
+          sourceEnrollmentPairingFacadeProvider.overrideWith(
+            (_) => pairingComposition(),
           ),
         if (sourceRoleActivator != null)
           sourceRoleActivationControllerProvider.overrideWithValue(
@@ -248,6 +263,31 @@ void main() {
     enrollmentToken: 'enrollment-token',
     challenge: 'Y2hhbGxlbmdl',
   );
+
+  PairingFlowPresenter presenter({
+    required bool main,
+    ServerPairingUiState state = const ServerPairingUiState(),
+  }) {
+    final controller = ServerPairingController(
+      ServerPairingFacade(
+        gateway: _PairingGateway(),
+        tokenStore: _Store(),
+        signer: _PairingSigner(),
+      ),
+    )..state = state;
+    return PairingFlowPresenter(isMain: main, controller: controller);
+  }
+
+  ServerPairingUiState completed(ServerPairingRole role) =>
+      ServerPairingUiState(
+        transaction: ServerPairingTransaction(
+          pairingId: '00000000-0000-4000-8000-000000000001',
+          state: ServerPairingState.completed,
+          localRole: role,
+          expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+          capacity: const PairingCapacity(current: 1, maximum: 5),
+        ),
+      );
 
   test('vault installation failure clears only the enrolled session', () async {
     final gateway = _Gateway(
@@ -347,6 +387,198 @@ void main() {
     expect(find.byType(PrimaryAppShell), findsNothing);
   });
 
+  testWidgets('Main opens pairing from Home and can go back', (tester) async {
+    final presenter = PairingFlowPresenter(
+      isMain: true,
+      controller: ServerPairingController(
+        ServerPairingFacade(
+          gateway: _PairingGateway(),
+          tokenStore: _Store(),
+          signer: _PairingSigner(),
+        ),
+      ),
+    );
+    addTearDown(presenter.dispose);
+    await show(tester, const {
+      'tokens': {
+        'accessToken': 'a',
+        'refreshToken': 'r',
+        'userId': 'u',
+        'deviceId': 'd',
+      },
+    }, mainPairingPresenter: presenter);
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Add Source Phone'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ApprovedPairingFlow), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ApprovedPairingFlow), findsNothing);
+    expect(find.byTooltip('Add Source Phone'), findsOneWidget);
+  });
+
+  testWidgets('Main completion opens read-only devices and returns Home', (
+    tester,
+  ) async {
+    final pairing = presenter(
+      main: true,
+      state: completed(ServerPairingRole.main),
+    );
+    addTearDown(pairing.dispose);
+    await show(tester, const {
+      'tokens': {
+        'accessToken': 'a',
+        'refreshToken': 'r',
+        'userId': 'u',
+        'deviceId': 'd',
+      },
+    }, mainPairingPresenter: pairing);
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Add Source Phone'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('View devices'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Main phone'), findsOneWidget);
+    expect(find.byType(ApprovedPairingFlow), findsNothing);
+    await tester.tap(find.text('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byTooltip('Add Source Phone'), findsOneWidget);
+  });
+
+  testWidgets(
+    'capacity devices are read-only, sanitized, and not reused after logout',
+    (tester) async {
+      final response = <String, Object?>{
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      };
+      Map<String, Object?> device(String id, String name) => {
+        'deviceId': id,
+        'role': 'MAIN',
+        'status': 'ACTIVE',
+        'displayName': name,
+        'createdAt': '2026-01-01T00:00:00Z',
+      };
+      final devices = [
+        device('d', 'd'),
+        device('private-id', ' '),
+        device('ok', 'Family'),
+      ];
+      final gateway = _Gateway(response, devicesResponse: devices);
+      final pairing = presenter(
+        main: true,
+        state: const ServerPairingUiState(
+          phase: ServerPairingUiPhase.capacityLimited,
+        ),
+      );
+      addTearDown(pairing.dispose);
+      await show(
+        tester,
+        response,
+        gateway: gateway,
+        mainPairingPresenter: pairing,
+      );
+      Future<void> login() async {
+        await tester.enterText(find.byType(TextField).first, 'a@b.c');
+        await tester.enterText(find.byType(TextField).last, 'password');
+        await tester.tap(find.byType(FilledButton));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      Future<void> openDevices() async {
+        await tester.tap(find.byTooltip('Add Source Phone'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.text('Manage devices'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      await login();
+      await openDevices();
+      expect(find.text('Family'), findsOneWidget);
+      expect(find.text('Phone'), findsNWidgets(2));
+      expect(find.text('private-id'), findsNothing);
+      expect(find.text('d'), findsNothing);
+      expect(find.text('Remove connection'), findsNothing);
+      await tester.tap(find.text('Back'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byTooltip('Add Source Phone'), findsOneWidget);
+      await tester.tap(find.byTooltip('Sign out'));
+      await tester.pumpAndSettle();
+      devices
+        ..clear()
+        ..add(device('d', 'Second account'));
+      (response['tokens']! as Map<String, String>)['userId'] = 'second-user';
+      await login();
+      await openDevices();
+      expect(find.text('Second account'), findsOneWidget);
+      expect(find.text('Family'), findsNothing);
+    },
+  );
+
+  testWidgets('Main retry re-runs pairing composition after failure', (
+    tester,
+  ) async {
+    var attempts = 0;
+    await show(
+      tester,
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      pairingComposition: () async {
+        attempts++;
+        if (attempts == 1) throw StateError('unavailable');
+        return ServerPairingFacade(
+          gateway: _PairingGateway(),
+          tokenStore: _Store(),
+          signer: _PairingSigner(),
+        );
+      },
+    );
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Add Source Phone'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Pairing unavailable'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(attempts, 2);
+    expect(find.byType(ApprovedPairingFlow), findsOneWidget);
+  });
+
   testWidgets('authenticated source returns to source status', (tester) async {
     final gateway = _Gateway(
       const {
@@ -393,6 +625,159 @@ void main() {
     expect(find.text('Call monitoring'), findsOneWidget);
     expect(find.text('SMS viewing and replies'), findsOneWidget);
     expect(find.text('Open Settings'), findsWidgets);
+  });
+
+  testWidgets('returning Source can resume and cancel pairing', (tester) async {
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source phone',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    final presenter = PairingFlowPresenter(
+      isMain: false,
+      controller: ServerPairingController(
+        ServerPairingFacade(
+          gateway: _PairingGateway(),
+          tokenStore: _Store(),
+          signer: _PairingSigner(),
+        ),
+      ),
+    );
+    addTearDown(presenter.dispose);
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      sourcePairingPresenter: presenter,
+    );
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resume pairing'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ApprovedPairingFlow), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Some features need setup'), findsOneWidget);
+    expect(find.text('Source protection is active'), findsNothing);
+  });
+
+  testWidgets('returning Source activates only after recovered completion', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source phone',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    final pairing = presenter(
+      main: false,
+      state: completed(ServerPairingRole.source),
+    );
+    final activator = _SuccessfulSourceActivator();
+    addTearDown(pairing.dispose);
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      sourcePairingPresenter: pairing,
+      sourceRoleActivator: activator,
+    );
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(activator.calls, 0);
+    await tester.tap(find.text('Resume pairing'));
+    await tester.pumpAndSettle();
+    expect(activator.calls, 0);
+    await tester.tap(find.text('Set up permissions'));
+    await tester.pumpAndSettle();
+    expect(activator.calls, 1);
+    expect(find.text('Some features need setup'), findsOneWidget);
+    expect(find.text('Source protection is active'), findsNothing);
+  });
+
+  testWidgets('returning Source retry re-runs pairing composition', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source phone',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    var attempts = 0;
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      pairingComposition: () async {
+        attempts++;
+        if (attempts == 1) throw StateError('unavailable');
+        return ServerPairingFacade(
+          gateway: _PairingGateway(),
+          tokenStore: _Store(),
+          signer: _PairingSigner(),
+        );
+      },
+    );
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resume pairing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pairing unavailable'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.byType(ApprovedPairingFlow), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Some features need setup'), findsOneWidget);
   });
 
   testWidgets('unknown authenticated role never opens Main', (tester) async {

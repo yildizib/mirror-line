@@ -240,7 +240,9 @@ class ServerPairingTransaction {
   final PairingProofTranscript? transcript;
 
   bool get canSubmitProof => state == ServerPairingState.redeemed;
-  bool get needsComparison => state == ServerPairingState.proofsVerified;
+  bool get needsComparison =>
+      state == ServerPairingState.proofsVerified ||
+      state == ServerPairingState.comparisonConfirmed;
   bool get canRecover =>
       state.isTerminal && state != ServerPairingState.completed;
 }

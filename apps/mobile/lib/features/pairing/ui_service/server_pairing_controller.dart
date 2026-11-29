@@ -43,10 +43,33 @@ class ServerPairingUiState {
 }
 
 class ServerPairingController {
-  ServerPairingController(this._facade);
+  ServerPairingController(this._facade, {ServerPairingRole? resumeRole}) {
+    final recovered = _facade.recoveredTransactions.where(
+      (transaction) =>
+          transaction.localRole == resumeRole &&
+          (transaction.needsComparison ||
+              transaction.state == ServerPairingState.completed),
+    );
+    if (recovered.length > 1) {
+      throw StateError('Multiple pairings require recovery.');
+    }
+    if (recovered.length == 1) {
+      final transaction = recovered.single;
+      _locallyConfirmedPairingId = transaction.pairingId;
+      state = ServerPairingUiState(
+        transaction: transaction,
+        capacity: transaction.capacity,
+        phase: _phaseFor(transaction),
+      );
+    }
+  }
 
   final ServerPairingFacade _facade;
   ServerPairingUiState state = const ServerPairingUiState();
+  String? _locallyConfirmedPairingId;
+  bool get hasRecoveredLocalConfirmation =>
+      state.transaction != null &&
+      state.transaction!.pairingId == _locallyConfirmedPairingId;
 
   Future<ServerPairingResult<ServerPairingTransaction>> createMain() {
     if (state.capacity != null && !state.capacity!.isAvailable) {
@@ -79,6 +102,46 @@ class ServerPairingController {
       transaction.pairingId,
       _facade.refresh(transaction),
     );
+  }
+
+  /// Recover only this transaction and only from persisted local confirmation.
+  Future<ServerPairingResult<ServerPairingTransaction?>>
+  recoverConfirmation() async {
+    final transaction = state.transaction;
+    if (transaction == null) {
+      return const ServerPairingFailureResult(
+        ServerPairingFailure(ServerPairingFailureCode.stateInvalid),
+      );
+    }
+    final generation = _beginOperation(transaction);
+    final result = await _facade.recoverPendingTransactions(
+      pairingId: transaction.pairingId,
+    );
+    if (!_isCurrent(generation, transaction.pairingId)) {
+      return const ServerPairingFailureResult(
+        ServerPairingFailure(ServerPairingFailureCode.staleTransaction),
+      );
+    }
+    switch (result) {
+      case ServerPairingFailureResult<List<ServerPairingTransaction>>(
+        failure: final failure,
+      ):
+        _setFailure(failure, generation);
+        return ServerPairingFailureResult(failure);
+      case ServerPairingSuccess<List<ServerPairingTransaction>>(
+        value: final values,
+      ):
+        final recovered = values.firstOrNull;
+        _locallyConfirmedPairingId = recovered?.pairingId;
+        state = ServerPairingUiState(
+          transaction: recovered ?? transaction,
+          devices: state.devices,
+          capacity: recovered?.capacity ?? state.capacity,
+          phase: _phaseFor(recovered ?? transaction),
+          generation: generation,
+        );
+        return ServerPairingSuccess(recovered);
+    }
   }
 
   Future<ServerPairingResult<ServerPairingTransaction>> submitProof() {
@@ -205,6 +268,7 @@ class ServerPairingController {
   }
 
   int _startNewTransaction() {
+    _locallyConfirmedPairingId = null;
     final generation = state.generation + 1;
     state = ServerPairingUiState(
       devices: state.devices,
