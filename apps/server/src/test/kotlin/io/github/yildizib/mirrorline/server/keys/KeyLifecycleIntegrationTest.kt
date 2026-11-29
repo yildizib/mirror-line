@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import io.github.yildizib.mirrorline.server.bootstrap.MirrorLineServerApplication
 import io.github.yildizib.mirrorline.server.identity.AuthenticatedPrincipal
 import io.github.yildizib.mirrorline.server.shared.ApiException
+import io.github.yildizib.mirrorline.server.shared.protocolv1.ProtocolCrypto
+import io.github.yildizib.mirrorline.server.shared.protocolv1.SignedEnvelope
+import io.github.yildizib.mirrorline.server.sync.RelayAdmissionFacade
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
@@ -33,16 +36,25 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-@SpringBootTest(classes = [MirrorLineServerApplication::class], properties = ["mirrorline.key-lifecycle-sweep-ms=3600000"])
+@SpringBootTest(
+    classes = [MirrorLineServerApplication::class],
+    properties = [
+        "mirrorline.key-lifecycle-sweep-ms=3600000",
+        "mirrorline.pairing-code-hmac-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    ],
+)
 @AutoConfigureMockMvc
 @Testcontainers
 @Import(KeyLifecycleIntegrationTest.ClockConfiguration::class)
 class KeyLifecycleIntegrationTest {
     @Autowired lateinit var facade: KeyLifecycleFacade
+
+    @Autowired lateinit var relay: RelayAdmissionFacade
 
     @Autowired lateinit var jdbc: JdbcTemplate
 
@@ -55,6 +67,124 @@ class KeyLifecycleIntegrationTest {
     @BeforeEach
     fun resetClock() {
         clock.current = Instant.parse("2026-11-29T00:00:00Z")
+    }
+
+    @Test
+    fun `relay admission requires a paired active identity and verified signature`() {
+        val main = device()
+        val source = device(main.actor.userId, "SOURCE")
+        val envelope =
+            SignedEnvelope(
+                protocolVersion = 1,
+                senderUserId = main.actor.userId.toString(),
+                senderDeviceId = main.actor.deviceId.toString(),
+                recipientUserId = source.actor.userId.toString(),
+                recipientDeviceId = source.actor.deviceId.toString(),
+                senderKeyVersion = 1,
+                recipientKeyVersion = 1,
+                messageId = UUID.randomUUID().toString(),
+                messageType = "sync.batch",
+                createdAt = clock.millis(),
+                nonce = Base64.getEncoder().encodeToString(ByteArray(12)),
+                ciphertext = Base64.getEncoder().encodeToString(ByteArray(32)),
+                signature = "",
+            )
+        val signed =
+            ProtocolCrypto.signEnvelope(
+                envelope,
+                main.signing.private.encoded
+                    .takeLast(32)
+                    .toByteArray(),
+            )
+        reject("AUTH_FORBIDDEN") { relay.accept(main.actor, signed.encode()) }
+        pair(main, source)
+        reject("AUTH_FORBIDDEN") { relay.accept(source.actor, signed.encode()) }
+        reject("KEY_VERSION_UNSUPPORTED") { relay.accept(main.actor, signed.copy(recipientKeyVersion = 2).encode()) }
+        reject("ENVELOPE_SIGNATURE_INVALID") {
+            relay.accept(main.actor, signed.copy(signature = Base64.getEncoder().encodeToString(ByteArray(64))).encode())
+        }
+        val accepted = relay.accept(main.actor, signed.encode())
+        assertThat(accepted.idempotent).isFalse()
+        assertThat(accepted.expiresAt).isEqualTo(accepted.acceptedAt.plusHours(168))
+        assertThat(relay.accept(main.actor, signed.encode())).isEqualTo(accepted.copy(idempotent = true))
+        val conflict =
+            ProtocolCrypto.signEnvelope(
+                envelope.copy(ciphertext = Base64.getEncoder().encodeToString(ByteArray(32) { 1 })),
+                main.signing.private.encoded
+                    .takeLast(32)
+                    .toByteArray(),
+            )
+        reject("ENVELOPE_REPLAYED") { relay.accept(main.actor, conflict.encode()) }
+        mvc
+            .post("/v1/mailbox/envelopes") {
+                with(user(main.actor))
+                contentType = MediaType.APPLICATION_JSON
+                content = signed.encode()
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.envelopeId") { value(accepted.envelopeId.toString()) }
+                jsonPath("$.idempotent") { value(true) }
+            }
+        mvc
+            .post("/v1/mailbox/envelopes") {
+                with(user(main.actor))
+                contentType = MediaType.APPLICATION_JSON
+                content = " ".repeat(SignedEnvelope.MAX_ENCODED_SIZE + 1)
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("ENVELOPE_INVALID") }
+            }
+        val another =
+            ProtocolCrypto.signEnvelope(
+                envelope.copy(messageId = UUID.randomUUID().toString()),
+                main.signing.private.encoded
+                    .takeLast(32)
+                    .toByteArray(),
+            )
+        val second = relay.accept(main.actor, another.encode())
+        val page = relay.pull(source.actor, null, 1)
+        assertThat(page.envelopes.single().envelope).isEqualTo(signed)
+        assertThat(page.nextCursor).isNotNull()
+        assertThat(
+            relay
+                .pull(source.actor, page.nextCursor, 1)
+                .envelopes
+                .single()
+                .envelopeId,
+        ).isEqualTo(second.envelopeId)
+        assertThat(relay.pull(main.actor, null, 50).envelopes).isEmpty()
+        val unrelated = device()
+        assertThat(relay.pull(unrelated.actor, null, 50).envelopes).isEmpty()
+        reject("AUTH_FORBIDDEN") { relay.acknowledge(unrelated.actor, accepted.envelopeId) }
+        reject("MAILBOX_CURSOR_INVALID") { relay.pull(main.actor, page.nextCursor, 1) }
+        reject("MAILBOX_CURSOR_INVALID") { relay.pull(source.actor, page.nextCursor + "a", 1) }
+        reject("AUTH_FORBIDDEN") { relay.acknowledge(main.actor, accepted.envelopeId) }
+        val response =
+            mvc
+                .get("/v1/mailbox/envelopes") {
+                    with(user(source.actor))
+                    param("limit", "1")
+                }.andExpect {
+                    status { isOk() }
+                    jsonPath("$.envelopes[0].envelope.signature") { value(signed.signature) }
+                    jsonPath("$.nextCursor") { value(page.nextCursor) }
+                }.andReturn()
+        val received = mapper.readTree(response.response.contentAsString)["envelopes"][0]
+        assertThat(SignedEnvelope.decode(received["envelope"].toString())).isEqualTo(signed)
+        assertThat(received["acceptedAt"].asText()).endsWith("Z")
+        assertThat(received["expiresAt"].asText()).endsWith("Z")
+        assertThat(received.has("sequence")).isFalse()
+        repeat(2) {
+            mvc
+                .post("/v1/mailbox/envelopes/${accepted.envelopeId}/ack") {
+                    with(user(source.actor))
+                }.andExpect { status { isNoContent() } }
+        }
+        assertThat(relay.pull(source.actor, null, 50).envelopes.map { it.envelopeId }).containsExactly(second.envelopeId)
+        assertThat(relay.accept(main.actor, signed.encode())).isEqualTo(accepted.copy(idempotent = true))
+        facade.propose(main.actor, proposal(main, RotationReason.EMERGENCY))
+        assertThat(relay.pull(source.actor, null, 50).envelopes).isEmpty()
+        reject("KEY_VERSION_UNSUPPORTED") { relay.accept(main.actor, another.encode()) }
     }
 
     @Test
