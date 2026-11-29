@@ -364,23 +364,35 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
       - name: Build and test server
         working-directory: apps/server
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/mirrorline-ci-gradle
         run: ./gradlew clean build --no-build-cache
 
   server-container:
     name: Server / Container
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Build server image
-        run: docker build --tag mirrorline-server:ci apps/server
+        run: docker build --pull --no-cache --tag mirrorline-server:ci apps/server
       - name: Verify non-root runtime image
         run: |
           test "$(docker image inspect mirrorline-server:ci --format '{{.Config.User}}')" = "mirrorline"
           docker run --rm --entrypoint /bin/sh mirrorline-server:ci \
             -c 'test "$(id -u)" -ne 0 && test -r /app/app.jar'
+      - name: Exercise production Compose and TLS with synthetic settings
+        run: sh infra/vps/tests/production-smoke.sh mirrorline-server:ci
+      - name: Exercise encrypted backup and isolated recovery
+        env:
+          RECOVERY_SERVER_IMAGE: mirrorline-server:ci
+        run: bash infra/vps/scripts/test-recovery-docker.sh
 
   infrastructure:
     name: Infrastructure / Validate
@@ -396,3 +408,23 @@ jobs:
           POSTGRES_PASSWORD: ci-only-password
           MIRRORLINE_PAIRING_CODE_HMAC_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
         run: docker compose config --quiet
+      - name: Test local builder and recovery scripts
+        run: |
+          python3 apps/server/scripts/test_docker_build_local.py
+          bash infra/vps/scripts/test-backup-restore.sh
+      - name: Verify cold, warm and refreshed local Docker builds
+        env:
+          MIRRORLINE_BUILDER_IMAGE: mirrorline-server-builder:ci
+          MIRRORLINE_GRADLE_VOLUME: mirrorline-server-gradle-ci
+        run: |
+          echo "Cold builder bootstrap"
+          time apps/server/scripts/docker-build-local.sh
+          image_id=$(docker image inspect "$MIRRORLINE_BUILDER_IMAGE" --format '{{.Id}}')
+          echo "Warm builder reuse"
+          time apps/server/scripts/docker-build-local.sh
+          echo "Explicit dependency refresh"
+          time apps/server/scripts/docker-build-local.sh --refresh
+          test "$image_id" = "$(docker image inspect "$MIRRORLINE_BUILDER_IMAGE" --format '{{.Id}}')"
+          docker volume inspect "$MIRRORLINE_GRADLE_VOLUME" >/dev/null
+          test -r apps/server/build/libs/mirrorline-server-0.1.0-SNAPSHOT.jar
+          test -O apps/server/build/libs/mirrorline-server-0.1.0-SNAPSHOT.jar
