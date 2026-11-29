@@ -550,7 +550,9 @@ class SessionDetailRoute extends ConsumerStatefulWidget {
 
 class _SessionDetailRouteState extends ConsumerState<SessionDetailRoute> {
   late AccountSession _session = widget.session;
-  var _busy = true;
+  var _reading = true;
+  var _loadFailed = false;
+  var _busy = false;
   var _failed = false;
 
   @override
@@ -560,14 +562,20 @@ class _SessionDetailRouteState extends ConsumerState<SessionDetailRoute> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
+    setState(() {
+      _reading = true;
+      _loadFailed = false;
+    });
     final result = await ref
         .read(accountControllerProvider)
         .loadSessionDetail(widget.session.sessionId);
     if (!mounted) return;
     if (await _leaveExpiredSession(context, ref, result) || !mounted) return;
     setState(() {
+      _reading = false;
       _busy = false;
-      _failed = result is! AccountSuccess<AccountSession>;
+      _loadFailed = result is! AccountSuccess<AccountSession>;
       if (result case AccountSuccess<AccountSession>(value: final session)) {
         _session = session;
       }
@@ -575,7 +583,7 @@ class _SessionDetailRouteState extends ConsumerState<SessionDetailRoute> {
   }
 
   Future<void> _revoke() async {
-    if (_busy) return;
+    if (!mounted || _busy || _reading || _loadFailed) return;
     setState(() {
       _busy = true;
       _failed = false;
@@ -606,13 +614,37 @@ class _SessionDetailRouteState extends ConsumerState<SessionDetailRoute> {
   }
 
   @override
-  Widget build(BuildContext context) => SessionDetailScreen(
-    session: _sessionPresentation(context, _session, widget.deviceLabel),
-    processing: _busy,
-    failed: _failed,
-    onRevoke: _revoke,
-    onBack: () => Navigator.of(context).pop(),
-  );
+  Widget build(BuildContext context) {
+    if (_reading || _loadFailed) {
+      return ApprovedPage(
+        title: approvedText(context, 'Oturum ayrıntısı', 'Session detail'),
+        onBack: () => Navigator.of(context).pop(),
+        children: [
+          if (_reading)
+            const ApprovedSkeleton(shape: SkeletonShape.devices)
+          else
+            RecoveryNotice(
+              message: approvedText(
+                context,
+                'Oturum ayrıntıları yüklenemedi.',
+                'Couldn’t load session details.',
+              ),
+              action: approvedText(context, 'Yeniden dene', 'Retry'),
+              onAction: () {
+                if (mounted && !_reading && !_busy) _load();
+              },
+            ),
+        ],
+      );
+    }
+    return SessionDetailScreen(
+      session: _sessionPresentation(context, _session, widget.deviceLabel),
+      processing: _busy,
+      failed: _failed,
+      onRevoke: _revoke,
+      onBack: () => Navigator.of(context).pop(),
+    );
+  }
 }
 
 class SecurityActivityRoute extends ConsumerStatefulWidget {

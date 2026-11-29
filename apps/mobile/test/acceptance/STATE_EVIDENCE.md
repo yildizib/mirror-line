@@ -540,3 +540,19 @@ including EN/TR failures, confirmation/cancellation, persisted rereads,
 read-only retries, late completion and Back.
 The Source history destination and full approved storage-summary
 presentation remain unestablished.
+
+### A13 session detail read feedback follow-up
+
+The existing session detail route displays a loading skeleton while its
+authoritative detail read is pending. A failed read has its own localized
+recovery notice and read-only Retry action. The previously selected row
+does not supply a substitute detail status or revocation action while the
+read is pending or failed, including after a successful revocation followed
+by a failed refresh. Back remains available. Existing revocation and
+authentication handling are retained.
+
+[`security_routes_test.dart`](../app/security_routes_test.dart) exercises
+EN/TR read failure and recovery, pending reads with Back and late completion,
+and a failed refresh after a successful fake revocation. The assertions
+establish read-only retry and disappearance of stale detail controls, using
+a fake gateway; physical acceptance remains open.
