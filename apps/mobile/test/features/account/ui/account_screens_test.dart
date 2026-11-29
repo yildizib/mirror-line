@@ -157,7 +157,9 @@ void main() {
         ),
       );
       expect(
-        find.text('An account already exists for this email.'),
+        find.text(
+          'The registration request could not be completed. Try again.',
+        ),
         findsOneWidget,
       );
       expect(
@@ -235,13 +237,15 @@ void main() {
       );
       expect(
         find.text(
-          'Couldn’t connect. Your entries were kept; you can try again.',
+          'The password reset request could not be completed. Try again.',
         ),
         findsOneWidget,
       );
       await tester.pumpWidget(buildApp(ResetEmailSentScreen(onDone: () {})));
       expect(
-        find.text('If an account matches, we sent a password reset link.'),
+        find.text(
+          'Your request was accepted. If an account matches, instructions may be sent. Delivery is not confirmed.',
+        ),
         findsOneWidget,
       );
       await tester.pumpWidget(
@@ -372,4 +376,122 @@ void main() {
       expect(find.byType(SingleChildScrollView), findsOneWidget);
     },
   );
+
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('account request states are neutral and disabled: $locale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final l10n = lookupAppLocalizations(locale);
+      Widget signIn(SignInViewModel model) => buildApp(
+        SignInScreen(
+          viewModel: model,
+          onSubmit: (_, _) {},
+          onForgotPassword: () {},
+          onCreateAccount: () {},
+        ),
+        locale: locale,
+        textScale: 2,
+      );
+      await tester.pumpWidget(
+        signIn(
+          const SignInViewModel(
+            state: AccountRequestState.failed,
+            unavailableFailure: true,
+          ),
+        ),
+      );
+      expect(find.text(l10n.authSignInUnavailable), findsOneWidget);
+      expect(find.text(l10n.authWrongCredentials), findsNothing);
+      await tester.pumpWidget(
+        signIn(const SignInViewModel(state: AccountRequestState.submitting)),
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, l10n.authCreateAccount),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      Widget registration(AccountRequestState state) => buildApp(
+        CreateAccountScreen(
+          viewModel: CreateAccountViewModel(state: state),
+          onSubmit: (_, _, _, _) {},
+          onSignIn: () {},
+        ),
+        locale: locale,
+        textScale: 2,
+      );
+      await tester.pumpWidget(registration(AccountRequestState.failed));
+      expect(find.text(l10n.authRegistrationFailed), findsOneWidget);
+      await tester.enterText(find.byType(TextField).at(1), 'secret');
+      await tester.enterText(find.byType(TextField).at(2), 'secret');
+      await tester.pumpWidget(registration(AccountRequestState.success));
+      expect(find.text(l10n.authRegistrationAccepted), findsOneWidget);
+      for (final field in tester.widgetList<TextField>(
+        find.byType(TextField),
+      )) {
+        expect(field.enabled, isFalse);
+      }
+      expect(
+        tester.widget<TextField>(find.byType(TextField).at(1)).controller!.text,
+        isEmpty,
+      );
+      expect(
+        tester
+            .widget<CheckboxListTile>(find.byType(CheckboxListTile))
+            .onChanged,
+        isNull,
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, l10n.authSignIn),
+            )
+            .onPressed,
+        isNotNull,
+      );
+
+      Widget reset(AccountRequestState state) => buildApp(
+        ForgotPasswordScreen(state: state, onSubmit: (_) {}, onBack: () {}),
+        locale: locale,
+        textScale: 2,
+      );
+      await tester.pumpWidget(reset(AccountRequestState.submitting));
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, l10n.actionBack),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.pumpWidget(reset(AccountRequestState.failed));
+      expect(find.text(l10n.authResetRequestFailed), findsOneWidget);
+      await tester.pumpWidget(reset(AccountRequestState.success));
+      expect(find.text(l10n.resetSentBody), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, l10n.actionBack),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

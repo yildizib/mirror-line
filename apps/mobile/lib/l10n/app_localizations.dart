@@ -1226,6 +1226,36 @@ abstract class AppLocalizations {
   /// **'E-posta veya parola doğru değil.'**
   String get authWrongCredentials;
 
+  /// No description provided for @authSignInUnavailable.
+  ///
+  /// In tr, this message translates to:
+  /// **'Giriş şu anda kullanılamıyor. Tekrar dene.'**
+  String get authSignInUnavailable;
+
+  /// No description provided for @authRegistrationFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kayıt isteği tamamlanamadı. Tekrar dene.'**
+  String get authRegistrationFailed;
+
+  /// No description provided for @authRegistrationAccepted.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kayıt isteğin kabul edildi. E-posta doğrulaması gereklidir; teslimat doğrulanmadı.'**
+  String get authRegistrationAccepted;
+
+  /// No description provided for @authResetRequestFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Parola sıfırlama isteği tamamlanamadı. Tekrar dene.'**
+  String get authResetRequestFailed;
+
+  /// No description provided for @authTermsRequired.
+  ///
+  /// In tr, this message translates to:
+  /// **'Koşulları kabul etmelisin.'**
+  String get authTermsRequired;
+
   /// No description provided for @authEmailExists.
   ///
   /// In tr, this message translates to:
@@ -1343,25 +1373,25 @@ abstract class AppLocalizations {
   /// No description provided for @resetBody.
   ///
   /// In tr, this message translates to:
-  /// **'Parola sıfırlama bağlantısı için e-posta adresini gir.'**
+  /// **'Parola sıfırlama yönergeleri istemek için e-posta adresini gir.'**
   String get resetBody;
 
   /// No description provided for @resetSend.
   ///
   /// In tr, this message translates to:
-  /// **'Sıfırlama bağlantısı gönder'**
+  /// **'Sıfırlama yönergelerini iste'**
   String get resetSend;
 
   /// No description provided for @resetSentTitle.
   ///
   /// In tr, this message translates to:
-  /// **'E-postanı kontrol et'**
+  /// **'İstek kabul edildi'**
   String get resetSentTitle;
 
   /// No description provided for @resetSentBody.
   ///
   /// In tr, this message translates to:
-  /// **'Hesap eşleşiyorsa parola sıfırlama bağlantısını gönderdik.'**
+  /// **'İsteğin kabul edildi. Eşleşen bir hesap varsa yönergeler gönderilebilir. Teslimat doğrulanmadı.'**
   String get resetSentBody;
 
   /// No description provided for @resetNewPassword.
