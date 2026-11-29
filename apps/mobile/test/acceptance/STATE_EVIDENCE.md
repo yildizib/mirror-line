@@ -569,6 +569,20 @@ read-only retries, late completion and Back.
 The Source history destination and full approved storage-summary
 presentation remain unestablished.
 
+The Main history summary follow-up displays a point-in-time count of local
+records covered by the existing clear action. A single aggregate database
+query counts the four clearable tables without loading payloads or keys;
+the count is not byte usage or a unique-event count. The DAO/facade/controller
+tests in [`local_history_test.dart`](../features/settings/local_history_test.dart)
+verify zero/populated counts, retention and clear effects and preservation
+of security state. The route refreshes the count on entry and after mutations,
+with explicit read-only summary refresh and retry. Retention and count
+failures are independently presented; pending/failed counts hide stale
+numbers, and obsolete responses cannot replace a newer summary or visit.
+The EN/TR route tests verify these transitions and live-region result
+semantics, and the Main Settings journey asserts the summary is reached.
+Full storage-size and Source history evidence remain open.
+
 ### A13 session detail read feedback follow-up
 
 The existing session detail route displays a loading skeleton while its

@@ -966,6 +966,17 @@ class SyncPersistenceDao {
     });
   }
 
+  /// Counts the records cleared by local history without loading their contents.
+  Future<int> historyRecordCount() async {
+    final rows = await (await _db).rawQuery('''
+      SELECT (SELECT COUNT(*) FROM local_history_entry) +
+             (SELECT COUNT(*) FROM call_event) +
+             (SELECT COUNT(*) FROM sms_message) +
+             (SELECT COUNT(*) FROM notification_event) AS total
+    ''');
+    return rows.single['total']! as int;
+  }
+
   Future<LocalHistoryRetention> historyPolicy() async {
     final r = await (await _db).query('local_history_policy', where: 'id = 1');
     return LocalHistoryRetention.values.byName(

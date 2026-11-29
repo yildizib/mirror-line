@@ -45,6 +45,8 @@ class _Session implements AuthenticatedSessionController {
 
 class _History implements LocalHistoryFacade {
   @override
+  Future<int> recordCount() async => 7;
+  @override
   Future<int> days() async => 30;
   @override
   Future<void> clear() async => throw StateError('Unexpected clear');
@@ -446,6 +448,14 @@ void main() {
       await tester.pump();
       expect(find.byType(HistorySettingsRoute), findsOneWidget);
       expect(find.byType(ChoiceChip), findsWidgets);
+      expect(
+        find.text(
+          locale == 'en'
+              ? 'Local history records at last check: 7'
+              : 'Son kontrolde yerel geçmiş kaydı: 7',
+        ),
+        findsOneWidget,
+      );
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
