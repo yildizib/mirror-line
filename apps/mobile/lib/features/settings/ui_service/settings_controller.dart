@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart';
+
 import 'dart:typed_data';
+
 import 'package:mirrorline/core/platform/platform_capabilities.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
@@ -35,6 +38,39 @@ final settingsControllerProvider = Provider<SettingsController>((ref) {
     native: ref.read(settingsPlatformFacadeProvider),
   );
 });
+
+class ReliabilityStatus {
+  const ReliabilityStatus({
+    required this.battery,
+    required this.autoStartAvailable,
+    required this.androidSupported,
+  });
+  final PermissionState battery;
+  final bool autoStartAvailable;
+  final bool androidSupported;
+}
+
+final reliabilityStatusProvider = FutureProvider.autoDispose<ReliabilityStatus>(
+  (ref) async {
+    final controller = ref.read(settingsControllerProvider);
+    if (!controller.batteryOptimization) {
+      return const ReliabilityStatus(
+        battery: PermissionState.unavailable,
+        autoStartAvailable: false,
+        androidSupported: false,
+      );
+    }
+    final battery = await ref
+        .read(permissionStatusFacadeProvider)
+        .batteryStatus();
+    final available = await controller.hasKnownAutoStartSettings();
+    return ReliabilityStatus(
+      battery: battery,
+      autoStartAvailable: available,
+      androidSupported: true,
+    );
+  },
+);
 
 typedef SettingsActionResult = PlatformActionResult;
 
