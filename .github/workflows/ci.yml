@@ -541,20 +541,44 @@ jobs:
       - name: Build and test server
         working-directory: apps/server
         run: ./gradlew clean build --no-build-cache
+      - name: Publish tested bootable server JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-bootjar
+          path: apps/server/build/libs/mirrorline-server-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
 
   server-container:
     if: github.event_name != 'workflow_dispatch'
+    needs: server
     name: Server / Container
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
+      - name: Download tested server JAR
+        uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: "21"
+          name: server-bootjar
+          path: ${{ runner.temp }}/server-bootjar
+      - name: Validate bootable JAR
+        env:
+          JAR_DIR: ${{ runner.temp }}/server-bootjar
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+          directory = Path(os.environ["JAR_DIR"])
+          jar = directory / "mirrorline-server-0.1.0-SNAPSHOT.jar"
+          if not jar.is_file() or sorted(p.name for p in directory.iterdir()) != [jar.name]:
+              raise SystemExit("Expected exactly the tested bootable server JAR")
+          with ZipFile(jar) as archive:
+              if "BOOT-INF/classes/" not in archive.namelist():
+                  raise SystemExit("Server artifact is not a Spring Boot executable JAR")
+          PY
       - name: Build server image
-        run: docker build --pull --no-cache --tag mirrorline-server:ci apps/server
+        run: docker build --pull --no-cache --file apps/server/Dockerfile.ci-runtime --tag mirrorline-server:ci "$RUNNER_TEMP/server-bootjar"
       - name: Verify non-root runtime image
         run: |
           test "$(docker image inspect mirrorline-server:ci --format '{{.Config.User}}')" = "mirrorline"
