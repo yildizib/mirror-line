@@ -17,12 +17,12 @@ final sourcePermissionStatusProvider =
 
 final sourceMainNameProvider = FutureProvider.autoDispose<String?>((ref) async {
   final devices = await ref.read(accountControllerProvider).accountDevices();
-  if (devices == null) return null;
+  if (devices == null) throw StateError('Main information unavailable');
   final mains = devices.where(
     (device) =>
         device.role.toUpperCase() == 'MAIN' &&
         device.status.toUpperCase() == 'ACTIVE',
   );
   if (mains.length != 1 || mains.single.displayName.trim().isEmpty) return null;
-  return mains.single.displayName;
+  return mains.single.displayName.trim();
 });

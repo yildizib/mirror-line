@@ -106,27 +106,68 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
           ? null
           : () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (context) => ApprovedPage(
-                  title: approvedText(
-                    context,
-                    'Ana Telefon bilgisi',
-                    'Main information',
-                  ),
-                  onBack: () => Navigator.of(context).pop(),
-                  children: [
-                    Text(mainName),
-                    Text(
-                      approvedText(
-                        context,
-                        'Bağlantı durumu bilinmiyor.',
-                        'Connection status unknown.',
-                      ),
-                    ),
-                  ],
-                ),
+                builder: (_) => const SourceMainInformationRoute(),
               ),
             ),
       onResume: null,
+    );
+  }
+}
+
+/// Read-only account information; an ACTIVE account device does not prove a
+/// live connection.
+class SourceMainInformationRoute extends ConsumerWidget {
+  const SourceMainInformationRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final result = ref.watch(sourceMainNameProvider);
+    return ApprovedPage(
+      title: approvedText(context, 'Ana Telefon bilgisi', 'Main information'),
+      onBack: () => Navigator.of(context).pop(),
+      children: [
+        if (result.isLoading)
+          CircularProgressIndicator(
+            semanticsLabel: approvedText(
+              context,
+              'Ana Telefon bilgisi yükleniyor',
+              'Loading Main information',
+            ),
+          )
+        else if (result.hasError) ...[
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              approvedText(
+                context,
+                'Ana Telefon bilgisi alınamıyor.',
+                'Main information is unavailable.',
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => ref.invalidate(sourceMainNameProvider),
+            child: Text(approvedText(context, 'Yeniden dene', 'Try again')),
+          ),
+        ] else if (result.valueOrNull == null)
+          Text(
+            approvedText(
+              context,
+              'Tek bir etkin Ana Telefon belirlenemedi.',
+              'We couldn’t identify one active Main Phone.',
+            ),
+          )
+        else ...[
+          Text(result.valueOrNull!),
+          Text(
+            approvedText(
+              context,
+              'Bağlantı durumu bilinmiyor.',
+              'Connection status unknown.',
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

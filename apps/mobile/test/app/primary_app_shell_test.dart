@@ -400,10 +400,13 @@ void main() {
     LocalHistoryFacade? history,
     Locale locale = const Locale('en'),
     bool useLocaleProvider = false,
+    Future<String?> Function()? loadMainName,
     double textScale = 1,
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (loadMainName != null)
+          sourceMainNameProvider.overrideWith((ref) => loadMainName()),
         if (history != null)
           localHistoryFacadeProvider.overrideWithValue(history),
         if (releaseInformation != null)
@@ -650,6 +653,94 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
     });
+    testWidgets('Source Main information states ${locale.languageCode}', (
+      tester,
+    ) async {
+      final tr = locale.languageCode == 'tr';
+      final pending = Completer<String?>();
+      var reads = 0;
+      final gateway = _Gateway(
+        const {
+          'tokens': {
+            'accessToken': 'a',
+            'refreshToken': 'r',
+            'userId': 'u',
+            'deviceId': 'd',
+          },
+        },
+        devicesResponse: const [
+          {
+            'deviceId': 'd',
+            'role': 'SOURCE',
+            'status': 'ACTIVE',
+            'displayName': 'Source',
+            'createdAt': '2026-01-01T00:00:00Z',
+          },
+        ],
+      );
+      await show(
+        tester,
+        gateway.response,
+        gateway: gateway,
+        locale: locale,
+        loadMainName: () {
+          reads++;
+          if (reads == 1) return pending.future;
+          if (reads == 2) return Future.error(StateError('unavailable'));
+          return Future.value('My Main');
+        },
+      );
+      await loginForRelay(tester);
+      await tester.tap(find.text(tr ? 'Ayarlar' : 'Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(tr ? 'Ana Telefon bilgisi' : 'Main information'),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      pending.complete(null);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          tr
+              ? 'Tek bir etkin Ana Telefon belirlenemedi.'
+              : 'We couldn’t identify one active Main Phone.',
+        ),
+        findsOneWidget,
+      );
+      ProviderScope.containerOf(
+        tester.element(
+          find.text(
+            tr
+                ? 'Tek bir etkin Ana Telefon belirlenemedi.'
+                : 'We couldn’t identify one active Main Phone.',
+          ),
+        ),
+        listen: false,
+      ).invalidate(sourceMainNameProvider);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          tr
+              ? 'Ana Telefon bilgisi alınamıyor.'
+              : 'Main information is unavailable.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(tr ? 'Yeniden dene' : 'Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('My Main'), findsOneWidget);
+      expect(
+        find.text(
+          tr ? 'Bağlantı durumu bilinmiyor.' : 'Connection status unknown.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(tr ? 'Geri' : 'Back'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+    });
     testWidgets('Source Settings navigation and sign-out ${locale.languageCode}', (
       tester,
     ) async {
@@ -812,7 +903,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
       for (final destination in [
-        SettingsDestination.mainInformation,
         SettingsDestination.reliability,
         SettingsDestination.selectedApps,
         SettingsDestination.removeConnection,

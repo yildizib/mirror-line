@@ -126,13 +126,12 @@ production reachability or physical visual/accessibility acceptance.
 
 Local issue progress for [#195](https://github.com/yildizib/mirror-line/issues/195):
 [PR #211](https://github.com/yildizib/mirror-line/pull/211) delivered the Source
-local-history route. This slice localizes the Source activation failure and
-tests its retry and back actions. This slice adds a new-link recovery action
-for reset validation failures through the existing request flow. Check that
-recoverable errors appear beside the relevant action and blocking errors use
-the approved page-level state. Both need a truthful next step in Turkish and
-English. Keep #195 open
-until its remaining acceptance criteria have production and device evidence.
+local-history route. [PR #212](https://github.com/yildizib/mirror-line/pull/212)
+localized Source activation failure and its retry/back actions.
+[PR #213](https://github.com/yildizib/mirror-line/pull/213) added reset-link
+recovery. The current slice makes Source Settings Main information read-only,
+with loading, empty, failure/retry, and unknown connection status. Full SS01,
+S08, other production routes, and device acceptance remain open.
 
 ## T15. Legacy LAN/VPN removal
 
