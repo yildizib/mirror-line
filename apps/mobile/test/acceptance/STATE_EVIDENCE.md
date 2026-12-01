@@ -251,7 +251,7 @@ device, visual parity, or live integration acceptance of all 257 states.
 | ID | Verified production-route assertions | Suite |
 |---|---|---|
 | MS01 | Main Settings tab opens account/app settings; supported and unavailable rows are rendered; account security, notification permission visibility, history, and key security destinations open and return. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) |
-| SS01 | Returning Source status opens role Settings in both locales; unavailable destinations are disabled; Android permission visibility opens and returns to Settings and status. | [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
+| SS01 | Returning Source status opens role Settings in both locales; Main information offers read-only account details with loading, empty, unavailable and retry states; other unavailable destinations are disabled; Android permission visibility opens and returns to Settings and status. | [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
 | MS09 | Settings sign-out requires confirmation, blocks notification-driven private navigation during confirmation and local-clear failure, and replaces private routes on success. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) |
 | SS09 | Source Settings sign-out cancellation preserves the session; confirmation clears the session and replaces private navigation. | [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
 
@@ -447,12 +447,12 @@ and complements the state-specific fixture evidence above.
 | M11 | Fixture only | Approved removal-confirmation presentation; no production removal action in the metadata detail. |
 | S01–S03 | Partial | Source status and related attention presentations; complete approved state evidence remains open. |
 | S04–S07 | Fixture only | Approved preference and pause presentations; corresponding production routes remain unestablished. |
-| S08 | Partial | Limited Main information in Source status; full approved screen remains open. |
+| S08 | Partial | Read-only Main information from Source status and Settings; connection health and authorized removal remain open. |
 | MS01–MS05 | Partial | Settings entry, permission visibility, appearance, history and security hub are reachable; complete approved destination behavior remains open. |
 | MS06 | Reached | Persisted language choice and Back. |
 | MS07–MS08 | Partial | Release information and passive diagnostics; complete approved update/diagnostic states remain open. |
 | MS09 | Reached | Confirmed sign-out and replacement of private routes. |
-| SS01–SS02 | Partial | Source Settings and permission visibility; unavailable destinations and approved full permission flow remain open. |
+| SS01–SS02 | Partial | Source Settings opens read-only Main information and permission visibility; other unavailable destinations and the full permission flow remain open. |
 | SS03 | Fixture only | The reliability destination is not enabled in Source Settings. |
 | SS04 | Partial | Source Settings opens the shared local history route; full approved storage-size presentation and physical acceptance remain open. |
 | SS05 | Reached | Persisted language choice and Back. |

@@ -406,6 +406,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
             builder: (settingsContext) => RoleSettingsScreen(
               role: SettingsRole.source,
               availableDestinations: const {
+                SettingsDestination.mainInformation,
                 SettingsDestination.permissions,
                 SettingsDestination.history,
                 SettingsDestination.security,
@@ -417,6 +418,12 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               onBack: () => Navigator.of(settingsContext).pop(),
               onOpen: (destination) {
                 switch (destination) {
+                  case SettingsDestination.mainInformation:
+                    Navigator.of(settingsContext).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SourceMainInformationRoute(),
+                      ),
+                    );
                   case SettingsDestination.permissions:
                     Navigator.of(settingsContext).push(
                       MaterialPageRoute<void>(
