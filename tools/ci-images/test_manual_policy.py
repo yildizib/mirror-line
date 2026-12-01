@@ -26,7 +26,14 @@ class ManualPolicyTest(unittest.TestCase):
         self.assertNotIn("docker push", commands)
         self.assertNotIn("docker login", commands)
         self.assertIn('test "$(uname -m)" = x86_64', commands)
-        self.assertIn("Offline full-build proof not implemented.", commands)
+        self.assertIn("./gradlew --offline clean build --no-build-cache --no-daemon", commands)
+        self.assertIn("external network egress is NOT blocked", commands)
+        self.assertIn('git archive "$SOURCE_SHA" apps/server', commands)
+        self.assertIn('test ! -e "$RUNNER_TEMP/ci-offline-source/apps/server/build"', commands)
+        self.assertIn("--network host", commands)
+        self.assertNotIn("-x test", commands)
+        self.assertNotIn("-x jacoco", commands)
+        self.assertIn("postgres:16-alpine postgres:17-alpine postgres:18-alpine", commands)
         # Psych treats the YAML 1.1 spelling "on" as boolean true.
         self.assertEqual(workflow["true"]["workflow_dispatch"]["inputs"]["mode"]["options"],
                          ["server"])

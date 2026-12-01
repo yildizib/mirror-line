@@ -60,14 +60,45 @@ jobs:
           docker image inspect mirrorline-ci-server-feasibility:local \
             --format 'image={{.Id}} uncompressed_bytes={{.Size}}' \
             | tee "$RUNNER_TEMP/ci-image-evidence/image-size.txt"
-          echo "Offline full-build proof not implemented." \
-            | tee "$RUNNER_TEMP/ci-image-evidence/offline-proof-NOT-RUN.txt"
+      - name: Prepare fresh source and Testcontainers images
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p "$RUNNER_TEMP/ci-offline-source"
+          git archive "$SOURCE_SHA" apps/server | tar -x -C "$RUNNER_TEMP/ci-offline-source"
+          test ! -e "$RUNNER_TEMP/ci-offline-source/apps/server/build"
+          printf '%s\n' "$SOURCE_SHA" > "$RUNNER_TEMP/ci-image-evidence/source-sha.txt"
+          for image in postgres:16-alpine postgres:17-alpine postgres:18-alpine; do
+            docker pull "$image"
+            docker image inspect "$image" --format '{{json .RepoDigests}}'
+          done 2>&1 | tee "$RUNNER_TEMP/ci-image-evidence/testcontainers-images.log"
+      - name: Run fresh-source server build with Gradle offline
+        run: |
+          set -o pipefail
+          echo "Gradle --offline only; external network egress is NOT blocked." \
+            | tee "$RUNNER_TEMP/ci-image-evidence/isolation-limit.txt"
+          echo "Docker daemon can pull Testcontainers helper images and access its network." \
+            | tee -a "$RUNNER_TEMP/ci-image-evidence/isolation-limit.txt"
+          docker run --rm --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$RUNNER_TEMP/ci-offline-source:/workspace" \
+            -e DOCKER_HOST=unix:///var/run/docker.sock \
+            -e TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock \
+            -e TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1 \
+            -w /workspace/apps/server mirrorline-ci-server-feasibility:local \
+            ./gradlew --offline clean build --no-build-cache --no-daemon \
+            2>&1 | tee "$RUNNER_TEMP/ci-image-evidence/offline-build.log"
       - name: Archive feasibility evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: server-image-feasibility-${{ github.run_id }}
-          path: ${{ runner.temp }}/ci-image-evidence/
+          path: |
+            ${{ runner.temp }}/ci-image-evidence/
+            ${{ runner.temp }}/ci-offline-source/apps/server/build/test-results/
+            ${{ runner.temp }}/ci-offline-source/apps/server/build/reports/
           if-no-files-found: warn
 
   mobile-analyze:
