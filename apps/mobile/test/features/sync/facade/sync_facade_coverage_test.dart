@@ -14,6 +14,8 @@ import 'package:mirrorline/features/pairing/base/peer_dao.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/legacy_lan_transport_adapter.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
+import 'package:mirrorline/features/sync/base/outbox/queue_service.dart';
+import 'package:mirrorline/features/sync/base/queue_dao.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart'
     show SyncRecoveryState, SyncRefreshOutcome, syncRecoveryStateProvider;
 import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
@@ -30,6 +32,37 @@ class _TemporaryPathProvider extends PathProviderPlatform
 
   @override
   Future<String?> getApplicationDocumentsPath() async => path;
+}
+
+class _BlockedQueueDao extends QueueDao {
+  _BlockedQueueDao({this.failAfterRelease = false, this.failDelete = false});
+
+  final bool failAfterRelease;
+  final bool failDelete;
+  final started = Completer<void>();
+  final secondStarted = Completer<void>();
+  final release = Completer<void>();
+  var calls = 0;
+
+  @override
+  Future<void> deleteExpired(DateTime cutoff) async {
+    calls++;
+    if (calls > 1) {
+      if (!secondStarted.isCompleted) secondStarted.complete();
+      await super.deleteExpired(cutoff);
+      return;
+    }
+    await super.deleteExpired(cutoff);
+    started.complete();
+    await release.future;
+    if (failAfterRelease) throw StateError('controlled queue failure');
+  }
+
+  @override
+  Future<void> delete(int id) async {
+    if (failDelete) throw StateError('controlled markSent failure');
+    await super.delete(id);
+  }
 }
 
 void main() {
@@ -67,6 +100,7 @@ void main() {
 
   tearDown(() async {
     container.dispose();
+    await facade.waitForQueueIdle();
     PathProviderPlatform.instance = originalPathProvider;
     await AppDatabase.instance.close();
     await temporaryDirectory.delete(recursive: true);
@@ -335,82 +369,436 @@ void main() {
     },
   );
 
-  test('source keeps authenticated connection arriving during retry', () async {
+  test('stopAll waits for stale refresh and rejects new refresh', () async {
     container.dispose();
-    final port = await _availableLoopbackPort();
-    final clientKey = await Ed25519().newKeyPair();
-    final clientPublic = base64Encode(
-      (await clientKey.extractPublicKey()).bytes,
-    );
-    await KeyStore.setSelfIdentity(
-      id: 'coverage-source-device',
-      deviceName: 'Coverage Source',
-      role: 'source',
-    );
-    final sourcePublic = await KeyStore.ensureDeviceKeyPair();
-    await _storeSourceSession(port: port, publicKey: clientPublic);
-    var cancelled = true;
-    final identityStarted = Completer<void>();
-    final releaseIdentity = Completer<void>();
+    var block = false;
+    final started = Completer<void>();
+    final release = Completer<void>();
     container = ProviderContainer(
       overrides: [
         syncFacadeProvider.overrideWith(
           (ref) => SyncFacade(
             ref,
             readPeerKey: () async {
-              if (cancelled) {
-                throw PlatformException(
-                  code: 'Unexpected security result code',
-                  details: -128,
-                );
+              if (block) {
+                started.complete();
+                await release.future;
               }
-              return KeyStore.getPeerKey();
-            },
-            readSelfDeviceName: () async {
-              identityStarted.complete();
-              await releaseIdentity.future;
-              return KeyStore.getSelfDeviceName();
+              return null;
             },
           ),
         ),
       ],
     );
     facade = container.read(syncFacadeProvider.notifier);
-    await facade.refresh();
-    cancelled = false;
-    final retry = facade.retrySecureStorageAccess();
-    await identityStarted.future;
-    expect(
-      container.read(syncRecoveryStateProvider),
-      SyncRecoveryState.retrying,
-    );
-
-    final client = LegacyLanTransportAdapter(onMessage: (_) {});
-    addTearDown(client.disconnect);
-    client
-      ..requireAuthIdentity()
-      ..setAuthIdentity(
-        peerPublicKeyBase64: sourcePublic,
-        localKeyPair: clientKey,
-        localDeviceId: 'coverage-source-peer',
-        peerDeviceId: 'coverage-source-device',
-      );
-    expect(
-      await client.connect(
-        InternetAddress.loopbackIPv4.address,
-        port,
-        SecretKey(List<int>.filled(32, 1)),
-      ),
-      isTrue,
-    );
     await _settleFacadeStartup();
-    expect(facade.state, isFalse);
-    releaseIdentity.complete();
-    await retry;
-    expect(container.read(syncRecoveryStateProvider), SyncRecoveryState.normal);
-    expect(facade.state, isTrue);
-    await _settleFacadeStartup();
+    block = true;
+    final refresh = facade.refresh();
+    await started.future;
+    final stopped = facade.stopAll();
+    expect(identical(stopped, facade.stopAll()), isTrue);
+    expect(await facade.refresh(), SyncRefreshOutcome.unavailable);
+    var finished = false;
+    stopped.then((_) => finished = true);
+    await Future<void>.value();
+    expect(finished, isFalse);
+    release.complete();
+    expect(await refresh, SyncRefreshOutcome.unavailable);
+    await stopped;
+    expect(facade.socketManager, isNull);
   });
+
+  test('stopAll drains in-flight source networking startup', () async {
+    container.dispose();
+    final port = await _availableLoopbackPort();
+    await _storeSourceSession(port: port);
+    final started = Completer<void>();
+    final release = Completer<void>();
+    container = ProviderContainer(
+      overrides: [
+        syncFacadeProvider.overrideWith(
+          (ref) => SyncFacade(
+            ref,
+            readSelfDeviceName: () async {
+              started.complete();
+              await release.future;
+              return 'Source';
+            },
+          ),
+        ),
+      ],
+    );
+    facade = container.read(syncFacadeProvider.notifier);
+    await started.future;
+    expect(facade.socketManager?.isServerMode, isTrue);
+    final stopped = facade.stopAll();
+    expect(await facade.refresh(), SyncRefreshOutcome.unavailable);
+    var complete = false;
+    stopped.then((_) => complete = true);
+    await Future<void>.value();
+    expect(complete, isFalse);
+    release.complete();
+    await stopped;
+    expect(facade.socketManager, isNull);
+    expect(container.read(connectionStatusProvider).serverRunning, isFalse);
+  });
+
+  for (final scenario in [
+    'dispose',
+    'stop',
+    'error',
+    'write success',
+    'write failure',
+    'mark failure',
+    'replacement',
+    'secure invalidation',
+  ]) {
+    test('source retry drains held queue: $scenario', () async {
+      final stopBeforeDispose = scenario == 'stop';
+      container.dispose();
+      final port = await _availableLoopbackPort();
+      final clientKey = await Ed25519().newKeyPair();
+      final clientPublic = base64Encode(
+        (await clientKey.extractPublicKey()).bytes,
+      );
+      await KeyStore.setSelfIdentity(
+        id: 'coverage-source-device',
+        deviceName: 'Coverage Source',
+        role: 'source',
+      );
+      final sourcePublic = await KeyStore.ensureDeviceKeyPair();
+      await _storeSourceSession(port: port, publicKey: clientPublic);
+      var cancelled = true;
+      final identityStarted = Completer<void>();
+      final releaseIdentity = Completer<void>();
+      final networkingStopped = Completer<void>();
+      final queueDao = _BlockedQueueDao(
+        failAfterRelease: scenario == 'error',
+        failDelete: scenario == 'mark failure',
+      );
+      final sendStarted = Completer<void>();
+      final sendResult = Completer<bool>();
+      final testSend =
+          scenario.startsWith('write ') || scenario == 'mark failure';
+      final queue = QueueService(dao: queueDao);
+      await QueueService().enqueue('test', '{"id":"retained"}');
+      container = ProviderContainer(
+        overrides: [
+          syncFacadeProvider.overrideWith(
+            (ref) => SyncFacade(
+              ref,
+              queue: queue,
+              afterNetworkingStopped: () => networkingStopped.complete(),
+              sendQueuedMessage: testSend
+                  ? (_, _, _) {
+                      sendStarted.complete();
+                      return sendResult.future;
+                    }
+                  : null,
+              readPeerKey: () async {
+                if (cancelled) {
+                  throw PlatformException(
+                    code: 'Unexpected security result code',
+                    details: -128,
+                  );
+                }
+                return KeyStore.getPeerKey();
+              },
+              readSelfDeviceName: () async {
+                identityStarted.complete();
+                await releaseIdentity.future;
+                return KeyStore.getSelfDeviceName();
+              },
+            ),
+          ),
+        ],
+      );
+      facade = container.read(syncFacadeProvider.notifier);
+      await facade.refresh();
+      cancelled = false;
+      final retry = facade.retrySecureStorageAccess();
+      await identityStarted.future;
+      expect(
+        container.read(syncRecoveryStateProvider),
+        SyncRecoveryState.retrying,
+      );
+
+      final clientDisconnected = Completer<void>();
+      final client = LegacyLanTransportAdapter(
+        onMessage: (_) {},
+        onDisconnected: () {
+          if (!clientDisconnected.isCompleted) clientDisconnected.complete();
+        },
+      );
+      addTearDown(client.disconnect);
+      client
+        ..requireAuthIdentity()
+        ..setAuthIdentity(
+          peerPublicKeyBase64: sourcePublic,
+          localKeyPair: clientKey,
+          localDeviceId: 'coverage-source-peer',
+          peerDeviceId: 'coverage-source-device',
+        );
+      expect(
+        await client.connect(
+          InternetAddress.loopbackIPv4.address,
+          port,
+          SecretKey(List<int>.filled(32, 1)),
+        ),
+        isTrue,
+      );
+      await _settleFacadeStartup();
+      expect(facade.state, isFalse);
+      releaseIdentity.complete();
+      await retry;
+      expect(
+        container.read(syncRecoveryStateProvider),
+        SyncRecoveryState.normal,
+      );
+      expect(facade.state, isTrue);
+      await queueDao.started.future;
+      if (scenario == 'secure invalidation') {
+        cancelled = true;
+        expect(
+          await facade.refresh(),
+          SyncRefreshOutcome.secureStorageAccessCancelled,
+        );
+        queueDao.release.complete();
+        await facade.waitForQueueIdle();
+        expect(await QueueDao().count(), 1);
+        expect(await KeyStore.getPeerKey(), isNotNull);
+        container.dispose();
+        container = ProviderContainer();
+        return;
+      }
+      if (scenario == 'replacement') {
+        final connectedAgain = Completer<void>();
+        final received = Completer<MirrorMessage>();
+        final subscription = container.listen<bool>(syncFacadeProvider, (
+          previous,
+          next,
+        ) {
+          if (next && previous == false && !connectedAgain.isCompleted) {
+            connectedAgain.complete();
+          }
+        });
+        final replacement = LegacyLanTransportAdapter(
+          onMessage: (message) {
+            if (!received.isCompleted) received.complete(message);
+          },
+        );
+        addTearDown(replacement.disconnect);
+        replacement
+          ..requireAuthIdentity()
+          ..setAuthIdentity(
+            peerPublicKeyBase64: sourcePublic,
+            localKeyPair: clientKey,
+            localDeviceId: 'coverage-source-peer',
+            peerDeviceId: 'coverage-source-device',
+          );
+        expect(
+          await replacement.connect(
+            InternetAddress.loopbackIPv4.address,
+            port,
+            SecretKey(List<int>.filled(32, 1)),
+          ),
+          isTrue,
+        );
+        await connectedAgain.future;
+        expect(queueDao.secondStarted.isCompleted, isFalse);
+        queueDao.release.complete();
+        await queueDao.secondStarted.future;
+        expect((await received.future).type, 'test');
+        await facade.waitForQueueIdle();
+        expect(await QueueDao().count(), 0);
+        subscription.close();
+        container.dispose();
+        container = ProviderContainer();
+        return;
+      }
+      if (testSend) {
+        queueDao.release.complete();
+        await sendStarted.future;
+        if (scenario != 'mark failure') {
+          await facade.invalidateNormalConnectionWork();
+        }
+        sendResult.complete(scenario != 'write failure');
+        await facade.waitForQueueIdle();
+        expect(await QueueDao().count(), scenario == 'write success' ? 0 : 1);
+        if (scenario == 'mark failure' || scenario == 'write failure') {
+          final db = await AppDatabase.instance.database;
+          final row = (await db.query('offline_queue')).single;
+          expect(row['retry_count'], 0);
+        }
+        container.dispose();
+        container = ProviderContainer();
+        return;
+      }
+      if (!stopBeforeDispose) container.dispose();
+      var idle = false;
+      final stopping = stopBeforeDispose ? facade.stopAll() : null;
+      if (stopping != null) {
+        expect(identical(stopping, facade.stopAll()), isTrue);
+        expect(await facade.refresh(), SyncRefreshOutcome.unavailable);
+        expect(identical(stopping, facade.stopAll()), isTrue);
+      }
+      final drain = (stopping ?? facade.waitForQueueIdle()).then(
+        (_) => idle = true,
+      );
+      if (stopping != null) {
+        await clientDisconnected.future;
+        await networkingStopped.future;
+      }
+      await Future<void>.value();
+      await Future<void>.value();
+      try {
+        expect(idle, isFalse);
+      } finally {
+        queueDao.release.complete();
+      }
+      await drain;
+      expect(idle, isTrue);
+      expect(await QueueDao().count(), 1);
+      if (stopBeforeDispose) {
+        await facade.clearQueue();
+        expect(await QueueDao().count(), 0);
+        container.dispose();
+      }
+      container = ProviderContainer();
+    });
+  }
+
+  test(
+    'obsolete socket disconnect cannot invalidate current queue flush',
+    () async {
+      container.dispose();
+      final port = await _availableLoopbackPort();
+      final clientKey = await Ed25519().newKeyPair();
+      final clientPublic = base64Encode(
+        (await clientKey.extractPublicKey()).bytes,
+      );
+      await KeyStore.setSelfIdentity(
+        id: 'coverage-source-device',
+        deviceName: 'Coverage Source',
+        role: 'source',
+      );
+      final sourcePublic = await KeyStore.ensureDeviceKeyPair();
+      await _storeSourceSession(port: port, publicKey: clientPublic);
+      await QueueService().enqueue('test', '{"id":"retained"}');
+      final queueDao = _BlockedQueueDao();
+      container = ProviderContainer(
+        overrides: [
+          syncFacadeProvider.overrideWith(
+            (ref) => SyncFacade(ref, queue: QueueService(dao: queueDao)),
+          ),
+        ],
+      );
+      facade = container.read(syncFacadeProvider.notifier);
+      await facade.refresh();
+      final obsolete = facade.socketManager!;
+      await facade.stopAll();
+      await facade.refresh();
+      expect(identical(facade.socketManager, obsolete), isFalse);
+      final received = Completer<MirrorMessage>();
+      final client = LegacyLanTransportAdapter(
+        onMessage: (message) {
+          if (!received.isCompleted) received.complete(message);
+        },
+      );
+      addTearDown(client.disconnect);
+      client
+        ..requireAuthIdentity()
+        ..setAuthIdentity(
+          peerPublicKeyBase64: sourcePublic,
+          localKeyPair: clientKey,
+          localDeviceId: 'coverage-source-peer',
+          peerDeviceId: 'coverage-source-device',
+        );
+      expect(
+        await client.connect(
+          InternetAddress.loopbackIPv4.address,
+          port,
+          SecretKey(List<int>.filled(32, 1)),
+        ),
+        isTrue,
+      );
+      await queueDao.started.future;
+      obsolete.onDisconnected!();
+      queueDao.release.complete();
+      expect((await received.future).type, 'test');
+      await facade.waitForQueueIdle();
+      expect(await QueueDao().count(), 0);
+    },
+  );
+
+  test(
+    'stopAll abandons Main connect without blocking a newer attempt',
+    () async {
+      container.dispose();
+      await KeyStore.setSelfIdentity(
+        id: 'main-device',
+        deviceName: 'Main',
+        role: 'main',
+      );
+      await KeyStore.ensureDeviceKeyPair();
+      final remoteKey = await Ed25519().newKeyPair();
+      await PeerDao().insert(
+        Peer(
+          id: 'remote-device',
+          deviceName: 'Remote',
+          role: 'main',
+          ip: '192.0.2.10',
+          port: 65431,
+          key: 'unused',
+          publicKey: base64Encode((await remoteKey.extractPublicKey()).bytes),
+          createdAt: DateTime.utc(2026),
+        ),
+      );
+      await KeyStore.setPeerKey(SecretKey(List<int>.filled(32, 1)));
+      var calls = 0;
+      final oldStarted = Completer<void>();
+      final newStarted = Completer<void>();
+      final oldResult = Completer<bool>();
+      final newResult = Completer<bool>();
+      container = ProviderContainer(
+        overrides: [
+          syncFacadeProvider.overrideWith(
+            (ref) => SyncFacade(
+              ref,
+              readLocalIps: () async => [],
+              startDiscovery: () async {},
+              connectAttempt: (_, _, _, _) {
+                calls++;
+                if (calls == 1) return Future.value(false);
+                if (calls == 2) {
+                  oldStarted.complete();
+                  return oldResult.future;
+                }
+                newStarted.complete();
+                return newResult.future;
+              },
+            ),
+          ),
+        ],
+      );
+      facade = container.read(syncFacadeProvider.notifier);
+      await facade.refresh();
+      await _settleFacadeStartup();
+      final oldAttempt = facade.connectForTesting('192.0.2.10', 65431);
+      await oldStarted.future;
+      expect(facade.isConnecting, isTrue);
+      await facade.stopAll();
+      expect(facade.isConnecting, isFalse);
+      final newAttempt = facade.connectForTesting('192.0.2.10', 65431);
+      await newStarted.future;
+      oldResult.complete(false);
+      expect(await oldAttempt, isFalse);
+      expect(facade.isConnecting, isTrue);
+      newResult.complete(true);
+      expect(await newAttempt, isTrue);
+      expect(facade.isConnecting, isFalse);
+    },
+  );
 
   test('main uses retry-configured auth for its first reconnect', () async {
     container.dispose();

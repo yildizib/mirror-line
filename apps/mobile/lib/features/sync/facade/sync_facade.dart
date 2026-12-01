@@ -81,7 +81,13 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   final ConnectivityService _connectivity = ConnectivityService();
   final PeerDao _peerDao = PeerDao();
   final KnownNetworkDao _knownNetworkDao = KnownNetworkDao();
-  final QueueService _queue = QueueService();
+  final QueueService _queue;
+  final Future<bool> Function(
+    LegacyLanTransportAdapter,
+    String,
+    Map<String, dynamic>,
+  )
+  _sendQueuedMessage;
   final BeaconBroadcaster _broadcaster = BeaconBroadcaster();
   // Used only by _scanSubnetsWithProgress (force-reconnect's manual scan);
   // the periodic fallback scan's own scanner now lives inside
@@ -128,6 +134,19 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // session -- this only needs to cover replay within one live session.
   int? _lastAcceptedMessageTimestamp;
   bool _disposed = false;
+  bool _stopping = false;
+  Future<void>? _stopAllFuture;
+  final void Function()? _onNetworkingStopped;
+  final Future<bool> Function(
+    LegacyLanTransportAdapter,
+    String,
+    int,
+    SecretKey,
+  )?
+  _connectOverride;
+  int _queueGeneration = 0;
+  final Set<Future<void>> _queueFlushes = {};
+  Future<void> _queueTail = Future.value();
   int _securityGeneration = 0;
   LegacyLanTransportAdapter? _pendingConnectedSocket;
   LegacyLanTransportAdapter? _retryConfiguredSocket;
@@ -251,7 +270,23 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     Future<SimpleKeyPair?> Function()? readDeviceKeyPair,
     Duration? healthInterval,
     Future<void> Function()? startDiscovery,
-  }) : _readPeerKey = readPeerKey ?? KeyStore.getPeerKey,
+    QueueService? queue,
+    void Function()? afterNetworkingStopped,
+    Future<bool> Function(LegacyLanTransportAdapter, String, int, SecretKey)?
+    connectAttempt,
+    Future<bool> Function(
+      LegacyLanTransportAdapter,
+      String,
+      Map<String, dynamic>,
+    )?
+    sendQueuedMessage,
+  }) : _queue = queue ?? QueueService(),
+       _onNetworkingStopped = afterNetworkingStopped,
+       _connectOverride = connectAttempt,
+       _sendQueuedMessage =
+           sendQueuedMessage ??
+           ((socket, type, payload) => socket.sendMessage(type, payload)),
+       _readPeerKey = readPeerKey ?? KeyStore.getPeerKey,
        _readLocalIps = readLocalIps ?? PeerDiscovery().getAllLocalIps,
        _readSelfDeviceName = readSelfDeviceName ?? KeyStore.getSelfDeviceName,
        _readDeviceKeyPair = readDeviceKeyPair ?? KeyStore.getDeviceKeyPair,
@@ -383,7 +418,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   Future<SyncRefreshOutcome> refresh() => _refresh();
 
   Future<SyncRefreshOutcome> _refresh({bool explicitRetry = false}) async {
-    if (_disposed) return SyncRefreshOutcome.unavailable;
+    if (_disposed || _stopping) return SyncRefreshOutcome.unavailable;
     if (_securityBlocked && !explicitRetry) {
       return recoveryState == SyncRecoveryState.secureStorageAccessCancelled
           ? SyncRefreshOutcome.secureStorageAccessCancelled
@@ -459,6 +494,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   /// Invalidates normal reconnect/discovery work without closing the socket
   /// used by the temporary pairing transaction.
   Future<void> invalidateNormalConnectionWork() async {
+    _queueGeneration++;
     _retryConfiguredSocket = null;
     _connectGeneration++;
     _connecting = false;
@@ -653,6 +689,8 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
       },
       onDisconnected: () {
         if (_disposed) return;
+        if (!identical(_socketManager, sm)) return;
+        _queueGeneration++;
         if (identical(_pendingConnectedSocket, sm)) {
           _pendingConnectedSocket = null;
         }
@@ -676,7 +714,12 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   }
 
   void _handleSocketConnected(LegacyLanTransportAdapter sm) {
-    if (_disposed || _securityBlocked || !identical(_socketManager, sm)) return;
+    if (_disposed ||
+        _stopping ||
+        _securityBlocked ||
+        !identical(_socketManager, sm)) {
+      return;
+    }
     state = true;
     _reconnectScheduler.markConnected();
     _peerDiscoveryCoordinator.markConnected();
@@ -690,7 +733,13 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
         _recordDiscoveredAddress(remote, peer.port);
       }
     }
-    _flushQueue();
+    final generation = ++_queueGeneration;
+    final securityGeneration = _securityGeneration;
+    final preceding = _queueTail;
+    final flush = _runQueueFlush(preceding, sm, generation, securityGeneration);
+    _queueTail = flush;
+    _queueFlushes.add(flush);
+    unawaited(flush.then((_) => _queueFlushes.remove(flush)));
     _broadcaster.setThrottle(true);
     _peerDiscoveryCoordinator.setThrottle(true);
   }
@@ -730,6 +779,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   /// Main eventually revived it.
   void _maybeScheduleReconnect() {
     if (_disposed ||
+        _stopping ||
         _securityBlocked ||
         _key == null ||
         !isUsablePeerEndpoint(peer: _peer, localIps: _allLocalIps)) {
@@ -749,6 +799,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   }) async {
     final key = _key;
     if (_disposed ||
+        _stopping ||
         _securityBlocked ||
         key == null ||
         !isUsableEndpoint(ip: ip, port: port, localIps: _allLocalIps) ||
@@ -785,12 +836,14 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
       if (generation != _connectGeneration || _securityBlocked || _disposed) {
         return false;
       }
-      final ok = await _socketManager!.connect(
-        ip,
-        port,
-        key,
-        connectTimeout: connectTimeout,
-      );
+      final ok =
+          await (_connectOverride?.call(_socketManager!, ip, port, key) ??
+              _socketManager!.connect(
+                ip,
+                port,
+                key,
+                connectTimeout: connectTimeout,
+              ));
       if (generation != _connectGeneration) {
         // A forced reconnect abandoned this attempt while it was in flight;
         // the newer attempt it triggered now owns _connecting/scheduling.
@@ -828,6 +881,9 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
       if (generation == _connectGeneration) _connecting = false;
     }
   }
+
+  @visibleForTesting
+  Future<bool> connectForTesting(String ip, int port) => _connectTo(ip, port);
 
   /// Records "this IP worked on this subnet" for the known-network fast
   /// path (see _tryKnownNetworkFastPath). Only meaningful for Main, which
@@ -1439,24 +1495,73 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
         threadId: threadId,
       );
 
-  Future<void> _flushQueue() async {
+  bool _queueFlushValid(
+    LegacyLanTransportAdapter socket,
+    int generation,
+    int securityGeneration,
+  ) =>
+      !_disposed &&
+      !_stopping &&
+      generation == _queueGeneration &&
+      securityGeneration == _securityGeneration &&
+      identical(_socketManager, socket);
+
+  Future<void> _runQueueFlush(
+    Future<void> preceding,
+    LegacyLanTransportAdapter socket,
+    int generation,
+    int securityGeneration,
+  ) async {
+    await preceding;
+    if (!_queueFlushValid(socket, generation, securityGeneration)) return;
+    try {
+      await _flushQueue(socket, generation, securityGeneration);
+    } catch (error, stack) {
+      _logger.e(
+        'Failed to flush offline queue',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+
+  Future<void> _flushQueue(
+    LegacyLanTransportAdapter socket,
+    int generation,
+    int securityGeneration,
+  ) async {
     final items = await _queue.pendingItems();
+    if (!_queueFlushValid(socket, generation, securityGeneration)) return;
     if (items.isEmpty) return;
     _logger.i('Flushing ${items.length} queued message(s).');
     for (final item in items) {
+      if (!_queueFlushValid(socket, generation, securityGeneration)) return;
+      Map<String, dynamic>? payload;
+      bool sent;
+      var threw = false;
       try {
-        final payload = jsonDecode(item.payload) as Map<String, dynamic>;
-        final sent =
-            await _socketManager?.sendMessage(item.type, payload) ?? false;
-        if (sent) {
-          if (item.id != null) await _queue.markSent(item.id!);
-        } else {
-          if (item.id != null) await _onQueueItemFailed(item, payload);
-          break;
-        }
+        payload = jsonDecode(item.payload) as Map<String, dynamic>;
+        sent = await _sendQueuedMessage(socket, item.type, payload);
       } catch (e) {
         _logger.e('Failed to flush queue item ${item.id}: $e');
-        if (item.id != null) await _onQueueItemFailed(item, null);
+        sent = false;
+        threw = true;
+      }
+      if (sent) {
+        // A local write succeeded; preserve the existing send/mark contract
+        // even when the connection was invalidated during the write.
+        if (item.id != null) await _queue.markSent(item.id!);
+        if (!_queueFlushValid(socket, generation, securityGeneration)) return;
+      } else {
+        if (!_queueFlushValid(socket, generation, securityGeneration)) return;
+        if (item.id != null) {
+          await _onQueueItemFailed(
+            item,
+            payload,
+            () => _queueFlushValid(socket, generation, securityGeneration),
+          );
+        }
+        if (!threw) break;
       }
     }
   }
@@ -1468,9 +1573,10 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   Future<void> _onQueueItemFailed(
     QueueItem item,
     Map<String, dynamic>? payload,
+    bool Function() isValid,
   ) async {
     final dropped = await _queue.markFailed(item.id!, item.retryCount);
-    if (!dropped) return;
+    if (!dropped || !isValid()) return;
 
     final decodedPayload = payload ?? _tryDecode(item.payload);
     final entryId = decodedPayload?['id'] as String?;
@@ -1525,7 +1631,33 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   }
 
   /// Stops networking (e.g. after device reset).
-  Future<void> stopAll() => _stopMachinery();
+  Future<void> stopAll() => _stopAllFuture ??= _performStopAll();
+
+  Future<void> _performStopAll() async {
+    _stopping = true;
+    _queueGeneration++;
+    _connectGeneration++;
+    _connecting = false;
+    _securityGeneration++;
+    _reconnectScheduler.invalidate();
+    _peerDiscoveryCoordinator.invalidate();
+    try {
+      await _refreshDone?.future;
+      await _stopMachinery();
+      _onNetworkingStopped?.call();
+      await waitForQueueIdle();
+    } finally {
+      _stopping = false;
+      _stopAllFuture = null;
+    }
+  }
+
+  /// Waits for connection-triggered queue operations, including after dispose.
+  Future<void> waitForQueueIdle() async {
+    while (_queueFlushes.isNotEmpty) {
+      await Future.wait(_queueFlushes.toList());
+    }
+  }
 
   /// Clears the offline queue of pending peer messages. Used by the reset
   /// flow so stale `call_status` / `sms_status` messages from before the
@@ -1545,6 +1677,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _queueGeneration++;
     _securityGeneration++;
     _pendingConnectedSocket = null;
     _retryConfiguredSocket = null;
