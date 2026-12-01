@@ -21,16 +21,16 @@ class ManualPolicyTest(unittest.TestCase):
         jobs = workflow["jobs"]
         manual = jobs["server-image-feasibility"]
         self.assertEqual(manual["if"],
-                         "github.event_name == 'workflow_dispatch' && inputs.mode == 'server'")
+                         "github.event_name == 'workflow_dispatch' && (inputs.mode == 'server' || inputs.mode == 'both')")
         for name, job in jobs.items():
-            if name != "server-image-feasibility":
+            if name not in ("server-image-feasibility", "mobile-image-feasibility"):
                 self.assertEqual(job["if"], "github.event_name != 'workflow_dispatch'", name)
         commands = "\n".join(s.get("run", "") for s in manual["steps"])
         self.assertNotIn("docker push", commands)
         self.assertNotIn("docker login", commands)
         self.assertIn('test "$(uname -m)" = x86_64', commands)
-        self.assertIn("./gradlew --offline clean build --no-build-cache --no-daemon", commands)
-        self.assertIn("external network egress is NOT blocked", commands)
+        self.assertIn("./gradlew clean build --no-build-cache --no-daemon", commands)
+        self.assertIn("Network access is enabled", commands)
         self.assertIn('git archive "$SOURCE_SHA" apps/server protocol-fixtures', commands)
         self.assertIn('test ! -e "$RUNNER_TEMP/ci-offline-source/apps/server/build"', commands)
         self.assertIn("--network host", commands)
@@ -39,7 +39,7 @@ class ManualPolicyTest(unittest.TestCase):
         self.assertIn("postgres:16-alpine postgres:17-alpine postgres:18-alpine", commands)
         # Psych treats the YAML 1.1 spelling "on" as boolean true.
         self.assertEqual(workflow["true"]["workflow_dispatch"]["inputs"]["mode"]["options"],
-                         ["server"])
+                         ["server", "mobile", "both"])
 
     def test_fresh_source_archive_contains_test_fixtures_at_resolved_paths(self):
         workflow = json.loads(subprocess.check_output(

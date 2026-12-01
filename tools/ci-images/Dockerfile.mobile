@@ -1,0 +1,58 @@
+# Manual feasibility candidate; no hosted/offline acceptance or digest implied.
+FROM --platform=linux/amd64 eclipse-temurin:21-jdk@sha256:928e6025be4491872ec701d072bf7a0699a91555b7a346b02b54f3729d832bea AS toolchain
+ARG DEBIAN_FRONTEND=noninteractive
+ENV FLUTTER_ROOT=/opt/flutter ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk PUB_CACHE=/opt/pub-cache \
+    GRADLE_USER_HOME=/opt/gradle-home
+ENV PATH="${FLUTTER_ROOT}/bin:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}"
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl git unzip xz-utils zip python3 ruby libglu1-mesa \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch 3.47.1 https://github.com/flutter/flutter.git "$FLUTTER_ROOT" \
+    && test "$(git -C "$FLUTTER_ROOT" rev-parse --short=10 HEAD)" = 6655482ec0 \
+    && flutter --version \
+    && dart --version 2>&1 | grep -F '3.13.1' \
+    && flutter config --no-analytics \
+    && flutter precache --android
+RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o /tmp/android.zip \
+    && echo '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  /tmp/android.zip' | sha256sum -c - \
+    && unzip -q /tmp/android.zip -d "$ANDROID_HOME/cmdline-tools" \
+    && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm /tmp/android.zip \
+    && yes | sdkmanager --licenses >/dev/null
+RUN sdkmanager "platform-tools" "platforms;android-37" \
+    "build-tools;36.0.0" "build-tools;37.0.0" "ndk;28.2.13676358"
+
+FROM toolchain AS prewarm
+WORKDIR /workspace/apps/mobile
+COPY apps/mobile/ ./
+COPY protocol-fixtures/ /workspace/protocol-fixtures/
+COPY docs/stitch-wireframe/ /workspace/docs/stitch-wireframe/
+COPY tools/mobile-quality/ /workspace/tools/mobile-quality/
+COPY tools/ci/ /workspace/tools/ci/
+COPY tools/ci-images/mobile_sqlite_assets.py /opt/ci/mobile_sqlite_assets.py
+RUN flutter pub get \
+    && mkdir -p /opt/mobile-evidence \
+    && cp pubspec.lock /opt/mobile-evidence/pubspec.resolved.lock \
+    && python3 /opt/ci/mobile_sqlite_assets.py fetch \
+       --hashes "$PUB_CACHE/hosted/pub.dev/sqlite3-3.9.2/lib/src/hook/asset_hashes.dart" \
+       --assets /opt/sqlite-assets \
+    && python3 /opt/ci/mobile_sqlite_assets.py seed \
+       --hashes "$PUB_CACHE/hosted/pub.dev/sqlite3-3.9.2/lib/src/hook/asset_hashes.dart" \
+       --assets /opt/sqlite-assets --project . \
+    && dart analyze --fatal-infos \
+    && flutter test --no-pub \
+    && flutter build apk --debug --no-pub --dart-define-from-file=config/production.json \
+    && flutter build apk --release --no-pub --dart-define-from-file=config/production.json
+
+FROM toolchain
+COPY --from=prewarm /opt/flutter /opt/flutter
+COPY --from=prewarm /opt/pub-cache /opt/pub-cache
+COPY --from=prewarm /opt/gradle-home/caches/modules-2 /opt/gradle-home/caches/modules-2
+COPY --from=prewarm /opt/gradle-home/wrapper /opt/gradle-home/wrapper
+COPY --from=prewarm /opt/sqlite-assets /opt/sqlite-assets
+COPY --from=prewarm /opt/mobile-evidence /opt/mobile-evidence
+COPY tools/ci-images/mobile_sqlite_assets.py /opt/ci/mobile_sqlite_assets.py
+COPY tools/ci-images/mobile_offline_proof.sh /opt/ci/mobile_offline_proof.sh
+WORKDIR /workspace
