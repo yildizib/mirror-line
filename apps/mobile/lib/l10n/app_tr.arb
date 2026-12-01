@@ -443,6 +443,8 @@
   "@accountActionConfirmReset": {},
   "accountActionWorking": "Lütfen bekleyin…",
   "@accountActionWorking": {},
+  "accountActionResetValidationFailed": "Sıfırlama isteği doğrulanamadı. Kod geçersiz, süresi dolmuş veya daha önce kullanılmış olabilir.",
+  "accountActionRequestNewLink": "Yeni bir parola sıfırlama bağlantısı iste",
   "accountActionFailed": "Bu kod geçersiz, süresi dolmuş veya daha önce kullanılmış.",
   "@accountActionFailed": {},
   "accountActionUnavailable": "İstek tamamlanamadı. Tekrar deneyin.",

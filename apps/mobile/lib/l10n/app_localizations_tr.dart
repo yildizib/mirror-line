@@ -735,6 +735,14 @@ class AppLocalizationsTr extends AppLocalizations {
   String get accountActionWorking => 'Lütfen bekleyin…';
 
   @override
+  String get accountActionResetValidationFailed =>
+      'Sıfırlama isteği doğrulanamadı. Kod geçersiz, süresi dolmuş veya daha önce kullanılmış olabilir.';
+
+  @override
+  String get accountActionRequestNewLink =>
+      'Yeni bir parola sıfırlama bağlantısı iste';
+
+  @override
   String get accountActionFailed =>
       'Bu kod geçersiz, süresi dolmuş veya daha önce kullanılmış.';
 

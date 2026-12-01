@@ -10,6 +10,7 @@ class AccountActionScreen extends ConsumerStatefulWidget {
   const AccountActionScreen({
     required this.kind,
     required this.onComplete,
+    this.onRequestNewResetLink,
     this.initialToken,
     super.key,
   });
@@ -17,6 +18,7 @@ class AccountActionScreen extends ConsumerStatefulWidget {
   final AccountActionKind kind;
   final String? initialToken;
   final VoidCallback onComplete;
+  final VoidCallback? onRequestNewResetLink;
 
   @override
   ConsumerState<AccountActionScreen> createState() =>
@@ -31,6 +33,7 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
   final _confirmation = TextEditingController();
   bool _working = false;
   bool _success = false;
+  bool _recovering = false;
   bool _validated = false;
   AccountFailureCode? _failure;
   int _generation = 0;
@@ -54,6 +57,7 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
       _confirmation.clear();
       _working = false;
       _success = false;
+      _recovering = false;
       _validated = false;
       _failure = null;
     }
@@ -167,11 +171,25 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
                             AccountFailureCode.network =>
                               l.authConnectionFailed,
                             AccountFailureCode.validation =>
-                              l.accountActionFailed,
+                              _reset
+                                  ? l.accountActionResetValidationFailed
+                                  : l.accountActionFailed,
                             _ => l.accountActionUnavailable,
                           },
                         ),
                       ],
+                      if (_reset &&
+                          _failure == AccountFailureCode.validation &&
+                          widget.onRequestNewResetLink != null)
+                        TextButton(
+                          onPressed: _recovering
+                              ? null
+                              : () {
+                                  setState(() => _recovering = true);
+                                  widget.onRequestNewResetLink?.call();
+                                },
+                          child: Text(l.accountActionRequestNewLink),
+                        ),
                       const SizedBox(height: 20),
                       if (widget.initialToken == null ||
                           widget.initialToken!.trim().isEmpty) ...[

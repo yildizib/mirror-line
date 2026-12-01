@@ -1406,6 +1406,18 @@ abstract class AppLocalizations {
   /// **'Lütfen bekleyin…'**
   String get accountActionWorking;
 
+  /// No description provided for @accountActionResetValidationFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sıfırlama isteği doğrulanamadı. Kod geçersiz, süresi dolmuş veya daha önce kullanılmış olabilir.'**
+  String get accountActionResetValidationFailed;
+
+  /// No description provided for @accountActionRequestNewLink.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yeni bir parola sıfırlama bağlantısı iste'**
+  String get accountActionRequestNewLink;
+
   /// No description provided for @accountActionFailed.
   ///
   /// In tr, this message translates to:

@@ -8,6 +8,7 @@ import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/account/domain/account_action_link.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/ui/account_action_screen.dart';
+import 'package:mirrorline/features/account/ui/widgets/auth_widgets.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
@@ -49,6 +50,7 @@ Future<AppLocalizations> _show(
   String? token,
   Locale locale = const Locale('en'),
   VoidCallback? onComplete,
+  VoidCallback? onRequestNewResetLink,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -65,6 +67,7 @@ Future<AppLocalizations> _show(
           kind: kind,
           initialToken: token,
           onComplete: onComplete ?? () {},
+          onRequestNewResetLink: onRequestNewResetLink,
         ),
       ),
     ),
@@ -81,6 +84,69 @@ Future<void> _tap(WidgetTester tester, String label) async {
 
 void main() {
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    for (final token in <String?>[null, 'link-token']) {
+      testWidgets(
+        'reset validation offers recovery and preserves fields $locale $token',
+        (tester) async {
+          final account = _Account();
+          var requests = 0;
+          final l = await _show(
+            tester,
+            account,
+            AccountActionKind.resetPassword,
+            token: token,
+            locale: locale,
+            onRequestNewResetLink: () => requests++,
+          );
+          final fields = find.byType(TextField);
+          final offset = token == null ? 1 : 0;
+          if (token == null) {
+            await tester.enterText(fields.at(0), 'manual-token');
+          }
+          await tester.enterText(fields.at(offset), 'StrongPassword1');
+          await tester.enterText(fields.at(offset + 1), 'StrongPassword1');
+          expect(account.calls, 0);
+          await _tap(tester, l.accountActionConfirmReset);
+          account.result.complete(
+            const AccountFailureResult(
+              AccountFailure(AccountFailureCode.validation),
+            ),
+          );
+          await tester.pump();
+          expect(
+            find.text(l.accountActionResetValidationFailed),
+            findsOneWidget,
+          );
+          expect(
+            find.ancestor(
+              of: find.text(l.accountActionResetValidationFailed),
+              matching: find.byType(InlineMessage),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            tester.widget<TextField>(fields.at(offset)).controller!.text,
+            'StrongPassword1',
+          );
+          if (token == null) {
+            expect(
+              tester.widget<TextField>(fields.at(0)).controller!.text,
+              'manual-token',
+            );
+          }
+          final action = find.widgetWithText(
+            TextButton,
+            l.accountActionRequestNewLink,
+          );
+          await tester.ensureVisible(action);
+          await tester.tap(action);
+          await tester.pump();
+          expect(requests, 1);
+          expect(tester.widget<TextButton>(action).onPressed, isNull);
+        },
+      );
+    }
+
     testWidgets('verify requires confirmation and real success $locale', (
       tester,
     ) async {
@@ -142,6 +208,11 @@ void main() {
       );
       await tester.pump();
       expect(find.text(l.authConnectionFailed), findsOneWidget);
+      expect(find.text(l.accountActionRequestNewLink), findsNothing);
+      expect(
+        tester.widget<TextField>(fields.at(1)).controller!.text,
+        'StrongPassword1',
+      );
       expect(find.text(l.accountActionCongratulations), findsNothing);
     });
   }
