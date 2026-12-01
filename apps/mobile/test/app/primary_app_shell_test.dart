@@ -42,6 +42,7 @@ import 'package:mirrorline/features/account/ui_service/authenticated_session_con
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/features/notifications/ui/notification_group_detail_screen.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
+import 'package:mirrorline/features/home/ui/source_privacy_overview_screen.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/features/sync/facade/relay_test_facade.dart';
@@ -575,6 +576,91 @@ void main() {
   }
 
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('Source privacy navigation ${locale.languageCode}', (
+      tester,
+    ) async {
+      final tr = locale.languageCode == 'tr';
+      final gateway = _Gateway(
+        const {
+          'tokens': {
+            'accessToken': 'a',
+            'refreshToken': 'r',
+            'userId': 'u',
+            'deviceId': 'd',
+          },
+        },
+        devicesResponse: const [
+          {
+            'deviceId': 'd',
+            'role': 'SOURCE',
+            'status': 'ACTIVE',
+            'displayName': 'Source',
+            'createdAt': '2026-01-01T00:00:00Z',
+          },
+        ],
+      );
+      await show(tester, gateway.response, gateway: gateway, locale: locale);
+      await loginForRelay(tester);
+      await tester.tap(find.text(tr ? 'Ayarlar' : 'Settings'));
+      await tester.pumpAndSettle();
+      final privacy = find.text(tr ? 'Gizlilik' : 'Privacy');
+      await tester.ensureVisible(privacy);
+      await tester.tap(privacy);
+      await tester.pumpAndSettle();
+      expect(find.byType(SourcePrivacyOverviewScreen), findsOneWidget);
+      for (final label
+          in tr
+              ? [
+                  'Arama izleme',
+                  'SMS görüntüleme ve yanıtlama',
+                  'Uygulama bildirimleri',
+                ]
+              : [
+                  'Call monitoring',
+                  'SMS viewing and replies',
+                  'App notifications',
+                ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(
+        find.textContaining(
+          tr
+              ? 'ayrı paylaşım kontrolleri bu sürümde kullanılamıyor'
+              : 'Separate sharing controls for these categories are unavailable',
+        ),
+        findsOneWidget,
+      );
+      final contentPrivacy = find.ancestor(
+        of: find.text(tr ? 'İçerik gizliliği' : 'Content privacy'),
+        matching: find.byType(ApprovedRow),
+      );
+      expect(contentPrivacy, findsOneWidget);
+      expect(tester.widget<ApprovedRow>(contentPrivacy).onAction, isNull);
+      expect(
+        find.text(
+          tr
+              ? 'İçerik gizliliği kontrolleri bu sürümde kullanılamıyor.'
+              : 'Content privacy controls are unavailable in this version.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(tr ? 'Kullanılamıyor' : 'Unavailable'), findsOneWidget);
+      expect(find.textContaining('Pause'), findsNothing);
+      expect(find.textContaining('Duraklat'), findsNothing);
+      final chooseApps = find.text(tr ? 'Uygulamaları seç' : 'Choose apps');
+      await tester.ensureVisible(chooseApps);
+      await tester.tap(chooseApps);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(WatchedAppsScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(SourcePrivacyOverviewScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+    });
     testWidgets('Source history route and safe clear ${locale.languageCode}', (
       tester,
     ) async {

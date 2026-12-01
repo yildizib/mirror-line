@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
+import 'package:mirrorline/features/home/ui/source_privacy_overview_screen.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 enum SourceProtection { active, needsAttention, disconnected }
@@ -172,43 +173,15 @@ class SourceAttentionScreen extends StatelessWidget {
 }
 
 class SourcePrivacyScreen extends StatelessWidget {
-  const SourcePrivacyScreen({
-    required this.sharing,
-    required this.onSharingChanged,
-    required this.onApps,
-    required this.onContentPrivacy,
-    super.key,
-  });
-  final Map<SourceCapability, bool> sharing;
-  final void Function(SourceCapability, bool) onSharingChanged;
+  const SourcePrivacyScreen({required this.onApps, this.onBack, super.key});
+
   final VoidCallback onApps;
-  final VoidCallback onContentPrivacy;
+  final VoidCallback? onBack;
 
   @override
-  Widget build(BuildContext context) => ApprovedPage(
-    title: approvedText(context, 'Gizlilik', 'Privacy'),
-    children: [
-      for (final capability in SourceCapability.values.take(3))
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(capability.title(context)),
-          subtitle: Text(capability.rationale(context)),
-          value: sharing[capability] ?? false,
-          onChanged: (enabled) => onSharingChanged(capability, enabled),
-        ),
-      ApprovedRow(
-        title: approvedText(context, 'Seçili uygulamalar', 'Selected apps'),
-        icon: Icons.apps,
-        action: approvedText(context, 'Uygulamaları seç', 'Choose apps'),
-        onAction: onApps,
-      ),
-      ApprovedRow(
-        title: approvedText(context, 'İçerik gizliliği', 'Content privacy'),
-        icon: Icons.visibility_off_outlined,
-        action: approvedText(context, 'Düzenle', 'Edit'),
-        onAction: onContentPrivacy,
-      ),
-    ],
+  Widget build(BuildContext context) => SourcePrivacyOverviewScreen(
+    onBack: onBack ?? () => Navigator.of(context).maybePop(),
+    onApps: onApps,
   );
 }
 

@@ -67,12 +67,7 @@ void main() {
             onResolve: (_) {},
             onBack: noop,
           ),
-        SourcePrivacyScreen(
-          sharing: const {},
-          onSharingChanged: (_, _) {},
-          onApps: noop,
-          onContentPrivacy: noop,
-        ),
+        SourcePrivacyScreen(onApps: noop),
         for (final state in AppSelectionState.values)
           SelectedAppsScreen(
             apps: const [

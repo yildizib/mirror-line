@@ -105,9 +105,9 @@ notification listener, battery exemption, or auto-start.
 | S01 | Source status | Protection summary and Main connection | active, needs attention, disconnected |
 | S02 | Feature status list | Calls, SMS, app notifications, service, contacts | all active, mixed, unavailable |
 | S03 | Attention detail | Missing capabilities and recovery actions | one, several |
-| S04 | Privacy overview | Sharing categories and current privacy choices | default |
+| S04 | Privacy overview | Source Settings entry; explains sharing categories, links to persisted Selected apps, and identifies content privacy as unimplemented | default |
 | S05 | Selected apps | Searchable application list with toggles | loading, populated, empty search, failed |
-| S06 | Content privacy | Hide previews and related content options | default |
+| S06 | Content privacy | Planned hide-preview and related content options; not implemented | default |
 | S08 | Main information | Connected Main and remove action | connected, unavailable |
 
 ## H. Main Phone settings

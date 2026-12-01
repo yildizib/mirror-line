@@ -546,23 +546,16 @@ void main() {
     }
   });
 
-  testWidgets('S04 privacy default and sharing interaction', (tester) async {
-    SourceCapability? changed;
-    bool? enabled;
-    await show(
-      tester,
-      SourcePrivacyScreen(
-        sharing: const {},
-        onSharingChanged: (capability, value) {
-          changed = capability;
-          enabled = value;
-        },
-        onApps: noop,
-        onContentPrivacy: noop,
-      ),
+  testWidgets('S04 privacy shows unavailable controls', (tester) async {
+    await show(tester, SourcePrivacyScreen(onApps: noop));
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(find.text('Content privacy'), findsOneWidget);
+    expect(find.text('Unavailable'), findsOneWidget);
+    final row = find.ancestor(
+      of: find.text('Content privacy'),
+      matching: find.byType(ApprovedRow),
     );
-    await tester.tap(find.byType(SwitchListTile).first);
-    expect((changed, enabled), (SourceCapability.calls, true));
+    expect(tester.widget<ApprovedRow>(row).onAction, isNull);
   });
 
   testWidgets('S05 app selection loading and failed retry', (tester) async {

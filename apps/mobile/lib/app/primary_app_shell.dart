@@ -15,6 +15,7 @@ import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
+import 'package:mirrorline/features/home/ui/source_privacy_overview_screen.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
@@ -410,6 +411,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               availableDestinations: const {
                 SettingsDestination.mainInformation,
                 SettingsDestination.selectedApps,
+                SettingsDestination.sourcePrivacy,
                 SettingsDestination.permissions,
                 SettingsDestination.reliability,
                 SettingsDestination.history,
@@ -432,6 +434,20 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
                     Navigator.of(settingsContext).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const WatchedAppsScreen(),
+                      ),
+                    );
+                  case SettingsDestination.sourcePrivacy:
+                    Navigator.of(settingsContext).push(
+                      MaterialPageRoute<void>(
+                        builder: (privacyContext) =>
+                            SourcePrivacyOverviewScreen(
+                              onBack: () => Navigator.of(privacyContext).pop(),
+                              onApps: () => Navigator.of(privacyContext).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const WatchedAppsScreen(),
+                                ),
+                              ),
+                            ),
                       ),
                     );
                   case SettingsDestination.permissions:
