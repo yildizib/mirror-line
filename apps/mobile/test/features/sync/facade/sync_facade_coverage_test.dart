@@ -14,6 +14,8 @@ import 'package:mirrorline/features/pairing/base/peer_dao.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/legacy_lan_transport_adapter.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
+import 'package:mirrorline/features/sync/facade/sync_facade.dart'
+    show SyncRecoveryState, SyncRefreshOutcome, syncRecoveryStateProvider;
 import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -84,6 +86,392 @@ void main() {
       expect(container.read(connectionStatusProvider).serverRunning, isFalse);
     },
   );
+
+  test('cancelled secure access is latched until an explicit retry', () async {
+    container.dispose();
+    await KeyStore.setSelfIdentity(
+      id: 'preserved-id',
+      deviceName: 'Preserved device',
+      role: 'main',
+    );
+    await KeyStore.setPeerKey(SecretKey(List<int>.filled(32, 7)));
+    var reads = 0;
+    var cancelled = true;
+    final releaseRetry = Completer<void>();
+    final retryStarted = Completer<void>();
+    container = ProviderContainer(
+      overrides: [
+        syncFacadeProvider.overrideWith(
+          (ref) => SyncFacade(
+            ref,
+            healthInterval: const Duration(milliseconds: 20),
+            readPeerKey: () async {
+              reads++;
+              if (cancelled) {
+                throw PlatformException(
+                  code: 'Unexpected security result code',
+                  message: 'Code: -128, Message: User canceled',
+                  details: -128,
+                );
+              }
+              if (!retryStarted.isCompleted) retryStarted.complete();
+              await releaseRetry.future;
+              return null;
+            },
+          ),
+        ),
+      ],
+    );
+    facade = container.read(syncFacadeProvider.notifier);
+    await facade.refresh();
+    expect(
+      container.read(syncRecoveryStateProvider),
+      SyncRecoveryState.secureStorageAccessCancelled,
+    );
+    final afterCancel = reads;
+    await facade.refresh();
+    facade.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await facade.forceReconnect();
+    final reply = Completer<ByteData?>();
+    const codec = StandardMethodCodec();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          'io.github.yildizib.mirrorline/telephony',
+          codec.encodeMethodCall(
+            const MethodCall('onNetworkChanged', {'localIp': '192.168.1.2'}),
+          ),
+          reply.complete,
+        );
+    await reply.future;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(reads, afterCancel);
+    expect(await KeyStore.getSelfId(), 'preserved-id');
+    expect(await KeyStore.getSelfDeviceName(), 'Preserved device');
+    expect(
+      await (await KeyStore.getPeerKey())!.extractBytes(),
+      List<int>.filled(32, 7),
+    );
+
+    await facade.retrySecureStorageAccess();
+    expect(
+      container.read(syncRecoveryStateProvider),
+      SyncRecoveryState.secureStorageAccessCancelled,
+    );
+    expect(reads, afterCancel + 1);
+    cancelled = false;
+    final retry = facade.retrySecureStorageAccess();
+    final secondRetry = facade.retrySecureStorageAccess();
+    await retryStarted.future;
+    expect(
+      container.read(syncRecoveryStateProvider),
+      SyncRecoveryState.retrying,
+    );
+    expect(reads, afterCancel + 2);
+    releaseRetry.complete();
+    await Future.wait([retry, secondRetry]);
+    expect(container.read(syncRecoveryStateProvider), SyncRecoveryState.normal);
+  });
+
+  test(
+    'non-cancellation retry read failure stays blocked and can retry',
+    () async {
+      container.dispose();
+      var reads = 0;
+      var mode = 0;
+      container = ProviderContainer(
+        overrides: [
+          syncFacadeProvider.overrideWith(
+            (ref) => SyncFacade(
+              ref,
+              healthInterval: const Duration(milliseconds: 20),
+              readPeerKey: () async {
+                reads++;
+                if (mode == 0) {
+                  throw PlatformException(
+                    code: 'Unexpected security result code',
+                    details: -128,
+                  );
+                }
+                if (mode == 1) throw StateError('temporary read failure');
+                return null;
+              },
+            ),
+          ),
+        ],
+      );
+      facade = container.read(syncFacadeProvider.notifier);
+      await facade.refresh();
+      mode = 1;
+      await facade.retrySecureStorageAccess();
+      expect(
+        container.read(syncRecoveryStateProvider),
+        SyncRecoveryState.recoveryFailed,
+      );
+      final failedReads = reads;
+      await facade.refresh();
+      facade.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(reads, failedReads);
+      mode = 2;
+      await facade.retrySecureStorageAccess();
+      expect(
+        container.read(syncRecoveryStateProvider),
+        SyncRecoveryState.normal,
+      );
+    },
+  );
+
+  test('exception during retry exits retrying as recoveryFailed', () async {
+    container.dispose();
+    var cancelled = true;
+    var reads = 0;
+    container = ProviderContainer(
+      overrides: [
+        syncFacadeProvider.overrideWith(
+          (ref) => SyncFacade(
+            ref,
+            readPeerKey: () async {
+              reads++;
+              if (cancelled) {
+                throw PlatformException(
+                  code: 'Unexpected security result code',
+                  details: -128,
+                );
+              }
+              return null;
+            },
+            readLocalIps: () async => throw StateError('network failure'),
+          ),
+        ),
+      ],
+    );
+    facade = container.read(syncFacadeProvider.notifier);
+    await facade.refresh();
+    cancelled = false;
+    await facade.retrySecureStorageAccess();
+    expect(
+      container.read(syncRecoveryStateProvider),
+      SyncRecoveryState.recoveryFailed,
+    );
+    final failedReads = reads;
+    await facade.refresh();
+    expect(reads, failedReads);
+  });
+
+  test('disposal during retry does not update disposed state', () async {
+    container.dispose();
+    var cancelled = true;
+    var localIpReads = 0;
+    final started = Completer<void>();
+    final release = Completer<void>();
+    container = ProviderContainer(
+      overrides: [
+        syncFacadeProvider.overrideWith(
+          (ref) => SyncFacade(
+            ref,
+            readLocalIps: () async {
+              localIpReads++;
+              return [];
+            },
+            readPeerKey: () async {
+              if (cancelled) {
+                throw PlatformException(
+                  code: 'Unexpected security result code',
+                  details: -128,
+                );
+              }
+              started.complete();
+              await release.future;
+              return null;
+            },
+          ),
+        ),
+      ],
+    );
+    facade = container.read(syncFacadeProvider.notifier);
+    await facade.refresh();
+    cancelled = false;
+    final retry = facade.retrySecureStorageAccess();
+    await started.future;
+    container.dispose();
+    release.complete();
+    await retry;
+    expect(localIpReads, 0);
+    container = ProviderContainer();
+  });
+
+  test(
+    'refresh exits without provider access when disposed during read',
+    () async {
+      container.dispose();
+      var block = false;
+      final started = Completer<void>();
+      final release = Completer<void>();
+      container = ProviderContainer(
+        overrides: [
+          syncFacadeProvider.overrideWith(
+            (ref) => SyncFacade(
+              ref,
+              readPeerKey: () async {
+                if (block) {
+                  started.complete();
+                  await release.future;
+                }
+                return null;
+              },
+            ),
+          ),
+        ],
+      );
+      facade = container.read(syncFacadeProvider.notifier);
+      await _settleFacadeStartup();
+      block = true;
+      final refresh = facade.refresh();
+      await started.future;
+      container.dispose();
+      release.complete();
+      expect(await refresh, SyncRefreshOutcome.unavailable);
+      container = ProviderContainer();
+    },
+  );
+
+  test('source keeps authenticated connection arriving during retry', () async {
+    container.dispose();
+    final port = await _availableLoopbackPort();
+    final clientKey = await Ed25519().newKeyPair();
+    final clientPublic = base64Encode(
+      (await clientKey.extractPublicKey()).bytes,
+    );
+    await KeyStore.setSelfIdentity(
+      id: 'coverage-source-device',
+      deviceName: 'Coverage Source',
+      role: 'source',
+    );
+    final sourcePublic = await KeyStore.ensureDeviceKeyPair();
+    await _storeSourceSession(port: port, publicKey: clientPublic);
+    var cancelled = true;
+    final identityStarted = Completer<void>();
+    final releaseIdentity = Completer<void>();
+    container = ProviderContainer(
+      overrides: [
+        syncFacadeProvider.overrideWith(
+          (ref) => SyncFacade(
+            ref,
+            readPeerKey: () async {
+              if (cancelled) {
+                throw PlatformException(
+                  code: 'Unexpected security result code',
+                  details: -128,
+                );
+              }
+              return KeyStore.getPeerKey();
+            },
+            readSelfDeviceName: () async {
+              identityStarted.complete();
+              await releaseIdentity.future;
+              return KeyStore.getSelfDeviceName();
+            },
+          ),
+        ),
+      ],
+    );
+    facade = container.read(syncFacadeProvider.notifier);
+    await facade.refresh();
+    cancelled = false;
+    final retry = facade.retrySecureStorageAccess();
+    await identityStarted.future;
+    expect(
+      container.read(syncRecoveryStateProvider),
+      SyncRecoveryState.retrying,
+    );
+
+    final client = LegacyLanTransportAdapter(onMessage: (_) {});
+    addTearDown(client.disconnect);
+    client
+      ..requireAuthIdentity()
+      ..setAuthIdentity(
+        peerPublicKeyBase64: sourcePublic,
+        localKeyPair: clientKey,
+        localDeviceId: 'coverage-source-peer',
+        peerDeviceId: 'coverage-source-device',
+      );
+    expect(
+      await client.connect(
+        InternetAddress.loopbackIPv4.address,
+        port,
+        SecretKey(List<int>.filled(32, 1)),
+      ),
+      isTrue,
+    );
+    await _settleFacadeStartup();
+    expect(facade.state, isFalse);
+    releaseIdentity.complete();
+    await retry;
+    expect(container.read(syncRecoveryStateProvider), SyncRecoveryState.normal);
+    expect(facade.state, isTrue);
+    await _settleFacadeStartup();
+  });
+
+  test('main uses retry-configured auth for its first reconnect', () async {
+    container.dispose();
+    await KeyStore.setSelfIdentity(
+      id: 'main-device',
+      deviceName: 'Main',
+      role: 'main',
+    );
+    await KeyStore.ensureDeviceKeyPair();
+    final remoteKey = await Ed25519().newKeyPair();
+    await PeerDao().insert(
+      Peer(
+        id: 'remote-device',
+        deviceName: 'Remote',
+        role: 'main',
+        ip: '192.0.2.10',
+        port: 65431,
+        key: 'unused',
+        publicKey: base64Encode((await remoteKey.extractPublicKey()).bytes),
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    await KeyStore.setPeerKey(SecretKey(List<int>.filled(32, 1)));
+    var cancelled = true;
+    var signingKeyReads = 0;
+    container = ProviderContainer(
+      overrides: [
+        syncFacadeProvider.overrideWith(
+          (ref) => SyncFacade(
+            ref,
+            readLocalIps: () async => [],
+            startDiscovery: () async {},
+            readPeerKey: () async {
+              if (cancelled) {
+                throw PlatformException(
+                  code: 'Unexpected security result code',
+                  details: -128,
+                );
+              }
+              return KeyStore.getPeerKey();
+            },
+            readDeviceKeyPair: () async {
+              signingKeyReads++;
+              return KeyStore.getDeviceKeyPair();
+            },
+          ),
+        ),
+      ],
+    );
+    facade = container.read(syncFacadeProvider.notifier);
+    await facade.refresh();
+    cancelled = false;
+    await facade.retrySecureStorageAccess();
+    expect(signingKeyReads, 1);
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    expect(
+      container.read(connectionStatusProvider).discoveryState,
+      isNot(DiscoveryState.idle),
+    );
+    expect(signingKeyReads, 1);
+  });
 
   test(
     'offline send is queued and clearQueue removes only the pending sync work',

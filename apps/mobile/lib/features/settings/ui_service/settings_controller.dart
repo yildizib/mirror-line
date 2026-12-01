@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:typed_data';
+import 'package:mirrorline/core/platform/platform_capabilities.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart';
@@ -16,10 +18,16 @@ export 'package:mirrorline/features/pairing/facade/peer_facade.dart'
 export 'package:mirrorline/features/settings/facade/diagnostics_facade.dart'
     show TestEventType, TestRunRecord, diagnosticsFacadeProvider;
 export 'package:mirrorline/features/settings/facade/settings_gateways.dart';
+export 'package:mirrorline/core/platform/platform_capabilities.dart'
+    show PlatformCapabilities, PlatformActionResult;
 export 'package:mirrorline/features/settings/facade/watched_apps_facade.dart'
     show watchedAppsProvider;
 export 'package:mirrorline/features/sync/facade/sync_facade.dart'
-    show syncConnectingProvider, syncFacadeProvider;
+    show
+        syncConnectingProvider,
+        syncFacadeProvider,
+        SyncRecoveryState,
+        syncRecoveryStateProvider;
 
 final settingsControllerProvider = Provider<SettingsController>((ref) {
   return SettingsController(
@@ -27,6 +35,16 @@ final settingsControllerProvider = Provider<SettingsController>((ref) {
     native: ref.read(settingsPlatformFacadeProvider),
   );
 });
+
+typedef SettingsActionResult = PlatformActionResult;
+
+enum WatchedAppsLoadStatus { loaded, unavailable, failed }
+
+class WatchedAppsLoadResult {
+  const WatchedAppsLoadResult(this.status, [this.apps = const []]);
+  final WatchedAppsLoadStatus status;
+  final List<SettingsInstalledApp> apps;
+}
 
 /// UI Service for SettingsScreen (issue #39's F4): orchestrates the
 /// facade calls each action chains together, so the screen itself only
@@ -38,6 +56,9 @@ class SettingsController {
   final SettingsIdentityGateway _identity;
   final DeviceIdentityGateway _deviceIdentity;
   final PermissionGateway _permissions;
+  final InstalledAppsGateway _installedApps;
+  final PlatformCapabilities _capabilities;
+  bool _batterySaverAvailable = false;
 
   SettingsController(
     this._ref, {
@@ -45,34 +66,92 @@ class SettingsController {
     SettingsIdentityGateway? identity,
     DeviceIdentityGateway? deviceIdentity,
     PermissionGateway? permissions,
+    InstalledAppsGateway? installedAppsGateway,
+    PlatformCapabilities? capabilities,
   }) : _native = native ?? const SettingsPlatformFacade(),
        _identity = identity ?? const KeyStoreSettingsIdentityGateway(),
        _deviceIdentity =
            deviceIdentity ?? const KeyStoreDeviceIdentityGateway(),
-       _permissions = permissions ?? const SystemPermissionGateway();
+       _permissions = permissions ?? const SystemPermissionGateway(),
+       _installedApps =
+           installedAppsGateway ?? const PlatformInstalledAppsGateway(),
+       _capabilities = capabilities ?? PlatformCapabilities.current();
+
+  bool get notifications => _capabilities.supportsNotifications;
+  bool get batteryOptimization => _capabilities.supportsAndroidFeatures;
+  bool get notificationAccess => _capabilities.supportsAndroidFeatures;
+  bool get installedApps => _capabilities.supportsAndroidFeatures;
+  bool get appInfoSettings => _capabilities.supportsAndroidFeatures;
+  bool get autoStartSettings => _capabilities.supportsAndroidFeatures;
+  bool get batterySaverSettings =>
+      _capabilities.supportsAndroidFeatures && _batterySaverAvailable;
+
+  Future<WatchedAppsLoadResult> loadWatchedApps() async {
+    if (!installedApps) {
+      return const WatchedAppsLoadResult(WatchedAppsLoadStatus.unavailable);
+    }
+    try {
+      return WatchedAppsLoadResult(
+        WatchedAppsLoadStatus.loaded,
+        await _installedApps.getInstalledApps(),
+      );
+    } catch (_) {
+      return const WatchedAppsLoadResult(WatchedAppsLoadStatus.failed);
+    }
+  }
+
+  Future<Uint8List?> loadWatchedAppIcon(String packageName) async {
+    if (!installedApps) return null;
+    try {
+      return await _installedApps.getAppIcon(packageName);
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<String?> getDeviceName() => _deviceIdentity.getDeviceName();
+
+  Future<void> retrySecureStorageAccess() =>
+      _ref.read(syncFacadeProvider.notifier).retrySecureStorageAccess();
 
   Future<bool> isBatteryOptimizationIgnored() =>
       _permissions.isBatteryOptimizationIgnored();
 
-  Future<bool> requestIgnoreBatteryOptimizations() =>
-      _permissions.requestIgnoreBatteryOptimizations();
+  Future<SettingsActionResult> requestIgnoreBatteryOptimizations() =>
+      !batteryOptimization
+      ? Future.value(SettingsActionResult.unavailable)
+      : _permissions.requestIgnoreBatteryOptimizations();
 
-  Future<bool> openAppInfoSettings() => _permissions.openAppInfoSettings();
+  Future<SettingsActionResult> openAppInfoSettings() => !appInfoSettings
+      ? Future.value(SettingsActionResult.unavailable)
+      : _permissions.openAppInfoSettings();
 
   Future<bool> hasKnownAutoStartSettings() =>
       _native.hasKnownAutoStartSettings();
 
-  Future<bool> hasKnownBatterySaverSettings() =>
-      _native.hasKnownBatterySaverSettings();
+  Future<bool> hasKnownBatterySaverSettings() async {
+    if (!_capabilities.supportsAndroidFeatures) return false;
+    try {
+      _batterySaverAvailable = await _native.hasKnownBatterySaverSettings();
+    } catch (_) {
+      _batterySaverAvailable = false;
+    }
+    return _batterySaverAvailable;
+  }
 
-  Future<void> openNotificationListenerSettings() =>
-      _native.openNotificationListenerSettings();
+  Future<SettingsActionResult> openNotificationListenerSettings() =>
+      !notificationAccess
+      ? Future.value(SettingsActionResult.unavailable)
+      : _native.openNotificationListenerSettings();
 
-  Future<void> openAutoStartSettings() => _native.openAutoStartSettings();
+  Future<SettingsActionResult> openAutoStartSettings() => !autoStartSettings
+      ? Future.value(SettingsActionResult.unavailable)
+      : _native.openAutoStartSettings();
 
-  Future<void> openBatterySaverSettings() => _native.openBatterySaverSettings();
+  Future<SettingsActionResult> openBatterySaverSettings() =>
+      !batterySaverSettings
+      ? Future.value(SettingsActionResult.unavailable)
+      : _native.openBatterySaverSettings();
 
   Future<int> historyDays() => _ref.read(localHistoryFacadeProvider).days();
 

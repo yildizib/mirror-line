@@ -18,6 +18,7 @@ class SourceStatusScreen extends StatelessWidget {
     this.onPermissions,
     this.onSignOut,
     this.onSettings,
+    this.recovery,
     super.key,
   });
   final SourceProtection state;
@@ -32,6 +33,7 @@ class SourceStatusScreen extends StatelessWidget {
   final VoidCallback? onPermissions;
   final VoidCallback? onSignOut;
   final VoidCallback? onSettings;
+  final Widget? recovery;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +58,7 @@ class SourceStatusScreen extends StatelessWidget {
     return ApprovedPage(
       title: approvedText(context, 'Durum', 'Status'),
       children: [
+        ?recovery,
         Text(approvedText(context, tr, en)),
         if (onSettings != null)
           TextButton(

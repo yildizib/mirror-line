@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:mirrorline/core/platform/platform_capabilities.dart';
 
 class TelephonyChannel {
   static const MethodChannel _channel = MethodChannel(
@@ -83,20 +84,45 @@ class TelephonyChannel {
   }
 
   static Future<void> openNotificationListenerSettings() async {
+    await openNotificationListenerSettingsResult();
+  }
+
+  static Future<PlatformActionResult> _openSettings(
+    String method,
+    PlatformCapabilities? capabilities,
+  ) async {
+    if (!(capabilities ?? PlatformCapabilities.current())
+        .supportsAndroidFeatures) {
+      return PlatformActionResult.unavailable;
+    }
     try {
-      await _channel.invokeMethod('openNotificationListenerSettings');
-    } on MissingPluginException {
-      // ignore
-    } on PlatformException {
-      // ignore
+      final result = await _channel.invokeMethod<bool>(method);
+      return result == true
+          ? PlatformActionResult.opened
+          : PlatformActionResult.failed;
+    } catch (_) {
+      return PlatformActionResult.failed;
     }
   }
+
+  static Future<PlatformActionResult> openNotificationListenerSettingsResult({
+    PlatformCapabilities? capabilities,
+  }) => _openSettings('openNotificationListenerSettings', capabilities);
+
+  static Future<PlatformActionResult> openAutoStartSettingsResult({
+    PlatformCapabilities? capabilities,
+  }) => _openSettings('openAutoStartSettings', capabilities);
+
+  static Future<PlatformActionResult> openBatterySaverSettingsResult({
+    PlatformCapabilities? capabilities,
+  }) => _openSettings('openBatterySaverSettings', capabilities);
 
   /// Whether this device's manufacturer has a known OEM autostart /
   /// background-activity management screen (Xiaomi, Huawei, OPPO, Vivo,
   /// Samsung, OnePlus...). Used to decide whether to show OEM-specific
   /// wording in Settings, versus a generic "App info" fallback.
   static Future<bool> hasKnownAutoStartSettings() async {
+    if (!PlatformCapabilities.current().supportsAndroidFeatures) return false;
     try {
       return await _channel.invokeMethod<bool>('hasKnownAutoStartSettings') ??
           false;
@@ -110,13 +136,7 @@ class TelephonyChannel {
   /// Opens the OEM's autostart/background-activity manager if known for
   /// this device, else falls back to the app's own "App info" screen.
   static Future<void> openAutoStartSettings() async {
-    try {
-      await _channel.invokeMethod('openAutoStartSettings');
-    } on MissingPluginException {
-      // ignore
-    } on PlatformException {
-      // ignore
-    }
+    await openAutoStartSettingsResult();
   }
 
   /// Whether this device's manufacturer has a *separate* known battery-saver
@@ -124,6 +144,7 @@ class TelephonyChannel {
   /// OEM autostart manager above (currently MIUI/HyperOS's per-app
   /// "battery saver" list -- not covered by either of those).
   static Future<bool> hasKnownBatterySaverSettings() async {
+    if (!PlatformCapabilities.current().supportsAndroidFeatures) return false;
     try {
       return await _channel.invokeMethod<bool>(
             'hasKnownBatterySaverSettings',
@@ -139,13 +160,7 @@ class TelephonyChannel {
   /// Opens the OEM's separate battery-saver screen if known for this
   /// device, else falls back to the app's own "App info" screen.
   static Future<void> openBatterySaverSettings() async {
-    try {
-      await _channel.invokeMethod('openBatterySaverSettings');
-    } on MissingPluginException {
-      // ignore
-    } on PlatformException {
-      // ignore
-    }
+    await openBatterySaverSettingsResult();
   }
 
   /// Best-effort local contact lookup on *this* device. Used as a fallback

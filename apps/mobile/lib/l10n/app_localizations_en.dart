@@ -272,6 +272,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsBatteryOpened => 'Battery settings opened';
 
   @override
+  String get settingsActionGranted => 'Permission granted.';
+
+  @override
+  String get settingsActionDenied => 'Permission was not granted.';
+
+  @override
+  String get settingsActionOpened =>
+      'Settings opened. Review the setting there.';
+
+  @override
+  String get settingsActionUnavailable => 'Not available on this device.';
+
+  @override
+  String get settingsActionFailed =>
+      'Could not complete the action. Try again.';
+
+  @override
+  String get settingsWatchedAppsLoadFailed =>
+      'Could not load installed apps. Try again.';
+
+  @override
+  String get settingsRetry => 'Retry';
+
+  @override
+  String get settingsSecureStorageCancelled =>
+      'Secure storage access was cancelled. Retry to resume syncing.';
+
+  @override
+  String get settingsSecureStorageFailed =>
+      'Secure storage access failed. Try again.';
+
+  @override
+  String get settingsSecureStorageRetry => 'Retry secure storage access';
+
+  @override
+  String get settingsSecureStorageRetrying =>
+      'Retrying secure storage access...';
+
+  @override
   String get settingsNotifAccess => 'Notification access';
 
   @override

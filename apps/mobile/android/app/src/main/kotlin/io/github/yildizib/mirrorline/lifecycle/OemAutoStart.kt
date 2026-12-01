@@ -113,19 +113,19 @@ object OemAutoStart {
      * to this app's own "App info" screen (still useful: it's where most
      * OEMs also surface their custom battery controls).
      */
-    fun open(context: Context) {
+    fun open(context: Context): Boolean {
         for (target in candidatesForThisDevice()) {
-            if (tryLaunch(context, target)) return
+            if (tryLaunch(context, target)) return true
         }
-        openAppDetails(context)
+        return openAppDetails(context)
     }
 
     /** Opens the OEM's separate battery-saver screen, same fallback pattern as [open]. */
-    fun openBatterySaver(context: Context) {
+    fun openBatterySaver(context: Context): Boolean {
         for (target in batterySaverCandidatesForThisDevice()) {
-            if (tryLaunch(context, target)) return
+            if (tryLaunch(context, target)) return true
         }
-        openAppDetails(context)
+        return openAppDetails(context)
     }
 
     private fun tryLaunch(context: Context, target: Target): Boolean {
@@ -141,15 +141,17 @@ object OemAutoStart {
         }
     }
 
-    private fun openAppDetails(context: Context) {
-        try {
+    private fun openAppDetails(context: Context): Boolean {
+        return try {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", context.packageName, null)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+            true
         } catch (e: Exception) {
             Log.w("MirrorLine", "Failed to open app details settings: ${e.message}")
+            false
         }
     }
 }

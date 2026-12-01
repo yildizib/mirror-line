@@ -45,6 +45,8 @@ void main() {
     List<TestRunRecord>? diagnosticRecords,
     LocaleNotifier? localeNotifier,
     Future<String?>? deviceName,
+    SyncRecoveryState recovery = SyncRecoveryState.normal,
+    bool supported = true,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(600, 3000);
@@ -64,7 +66,7 @@ void main() {
         ConnectionErrorCode.connectFailed,
         errorDetail: '192.168.1.9:45678',
       );
-    controller = _Settings(deviceName);
+    controller = _Settings(deviceName, supported: supported);
     sync = _Sync(connected, status);
     final peer = _peer.copyWith(
       role: role,
@@ -76,6 +78,7 @@ void main() {
           if (localeNotifier != null)
             localeProvider.overrideWith((_) => localeNotifier),
           settingsControllerProvider.overrideWithValue(controller),
+          syncRecoveryStateProvider.overrideWith((ref) => recovery),
           peerFacadeProvider.overrideWith((_) => _Peer(peer)),
           pairedPeersProvider.overrideWith(
             (_) => peers ?? Future.value([peer]),
@@ -108,6 +111,95 @@ void main() {
       await tester.pump();
     });
   }
+
+  testWidgets('secure storage recovery remains available without a peer', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await show(
+      tester,
+      paired: false,
+      recovery: SyncRecoveryState.secureStorageAccessCancelled,
+    );
+    final retry = find.text('Retry secure storage access');
+    expect(retry, findsOneWidget);
+    await tester.tap(retry);
+    await tester.pump();
+    expect(controller.retries, 1);
+  });
+
+  testWidgets('secure storage retry is disabled during recovery', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await show(tester, paired: false, recovery: SyncRecoveryState.retrying);
+    final button = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'Retry secure storage access'),
+    );
+    expect(button.onPressed, isNull);
+    expect(find.text('Retrying secure storage access...'), findsOneWidget);
+  });
+
+  testWidgets('secure storage failure is not described as cancellation', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await show(
+      tester,
+      paired: false,
+      recovery: SyncRecoveryState.recoveryFailed,
+    );
+    expect(
+      find.text('Secure storage access failed. Try again.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Secure storage access was cancelled. Retry to resume syncing.',
+      ),
+      findsNothing,
+    );
+    await tester.tap(find.text('Retry secure storage access'));
+    await tester.pump();
+    expect(controller.retries, 1);
+  });
+
+  testWidgets('unsupported system actions are disabled with explanation', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await show(tester, supported: false);
+    for (final title in [
+      'Remove battery optimization',
+      'Notification access',
+      'Watched apps',
+    ]) {
+      final tile = tester.widget<ListTile>(
+        find
+            .ancestor(of: find.text(title), matching: find.byType(ListTile))
+            .first,
+      );
+      expect(tile.onTap, isNull);
+      expect(
+        find.descendant(
+          of: find.byWidget(tile),
+          matching: find.text('Not available on this device.'),
+        ),
+        findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('denied battery request does not claim success', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await show(tester);
+    final title = find.text('Remove battery optimization');
+    await tester.ensureVisible(title);
+    await tester.tap(title);
+    await tester.pump();
+    expect(find.text('Permission was not granted.'), findsOneWidget);
+    expect(find.text('Battery settings opened'), findsNothing);
+  });
 
   testWidgets('legacy language selector reports a failed save', (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -325,10 +417,29 @@ class _Peer extends StateNotifier<Peer?> implements PeerFacade {
 }
 
 class _Settings implements SettingsController {
-  _Settings([this.deviceName]);
+  _Settings(this.deviceName, {this.supported = true});
   final Future<String?>? deviceName;
+  final bool supported;
   final deleted = <String>[];
   int deviceNameReads = 0;
+  int retries = 0;
+  @override
+  Future<void> retrySecureStorageAccess() async => retries++;
+  @override
+  bool get batteryOptimization => supported;
+  @override
+  bool get notificationAccess => supported;
+  @override
+  bool get installedApps => supported;
+  @override
+  bool get appInfoSettings => supported;
+  @override
+  bool get autoStartSettings => supported;
+  @override
+  bool get batterySaverSettings => supported;
+  @override
+  Future<SettingsActionResult> requestIgnoreBatteryOptimizations() async =>
+      SettingsActionResult.denied;
   @override
   Future<String?> getDeviceName() async {
     deviceNameReads++;

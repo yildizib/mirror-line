@@ -116,18 +116,20 @@ object MirrorLineChannel {
                 "getLocalIp" -> result.success(getLocalIp(appContext))
                 "isNotificationListenerEnabled" -> result.success(isNotificationListenerEnabled(appContext))
                 "openNotificationListenerSettings" -> {
-                    openNotificationListenerSettings(appContext)
-                    result.success(null)
+                    try {
+                        openNotificationListenerSettings(appContext)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SETTINGS_OPEN_FAILED", e.message, null)
+                    }
                 }
                 "hasKnownAutoStartSettings" -> result.success(OemAutoStart.hasKnownScreen())
                 "openAutoStartSettings" -> {
-                    OemAutoStart.open(appContext)
-                    result.success(null)
+                    result.success(OemAutoStart.open(appContext))
                 }
                 "hasKnownBatterySaverSettings" -> result.success(OemAutoStart.hasKnownBatterySaverScreen())
                 "openBatterySaverSettings" -> {
-                    OemAutoStart.openBatterySaver(appContext)
-                    result.success(null)
+                    result.success(OemAutoStart.openBatterySaver(appContext))
                 }
                 "resolveContactName" -> {
                     val number = call.argument<String>("number") ?: ""

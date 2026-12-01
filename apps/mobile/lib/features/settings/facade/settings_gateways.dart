@@ -4,6 +4,7 @@ import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/core/services/permission_service.dart';
 import 'package:mirrorline/core/telephony/installed_apps_channel.dart';
+import 'package:mirrorline/core/platform/platform_capabilities.dart';
 
 class SettingsInstalledApp {
   const SettingsInstalledApp({
@@ -33,8 +34,8 @@ class KeyStoreDeviceIdentityGateway implements DeviceIdentityGateway {
 abstract interface class PermissionGateway {
   Future<bool> requestNotifications();
   Future<bool> isBatteryOptimizationIgnored();
-  Future<bool> requestIgnoreBatteryOptimizations();
-  Future<bool> openAppInfoSettings();
+  Future<PlatformActionResult> requestIgnoreBatteryOptimizations();
+  Future<PlatformActionResult> openAppInfoSettings();
 }
 
 class SystemPermissionGateway implements PermissionGateway {
@@ -49,11 +50,12 @@ class SystemPermissionGateway implements PermissionGateway {
       PermissionService.isBatteryOptimizationIgnored();
 
   @override
-  Future<bool> requestIgnoreBatteryOptimizations() =>
-      PermissionService.requestIgnoreBatteryOptimizations();
+  Future<PlatformActionResult> requestIgnoreBatteryOptimizations() =>
+      PermissionService.requestIgnoreBatteryOptimizationsResult();
 
   @override
-  Future<bool> openAppInfoSettings() => PermissionService.openAppInfoSettings();
+  Future<PlatformActionResult> openAppInfoSettings() =>
+      PermissionService.openAppInfoSettingsResult();
 }
 
 abstract interface class InstalledAppsGateway {
@@ -66,7 +68,7 @@ class PlatformInstalledAppsGateway implements InstalledAppsGateway {
 
   @override
   Future<List<SettingsInstalledApp>> getInstalledApps() async {
-    final apps = await InstalledAppsChannel.getInstalledApps();
+    final apps = await InstalledAppsChannel.getInstalledAppsOrThrow();
     return apps
         .map(
           (app) => SettingsInstalledApp(

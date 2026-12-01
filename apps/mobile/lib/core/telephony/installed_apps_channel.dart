@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:mirrorline/core/platform/platform_capabilities.dart';
 
 class InstalledApp {
   final String packageName;
@@ -16,21 +17,9 @@ class InstalledAppsChannel {
   );
 
   static Future<List<InstalledApp>> getInstalledApps() async {
+    if (!PlatformCapabilities.current().supportsAndroidFeatures) return [];
     try {
-      final result = await _channel.invokeMethod<List<dynamic>>(
-        'getInstalledApps',
-      );
-      if (result == null) return [];
-      return result
-          .map((entry) => entry as Map<dynamic, dynamic>)
-          .map(
-            (entry) => InstalledApp(
-              packageName: entry['packageName'] as String? ?? '',
-              appName: entry['appName'] as String? ?? '',
-            ),
-          )
-          .where((app) => app.packageName.isNotEmpty)
-          .toList();
+      return await getInstalledAppsOrThrow();
     } on MissingPluginException {
       return [];
     } on PlatformException {
@@ -38,7 +27,36 @@ class InstalledAppsChannel {
     }
   }
 
+  static Future<List<InstalledApp>> getInstalledAppsOrThrow({
+    PlatformCapabilities? capabilities,
+  }) async {
+    if (!(capabilities ?? PlatformCapabilities.current())
+        .supportsAndroidFeatures) {
+      throw UnsupportedError('Installed apps are unavailable');
+    }
+    final result = await _channel.invokeMethod<List<dynamic>>(
+      'getInstalledApps',
+    );
+    if (result == null) {
+      throw PlatformException(
+        code: 'installed_apps_invalid_response',
+        message: 'Installed app list was unavailable.',
+      );
+    }
+    return result
+        .map((entry) => entry as Map<dynamic, dynamic>)
+        .map(
+          (entry) => InstalledApp(
+            packageName: entry['packageName'] as String? ?? '',
+            appName: entry['appName'] as String? ?? '',
+          ),
+        )
+        .where((app) => app.packageName.isNotEmpty)
+        .toList();
+  }
+
   static Future<Uint8List?> getAppIcon(String packageName) async {
+    if (!PlatformCapabilities.current().supportsAndroidFeatures) return null;
     try {
       return await _channel.invokeMethod<Uint8List>('getAppIcon', {
         'packageName': packageName,
