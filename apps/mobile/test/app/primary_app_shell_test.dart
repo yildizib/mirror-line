@@ -6,6 +6,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/app/authenticated_app_shell.dart'
+    show KeyLifecycleRoute;
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
@@ -21,6 +23,7 @@ import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart'
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_gateway.dart';
 import 'package:mirrorline/features/pairing/base/server_pairing_proof_signer.dart';
@@ -286,6 +289,45 @@ class _LifecycleActions implements KeyLifecycleActions {
   Future<DeviceKeyLifecycleState> synchronize() async => _state;
 }
 
+class _SourceLifecycleActions implements KeyLifecycleActions {
+  DeviceKeyLifecycleState value = const DeviceKeyLifecycleState(
+    activeKeyVersion: 10,
+    keys: [],
+    recoveryRequired: false,
+  );
+  Completer<DeviceKeyLifecycleState>? pendingLoad;
+  Object? loadError;
+  int reads = 0;
+  int refreshes = 0;
+
+  @override
+  Future<DeviceKeyLifecycleState> state() async {
+    reads++;
+    final error = loadError;
+    if (error != null) throw error;
+    return pendingLoad == null ? value : pendingLoad!.future;
+  }
+
+  @override
+  Future<DeviceKeyLifecycleState> synchronize() async {
+    refreshes++;
+    return value;
+  }
+
+  @override
+  Future<DeviceKeyLifecycleState> rotate(KeyRotationReason reason) async =>
+      value;
+
+  @override
+  Future<DeviceKeyLifecycleState> rotateIfDue() async => value;
+
+  @override
+  Future<void> acknowledgePeerRotation(
+    String rotationId, {
+    bool recoveryComparisonConfirmed = false,
+  }) async {}
+}
+
 void main() {
   Future<void> openSignIn(WidgetTester tester) async {
     final welcome = find.byType(WelcomeScreen);
@@ -305,6 +347,7 @@ void main() {
     _Store? store,
     AccountSessionFacade? sessionFacade,
     KeyLifecycleController? lifecycleController,
+    Future<KeyLifecycleController?> Function(Ref ref)? lifecycleFactory,
     DeviceEnrollmentFacade? enrollmentFacade,
     PairingFlowPresenter? sourcePairingPresenter,
     PairingFlowPresenter? mainPairingPresenter,
@@ -341,7 +384,9 @@ void main() {
                 tokenStore: store ?? _Store(),
               ),
         ),
-        if (lifecycleController != null)
+        if (lifecycleFactory != null)
+          keyLifecycleControllerProvider.overrideWith(lifecycleFactory)
+        else if (lifecycleController != null)
           keyLifecycleControllerProvider.overrideWith(
             (_) async => lifecycleController,
           ),
@@ -499,6 +544,9 @@ void main() {
       );
       final store = _Store();
       final release = _ReleaseInformation();
+      final lifecycleActions = _SourceLifecycleActions();
+      final lifecycle = KeyLifecycleController(lifecycleActions);
+      addTearDown(lifecycle.dispose);
       await show(
         tester,
         gateway.response,
@@ -507,6 +555,7 @@ void main() {
         locale: locale,
         textScale: 2,
         releaseInformation: release,
+        lifecycleController: lifecycle,
       );
       await loginForRelay(tester);
       final settings = tr ? 'Ayarlar' : 'Settings';
@@ -514,6 +563,82 @@ void main() {
       await tester.tap(find.text(settings));
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
+      final security = tr
+          ? 'Anahtarlar ve eşitleme güvenliği'
+          : 'Keys and sync security';
+      await tester.ensureVisible(find.text(security));
+      await tester.tap(find.text(security));
+      await tester.pumpAndSettle();
+      expect(find.byType(KeyLifecycleRoute), findsOneWidget);
+      expect(
+        find.text(tr ? 'Etkin anahtar sürümü 10' : 'Active key version 10'),
+        findsOneWidget,
+      );
+      expect(lifecycleActions.reads, 1);
+      final refresh = tr ? 'Durumu yenile' : 'Refresh status';
+      lifecycleActions.value = DeviceKeyLifecycleState(
+        activeKeyVersion: 11,
+        keys: const [],
+        recoveryRequired: false,
+        rotationDueAt: DateTime.utc(2020),
+      );
+      await tester.ensureVisible(find.text(refresh));
+      await tester.tap(find.text(refresh));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          tr ? 'Anahtar döndürme zamanı geldi.' : 'Key rotation is due.',
+        ),
+        findsOneWidget,
+      );
+      lifecycleActions.value = const DeviceKeyLifecycleState(
+        activeKeyVersion: 12,
+        keys: [],
+        recoveryRequired: false,
+        pendingRotationId: 'private-rotation',
+      );
+      await tester.tap(find.text(refresh));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(tr ? 'Döndürmeyi onayla' : 'Acknowledge rotation'),
+        findsOneWidget,
+      );
+      expect(find.text('private-rotation'), findsNothing);
+      lifecycleActions.value = const DeviceKeyLifecycleState(
+        activeKeyVersion: 13,
+        keys: [],
+        recoveryRequired: true,
+      );
+      await tester.ensureVisible(find.text(refresh));
+      await tester.tap(find.text(refresh));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          tr
+              ? 'Kurtarma doğrulaması gerekli.'
+              : 'Recovery comparison is required.',
+        ),
+        findsOneWidget,
+      );
+      expect(lifecycleActions.refreshes, 3);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+      lifecycleActions.value = const DeviceKeyLifecycleState(
+        activeKeyVersion: 14,
+        keys: [],
+        recoveryRequired: false,
+      );
+      await tester.ensureVisible(find.text(security));
+      await tester.tap(find.text(security));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(tr ? 'Etkin anahtar sürümü 14' : 'Active key version 14'),
+        findsOneWidget,
+      );
+      expect(lifecycleActions.reads, 2);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       final updates = find.text(
         tr ? 'Güncellemeleri kontrol et' : 'Check for updates',
       );
@@ -646,6 +771,7 @@ void main() {
       expect(store.value, isNull);
       expect(gateway.logoutRequests, 1);
       expect(find.byType(RoleSettingsScreen), findsNothing);
+      expect(find.byType(KeyLifecycleRoute), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsNothing);
@@ -665,6 +791,203 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Source security handles controller loading and failed read', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    final actions = _SourceLifecycleActions()
+      ..pendingLoad = Completer<DeviceKeyLifecycleState>();
+    final controller = KeyLifecycleController(actions);
+    addTearDown(controller.dispose);
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      lifecycleController: controller,
+    );
+    await loginForRelay(tester);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Keys and sync security'));
+    await tester.tap(find.text('Keys and sync security'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ApprovedSkeleton), findsWidgets);
+    actions.pendingLoad!.completeError(
+      const KeyLifecycleException('NETWORK_UNAVAILABLE'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Security status could not be loaded.'), findsOneWidget);
+    expect(find.text('NETWORK_UNAVAILABLE'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Active key version 10'), findsOneWidget);
+    expect(actions.refreshes, 1);
+  });
+
+  testWidgets('Source security composition loading error and unavailable', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    final first = Completer<KeyLifecycleController?>();
+    var compositions = 0;
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      lifecycleFactory: (ref) {
+        compositions++;
+        return compositions == 1 ? first.future : Future.value(null);
+      },
+    );
+    await loginForRelay(tester);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Keys and sync security'));
+    await tester.tap(find.text('Keys and sync security'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ApprovedSkeleton), findsWidgets);
+    first.completeError(StateError('private implementation detail'));
+    await tester.pumpAndSettle();
+    expect(find.text('Security status could not be loaded.'), findsOneWidget);
+    expect(find.textContaining('private implementation detail'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Keys and sync security'));
+    await tester.tap(find.text('Keys and sync security'));
+    await tester.pumpAndSettle();
+    expect(find.text('Security status is unavailable.'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Source sign-out and replacement discard pending security state',
+    (tester) async {
+      final gateway = _Gateway(
+        {
+          'tokens': {
+            'accessToken': 'a',
+            'refreshToken': 'r',
+            'userId': 'u',
+            'deviceId': 'd',
+          },
+        },
+        devicesResponse: const [
+          {
+            'deviceId': 'd',
+            'role': 'SOURCE',
+            'status': 'ACTIVE',
+            'displayName': 'Source',
+            'createdAt': '2026-01-01T00:00:00Z',
+          },
+        ],
+      );
+      final store = _Store();
+      final oldRead = Completer<DeviceKeyLifecycleState>();
+      final oldActions = _SourceLifecycleActions()..pendingLoad = oldRead;
+      final newActions = _SourceLifecycleActions()
+        ..value = const DeviceKeyLifecycleState(
+          activeKeyVersion: 20,
+          keys: [],
+          recoveryRequired: false,
+        );
+      var created = 0;
+      var disposed = 0;
+      await show(
+        tester,
+        gateway.response,
+        gateway: gateway,
+        store: store,
+        lifecycleFactory: (ref) async {
+          final controller = KeyLifecycleController(
+            created++ == 0 ? oldActions : newActions,
+          );
+          ref.onDispose(() {
+            disposed++;
+            controller.dispose();
+          });
+          return controller;
+        },
+      );
+      await loginForRelay(tester);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Keys and sync security'));
+      await tester.tap(find.text('Keys and sync security'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(ApprovedSkeleton), findsWidgets);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Sign out'));
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign out').last);
+      await tester.pumpAndSettle();
+      expect(store.value, isNull);
+      expect(disposed, greaterThanOrEqualTo(1));
+      (gateway.response['tokens']! as Map<String, Object?>)
+        ..['accessToken'] = 'new-access'
+        ..['refreshToken'] = 'new-refresh'
+        ..['userId'] = 'new-user';
+      await loginForRelay(tester);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Keys and sync security'));
+      await tester.tap(find.text('Keys and sync security'));
+      await tester.pumpAndSettle();
+      expect(store.value?.userId, 'new-user');
+      expect(find.text('Active key version 20'), findsOneWidget);
+      oldRead.complete(
+        const DeviceKeyLifecycleState(
+          activeKeyVersion: 99,
+          keys: [],
+          recoveryRequired: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Active key version 20'), findsOneWidget);
+      expect(find.text('Active key version 99'), findsNothing);
+      expect(find.text('Recovery comparison is required.'), findsNothing);
+    },
+  );
 
   testWidgets('Source language changes persist and Back returns to settings', (
     tester,
