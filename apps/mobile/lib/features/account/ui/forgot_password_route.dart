@@ -92,12 +92,13 @@ class ForgotPasswordRouteState extends ConsumerState<ForgotPasswordRoute> {
   }
 }
 
-Future<void> openManualAccountAction(
+Future<bool> openManualAccountAction(
   BuildContext context,
   AccountActionKind kind, {
   VoidCallback? onRequestNewResetLink,
+  bool popOnComplete = true,
 }) async {
-  if (ModalRoute.of(context)?.isCurrent == false) return;
+  if (ModalRoute.of(context)?.isCurrent == false) return false;
   final completed = await Navigator.of(context).push<bool>(
     MaterialPageRoute(
       builder: (actionContext) => AccountActionScreen(
@@ -107,9 +108,11 @@ Future<void> openManualAccountAction(
       ),
     ),
   );
-  if (context.mounted &&
+  if (popOnComplete &&
+      context.mounted &&
       completed == true &&
       ModalRoute.of(context)?.isCurrent != false) {
     Navigator.of(context).pop(true);
   }
+  return completed == true;
 }

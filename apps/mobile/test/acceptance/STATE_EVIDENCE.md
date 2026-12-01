@@ -715,3 +715,17 @@ and S04 are outside current scope and are not acceptance criteria. PR #219
 recorded historical implementation and test evidence for that former scope;
 it does not establish current functionality or acceptance. Other T14 work
 remains subject to its own applicable acceptance evidence.
+
+### A03 sign-in verification-required feedback follow-up
+
+English and Turkish production-route tests in
+[`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) exercise
+`AUTH_FORBIDDEN` through the gateway, facade and controller. The sign-in form
+retains its entries and shows inline verification-required feedback and a manual
+confirmation-code action. Cancelling retains the prompt; successful manual
+verification clears it and returns to sign-in without automatic authentication
+or popping the root route. Other forbidden responses stay generic.
+
+This is partial A03 evidence. A05 status and resend presentations remain
+fixture-only; email delivery, the complete A05 states, and physical-device
+accessibility and acceptance remain open.

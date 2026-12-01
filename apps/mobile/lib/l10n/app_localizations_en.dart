@@ -689,6 +689,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authWrongCredentials => 'The email or password is incorrect.';
 
   @override
+  String get authVerificationRequired =>
+      'Verify your email before signing in. Enter your confirmation code.';
+
+  @override
   String get authSignInUnavailable =>
       'Sign-in is unavailable right now. Try again.';
 

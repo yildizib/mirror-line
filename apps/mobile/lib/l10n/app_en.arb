@@ -219,6 +219,7 @@
   "authInvalidEmail": "Enter a valid email address.",
   "authPasswordMismatch": "Passwords do not match.",
   "authWrongCredentials": "The email or password is incorrect.",
+  "authVerificationRequired": "Verify your email before signing in. Enter your confirmation code.",
   "authSignInUnavailable": "Sign-in is unavailable right now. Try again.",
   "authRegistrationFailed": "The registration request could not be completed. Try again.",
   "authRegistrationAccepted": "Your registration request was accepted. Email verification is required; delivery is not confirmed.",

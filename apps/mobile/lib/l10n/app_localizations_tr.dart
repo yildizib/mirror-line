@@ -690,6 +690,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get authWrongCredentials => 'E-posta veya parola doğru değil.';
 
   @override
+  String get authVerificationRequired =>
+      'Giriş yapmadan önce e-posta adresini doğrula. Onay kodunu gir.';
+
+  @override
   String get authSignInUnavailable =>
       'Giriş şu anda kullanılamıyor. Tekrar dene.';
 

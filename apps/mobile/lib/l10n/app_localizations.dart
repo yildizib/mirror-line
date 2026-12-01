@@ -1328,6 +1328,12 @@ abstract class AppLocalizations {
   /// **'E-posta veya parola doğru değil.'**
   String get authWrongCredentials;
 
+  /// No description provided for @authVerificationRequired.
+  ///
+  /// In tr, this message translates to:
+  /// **'Giriş yapmadan önce e-posta adresini doğrula. Onay kodunu gir.'**
+  String get authVerificationRequired;
+
   /// No description provided for @authSignInUnavailable.
   ///
   /// In tr, this message translates to:

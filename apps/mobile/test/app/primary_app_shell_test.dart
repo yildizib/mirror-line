@@ -13,6 +13,7 @@ import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';
+import 'package:mirrorline/features/account/ui/account_action_screen.dart';
 import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
 import 'package:mirrorline/features/account/facade/device_enrollment_facade.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
@@ -180,6 +181,28 @@ class _Store implements AccountTokenStore {
   Future<AccountTokenSet?> read() async => value;
   @override
   Future<void> write(AccountTokenSet value) async => this.value = value;
+}
+
+class _LoginFailureGateway extends _Gateway {
+  _LoginFailureGateway(this.code) : super(const {});
+  final String code;
+  final pending = Completer<Map<String, Object?>>();
+  int calls = 0;
+  String? verifiedToken;
+
+  @override
+  Future<Map<String, Object?>> login(Map<String, Object?> request) {
+    calls++;
+    return pending.future;
+  }
+
+  void fail() =>
+      pending.completeError(AccountApiException(code, statusCode: 403));
+
+  @override
+  Future<void> verifyEmail(String token) async {
+    verifiedToken = token;
+  }
 }
 
 class _Gateway implements AccountApiGateway {
@@ -2568,4 +2591,138 @@ void main() {
       expect(find.text('Sign in'), findsWidgets);
     },
   );
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets(
+      'verification required production sign-in ${locale.languageCode}',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final gateway = _LoginFailureGateway('AUTH_FORBIDDEN');
+        final store = _Store();
+        await show(
+          tester,
+          const {},
+          gateway: gateway,
+          store: store,
+          locale: locale,
+        );
+        await openSignIn(tester);
+        final l = AppLocalizations.of(
+          tester.element(find.byType(SignInScreen)),
+        );
+        await tester.enterText(
+          find.byType(TextField).first,
+          'person@example.test',
+        );
+        await tester.enterText(find.byType(TextField).last, 'Password123!');
+        final stale = tester.widget<SignInScreen>(find.byType(SignInScreen));
+        await tester.tap(find.byType(FilledButton));
+        await tester.pump();
+        stale.onSubmit('duplicate@example.test', 'Password123!');
+        expect(gateway.calls, 1);
+        gateway.fail();
+        await tester.pumpAndSettle();
+        expect(find.text(l.authVerificationRequired), findsOneWidget);
+        expect(find.text(l.authWrongCredentials), findsNothing);
+        expect(store.value, isNull);
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField).first)
+              .controller!
+              .text,
+          'person@example.test',
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField).last)
+              .controller!
+              .text,
+          'Password123!',
+        );
+        final action = find.widgetWithText(TextButton, l.accountActionCode);
+        expect(action, findsOneWidget);
+        expect(
+          tester.getSemantics(action),
+          matchesSemantics(
+            label: l.accountActionCode,
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            hasTapAction: true,
+            isFocusable: true,
+            hasFocusAction: true,
+          ),
+        );
+        expect(
+          tester.getTopLeft(find.text(l.authVerificationRequired)).dy,
+          greaterThan(tester.getTopLeft(find.byType(TextField).last).dy),
+        );
+        semantics.dispose();
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(find.byType(AccountActionScreen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(find.text(l.authVerificationRequired), findsOneWidget);
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField).last)
+              .controller!
+              .text,
+          'Password123!',
+        );
+        await tester.tap(find.widgetWithText(TextButton, l.accountActionCode));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'verification-code');
+        await tester.tap(
+          find.widgetWithText(FilledButton, l.accountActionConfirmVerify),
+        );
+        await tester.pumpAndSettle();
+        expect(gateway.verifiedToken, 'verification-code');
+        await tester.tap(find.widgetWithText(FilledButton, l.accountActionOk));
+        await tester.pumpAndSettle();
+        expect(find.byType(PrimaryAppShell), findsOneWidget);
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(find.text(l.authVerificationRequired), findsNothing);
+        expect(store.value, isNull);
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField).first)
+              .controller!
+              .text,
+          'person@example.test',
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField).last)
+              .controller!
+              .text,
+          'Password123!',
+        );
+      },
+    );
+    testWidgets(
+      'other forbidden sign-in stays generic ${locale.languageCode}',
+      (tester) async {
+        final gateway = _LoginFailureGateway('OTHER_FORBIDDEN');
+        await show(tester, const {}, gateway: gateway, locale: locale);
+        await openSignIn(tester);
+        final l = AppLocalizations.of(
+          tester.element(find.byType(SignInScreen)),
+        );
+        await tester.enterText(
+          find.byType(TextField).first,
+          'person@example.test',
+        );
+        await tester.enterText(find.byType(TextField).last, 'Password123!');
+        await tester.tap(find.byType(FilledButton));
+        await tester.pump();
+        gateway.fail();
+        await tester.pumpAndSettle();
+        expect(find.text(l.authVerificationRequired), findsNothing);
+        expect(find.text(l.accountActionCode), findsNothing);
+      },
+    );
+  }
 }
