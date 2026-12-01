@@ -124,6 +124,14 @@ and [#135](https://github.com/yildizib/mirror-line/issues/135).
 Manifest inventory and isolated widget fixtures do not establish complete
 production reachability or physical visual/accessibility acceptance.
 
+Local issue progress for [#195](https://github.com/yildizib/mirror-line/issues/195):
+[PR #211](https://github.com/yildizib/mirror-line/pull/211) delivered the Source
+local-history route. This slice localizes the Source activation failure and
+tests its retry and back actions. Check that recoverable errors appear beside
+the relevant action, blocking errors use the approved page-level state, and
+both give a truthful next step in Turkish and English. Keep #195 open
+until its remaining acceptance criteria have production and device evidence.
+
 ## T15. Legacy LAN/VPN removal
 
 - [ ] 15.1 Remove UDP beacon, subnet scanning, direct TCP/VPN discovery,

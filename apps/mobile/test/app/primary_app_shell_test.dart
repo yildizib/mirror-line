@@ -280,6 +280,17 @@ class _PairingSigner implements ServerPairingProofSigner {
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FailOnceSourceActivator implements SourceRoleActivator {
+  int calls = 0;
+  @override
+  Future<SourceRoleActivationResult> activate() async {
+    calls++;
+    return calls == 1
+        ? SourceRoleActivationResult.unavailable
+        : SourceRoleActivationResult.activated;
+  }
+}
+
 class _SuccessfulSourceActivator implements SourceRoleActivator {
   int calls = 0;
   @override
@@ -1786,6 +1797,114 @@ void main() {
     expect(find.text('Some features need setup'), findsOneWidget);
     expect(find.text('Source protection is active'), findsNothing);
   });
+
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    for (final retry in [true, false]) {
+      testWidgets(
+        'Source activation failure ${locale.languageCode} ${retry ? 'retry' : 'back'}',
+        (tester) async {
+          final tr = locale.languageCode == 'tr';
+          final gateway = _Gateway(
+            const {
+              'tokens': {
+                'accessToken': 'a',
+                'refreshToken': 'r',
+                'userId': 'u',
+                'deviceId': 'd',
+              },
+            },
+            devicesResponse: const [
+              {
+                'deviceId': 'd',
+                'role': 'SOURCE',
+                'status': 'ACTIVE',
+                'displayName': 'Source phone',
+                'createdAt': '2026-01-01T00:00:00Z',
+              },
+            ],
+          );
+          final pairing = presenter(
+            main: false,
+            state: completed(ServerPairingRole.source),
+          );
+          final activator = _FailOnceSourceActivator();
+          final store = _Store();
+          addTearDown(pairing.dispose);
+          await show(
+            tester,
+            gateway.response,
+            gateway: gateway,
+            store: store,
+            locale: locale,
+            sourcePairingPresenter: pairing,
+            sourceRoleActivator: activator,
+          );
+          await loginForRelay(tester);
+          await tester.tap(
+            find.text(tr ? 'Eşleştirmeye devam et' : 'Resume pairing'),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.text(tr ? 'İzinleri ayarla' : 'Set up permissions'),
+          );
+          await tester.pumpAndSettle();
+          expect(activator.calls, 1);
+          expect(
+            find.text(
+              tr
+                  ? 'Kaynak etkinleştirme kullanılamıyor'
+                  : 'Source activation unavailable',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.text(
+              tr
+                  ? 'Eşleştirme tamamlandı, ancak bu telefonda Kaynak modu başlatılamadı.'
+                  : 'Pairing completed, but this phone could not start Source mode.',
+            ),
+            findsOneWidget,
+          );
+          expect(find.byType(ApprovedPage), findsOneWidget);
+          expect(find.byType(ApprovedPairingFlow), findsNothing);
+          expect(find.text(tr ? 'Yeniden dene' : 'Try again'), findsOneWidget);
+          expect(
+            find.text(tr ? 'Eşleştirmeye dön' : 'Back to pairing'),
+            findsOneWidget,
+          );
+          expect(store.value, isNotNull);
+          expect(store.clearCount, 0);
+          await tester.tap(
+            find.text(
+              retry
+                  ? (tr ? 'Yeniden dene' : 'Try again')
+                  : (tr ? 'Eşleştirmeye dön' : 'Back to pairing'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(activator.calls, retry ? 2 : 1);
+          if (retry) {
+            expect(
+              find.text(
+                tr
+                    ? 'Bazı özellikler ayar gerektiriyor'
+                    : 'Some features need setup',
+              ),
+              findsOneWidget,
+            );
+          } else {
+            expect(find.byType(ApprovedPairingFlow), findsOneWidget);
+            expect(
+              find.text(tr ? 'İzinleri ayarla' : 'Set up permissions'),
+              findsOneWidget,
+            );
+          }
+          expect(store.value, isNotNull);
+          expect(store.clearCount, 0);
+        },
+      );
+    }
+  }
 
   testWidgets('returning Source activates only after recovered completion', (
     tester,

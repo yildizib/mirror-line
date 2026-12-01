@@ -373,16 +373,29 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
         body: Center(child: CircularProgressIndicator()),
       ),
       _AccountRoute.sourceActivationFailed => ApprovedPage(
-        title: 'Source activation unavailable',
+        title: approvedText(
+          context,
+          'Kaynak etkinleştirme kullanılamıyor',
+          'Source activation unavailable',
+        ),
         children: [
-          const Text(
-            'Pairing completed, but this phone could not start Source mode.',
+          Text(
+            approvedText(
+              context,
+              'Eşleştirme tamamlandı, ancak bu telefonda Kaynak modu başlatılamadı.',
+              'Pairing completed, but this phone could not start Source mode.',
+            ),
           ),
-          ApprovedAction(label: 'Try again', onPressed: _activateSource),
+          ApprovedAction(
+            label: approvedText(context, 'Yeniden dene', 'Try again'),
+            onPressed: _activateSource,
+          ),
           TextButton(
             onPressed: () =>
                 setState(() => _route = _AccountRoute.sourcePairing),
-            child: const Text('Back to pairing'),
+            child: Text(
+              approvedText(context, 'Eşleştirmeye dön', 'Back to pairing'),
+            ),
           ),
         ],
       ),
