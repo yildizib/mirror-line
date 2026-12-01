@@ -180,6 +180,11 @@ platform constraint is documented.
 | settings.permissions | Android izinleri | Android permissions |
 | settings.reliability | Pil ve otomatik başlatma | Battery and auto-start |
 | settings.selectedApps | Seçili uygulamalar | Selected apps |
+| settings.sourcePrivacy | Gizlilik | Privacy |
+| sourcePrivacy.sharingBody | İzinler ve bağlantı hazır olduğunda Kaynak Telefon şu bilgileri Ana Telefonla paylaşabilir. Bu kategoriler için ayrı paylaşım kontrolleri bu sürümde kullanılamıyor. | When permissions and the connection are ready, the Source Phone can share the following with the Main Phone. Separate sharing controls for these categories are unavailable in this version. |
+| sourcePrivacy.chooseApps | Uygulamaları seç | Choose apps |
+| sourcePrivacy.content | İçerik gizliliği | Content privacy |
+| sourcePrivacy.contentUnavailable | İçerik gizliliği kontrolleri bu sürümde kullanılamıyor. | Content privacy controls are unavailable in this version. |
 | settings.updates | Güncellemeleri kontrol et | Check for updates |
 | settings.diagnostics | Gelişmiş tanılama | Advanced diagnostics |
 | settings.signOut | Çıkış yap | Sign out |

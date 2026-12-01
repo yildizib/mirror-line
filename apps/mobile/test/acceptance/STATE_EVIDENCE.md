@@ -170,9 +170,9 @@ File: [`home_permission_state_evidence_test.dart`](home_permission_state_evidenc
 | S01 | active, needs attention, disconnected | S01 protection state copy and actions |
 | S02 | all active, mixed, unavailable | S02 feature status all active mixed unavailable |
 | S03 | one, several | S03 one and several missing features resolve individually |
-| S04 | default | S04 privacy default and sharing interaction |
+| S04 | default | S04 privacy shows unavailable controls |
 | S05 | loading, failed | S05 app selection loading and failed retry |
-| S06 | default | S06 privacy toggle |
+| S06 | default | S06 planned privacy toggle fixture only |
 | S08 | connected, unavailable | S08 connected and unavailable Main |
 
 ### Settings and feedback
@@ -461,7 +461,8 @@ and complements the state-specific fixture evidence above.
 | M09–M10 | Partial | Registered-device list and read-only metadata detail are reachable; approved capacity, health and removal behavior not established. |
 | M11 | Fixture only | Approved removal-confirmation presentation; no production removal action in the metadata detail. |
 | S01–S03 | Partial | Source status and related attention presentations; complete approved state evidence remains open. |
-| S04, S06 | Fixture only | Approved preference presentations; corresponding production routes remain unestablished. |
+| S04 | Partial | Source Settings reaches a privacy overview with localized sharing explanations and a link to selected apps. Unsupported sharing and content-privacy controls are not presented as active. Physical acceptance and complete approved behavior remain open. |
+| S06 | Fixture only | Content privacy remains unimplemented; the fixture does not establish a production hide-preview control. |
 | S07 | Cancelled | Product cancelled Source forwarding pause; it is outside current acceptance scope. |
 | S05 | Partial | Source Settings reaches selected apps and returns; widget tests cover list and save states and persisted selections. Physical Android/iOS acceptance and complete approved presentation remain open. |
 | S08 | Partial | Read-only Main information from Source status and Settings; connection health and authorized removal remain open. |
@@ -675,6 +676,18 @@ covers loading, empty, search, unavailable, failed list/retry, and failed save.
 [`platform_compatibility_test.dart`](../features/settings/platform_compatibility_test.dart)
 covers persistence and write failures. These automated tests do not establish
 physical-device acceptance.
+
+### S04 Source privacy overview follow-up
+
+Source Settings opens an overview explaining sharing categories, with
+navigation to persisted S05 selected apps. Content privacy is identified as
+unimplemented; no hide-preview setting is claimed. English and Turkish
+production-shell tests cover entry, Back, selected-apps navigation and return,
+unavailable content privacy, and the absence of sharing switches and pause
+actions in [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart).
+The fixture follows the same read-only presentation in
+[`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart).
+Physical Android/iOS acceptance remains open.
 
 ### S07 Source forwarding pause: cancelled
 

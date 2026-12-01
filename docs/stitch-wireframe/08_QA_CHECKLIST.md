@@ -69,6 +69,11 @@ Mark every item before accepting the Stitch project.
 - [ ] Main navigation contains Inbox, Devices, Settings.
 - [ ] Source navigation contains Status, Privacy, Settings.
 - [ ] Main Settings and Source Settings are separate screen families.
+- [ ] Source Settings opens the privacy overview and Back returns to Settings.
+- [ ] The privacy overview explains current sharing categories and opens
+      Selected apps, where selections persist.
+- [ ] Content privacy is identified as unimplemented; no active hide-preview
+      control or forwarding pause is implied.
 - [ ] Source-only controls do not appear in Main Settings.
 - [ ] Main replacement does not appear as a normal add-device action.
 - [ ] Sign-out messaging is role specific.

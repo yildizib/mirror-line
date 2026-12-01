@@ -20,6 +20,7 @@ enum SettingsDestination {
   permissions,
   reliability,
   selectedApps,
+  sourcePrivacy,
   removeConnection,
 }
 
@@ -72,6 +73,7 @@ extension SettingsDestinationCopy on SettingsDestination {
         'Seçili uygulamalar',
         'Selected apps',
       ),
+      SettingsDestination.sourcePrivacy => ('Gizlilik', 'Privacy'),
       SettingsDestination.removeConnection => (
         'Bağlantıyı kaldır',
         'Remove connection',
@@ -94,6 +96,7 @@ extension SettingsDestinationCopy on SettingsDestination {
     SettingsDestination.permissions => Icons.verified_user_outlined,
     SettingsDestination.reliability => Icons.battery_saver_outlined,
     SettingsDestination.selectedApps => Icons.apps,
+    SettingsDestination.sourcePrivacy => Icons.privacy_tip_outlined,
     SettingsDestination.removeConnection => Icons.link_off,
   };
 }
@@ -134,6 +137,7 @@ class RoleSettingsScreen extends StatelessWidget {
             SettingsDestination.permissions,
             SettingsDestination.reliability,
             SettingsDestination.selectedApps,
+            SettingsDestination.sourcePrivacy,
             SettingsDestination.history,
             SettingsDestination.language,
             SettingsDestination.updates,

@@ -214,7 +214,8 @@ flowchart LR
     B --> B3[Missing permissions]
     C --> C1[Sharing categories]
     C --> C2[Selected apps]
-    C --> C3[Content privacy]
+    C --> C3[Content privacy: not implemented]
+    D --> C
     D --> D1[Main information]
     D --> D2[Android permissions]
     D --> D3[Battery and auto-start]
