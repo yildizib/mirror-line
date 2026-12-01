@@ -1,0 +1,18 @@
+# Feasibility candidate only: not yet an approved or offline-proven CI image.
+FROM --platform=linux/amd64 eclipse-temurin:21-jdk AS prewarm
+ENV GRADLE_USER_HOME=/opt/gradle-home
+WORKDIR /workspace/apps/server
+COPY apps/server/ ./
+COPY tools/ci-images/prewarm-server.gradle /opt/prewarm-server.gradle
+RUN JAVA_OPTS="-Xmx384m -XX:MaxMetaspaceSize=256m -XX:ActiveProcessorCount=2" \
+    ./gradlew --no-daemon --no-build-cache --max-workers=1 \
+    -Dorg.gradle.jvmargs= \
+    -Pkotlin.compiler.execution.strategy=in-process \
+    -I /opt/prewarm-server.gradle clean build ciResolveDependencies \
+    -x test -x jacocoTestReport -x jacocoTestCoverageVerification
+
+FROM --platform=linux/amd64 eclipse-temurin:21-jdk
+ENV GRADLE_USER_HOME=/opt/gradle-home
+COPY --from=prewarm /opt/gradle-home/caches/modules-2 /opt/gradle-home/caches/modules-2
+COPY --from=prewarm /opt/gradle-home/wrapper /opt/gradle-home/wrapper
+WORKDIR /workspace

@@ -1,0 +1,5 @@
+**/.dependency-inventory/**
+.ci-image-workspace/**
+**/build/**
+**/.dart_tool/**
+**/.gradle/**
