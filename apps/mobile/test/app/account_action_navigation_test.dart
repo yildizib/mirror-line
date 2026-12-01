@@ -31,6 +31,8 @@ class _Links implements IncomingUriSource {
 class _Account implements AccountController {
   final changes = StreamController<AccountUiState>.broadcast();
   var calls = 0;
+  var resetCalls = 0;
+  final resetRequests = <String>[];
   @override
   AccountUiState state = const AccountUiState();
 
@@ -43,6 +45,23 @@ class _Account implements AccountController {
   @override
   Future<AccountResult<void>> verifyEmail(String token) async {
     calls++;
+    return const AccountSuccess<void>(null);
+  }
+
+  @override
+  Future<AccountResult<void>> resetPassword({
+    required String token,
+    required String password,
+  }) async {
+    resetCalls++;
+    return const AccountFailureResult(
+      AccountFailure(AccountFailureCode.validation),
+    );
+  }
+
+  @override
+  Future<AccountResult<void>> requestPasswordReset(String email) async {
+    resetRequests.add(email);
     return const AccountSuccess<void>(null);
   }
 
@@ -65,9 +84,10 @@ Future<void> _show(
   _Links links,
   _Account account, {
   Future<void>? initialization,
+  Locale locale = const Locale('en'),
 }) async {
   SharedPreferences.setMockInitialValues({});
-  tester.platformDispatcher.localesTestValue = [const Locale('en')];
+  tester.platformDispatcher.localesTestValue = [locale];
   addTearDown(tester.platformDispatcher.clearLocalesTestValue);
   addTearDown(links.updates.close);
   addTearDown(account.changes.close);
@@ -161,4 +181,128 @@ void main() {
     expect(find.byType(SignInScreen), findsOneWidget);
     expect(account.calls, 1);
   });
+
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    for (final accepted in [false, true]) {
+      testWidgets(
+        'manual reset recovery ${locale.languageCode} ${accepted ? 'accepted' : 'direct'}',
+        (tester) async {
+          final links = _Links();
+          final account = _Account();
+          await _show(tester, links, account, locale: locale);
+          await tester.pumpAndSettle();
+          final l = AppLocalizations.of(
+            tester.element(find.byType(WelcomeScreen)),
+          );
+          await tester.tap(find.widgetWithText(FilledButton, l.authSignIn));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.widgetWithText(TextButton, l.authForgotPassword),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+          if (accepted) {
+            await tester.enterText(
+              find.byType(TextField),
+              'person@example.test',
+            );
+            await tester.tap(find.text(l.resetSend));
+            await tester.pumpAndSettle();
+            expect(find.byType(ResetEmailSentScreen), findsOneWidget);
+          }
+          await tester.tap(find.text(l.accountActionCode));
+          await tester.pumpAndSettle();
+          expect(find.byType(AccountActionScreen), findsOneWidget);
+          final fields = find.byType(TextField);
+          await tester.enterText(fields.at(0), 'manual-code');
+          await tester.enterText(fields.at(1), 'StrongPassword1');
+          await tester.enterText(fields.at(2), 'StrongPassword1');
+          await tester.ensureVisible(find.text(l.accountActionConfirmReset));
+          await tester.tap(find.text(l.accountActionConfirmReset));
+          await tester.pumpAndSettle();
+          expect(account.resetCalls, 1);
+          expect(
+            find.text(l.accountActionResetValidationFailed),
+            findsOneWidget,
+          );
+          final requestsBeforeRecovery = account.resetRequests.length;
+          await tester.ensureVisible(find.text(l.accountActionRequestNewLink));
+          await tester.tap(find.text(l.accountActionRequestNewLink));
+          await tester.pumpAndSettle();
+          expect(find.byType(AccountActionScreen), findsNothing);
+          expect(find.byType(ResetEmailSentScreen), findsNothing);
+          expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+          expect(account.resetRequests, hasLength(requestsBeforeRecovery));
+          await tester.enterText(find.byType(TextField), 'new@example.test');
+          await tester.tap(find.text(l.resetSend));
+          await tester.pumpAndSettle();
+          expect(account.resetRequests.last, 'new@example.test');
+          expect(find.byType(ResetEmailSentScreen), findsOneWidget);
+          await tester.tap(find.text(l.actionContinue));
+          await tester.pumpAndSettle();
+          expect(find.byType(SignInScreen), findsOneWidget);
+        },
+      );
+    }
+
+    for (final warm in [false, true]) {
+      testWidgets(
+        'reset-link recovery ${locale.languageCode} ${warm ? 'warm' : 'cold'}',
+        (tester) async {
+          final link = _link('reset-password');
+          final links = _Links(initial: warm ? null : link);
+          final account = _Account();
+          await _show(tester, links, account, locale: locale);
+          await tester.pumpAndSettle();
+          if (warm) {
+            links.updates.add(link);
+            await tester.pumpAndSettle();
+          }
+          expect(find.byType(AccountActionScreen), findsOneWidget);
+          final l = AppLocalizations.of(
+            tester.element(find.byType(AccountActionScreen)),
+          );
+          expect(account.resetCalls, 0);
+          final fields = find.byType(TextField);
+          await tester.enterText(fields.at(0), 'StrongPassword1');
+          await tester.enterText(fields.at(1), 'StrongPassword1');
+          await tester.tap(find.text(l.accountActionConfirmReset));
+          await tester.pumpAndSettle();
+          expect(account.resetCalls, 1);
+          expect(
+            find.text(l.accountActionResetValidationFailed),
+            findsOneWidget,
+          );
+          await tester.tap(find.text(l.accountActionRequestNewLink));
+          await tester.pumpAndSettle();
+          expect(find.byType(AccountActionScreen), findsNothing);
+          expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+          expect(account.resetRequests, isEmpty);
+          links.updates.add(link);
+          await tester.pumpAndSettle();
+          expect(find.byType(AccountActionScreen), findsNothing);
+          expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+          if (warm) {
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+            expect(find.byType(WelcomeScreen), findsOneWidget);
+            expect(find.byType(AccountActionScreen), findsNothing);
+          } else {
+            await tester.enterText(
+              find.byType(TextField),
+              'person@example.test',
+            );
+            await tester.tap(find.text(l.resetSend));
+            await tester.pumpAndSettle();
+            expect(account.resetRequests, ['person@example.test']);
+            expect(find.byType(ResetEmailSentScreen), findsOneWidget);
+            await tester.tap(find.text(l.actionContinue));
+            await tester.pumpAndSettle();
+            expect(find.byType(WelcomeScreen), findsOneWidget);
+            expect(find.byType(AccountActionScreen), findsNothing);
+          }
+        },
+      );
+    }
+  }
 }

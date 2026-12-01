@@ -6,7 +6,7 @@ import 'package:mirrorline/features/account/domain/account_action_link.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';
-import 'package:mirrorline/features/account/ui/account_action_screen.dart';
+import 'package:mirrorline/features/account/ui/forgot_password_route.dart';
 import 'package:mirrorline/features/account/ui/terms_document_screen.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
 import 'package:mirrorline/features/account/ui_service/device_enrollment_controller.dart';
@@ -261,7 +261,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     ),
     onSubmit: (email, password) => _login(email, password, visit),
     onForgotPassword: () => _openAccountRoute(
-      const _ForgotPasswordRoute(),
+      const ForgotPasswordRoute(),
       _AccountRoute.signIn,
       visit,
     ),
@@ -572,80 +572,6 @@ class _SourceEnrollmentPairingRoute extends ConsumerWidget {
   );
 }
 
-class _ForgotPasswordRoute extends ConsumerStatefulWidget {
-  const _ForgotPasswordRoute();
-
-  @override
-  ConsumerState<_ForgotPasswordRoute> createState() =>
-      _ForgotPasswordRouteState();
-}
-
-class _ForgotPasswordRouteState extends ConsumerState<_ForgotPasswordRoute> {
-  var _state = AccountRequestState.idle;
-
-  Future<void> _submit(String email) async {
-    if (!mounted ||
-        ModalRoute.of(context)?.isCurrent == false ||
-        _state == AccountRequestState.submitting ||
-        _state == AccountRequestState.success) {
-      return;
-    }
-    setState(() => _state = AccountRequestState.submitting);
-    try {
-      final result = await ref
-          .read(accountControllerProvider)
-          .requestPasswordReset(email);
-      if (mounted) {
-        setState(
-          () => _state = switch (result) {
-            AccountSuccess<void>() => AccountRequestState.success,
-            AccountFailureResult<void>(
-              failure: AccountFailure(code: AccountFailureCode.network),
-            ) =>
-              AccountRequestState.offline,
-            _ => AccountRequestState.failed,
-          },
-        );
-      }
-    } catch (_) {
-      if (mounted) setState(() => _state = AccountRequestState.failed);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_state == AccountRequestState.success) {
-      return ResetEmailSentScreen(
-        onEnterCode: () =>
-            _openManualAccountAction(context, AccountActionKind.resetPassword),
-        onDone: () {
-          if (!mounted ||
-              ModalRoute.of(context)?.isCurrent == false ||
-              _state != AccountRequestState.success) {
-            return;
-          }
-          Navigator.of(context).pop();
-        },
-      );
-    }
-    return ForgotPasswordScreen(
-      state: _state,
-      onSubmit: _submit,
-      onEnterCode: () =>
-          _openManualAccountAction(context, AccountActionKind.resetPassword),
-      onBack: () {
-        if (!mounted ||
-            ModalRoute.of(context)?.isCurrent == false ||
-            _state == AccountRequestState.submitting ||
-            _state == AccountRequestState.success) {
-          return;
-        }
-        Navigator.of(context).pop();
-      },
-    );
-  }
-}
-
 class _CreateAccountRoute extends ConsumerStatefulWidget {
   const _CreateAccountRoute();
 
@@ -724,7 +650,7 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
       ).push(MaterialPageRoute(builder: (_) => const TermsDocumentScreen()));
     },
     onEnterVerificationCode: () =>
-        _openManualAccountAction(context, AccountActionKind.verifyEmail),
+        openManualAccountAction(context, AccountActionKind.verifyEmail),
     onSignIn: () {
       if (!mounted ||
           ModalRoute.of(context)?.isCurrent == false ||
@@ -734,24 +660,4 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
       Navigator.of(context).pop(true);
     },
   );
-}
-
-Future<void> _openManualAccountAction(
-  BuildContext context,
-  AccountActionKind kind,
-) async {
-  if (ModalRoute.of(context)?.isCurrent == false) return;
-  final completed = await Navigator.of(context).push<bool>(
-    MaterialPageRoute(
-      builder: (actionContext) => AccountActionScreen(
-        kind: kind,
-        onComplete: () => Navigator.of(actionContext).pop(true),
-      ),
-    ),
-  );
-  if (context.mounted &&
-      completed == true &&
-      ModalRoute.of(context)?.isCurrent != false) {
-    Navigator.of(context).pop(true);
-  }
 }

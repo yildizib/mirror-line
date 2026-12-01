@@ -255,6 +255,8 @@
   "accountActionConfirmVerify": "Confirm email verification",
   "accountActionConfirmReset": "Confirm password change",
   "accountActionWorking": "Please wait…",
+  "accountActionResetValidationFailed": "The reset request could not be validated. The code may be invalid, expired or already used.",
+  "accountActionRequestNewLink": "Request a new reset link",
   "accountActionFailed": "This code is invalid, expired or already used.",
   "accountActionUnavailable": "The request could not be completed. Try again.",
   "accountActionPasswordInvalid": "Choose a password that meets all requirements.",

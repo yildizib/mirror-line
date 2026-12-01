@@ -11,6 +11,7 @@ import 'package:mirrorline/core/services/incoming_uri_source.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
 import 'package:mirrorline/features/account/domain/account_action_link.dart';
 import 'package:mirrorline/features/account/ui/account_action_screen.dart';
+import 'package:mirrorline/features/account/ui/forgot_password_route.dart';
 import 'package:mirrorline/features/account/ui/startup_screens.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
@@ -125,12 +126,20 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp> {
     NavigatorState navigator,
     AccountActionLink link,
   ) async {
+    Future<void>? recoveryRoute;
     try {
       final completed = await navigator.push<bool>(
         MaterialPageRoute(
           builder: (context) => AccountActionScreen(
             kind: link.kind,
             initialToken: link.token,
+            onRequestNewResetLink: () {
+              recoveryRoute = navigator.pushReplacement<void, bool>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ForgotPasswordRoute(),
+                ),
+              );
+            },
             onComplete: () {
               if (ModalRoute.of(context)?.isCurrent == true) {
                 Navigator.of(context).pop(true);
@@ -139,6 +148,8 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp> {
           ),
         ),
       );
+      final route = recoveryRoute;
+      if (route != null) await route;
       if (!mounted || completed != true) return;
       final shell = _mountedShell;
       if (shell != null &&

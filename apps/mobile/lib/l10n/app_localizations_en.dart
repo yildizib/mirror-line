@@ -734,6 +734,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountActionWorking => 'Please wait…';
 
   @override
+  String get accountActionResetValidationFailed =>
+      'The reset request could not be validated. The code may be invalid, expired or already used.';
+
+  @override
+  String get accountActionRequestNewLink => 'Request a new reset link';
+
+  @override
   String get accountActionFailed =>
       'This code is invalid, expired or already used.';
 
