@@ -21,7 +21,7 @@ RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
     && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
     && rm /tmp/android.zip \
     && yes | sdkmanager --licenses >/dev/null
-RUN sdkmanager "platform-tools" "platforms;android-37" \
+RUN sdkmanager "platform-tools" "platforms;android-37.0" \
     "build-tools;36.0.0" "build-tools;37.0.0" "ndk;28.2.13676358"
 
 FROM toolchain AS prewarm

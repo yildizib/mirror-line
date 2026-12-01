@@ -70,6 +70,13 @@ class SQLiteDependencyFilesTest(unittest.TestCase):
 
 
 class MobileImagePolicyTest(unittest.TestCase):
+    def test_android_platform_uses_official_api_37_package_id(self):
+        dockerfile = (Path(__file__).parent / "Dockerfile.mobile").read_text()
+        self.assertIn('"platforms;android-37.0"', dockerfile)
+        self.assertNotIn('"platforms;android-37"', dockerfile)
+        self.assertIn('"ndk;28.2.13676358"', dockerfile)
+        self.assertIn('"build-tools;37.0.0"', dockerfile)
+
     def test_candidate_separates_prewarm_and_final_artifacts(self):
         dockerfile = (Path(__file__).parent / "Dockerfile.mobile").read_text()
         warm, final = dockerfile.split("\nFROM toolchain\n", 1)
