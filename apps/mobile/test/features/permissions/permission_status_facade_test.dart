@@ -4,6 +4,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart';
 import 'package:permission_handler/permission_handler.dart' as platform;
 
+class _ThrowingBatteryGateway implements PermissionStatusGateway {
+  @override
+  Future<PermissionState> status(PermissionKind kind) async {
+    expect(kind, PermissionKind.battery);
+    throw StateError('battery read failed');
+  }
+
+  @override
+  Future<void> requestNotifications() async =>
+      throw StateError('unexpected request');
+
+  @override
+  Future<bool> openSettings() async => throw StateError('unexpected settings');
+
+  @override
+  Future<bool> openNotificationAccessSettings() async =>
+      throw StateError('unexpected settings');
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -57,6 +76,32 @@ void main() {
     });
     expect(calls, hasLength(5));
   });
+
+  test(
+    'batteryStatus queries only battery and preserves unknown failures',
+    () async {
+      var reads = 0;
+      messenger.setMockMethodCallHandler(permissions, (call) async {
+        reads++;
+        expect(call.method, 'checkPermissionStatus');
+        expect(
+          call.arguments,
+          platform.Permission.ignoreBatteryOptimizations.value,
+        );
+        return platform.PermissionStatus.denied.index;
+      });
+      messenger.setMockMethodCallHandler(telephony, (_) async {
+        fail('Battery status must not read notification access');
+      });
+
+      expect(await facade.batteryStatus(), PermissionState.denied);
+      expect(reads, 1);
+      expect(
+        await PermissionStatusFacade(_ThrowingBatteryGateway()).batteryStatus(),
+        PermissionState.unknown,
+      );
+    },
+  );
 
   test('platform status errors and listener failures remain unknown', () async {
     messenger.setMockMethodCallHandler(permissions, (_) async {

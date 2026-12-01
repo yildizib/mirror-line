@@ -129,9 +129,12 @@ Local issue progress for [#195](https://github.com/yildizib/mirror-line/issues/1
 local-history route. [PR #212](https://github.com/yildizib/mirror-line/pull/212)
 localized Source activation failure and its retry/back actions.
 [PR #213](https://github.com/yildizib/mirror-line/pull/213) added reset-link
-recovery. The current slice makes Source Settings Main information read-only,
-with loading, empty, failure/retry, and unknown connection status. Full SS01,
-S08, other production routes, and device acceptance remain open.
+recovery. Source Settings also has read-only Main information, with loading,
+empty, failure/retry, and unknown connection status. The SS03 reliability route
+provides battery status and optional auto-start guidance, with fake-platform
+route tests; it cannot verify whether auto-start is enabled. Physical Android
+and iOS acceptance, full SS01, S08, other production routes, and T14 remain
+open. No dedicated 200% text-scale criterion applies to this #195 slice.
 
 ## T15. Legacy LAN/VPN removal
 

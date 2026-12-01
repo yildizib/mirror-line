@@ -453,7 +453,7 @@ and complements the state-specific fixture evidence above.
 | MS07–MS08 | Partial | Release information and passive diagnostics; complete approved update/diagnostic states remain open. |
 | MS09 | Reached | Confirmed sign-out and replacement of private routes. |
 | SS01–SS02 | Partial | Source Settings opens read-only Main information and permission visibility; other unavailable destinations and the full permission flow remain open. |
-| SS03 | Fixture only | The reliability destination is not enabled in Source Settings. |
+| SS03 | Partial | Source Settings opens battery and auto-start guidance; native device behavior and physical acceptance remain open. |
 | SS04 | Partial | Source Settings opens the shared local history route; full approved storage-size presentation and physical acceptance remain open. |
 | SS05 | Reached | Persisted language choice and Back. |
 | SS06–SS07 | Partial | Release information and passive report; complete approved states remain open. |
@@ -593,6 +593,23 @@ clear, refreshed count and Back using a fake facade. The shared DAO test in
 that clearing history preserves pairing, identity, key, mailbox, replay, queue
 and relay records. This does not establish storage size or physical-device
 acceptance.
+
+### SS03 Source reliability follow-up
+
+Source Settings opens a reliability route with battery status and optional
+device-specific auto-start guidance. Battery status can be unknown or
+unavailable; opening settings does not establish that auto-start is enabled.
+The route refreshes status on return and offers recovery when reads or actions
+fail. The Main role does not expose this Source destination.
+
+[`reliability_settings_route_test.dart`](../features/settings/reliability_settings_route_test.dart)
+and [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) exercise
+the production route with fake platform results, including EN/TR navigation,
+loading and retry, battery states, unavailable platforms, OEM shortcut
+availability, action failures, busy handling and resume refresh. These tests do
+not establish native Android or iOS behavior or physical-device acceptance.
+No dedicated 200% text-scale criterion applies to this #195 slice. SS03 is
+partial evidence and does not complete #195 or T14.
 
 ### A13 session detail read feedback follow-up
 

@@ -49,6 +49,8 @@ import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
+import 'package:mirrorline/features/settings/ui/reliability_settings_route.dart';
+import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/facade/release_information_facade.dart';
@@ -405,6 +407,13 @@ void main() {
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
+        reliabilityStatusProvider.overrideWith(
+          (ref) async => const ReliabilityStatus(
+            battery: PermissionState.unknown,
+            autoStartAvailable: false,
+            androidSupported: true,
+          ),
+        ),
         if (loadMainName != null)
           sourceMainNameProvider.overrideWith((ref) => loadMainName()),
         if (history != null)
@@ -902,8 +911,19 @@ void main() {
       await tester.tap(back);
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
+      final reliability = find.text(
+        SettingsDestination.reliability.title(
+          tester.element(find.byType(RoleSettingsScreen)),
+        ),
+      );
+      await tester.ensureVisible(reliability);
+      await tester.tap(reliability);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReliabilitySettingsRoute), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
       for (final destination in [
-        SettingsDestination.reliability,
         SettingsDestination.selectedApps,
         SettingsDestination.removeConnection,
       ]) {

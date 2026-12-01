@@ -111,6 +111,14 @@ class PermissionStatusFacade {
     return Map.fromEntries(entries);
   }
 
+  Future<PermissionState> batteryStatus() async {
+    try {
+      return await gateway.status(PermissionKind.battery);
+    } catch (_) {
+      return PermissionState.unknown;
+    }
+  }
+
   Future<void> requestNotifications() async {
     try {
       await gateway.requestNotifications();
