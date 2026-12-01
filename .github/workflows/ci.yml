@@ -67,7 +67,7 @@ jobs:
           set -o pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           mkdir -p "$RUNNER_TEMP/ci-offline-source"
-          git archive "$SOURCE_SHA" apps/server | tar -x -C "$RUNNER_TEMP/ci-offline-source"
+          git archive "$SOURCE_SHA" apps/server protocol-fixtures | tar -x -C "$RUNNER_TEMP/ci-offline-source"
           test ! -e "$RUNNER_TEMP/ci-offline-source/apps/server/build"
           printf '%s\n' "$SOURCE_SHA" > "$RUNNER_TEMP/ci-image-evidence/source-sha.txt"
           for image in postgres:16-alpine postgres:17-alpine postgres:18-alpine; do
