@@ -48,11 +48,40 @@ import 'package:mirrorline/features/sync/facade/relay_test_facade.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
+import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
+import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/facade/release_information_facade.dart';
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/settings/ui_service/release_information_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _SourceHistory implements LocalHistoryFacade {
+  int count = 4;
+  int clears = 0;
+  int reads = 0;
+  bool failRead = false;
+
+  @override
+  Future<int> days() async {
+    reads++;
+    if (failRead) throw StateError('read failed');
+    return 30;
+  }
+
+  @override
+  Future<int> recordCount() async => count;
+  @override
+  Future<void> clear() async {
+    clears++;
+    count = 0;
+  }
+
+  @override
+  Future<void> selectDays(int value) async {}
+  @override
+  Future<void> sweep() async {}
+}
 
 class _RelayFacadeStub implements RelayTestFacade {
   @override
@@ -357,12 +386,15 @@ void main() {
     _RelaySpy Function()? relayFactory,
     AuthenticatedSessionController? authenticatedSession,
     ReleaseInformationFacade? releaseInformation,
+    LocalHistoryFacade? history,
     Locale locale = const Locale('en'),
     bool useLocaleProvider = false,
     double textScale = 1,
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (history != null)
+          localHistoryFacadeProvider.overrideWithValue(history),
         if (releaseInformation != null)
           releaseInformationFacadeProvider.overrideWithValue(
             releaseInformation,
@@ -519,6 +551,94 @@ void main() {
   }
 
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('Source history route and safe clear ${locale.languageCode}', (
+      tester,
+    ) async {
+      final tr = locale.languageCode == 'tr';
+      final gateway = _Gateway(
+        const {
+          'tokens': {
+            'accessToken': 'a',
+            'refreshToken': 'r',
+            'userId': 'u',
+            'deviceId': 'd',
+          },
+        },
+        devicesResponse: const [
+          {
+            'deviceId': 'd',
+            'role': 'SOURCE',
+            'status': 'ACTIVE',
+            'displayName': 'Source',
+            'createdAt': '2026-01-01T00:00:00Z',
+          },
+        ],
+      );
+      final history = _SourceHistory()..failRead = true;
+      await show(
+        tester,
+        gateway.response,
+        gateway: gateway,
+        locale: locale,
+        history: history,
+      );
+      await loginForRelay(tester);
+      await tester.tap(find.text(tr ? 'Ayarlar' : 'Settings'));
+      await tester.pumpAndSettle();
+      final destination = find.text(
+        tr ? 'Depolama ve geçmiş' : 'Storage and history',
+      );
+      await tester.ensureVisible(destination);
+      await tester.tap(destination);
+      await tester.pumpAndSettle();
+      expect(find.byType(HistorySettingsRoute), findsOneWidget);
+      expect(
+        find.text(
+          tr
+              ? 'Geçmiş ayarları yüklenemedi.'
+              : 'Couldn’t load history settings.',
+        ),
+        findsOneWidget,
+      );
+      history.failRead = false;
+      await tester.tap(find.text(tr ? 'Yeniden dene' : 'Retry'));
+      await tester.pumpAndSettle();
+      expect(history.clears, 0);
+      expect(history.reads, 2);
+      expect(
+        find.text(
+          tr
+              ? 'Son kontrolde yerel geçmiş kaydı: 4'
+              : 'Local history records at last check: 4',
+        ),
+        findsOneWidget,
+      );
+      final clear = find.text(
+        tr ? 'Yerel geçmişi temizle' : 'Clear local history',
+      );
+      await tester.ensureVisible(clear);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr ? 'Vazgeç' : 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(history.clears, 0);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr ? 'Temizle' : 'Clear'));
+      await tester.pumpAndSettle();
+      expect(history.clears, 1);
+      expect(
+        find.text(
+          tr
+              ? 'Son kontrolde yerel geçmiş kaydı: 0'
+              : 'Local history records at last check: 0',
+        ),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+    });
     testWidgets('Source Settings navigation and sign-out ${locale.languageCode}', (
       tester,
     ) async {
@@ -684,7 +804,6 @@ void main() {
         SettingsDestination.mainInformation,
         SettingsDestination.reliability,
         SettingsDestination.selectedApps,
-        SettingsDestination.history,
         SettingsDestination.removeConnection,
       ]) {
         final row = tester.widget<SettingsNavigationRow>(
@@ -1068,7 +1187,7 @@ void main() {
             widget.icon == SettingsDestination.history.icon,
       ),
     );
-    expect(history.onTap, isNull);
+    expect(history.onTap, isNotNull);
   });
 
   testWidgets('Main relay route is manual and logout discards old peer', (

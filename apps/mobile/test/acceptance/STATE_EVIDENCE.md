@@ -453,7 +453,8 @@ and complements the state-specific fixture evidence above.
 | MS07–MS08 | Partial | Release information and passive diagnostics; complete approved update/diagnostic states remain open. |
 | MS09 | Reached | Confirmed sign-out and replacement of private routes. |
 | SS01–SS02 | Partial | Source Settings and permission visibility; unavailable destinations and approved full permission flow remain open. |
-| SS03–SS04 | Fixture only | Reliability and history destinations are not enabled in Source Settings. |
+| SS03 | Fixture only | The reliability destination is not enabled in Source Settings. |
+| SS04 | Partial | Source Settings opens the shared local history route; full approved storage-size presentation and physical acceptance remain open. |
 | SS05 | Reached | Persisted language choice and Back. |
 | SS06–SS07 | Partial | Release information and passive report; complete approved states remain open. |
 | SS08 | Fixture only | Removal-warning presentation; production removal is unavailable. |
@@ -566,8 +567,7 @@ clear receives explicit completion feedback. The
 route fixtures exercise these transitions with a fake history facade,
 including EN/TR failures, confirmation/cancellation, persisted rereads,
 read-only retries, late completion and Back.
-The Source history destination and full approved storage-summary
-presentation remain unestablished.
+The full approved storage-summary presentation remains unestablished.
 
 The Main history summary follow-up displays a point-in-time count of local
 records covered by the existing clear action. A single aggregate database
@@ -581,7 +581,18 @@ failures are independently presented; pending/failed counts hide stale
 numbers, and obsolete responses cannot replace a newer summary or visit.
 The EN/TR route tests verify these transitions and live-region result
 semantics, and the Main Settings journey asserts the summary is reached.
-Full storage-size and Source history evidence remain open.
+Full storage-size evidence remains open.
+
+### SS04 Source history follow-up
+
+Source Settings opens the same local history route. The Source production-shell
+journey in [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart)
+covers EN/TR navigation, failed read and read-only retry, cancellation, confirmed
+clear, refreshed count and Back using a fake facade. The shared DAO test in
+[`local_history_test.dart`](../features/settings/local_history_test.dart) checks
+that clearing history preserves pairing, identity, key, mailbox, replay, queue
+and relay records. This does not establish storage size or physical-device
+acceptance.
 
 ### A13 session detail read feedback follow-up
 
