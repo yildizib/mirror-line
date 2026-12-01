@@ -21,6 +21,7 @@ enum SettingsDestination {
   reliability,
   selectedApps,
   removeConnection,
+  pauseForwarding,
 }
 
 extension SettingsDestinationCopy on SettingsDestination {
@@ -72,6 +73,10 @@ extension SettingsDestinationCopy on SettingsDestination {
         'Seçili uygulamalar',
         'Selected apps',
       ),
+      SettingsDestination.pauseForwarding => (
+        'Aktarımı duraklat',
+        'Pause forwarding',
+      ),
       SettingsDestination.removeConnection => (
         'Bağlantıyı kaldır',
         'Remove connection',
@@ -95,6 +100,7 @@ extension SettingsDestinationCopy on SettingsDestination {
     SettingsDestination.reliability => Icons.battery_saver_outlined,
     SettingsDestination.selectedApps => Icons.apps,
     SettingsDestination.removeConnection => Icons.link_off,
+    SettingsDestination.pauseForwarding => Icons.pause_circle_outline,
   };
 }
 
@@ -134,6 +140,7 @@ class RoleSettingsScreen extends StatelessWidget {
             SettingsDestination.permissions,
             SettingsDestination.reliability,
             SettingsDestination.selectedApps,
+            SettingsDestination.pauseForwarding,
             SettingsDestination.history,
             SettingsDestination.language,
             SettingsDestination.updates,

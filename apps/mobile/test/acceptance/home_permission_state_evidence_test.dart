@@ -461,6 +461,7 @@ void main() {
       SourceProtection.needsAttention: 'Some features need setup',
       SourceProtection.paused: 'Forwarding is paused',
       SourceProtection.disconnected: 'Main Phone is disconnected',
+      SourceProtection.unknown: 'Forwarding status is unknown',
     }.entries) {
       await show(
         tester,
@@ -477,7 +478,7 @@ void main() {
         await tester.tap(find.text('Review missing features'));
       }
       if (entry.key == SourceProtection.paused) {
-        await tester.tap(find.text('Resume'));
+        await tester.tap(find.text('Manage pause'));
       }
     }
     expect((attention, resumed), (1, 1));

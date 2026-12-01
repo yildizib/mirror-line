@@ -466,7 +466,8 @@ and complements the state-specific fixture evidence above.
 | M09–M10 | Partial | Registered-device list and read-only metadata detail are reachable; approved capacity, health and removal behavior not established. |
 | M11 | Fixture only | Approved removal-confirmation presentation; no production removal action in the metadata detail. |
 | S01–S03 | Partial | Source status and related attention presentations; complete approved state evidence remains open. |
-| S04, S06–S07 | Fixture only | Approved preference and pause presentations; corresponding production routes remain unestablished. |
+| S04, S06 | Fixture only | Approved preference presentations; corresponding production routes remain unestablished. |
+| S07 | Partial | Source Settings reaches a persisted timed pause and manual resume, with a gate on new legacy Source product events. Physical Android/iOS behavior and full approved presentation remain open. |
 | S05 | Partial | Source Settings reaches selected apps and returns; widget tests cover list and save states and persisted selections. Physical Android/iOS acceptance and complete approved presentation remain open. |
 | S08 | Partial | Read-only Main information from Source status and Settings; connection health and authorized removal remain open. |
 | MS01, MS03–MS05 | Partial | Settings entry, appearance, history and security hub are reachable; complete approved destination behavior remains open. |
@@ -679,3 +680,31 @@ covers loading, empty, search, unavailable, failed list/retry, and failed save.
 [`platform_compatibility_test.dart`](../features/settings/platform_compatibility_test.dart)
 covers persistence and write failures. These automated tests do not establish
 physical-device acceptance.
+
+### S07 Source forwarding pause follow-up
+
+Source Settings reaches a timed 15/30/60-minute pause route. The deadline is
+stored locally across facade recreation, expires without changing pairing or
+history, and can be cleared by explicit Resume. Source Status shows a paused
+state when the deadline is active, and an unknown state with retry if the
+stored state cannot be read. The pause route provides EN/TR loading, retry,
+pending-save, failed-save, Back, and resumed confirmation states. The page
+explains that activity already queued before the pause may still arrive.
+
+New call, SMS, and mirrored-app event messages in the current legacy Source
+pipeline are blocked before direct sending or offline queuing. The forwarding
+decision is serialized with pause writes so a confirmed pause cannot race an
+earlier in-flight event. Failed state reads block these event types. Main
+commands and preexisting queued messages are preserved. Call/SMS follow-up
+updates generated during the pause are suppressed, including updates for an
+event first sent before the pause. The encrypted product relay currently has
+no production enqueue caller, so this gate does not establish relay parity.
+
+[`source_pause_facade_test.dart`](../features/sync/facade/source_pause_facade_test.dart),
+[`sync_facade_coverage_test.dart`](../features/sync/facade/sync_facade_coverage_test.dart),
+[`pause_forwarding_route_test.dart`](../features/home/pause_forwarding_route_test.dart),
+and [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) cover
+persistence, expiry, failure, event suppression, concurrency, and EN/TR route
+behavior with fake/local dependencies. Physical Android/iOS forwarding,
+timing, visual and accessibility acceptance remain open. S07 and T14 remain
+partial; no dedicated 200% text-scale criterion applies.

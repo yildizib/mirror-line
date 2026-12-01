@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
-enum SourceProtection { active, needsAttention, paused, disconnected }
+enum SourceProtection { active, needsAttention, paused, disconnected, unknown }
 
 class SourceStatusScreen extends StatelessWidget {
   const SourceStatusScreen({
@@ -49,6 +49,10 @@ class SourceStatusScreen extends StatelessWidget {
       SourceProtection.paused => (
         'Aktarım duraklatıldı',
         'Forwarding is paused',
+      ),
+      SourceProtection.unknown => (
+        'Aktarım durumu bilinmiyor',
+        'Forwarding status is unknown',
       ),
       SourceProtection.disconnected => (
         'Ana Telefon bağlantısı yok',
@@ -107,7 +111,7 @@ class SourceStatusScreen extends StatelessWidget {
           ),
         if (state == SourceProtection.paused)
           ApprovedAction(
-            label: approvedText(context, 'Devam ettir', 'Resume'),
+            label: approvedText(context, 'Duraklatmayı yönet', 'Manage pause'),
             onPressed: onResume,
           ),
         ApprovedRow(
