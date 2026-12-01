@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart';
+import 'package:mirrorline/features/sync/facade/source_pause_facade.dart';
 import 'package:mirrorline/features/sync/base/known_network_dao.dart';
 import 'package:mirrorline/features/pairing/base/peer_dao.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
@@ -1438,6 +1439,29 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // ---------------------------------------------------------------------
 
   Future<bool> _sendOrQueue(String type, Map<String, dynamic> payload) async {
+    // Do not create new Source activity while paused. Existing queue entries
+    // continue to drain, and Main-originated messages remain unaffected.
+    if (_peer?.role != 'main' &&
+        const {
+          MessageTypes.callIncoming,
+          MessageTypes.callInfo,
+          MessageTypes.callStatus,
+          MessageTypes.callRejected,
+          MessageTypes.smsIncoming,
+          MessageTypes.smsStatus,
+          MessageTypes.notificationMirrored,
+        }.contains(type)) {
+      return _ref
+          .read(sourcePauseFacadeProvider)
+          .forwardIfActive(() => _sendOrQueueNow(type, payload));
+    }
+    return _sendOrQueueNow(type, payload);
+  }
+
+  Future<bool> _sendOrQueueNow(
+    String type,
+    Map<String, dynamic> payload,
+  ) async {
     final sent = await _socketManager?.sendMessage(type, payload) ?? false;
     if (!sent) {
       await _queue.enqueue(type, jsonEncode(payload));

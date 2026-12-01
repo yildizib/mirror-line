@@ -138,6 +138,10 @@ route tests; it cannot verify whether auto-start is enabled. Source Settings now
 reaches S05 selected apps with loading, empty, search, failure/retry and saved
 selection tests. MS02 Main notification preferences has partial production-route
 evidence for persisted local alert choices and device permission visibility.
+S07 Source forwarding pause has partial production-route evidence for a
+persisted timed deadline, manual resume, and suppression of new legacy Source
+events before send/queue, with EN/TR and failure/retry tests. Preexisting
+queued activity may still arrive, and physical forwarding is unverified.
 Complete approved presentation, physical Android/iOS acceptance, full SS01, S08,
 other production routes, and T14 remain open. No
 dedicated 200% text-scale criterion applies to this #195 slice.

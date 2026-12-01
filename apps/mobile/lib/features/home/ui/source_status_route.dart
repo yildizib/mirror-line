@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/home/ui/pause_forwarding_route.dart';
 import 'package:mirrorline/features/home/ui/source_screens.dart';
+import 'package:mirrorline/features/home/ui_service/source_pause_provider.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
 import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
@@ -49,11 +51,13 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
     if (state == AppLifecycleState.resumed) {
       ref.invalidate(sourcePermissionStatusProvider);
       ref.invalidate(sourceMainNameProvider);
+      ref.invalidate(sourcePauseStateProvider);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final pauseResult = ref.watch(sourcePauseStateProvider);
     final permissionResult = ref.watch(sourcePermissionStatusProvider);
     final permissions = permissionResult.valueOrNull;
     final mainName = ref.watch(sourceMainNameProvider).valueOrNull;
@@ -90,7 +94,11 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
     }
     return SourceStatusScreen(
       recovery: const SecureStorageRecovery(),
-      state: SourceProtection.needsAttention,
+      state: pauseResult.isLoading || pauseResult.hasError
+          ? SourceProtection.unknown
+          : pauseResult.valueOrNull != null
+          ? SourceProtection.paused
+          : SourceProtection.needsAttention,
       features: features,
       mainName: mainName,
       onPairing: widget.onPairing,
@@ -98,8 +106,11 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
       onPermissions: widget.onPermissions,
       onSignOut: widget.onSignOut,
       onSettings: widget.onSettings,
-      onRetry: permissionResult.hasError
-          ? () => ref.invalidate(sourcePermissionStatusProvider)
+      onRetry: permissionResult.hasError || pauseResult.hasError
+          ? () {
+              ref.invalidate(sourcePermissionStatusProvider);
+              ref.invalidate(sourcePauseStateProvider);
+            }
           : null,
       onAttention: () => setState(() => _attention = true),
       onMain: mainName == null
@@ -109,7 +120,9 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
                 builder: (_) => const SourceMainInformationRoute(),
               ),
             ),
-      onResume: null,
+      onResume: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const PauseForwardingRoute()),
+      ),
     );
   }
 }
