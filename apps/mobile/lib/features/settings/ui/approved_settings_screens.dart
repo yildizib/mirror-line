@@ -298,6 +298,10 @@ class HistorySummary extends StatelessWidget {
     this.countLoading = false,
     this.countFailed = false,
     this.onRefresh,
+    this.databaseBytes,
+    this.sizeLoading = false,
+    this.sizeFailed = false,
+    this.onRefreshSize,
     super.key,
   });
 
@@ -306,6 +310,22 @@ class HistorySummary extends StatelessWidget {
   final bool countLoading;
   final bool countFailed;
   final VoidCallback? onRefresh;
+  final int? databaseBytes;
+  final bool sizeLoading;
+  final bool sizeFailed;
+  final VoidCallback? onRefreshSize;
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    var value = bytes.toDouble();
+    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+    var unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit++;
+    }
+    return '${value.toStringAsFixed(1)} ${units[unit]}';
+  }
 
   @override
   Widget build(BuildContext context) => Column(
@@ -349,6 +369,61 @@ class HistorySummary extends StatelessWidget {
           child: Text(approvedText(context, 'Özeti yenile', 'Refresh summary')),
         ),
       ],
+      const SizedBox(height: 12),
+      Text(
+        approvedText(
+          context,
+          'Bu boyut yerel veritabanı dosyalarını kapsar; yalnızca geçmişi veya uygulamanın toplam depolama alanını göstermez. Geçmişi temizlemek dosyaları hemen küçültmeyebilir.',
+          'This covers local database files, not history alone or total app storage. Clearing history may not shrink these files immediately.',
+        ),
+      ),
+      if (sizeLoading)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            approvedText(
+              context,
+              'Yerel veritabanı dosyalarının boyutu yükleniyor…',
+              'Loading size of local database files…',
+            ),
+          ),
+        )
+      else if (sizeFailed)
+        RecoveryNotice(
+          message: approvedText(
+            context,
+            'Yerel veritabanı dosyalarının boyutu yüklenemedi.',
+            'Couldn’t load size of local database files.',
+          ),
+          action: approvedText(
+            context,
+            'Veritabanı boyutunu yeniden dene',
+            'Retry database size',
+          ),
+          onAction: onRefreshSize,
+        )
+      else if (databaseBytes != null) ...[
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            approvedText(
+              context,
+              'Son kontrolde yerel veritabanı dosyalarının boyutu: ${_formatBytes(databaseBytes!)}',
+              'Size of local database files at last check: ${_formatBytes(databaseBytes!)}',
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: onRefreshSize,
+          child: Text(
+            approvedText(
+              context,
+              'Veritabanı boyutunu yenile',
+              'Refresh database size',
+            ),
+          ),
+        ),
+      ],
     ],
   );
 }
@@ -367,6 +442,10 @@ class HistorySettingsScreen extends StatelessWidget {
     this.countLoading = false,
     this.countFailed = false,
     this.onRefreshSummary,
+    this.databaseBytes,
+    this.sizeLoading = false,
+    this.sizeFailed = false,
+    this.onRefreshSize,
     super.key,
   }) : assert(days == 7 || days == 30 || days == 90 || days == 180);
   final int days;
@@ -381,6 +460,10 @@ class HistorySettingsScreen extends StatelessWidget {
   final bool countLoading;
   final bool countFailed;
   final VoidCallback? onRefreshSummary;
+  final int? databaseBytes;
+  final bool sizeLoading;
+  final bool sizeFailed;
+  final VoidCallback? onRefreshSize;
 
   @override
   Widget build(BuildContext context) => ApprovedPage(
@@ -393,6 +476,10 @@ class HistorySettingsScreen extends StatelessWidget {
         countLoading: countLoading,
         countFailed: countFailed,
         onRefresh: onRefreshSummary,
+        databaseBytes: databaseBytes,
+        sizeLoading: sizeLoading,
+        sizeFailed: sizeFailed,
+        onRefreshSize: onRefreshSize,
       ),
       const SizedBox(height: 16),
       Text(approvedText(context, 'Yerel geçmişi sakla', 'Keep local history')),

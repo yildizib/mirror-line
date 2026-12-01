@@ -455,7 +455,7 @@ and complements the state-specific fixture evidence above.
 | MS09 | Reached | Confirmed sign-out and replacement of private routes. |
 | SS01–SS02 | Partial | Source Settings opens read-only Main information and permission visibility; other unavailable destinations and the full permission flow remain open. |
 | SS03 | Partial | Source Settings opens battery and auto-start guidance; native device behavior and physical acceptance remain open. |
-| SS04 | Partial | Source Settings opens the shared local history route; full approved storage-size presentation and physical acceptance remain open. |
+| SS04 | Partial | Source Settings opens the shared local history route with local database file size; physical acceptance remains open. |
 | SS05 | Reached | Persisted language choice and Back. |
 | SS06–SS07 | Partial | Release information and passive report; complete approved states remain open. |
 | SS08 | Fixture only | Removal-warning presentation; production removal is unavailable. |
@@ -582,7 +582,12 @@ failures are independently presented; pending/failed counts hide stale
 numbers, and obsolete responses cannot replace a newer summary or visit.
 The EN/TR route tests verify these transitions and live-region result
 semantics, and the Main Settings journey asserts the summary is reached.
-Full storage-size evidence remains open.
+The shared route also reports the measured size of local database files,
+including SQLite sidecars when present, separately from the record count. The
+copy explains that this is not total app storage and that clearing history may
+not immediately shrink the files. EN/TR route fixtures exercise loading,
+independent failure and read-only retry, refresh, stale-response protection and
+post-clear reread. Physical-device storage-size acceptance remains open.
 
 ### SS04 Source history follow-up
 
@@ -592,8 +597,8 @@ covers EN/TR navigation, failed read and read-only retry, cancellation, confirme
 clear, refreshed count and Back using a fake facade. The shared DAO test in
 [`local_history_test.dart`](../features/settings/local_history_test.dart) checks
 that clearing history preserves pairing, identity, key, mailbox, replay, queue
-and relay records. This does not establish storage size or physical-device
-acceptance.
+and relay records. The shared storage-size route coverage is described above;
+physical-device acceptance remains open.
 
 ### SS03 Source reliability follow-up
 

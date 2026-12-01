@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/settings/facade/local_storage_facade.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
@@ -50,14 +51,30 @@ class _FakeHistory implements LocalHistoryFacade {
   Future<void> sweep() async {}
 }
 
+class _FakeStorage extends LocalStorageFacade {
+  int bytes = 4096;
+  int reads = 0;
+  Future<int> Function()? read;
+
+  @override
+  Future<int> getDatabaseStorageBytes() {
+    reads++;
+    return read?.call() ?? Future.value(bytes);
+  }
+}
+
 Future<void> _open(
   WidgetTester tester,
   _FakeHistory history, {
   Locale locale = const Locale('en'),
+  _FakeStorage? storage,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [localHistoryFacadeProvider.overrideWithValue(history)],
+      overrides: [
+        localHistoryFacadeProvider.overrideWithValue(history),
+        localStorageFacadeProvider.overrideWithValue(storage ?? _FakeStorage()),
+      ],
       child: MaterialApp(
         theme: buildMirrorLineTheme(Brightness.light),
         locale: locale,
@@ -101,6 +118,85 @@ void main() {
     final failure = locale == 'en'
         ? 'Couldn’t load local history record count.'
         : 'Yerel geçmiş kayıt sayısı yüklenemedi.';
+
+    final size = locale == 'en'
+        ? 'Size of local database files at last check: 4.0 KiB'
+        : 'Son kontrolde yerel veritabanı dosyalarının boyutu: 4.0 KiB';
+    final sizeRefresh = locale == 'en'
+        ? 'Refresh database size'
+        : 'Veritabanı boyutunu yenile';
+    final sizeRetry = locale == 'en'
+        ? 'Retry database size'
+        : 'Veritabanı boyutunu yeniden dene';
+    final sizeLoading = locale == 'en'
+        ? 'Loading size of local database files…'
+        : 'Yerel veritabanı dosyalarının boyutu yükleniyor…';
+    final sizeFailure = locale == 'en'
+        ? 'Couldn’t load size of local database files.'
+        : 'Yerel veritabanı dosyalarının boyutu yüklenemedi.';
+
+    testWidgets('$locale database size failure and retry are independent', (
+      tester,
+    ) async {
+      final history = _FakeHistory()..count = 7;
+      final storage = _FakeStorage()
+        ..read = () => Future.error(StateError('size'));
+      await _open(tester, history, locale: Locale(locale), storage: storage);
+      expect(find.text(sizeFailure), findsOneWidget);
+      expect(find.text(summary(7)), findsOneWidget);
+      final historyReads = history.reads;
+      final countReads = history.countReads;
+      storage.read = null;
+      await tester.ensureVisible(find.text(sizeRetry));
+      await tester.tap(find.text(sizeRetry));
+      await tester.pumpAndSettle();
+      expect(find.text(size), findsOneWidget);
+      expect(history.reads, historyReads);
+      expect(history.countReads, countReads);
+      expect(history.clears, 0);
+    });
+
+    testWidgets('$locale old size cannot replace post-clear result', (
+      tester,
+    ) async {
+      final history = _FakeHistory()..count = 7;
+      final storage = _FakeStorage();
+      await _open(tester, history, locale: Locale(locale), storage: storage);
+      expect(find.text(size), findsOneWidget);
+      expect(
+        find.text(
+          locale == 'en'
+              ? 'This covers local database files, not history alone or total app storage. Clearing history may not shrink these files immediately.'
+              : 'Bu boyut yerel veritabanı dosyalarını kapsar; yalnızca geçmişi veya uygulamanın toplam depolama alanını göstermez. Geçmişi temizlemek dosyaları hemen küçültmeyebilir.',
+        ),
+        findsOneWidget,
+      );
+      final pending = Completer<int>();
+      storage.read = () => pending.future;
+      await tester.ensureVisible(find.text(sizeRefresh));
+      await tester.tap(find.text(sizeRefresh));
+      await tester.pump();
+      expect(find.text(sizeLoading), findsOneWidget);
+      expect(find.text(size), findsNothing);
+      storage.read = () async => 8192;
+      final clear = locale == 'en'
+          ? 'Clear local history'
+          : 'Yerel geçmişi temizle';
+      await tester.ensureVisible(find.text(clear));
+      await tester.tap(find.text(clear));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(locale == 'en' ? 'Clear' : 'Temizle'));
+      await tester.pumpAndSettle();
+      final updated = locale == 'en'
+          ? 'Size of local database files at last check: 8.0 KiB'
+          : 'Son kontrolde yerel veritabanı dosyalarının boyutu: 8.0 KiB';
+      expect(find.text(updated), findsOneWidget);
+      expect(history.clears, 1);
+      pending.complete(4096);
+      await tester.pumpAndSettle();
+      expect(find.text(updated), findsOneWidget);
+      expect(find.text(size), findsNothing);
+    });
 
     for (final initial in [0, 7]) {
       testWidgets('$locale summary shows $initial and refreshes read-only', (
@@ -168,6 +264,9 @@ void main() {
       expect(find.text(failure), findsOneWidget);
       expect(find.text(summary(4)), findsNothing);
       expect(history.reads, retentionReadsBeforeRefresh);
+      await tester.ensureVisible(
+        find.text(locale == 'en' ? '90 days' : '90 gün'),
+      );
       await tester.tap(find.text(locale == 'en' ? '90 days' : '90 gün'));
       await tester.pumpAndSettle();
       expect(history.selections, [90]);
@@ -235,6 +334,9 @@ void main() {
       history.clearCallback = () async => history.count = 0;
       await _open(tester, history, locale: Locale(locale));
       expect(find.text(summary(10)), findsOneWidget);
+      await tester.ensureVisible(
+        find.text(locale == 'en' ? '90 days' : '90 gün'),
+      );
       await tester.tap(find.text(locale == 'en' ? '90 days' : '90 gün'));
       await tester.pumpAndSettle();
       expect(find.text(summary(5)), findsOneWidget);
@@ -269,6 +371,9 @@ void main() {
       );
       expect(find.text(summary(0)), findsOneWidget);
       final countReads = history.countReads;
+      await tester.ensureVisible(
+        find.text(locale == 'en' ? 'Retry' : 'Yeniden dene'),
+      );
       await tester.tap(find.text(locale == 'en' ? 'Retry' : 'Yeniden dene'));
       await tester.pumpAndSettle();
       expect(history.reads, 2);
@@ -354,6 +459,9 @@ void main() {
       history.select = (_) async => throw StateError('select');
       history.clearCallback = () async => throw StateError('clear');
       await _open(tester, history, locale: Locale(locale));
+      await tester.ensureVisible(
+        find.text(locale == 'en' ? '90 days' : '90 gün'),
+      );
       await tester.tap(find.text(locale == 'en' ? '90 days' : '90 gün'));
       await tester.pumpAndSettle();
       expect(
@@ -582,6 +690,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Couldn’t load history settings.'), findsOneWidget);
         expect(find.text('Retry'), findsOneWidget);
+        await tester.ensureVisible(find.text('Retry'));
         await tester.tap(find.text('Retry'));
         await tester.pumpAndSettle();
         expect(history.reads, 3);
@@ -632,6 +741,7 @@ void main() {
       await tester.tap(find.text('90 days'));
       await tester.pumpAndSettle();
       expect(find.text('Retry'), findsOneWidget);
+      await tester.ensureVisible(find.text('Retry'));
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(history.reads, 3);

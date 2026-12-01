@@ -13,6 +13,7 @@ import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/settings/facade/settings_gateways.dart';
 import 'package:mirrorline/features/settings/facade/settings_platform_facade.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/settings/facade/local_storage_facade.dart';
 import 'package:mirrorline/features/settings/facade/watched_apps_facade.dart';
 
 export 'package:mirrorline/features/settings/facade/settings_platform_facade.dart'
@@ -198,6 +199,9 @@ class SettingsController {
       !batterySaverSettings
       ? Future.value(SettingsActionResult.unavailable)
       : _native.openBatterySaverSettings();
+
+  Future<int> getLocalDatabaseStorageBytes() =>
+      _ref.read(localStorageFacadeProvider).getDatabaseStorageBytes();
 
   Future<int> historyDays() => _ref.read(localHistoryFacadeProvider).days();
 
