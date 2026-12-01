@@ -136,8 +136,10 @@ empty, failure/retry, and unknown connection status. The SS03 reliability route
 provides battery status and optional auto-start guidance, with fake-platform
 route tests; it cannot verify whether auto-start is enabled. Source Settings now
 reaches S05 selected apps with loading, empty, search, failure/retry and saved
-selection tests. Complete approved presentation, physical Android/iOS
-acceptance, full SS01, S08, other production routes, and T14 remain open. No
+selection tests. MS02 Main notification preferences has partial production-route
+evidence for persisted local alert choices and device permission visibility.
+Complete approved presentation, physical Android/iOS acceptance, full SS01, S08,
+other production routes, and T14 remain open. No
 dedicated 200% text-scale criterion applies to this #195 slice.
 
 ## T15. Legacy LAN/VPN removal

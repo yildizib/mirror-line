@@ -250,7 +250,7 @@ device, visual parity, or live integration acceptance of all 257 states.
 
 | ID | Verified production-route assertions | Suite |
 |---|---|---|
-| MS01 | Main Settings tab opens account/app settings; supported and unavailable rows are rendered; account security, notification permission visibility, history, and key security destinations open and return. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) |
+| MS01 | Main Settings tab opens account/app settings; supported and unavailable rows are rendered; account security, notification preferences, history, and key security destinations open and return. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) |
 | SS01 | Returning Source status opens role Settings in both locales; Main information offers read-only account details with loading, empty, unavailable and retry states; other unavailable destinations are disabled; Android permission visibility opens and returns to Settings and status. | [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
 | MS09 | Settings sign-out requires confirmation, blocks notification-driven private navigation during confirmation and local-clear failure, and replaces private routes on success. | [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) |
 | SS09 | Source Settings sign-out cancellation preserves the session; confirmation clears the session and replaces private navigation. | [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) |
@@ -262,11 +262,12 @@ English and Turkish. The shared screen tests assert both roles and locales at
 rows and readable unavailable-state semantics.
 
 These journeys establish reachability of the supported existing routes only.
-Notification preferences currently link to device notification permission
-visibility, not a complete preference editor. Source connection removal and
-other unsupported Settings destinations remain unavailable. Source permission
-visibility does not establish the full approved SS02 permission flow or
-forwarding operation. Physical accessibility and visual acceptance remain open.
+The MS02 Main notification preferences route has partial automated evidence for
+local preference changes and device permission visibility. Source connection
+removal and other unsupported Settings destinations remain unavailable. Source
+permission visibility does not establish the full approved SS02 permission flow
+or forwarding operation. Physical visual and accessibility acceptance remains
+open.
 
 ### Registered-device metadata (#159)
 
@@ -349,6 +350,25 @@ large text. A06 is the change-registration-email screen, whose production
 reachability is not established by these reset-request tests. Email delivery,
 verification and reset completion, and physical accessibility acceptance
 remain unverified.
+
+### MS02 Main notification preferences (#195)
+
+Main Settings reaches a localized route with independent call, SMS and mirrored
+app alert choices and a read-only system permission status. The route links to
+permission details, keeps confirmed choices visible during failed writes, and
+supports retry next to the affected switch. The preference facade persists the
+choices across recreation; the local notification entry point applies them to
+new alerts without changing message forwarding or local history. A failed
+preference read suppresses classified alerts rather than risking a previous
+opt-out, while diagnostic types remain unaffected.
+
+[`main_notification_preferences_route_test.dart`](../features/settings/main_notification_preferences_route_test.dart),
+[`notification_preference_facade_test.dart`](../features/settings/facade/notification_preference_facade_test.dart)
+and [`main_role_settings_test.dart`](../app/main_role_settings_test.dart) cover
+the production route, English and Turkish copy, permission states, saved and
+failed writes, persistence, and the presentation gate. Physical Android/iOS
+permission and notification behavior, visual parity, and assistive-technology
+acceptance remain open.
 
 ### Local appearance preference (#171)
 
@@ -449,7 +469,8 @@ and complements the state-specific fixture evidence above.
 | S04, S06–S07 | Fixture only | Approved preference and pause presentations; corresponding production routes remain unestablished. |
 | S05 | Partial | Source Settings reaches selected apps and returns; widget tests cover list and save states and persisted selections. Physical Android/iOS acceptance and complete approved presentation remain open. |
 | S08 | Partial | Read-only Main information from Source status and Settings; connection health and authorized removal remain open. |
-| MS01–MS05 | Partial | Settings entry, permission visibility, appearance, history and security hub are reachable; complete approved destination behavior remains open. |
+| MS01, MS03–MS05 | Partial | Settings entry, appearance, history and security hub are reachable; complete approved destination behavior remains open. |
+| MS02 | Partial | Main notification preferences and permission visibility are reachable; physical Android/iOS acceptance remains open. |
 | MS06 | Reached | Persisted language choice and Back. |
 | MS07–MS08 | Partial | Release information and passive diagnostics; complete approved update/diagnostic states remain open. |
 | MS09 | Reached | Confirmed sign-out and replacement of private routes. |
