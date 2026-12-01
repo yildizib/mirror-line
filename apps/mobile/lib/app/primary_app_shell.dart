@@ -393,6 +393,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               role: SettingsRole.source,
               availableDestinations: const {
                 SettingsDestination.permissions,
+                SettingsDestination.security,
                 SettingsDestination.language,
                 SettingsDestination.updates,
                 SettingsDestination.diagnostics,
@@ -410,6 +411,12 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
                     );
                   case SettingsDestination.signOut:
                     openSignOut(settingsContext, SettingsRole.source);
+                  case SettingsDestination.security:
+                    Navigator.of(settingsContext).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const KeyLifecycleRoute(),
+                      ),
+                    );
                   case SettingsDestination.language:
                     Navigator.of(settingsContext).push(
                       MaterialPageRoute<void>(
