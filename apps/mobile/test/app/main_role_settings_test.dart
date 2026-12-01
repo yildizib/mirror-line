@@ -13,14 +13,15 @@ import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';
 import 'package:mirrorline/features/account/ui_service/authenticated_session_controller.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
-import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/facade/appearance_preference_facade.dart';
+import 'package:mirrorline/features/settings/facade/notification_preference_facade.dart';
 import 'package:mirrorline/features/settings/facade/release_information_facade.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/appearance_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
+import 'package:mirrorline/features/settings/ui/main_notification_preferences_route.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/settings/ui_service/release_information_controller.dart';
@@ -70,6 +71,12 @@ class _Appearance extends AppearancePreferenceFacade {
     value = mode;
     return true;
   }
+}
+
+class _Notifications extends NotificationPreferenceFacade {
+  @override
+  Future<NotificationPreferences> read() async =>
+      const NotificationPreferences();
 }
 
 class _ReleaseInformation implements ReleaseInformationFacade {
@@ -189,6 +196,9 @@ void main() {
             localHistoryFacadeProvider.overrideWithValue(_History()),
             releaseInformationFacadeProvider.overrideWithValue(release),
             appearancePreferenceFacadeProvider.overrideWithValue(appearance),
+            notificationPreferenceFacadeProvider.overrideWithValue(
+              _Notifications(),
+            ),
             keyLifecycleControllerProvider.overrideWith((ref) async => null),
             permissionStatusProvider(true).overrideWith(
               (ref) async => {
@@ -269,8 +279,8 @@ void main() {
       expect(
         find.text(
           locale == 'en'
-              ? 'Device notification permission only'
-              : 'Yalnızca cihaz bildirim izni',
+              ? 'Manage notifications on this phone'
+              : 'Bu telefondaki bildirimleri yönet',
         ),
         findsOneWidget,
       );
@@ -422,13 +432,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
-      expect(find.byType(RolePermissionsRoute), findsOneWidget);
-      expect(
-        find.text(
-          locale == 'en' ? 'App notifications' : 'Uygulama bildirimleri',
-        ),
-        findsOneWidget,
-      );
+      expect(find.byType(MainNotificationPreferencesRoute), findsOneWidget);
+      expect(find.text(locale == 'en' ? 'Calls' : 'Aramalar'), findsOneWidget);
       expect(
         find.text(locale == 'en' ? 'Denied' : 'İzin verilmedi'),
         findsOneWidget,

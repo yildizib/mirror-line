@@ -21,6 +21,7 @@ import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/appearance_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
+import 'package:mirrorline/features/settings/ui/main_notification_preferences_route.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
@@ -103,8 +104,8 @@ class _MainSettingsRoute extends StatelessWidget {
     destinationSummaries: {
       SettingsDestination.notifications: approvedText(
         context,
-        'Yalnızca cihaz bildirim izni',
-        'Device notification permission only',
+        'Bu telefondaki bildirimleri yönet',
+        'Manage notifications on this phone',
       ),
       SettingsDestination.privacy: approvedText(
         context,
@@ -120,9 +121,8 @@ class _MainSettingsRoute extends StatelessWidget {
       }
       final Widget? route = switch (destination) {
         SettingsDestination.account => const SecurityHubScreen(),
-        SettingsDestination.notifications => const RolePermissionsRoute(
-          isMain: true,
-        ),
+        SettingsDestination.notifications =>
+          const MainNotificationPreferencesRoute(),
         SettingsDestination.history => const HistorySettingsRoute(),
         SettingsDestination.privacy => const AppearanceSettingsRoute(),
         SettingsDestination.language => const LanguageSettingsRoute(),

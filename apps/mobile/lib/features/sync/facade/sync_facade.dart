@@ -34,6 +34,7 @@ import 'package:mirrorline/features/pairing/facade/pairing_facade.dart';
 import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/sync/facade/message_router.dart';
+import 'package:mirrorline/features/settings/facade/notification_preference_facade.dart';
 import 'package:uuid/uuid.dart';
 
 import 'dart:io';
@@ -1424,12 +1425,9 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     try {
       // Android notification ids must fit in a 32-bit int.
       final safeId = id & 0x7fffffff;
-      await NotificationService.show(
-        id: safeId,
-        title: title,
-        body: body,
-        payload: payload,
-      );
+      await _ref
+          .read(notificationPresentationFacadeProvider)
+          .show(id: safeId, title: title, body: body, payload: payload);
     } catch (e) {
       _logger.e('Notification failed: $e');
     }
