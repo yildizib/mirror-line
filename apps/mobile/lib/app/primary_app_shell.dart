@@ -22,6 +22,7 @@ import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/reliability_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
+import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
@@ -408,6 +409,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               role: SettingsRole.source,
               availableDestinations: const {
                 SettingsDestination.mainInformation,
+                SettingsDestination.selectedApps,
                 SettingsDestination.permissions,
                 SettingsDestination.reliability,
                 SettingsDestination.history,
@@ -424,6 +426,12 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
                     Navigator.of(settingsContext).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const SourceMainInformationRoute(),
+                      ),
+                    );
+                  case SettingsDestination.selectedApps:
+                    Navigator.of(settingsContext).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const WatchedAppsScreen(),
                       ),
                     );
                   case SettingsDestination.permissions:

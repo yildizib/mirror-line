@@ -7,8 +7,6 @@ const _kWatchedPackagesKey = 'watched_packages';
 const _kMigratedKey = 'watched_packages_migrated';
 
 /// Which installed apps' notifications get mirrored to the paired device.
-/// Persists in SharedPreferences, same pattern as [LocaleNotifier]
-/// (locale_service.dart).
 final watchedAppsProvider =
     StateNotifierProvider<WatchedAppsNotifier, Set<String>>((ref) {
       return WatchedAppsNotifier();
@@ -18,61 +16,106 @@ class WatchedAppsNotifier extends StateNotifier<Set<String>> {
   WatchedAppsNotifier({PlatformCapabilities? capabilities})
     : _capabilities = capabilities ?? PlatformCapabilities.current(),
       super(const {}) {
-    load();
+    _initialLoad = _loadInitial();
   }
-  final PlatformCapabilities _capabilities;
 
-  // Public (unlike LocaleNotifier._load, which this otherwise copies) so
-  // tests can explicitly await the constructor's fire-and-forget initial
-  // load instead of guessing at a settle delay.
-  Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final migrated = prefs.getBool(_kMigratedKey) ?? false;
-    if (!migrated) {
+  final PlatformCapabilities _capabilities;
+  late Future<bool> _initialLoad;
+  Future<void> _pendingMutation = Future.value();
+
+  Future<bool> _loadInitial() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
       final existing = prefs.getStringList(_kWatchedPackagesKey);
       if (existing != null) {
         state = existing.toSet();
-        return;
+        return true;
       }
-      if (!_capabilities.supportsAndroidFeatures) {
-        state = (prefs.getStringList(_kWatchedPackagesKey) ?? const []).toSet();
-        return;
+      if ((prefs.getBool(_kMigratedKey) ?? false) ||
+          !_capabilities.supportsAndroidFeatures) {
+        state = const {};
+        return true;
       }
-      // First-run migration: seed the watched set with every currently
-      // installed app, fetched once via the native app-list method, so
-      // mirroring behavior is unchanged until the user manually
-      // un-watches something -- avoids a silent regression from today's
-      // "mirror everything" behavior (nothing filters notifications yet).
       final List<InstalledApp> installed;
       try {
         installed = await InstalledAppsChannel.getInstalledAppsOrThrow(
           capabilities: _capabilities,
         );
       } catch (_) {
-        state = (prefs.getStringList(_kWatchedPackagesKey) ?? const []).toSet();
-        return;
+        // Keep an existing selection intact and allow a later launch to retry.
+        return false;
       }
       final seeded = installed.map((app) => app.packageName).toSet();
+      try {
+        if (!await prefs.setStringList(_kWatchedPackagesKey, seeded.toList())) {
+          await prefs.reload();
+          return false;
+        }
+      } catch (_) {
+        await prefs.reload();
+        return false;
+      }
       state = seeded;
-      await prefs.setStringList(_kWatchedPackagesKey, seeded.toList());
-      await prefs.setBool(_kMigratedKey, true);
-      return;
+      // The saved selection itself prevents repeating migration if this fails.
+      try {
+        await prefs.setBool(_kMigratedKey, true);
+      } catch (_) {
+        // The saved list is enough to avoid reseeding.
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
-    final saved = prefs.getStringList(_kWatchedPackagesKey) ?? const [];
-    state = saved.toSet();
+  }
+
+  /// Waits for the constructor's initial read before presenting controls.
+  Future<void> load() async {
+    final initial = _initialLoad;
+    if (!await initial) {
+      // Concurrent callers share the same retry.
+      if (identical(initial, _initialLoad)) {
+        _initialLoad = _loadInitial();
+      }
+      if (!await _initialLoad) {
+        throw StateError('Unable to load selected apps');
+      }
+    }
   }
 
   bool isWatched(String packageName) => state.contains(packageName);
 
-  Future<void> setWatched(String packageName, bool watched) async {
-    final updated = Set<String>.from(state);
-    if (watched) {
-      updated.add(packageName);
-    } else {
-      updated.remove(packageName);
-    }
-    state = updated;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_kWatchedPackagesKey, updated.toList());
+  /// Serializes changes and only publishes a selection once it is saved.
+  Future<bool> setWatched(String packageName, bool watched) {
+    final result = _pendingMutation.then((_) async {
+      if (!await _initialLoad) return false;
+      final updated = Set<String>.from(state);
+      if (watched) {
+        updated.add(packageName);
+      } else {
+        updated.remove(packageName);
+      }
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (!await prefs.setStringList(
+          _kWatchedPackagesKey,
+          updated.toList(),
+        )) {
+          await prefs.reload();
+          return false;
+        }
+        state = updated;
+        return true;
+      } catch (_) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+        } catch (_) {
+          // Keep the last confirmed selection in memory.
+        }
+        return false;
+      }
+    });
+    _pendingMutation = result.then<void>((_) {});
+    return result;
   }
 }

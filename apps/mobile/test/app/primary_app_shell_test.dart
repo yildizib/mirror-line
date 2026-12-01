@@ -50,6 +50,7 @@ import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/reliability_settings_route.dart';
+import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
@@ -923,10 +924,22 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
-      for (final destination in [
-        SettingsDestination.selectedApps,
-        SettingsDestination.removeConnection,
-      ]) {
+      final selectedApps = find.text(
+        SettingsDestination.selectedApps.title(
+          tester.element(find.byType(RoleSettingsScreen)),
+        ),
+      );
+      await tester.ensureVisible(selectedApps);
+      await tester.tap(selectedApps);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(WatchedAppsScreen), findsOneWidget);
+      expect(store.value, isNotNull);
+      expect(store.clearCount, 0);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(RoleSettingsScreen), findsOneWidget);
+      for (final destination in [SettingsDestination.removeConnection]) {
         final row = tester.widget<SettingsNavigationRow>(
           find.byWidgetPredicate(
             (widget) =>

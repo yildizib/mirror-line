@@ -1,9 +1,11 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/account/ui/widgets/auth_widgets.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
+import 'package:mirrorline/l10n/app_localizations.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class WatchedAppsScreen extends ConsumerStatefulWidget {
   const WatchedAppsScreen({super.key});
@@ -17,7 +19,8 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
   bool _loading = true;
   WatchedAppsLoadStatus? _status;
   String _query = '';
-
+  final Set<String> _busy = {};
+  final Map<String, bool> _failed = {};
   @override
   void initState() {
     super.initState();
@@ -25,40 +28,75 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
   }
 
   Future<void> _loadApps() async {
-    setState(() => _loading = true);
-    final result = await ref.read(settingsControllerProvider).loadWatchedApps();
+    if (!_loading) setState(() => _loading = true);
+    try {
+      final result = await ref
+          .read(settingsControllerProvider)
+          .loadWatchedApps();
+      if (!mounted) return;
+      setState(() {
+        if (result.status == WatchedAppsLoadStatus.loaded) _apps = result.apps;
+        _status = result.status;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _status = WatchedAppsLoadStatus.failed;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _setSelected(String packageName, bool selected) async {
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        _busy.contains(packageName)) {
+      return;
+    }
+    setState(() {
+      _busy.add(packageName);
+      _failed.remove(packageName);
+    });
+    var saved = false;
+    try {
+      saved = await ref
+          .read(settingsControllerProvider)
+          .setPackageSelected(packageName, selected);
+    } catch (_) {
+      saved = false;
+    }
     if (!mounted) return;
     setState(() {
-      _apps = result.apps;
-      _status = result.status;
-      _loading = false;
+      _busy.remove(packageName);
+      if (!saved) {
+        _failed[packageName] = selected;
+      }
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final watched = ref.watch(watchedAppsProvider);
-    final filtered = _query.isEmpty
-        ? _apps
-        : _apps
-              .where(
-                (app) =>
-                    app.appName.toLowerCase().contains(_query.toLowerCase()),
-              )
-              .toList();
+    final watched = ref.watch(selectedPackagesProvider);
+    final readiness = ref.watch(selectedPackagesReadyProvider);
+    final filtered = _apps.where((app) {
+      final query = _query.trim().toLowerCase();
+      return app.appName.toLowerCase().contains(query) ||
+          app.packageName.toLowerCase().contains(query);
+    }).toList();
 
     return Scaffold(
       appBar: AppBar(title: Text(l.watchedAppsTitle)),
       body: Column(
         children: [
-          if (_status == WatchedAppsLoadStatus.loaded)
+          if (!_loading && _status == WatchedAppsLoadStatus.loaded)
             Padding(
               padding: const EdgeInsets.all(16),
               child: TextField(
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search_rounded),
-                  hintText: l.watchedAppsSearchHint,
+                  labelText: l.watchedAppsSearchHint,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -66,18 +104,54 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
                 onChanged: (value) => setState(() => _query = value),
               ),
             ),
+          if (!_loading &&
+              _status == WatchedAppsLoadStatus.loaded &&
+              readiness.hasError)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InlineMessage(
+                      message: approvedText(
+                        context,
+                        'Kaydedilen seçim yüklenemedi.',
+                        'Could not load saved selection.',
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        ref.invalidate(selectedPackagesReadyProvider),
+                    child: Text(l.settingsRetry),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: approvedText(
+                        context,
+                        'Yükleniyor…',
+                        'Loading…',
+                      ),
+                    ),
+                  )
                 : _status != WatchedAppsLoadStatus.loaded
                 ? Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          _status == WatchedAppsLoadStatus.unavailable
-                              ? l.settingsActionUnavailable
-                              : l.settingsWatchedAppsLoadFailed,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: InlineMessage(
+                            message:
+                                _status == WatchedAppsLoadStatus.unavailable
+                                ? l.settingsActionUnavailable
+                                : l.settingsWatchedAppsLoadFailed,
+                          ),
                         ),
                         if (_status == WatchedAppsLoadStatus.failed)
                           TextButton(
@@ -87,20 +161,90 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
                       ],
                     ),
                   )
+                : filtered.isEmpty
+                ? Center(
+                    child: Text(
+                      _apps.isEmpty
+                          ? approvedText(
+                              context,
+                              'Yüklü uygulama bulunamadı.',
+                              'No installed apps found.',
+                            )
+                          : approvedText(
+                              context,
+                              'Aramanızla eşleşen uygulama yok.',
+                              'No apps match your search.',
+                            ),
+                    ),
+                  )
                 : ListView.builder(
                     itemCount: filtered.length,
                     itemBuilder: (context, index) {
                       final app = filtered[index];
-                      return SwitchListTile(
-                        secondary: _AppIcon(
-                          packageName: app.packageName,
-                          controller: ref.read(settingsControllerProvider),
-                        ),
-                        title: Text(app.appName),
-                        value: watched.contains(app.packageName),
-                        onChanged: (value) => ref
-                            .read(watchedAppsProvider.notifier)
-                            .setWatched(app.packageName, value),
+                      final busy = _busy.contains(app.packageName);
+                      final failedValue = _failed[app.packageName];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SwitchListTile(
+                            secondary: _AppIcon(
+                              packageName: app.packageName,
+                              controller: ref.read(settingsControllerProvider),
+                            ),
+                            title: Text(app.appName),
+                            value: watched.contains(app.packageName),
+                            onChanged:
+                                busy ||
+                                    readiness.isLoading ||
+                                    readiness.hasError
+                                ? null
+                                : (value) =>
+                                      _setSelected(app.packageName, value),
+                          ),
+                          if (busy)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: LinearProgressIndicator(
+                                semanticsLabel: approvedText(
+                                  context,
+                                  'Kaydediliyor…',
+                                  'Saving…',
+                                ),
+                              ),
+                            ),
+                          if (failedValue != null)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: InlineMessage(
+                                      message: approvedText(
+                                        context,
+                                        'Seçim kaydedilemedi.',
+                                        'Could not save selection.',
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed:
+                                        readiness.isLoading ||
+                                            readiness.hasError
+                                        ? null
+                                        : () => _setSelected(
+                                            app.packageName,
+                                            failedValue,
+                                          ),
+                                    child: Text(l.settingsRetry),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
                       );
                     },
                   ),

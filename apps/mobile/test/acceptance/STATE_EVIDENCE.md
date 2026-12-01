@@ -446,7 +446,8 @@ and complements the state-specific fixture evidence above.
 | M09–M10 | Partial | Registered-device list and read-only metadata detail are reachable; approved capacity, health and removal behavior not established. |
 | M11 | Fixture only | Approved removal-confirmation presentation; no production removal action in the metadata detail. |
 | S01–S03 | Partial | Source status and related attention presentations; complete approved state evidence remains open. |
-| S04–S07 | Fixture only | Approved preference and pause presentations; corresponding production routes remain unestablished. |
+| S04, S06–S07 | Fixture only | Approved preference and pause presentations; corresponding production routes remain unestablished. |
+| S05 | Partial | Source Settings reaches selected apps and returns; widget tests cover list and save states and persisted selections. Physical Android/iOS acceptance and complete approved presentation remain open. |
 | S08 | Partial | Read-only Main information from Source status and Settings; connection health and authorized removal remain open. |
 | MS01–MS05 | Partial | Settings entry, permission visibility, appearance, history and security hub are reachable; complete approved destination behavior remains open. |
 | MS06 | Reached | Persisted language choice and Back. |
@@ -642,3 +643,13 @@ The route tests in
 use a fake account gateway to verify stale-row suppression, retained rows,
 cursor reuse and successful final pages. No live account or physical-device
 acceptance is established by these fixtures.
+
+### S05 selected apps follow-up
+
+[`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) exercises
+Source Settings navigation and Back in English and Turkish.
+[`watched_apps_capability_test.dart`](../features/settings/watched_apps_capability_test.dart)
+covers loading, empty, search, unavailable, failed list/retry, and failed save.
+[`platform_compatibility_test.dart`](../features/settings/platform_compatibility_test.dart)
+covers persistence and write failures. These automated tests do not establish
+physical-device acceptance.

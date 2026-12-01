@@ -8,6 +8,29 @@ import 'package:mirrorline/core/telephony/telephony_channel.dart';
 import 'package:mirrorline/features/settings/facade/watched_apps_facade.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+
+class _FailingSelectionStore extends SharedPreferencesStorePlatform {
+  final values = <String, Object>{
+    'flutter.watched_packages': <String>['preserved.package'],
+    'flutter.watched_packages_migrated': true,
+  };
+  bool throwsOnWrite = false;
+
+  @override
+  Future<Map<String, Object>> getAll() async => Map.of(values);
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (throwsOnWrite) throw StateError('write failed');
+    return false;
+  }
+
+  @override
+  Future<bool> clear() async => false;
+  @override
+  Future<bool> remove(String key) async => false;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -111,11 +134,58 @@ void main() {
         throw PlatformException(code: 'failed');
       });
       final notifier = WatchedAppsNotifier(capabilities: android);
-      await notifier.load();
+      await expectLater(notifier.load(), throwsStateError);
       final prefs = await SharedPreferences.getInstance();
       expect(calls, greaterThan(0));
       expect(prefs.getStringList('watched_packages'), isNull);
       expect(prefs.getBool('watched_packages_migrated'), isNull);
+      notifier.dispose();
+    },
+  );
+
+  test(
+    'failed selection writes preserve durable and recreated state',
+    () async {
+      for (final throwsOnWrite in [false, true]) {
+        SharedPreferences.setMockInitialValues({});
+        final store = _FailingSelectionStore()..throwsOnWrite = throwsOnWrite;
+        SharedPreferencesStorePlatform.instance = store;
+        final notifier = WatchedAppsNotifier(capabilities: android);
+        await notifier.load();
+        expect(await notifier.setWatched('new.package', true), isFalse);
+        expect(notifier.state, {'preserved.package'});
+        expect(store.values['flutter.watched_packages'], ['preserved.package']);
+        final recreated = WatchedAppsNotifier(capabilities: android);
+        await recreated.load();
+        expect(recreated.state, {'preserved.package'});
+        recreated.dispose();
+        notifier.dispose();
+      }
+      SharedPreferences.setMockInitialValues({});
+    },
+  );
+
+  test(
+    'successful writes preserve other choices and serialize changes',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'watched_packages': ['preserved.package'],
+        'watched_packages_migrated': true,
+        'unrelated_data': 'untouched',
+      });
+      final notifier = WatchedAppsNotifier(capabilities: android);
+      final first = notifier.setWatched('first.package', true);
+      final second = notifier.setWatched('second.package', true);
+      expect(await first, isTrue);
+      expect(await second, isTrue);
+      expect(notifier.state, {
+        'preserved.package',
+        'first.package',
+        'second.package',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('watched_packages')!.toSet(), notifier.state);
+      expect(prefs.getString('unrelated_data'), 'untouched');
       notifier.dispose();
     },
   );
@@ -156,7 +226,7 @@ void main() {
       WatchedAppsLoadStatus.failed,
     );
     final notifier = WatchedAppsNotifier(capabilities: android);
-    await notifier.load();
+    await expectLater(notifier.load(), throwsStateError);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('watched_packages'), isNull);
     expect(prefs.getBool('watched_packages_migrated'), isNull);
