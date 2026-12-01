@@ -18,17 +18,11 @@ import 'package:mirrorline/features/sync/base/outbox/queue_service.dart';
 import 'package:mirrorline/features/sync/base/queue_dao.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart'
     show SyncRecoveryState, SyncRefreshOutcome, syncRecoveryStateProvider;
-import 'package:mirrorline/features/sync/facade/source_pause_facade.dart';
 import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-// The platform interface is a transitive dependency of shared_preferences.
-// ignore: depend_on_referenced_packages
-import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
-// ignore: depend_on_referenced_packages
-import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 class _TemporaryPathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -79,7 +73,6 @@ void main() {
   late PathProviderPlatform originalPathProvider;
   late ProviderContainer container;
   late SyncFacade facade;
-  late SharedPreferencesAsyncPlatform? originalAsyncPreferences;
 
   setUpAll(() {
     sqfliteFfiInit();
@@ -87,9 +80,6 @@ void main() {
   });
 
   setUp(() async {
-    originalAsyncPreferences = SharedPreferencesAsyncPlatform.instance;
-    SharedPreferencesAsyncPlatform.instance =
-        InMemorySharedPreferencesAsync.empty();
     FlutterSecureStorage.setMockInitialValues({});
     originalPathProvider = PathProviderPlatform.instance;
     temporaryRoot = Directory(
@@ -117,7 +107,6 @@ void main() {
     if (await temporaryRoot.exists()) {
       await temporaryRoot.delete(recursive: true);
     }
-    SharedPreferencesAsyncPlatform.instance = originalAsyncPreferences;
   });
 
   test(
@@ -885,41 +874,6 @@ void main() {
       expect(facade.state, isFalse);
     },
   );
-
-  test('pause blocks new Source activity before the offline queue', () async {
-    final pause = container.read(sourcePauseFacadeProvider);
-    expect(await pause.pause(const Duration(minutes: 15)), isTrue);
-
-    expect(
-      await facade.sendOrQueue(MessageTypes.callIncoming, {'id': 'paused'}),
-      isFalse,
-    );
-    expect(
-      await facade.sendOrQueue(MessageTypes.smsIncoming, {'id': 'paused'}),
-      isFalse,
-    );
-    expect(
-      await facade.sendOrQueue(MessageTypes.notificationMirrored, {
-        'id': 'paused',
-      }),
-      isFalse,
-    );
-    expect(await _queuedItemCount(), 0);
-
-    // Main-originated command types and previously queued traffic are not
-    // cleared by a Source forwarding pause.
-    expect(
-      await facade.sendOrQueue(MessageTypes.smsOutgoing, {'id': 'command'}),
-      isFalse,
-    );
-    expect(await _queuedItemCount(), 1);
-    expect(await pause.resume(), isTrue);
-    expect(
-      await facade.sendOrQueue(MessageTypes.smsIncoming, {'id': 'resumed'}),
-      isFalse,
-    );
-    expect(await _queuedItemCount(), 2);
-  });
 
   test(
     'source session starts a listener and disconnect retains that listener',

@@ -21,7 +21,7 @@ def parse(markdown):
         # settings tables with three columns have the implicit default state.
         variants = cells[-1] if len(cells) >= 4 or cells[0].startswith("X") else "default"
         manifest[cells[0]] = [value.strip() for value in variants.split(",")]
-    if len(manifest) != 97 or sum(map(len, manifest.values())) != 257:
+    if len(manifest) != 96 or sum(map(len, manifest.values())) != 252:
         raise ValueError(
             f"Unexpected approved manifest: {len(manifest)} IDs, "
             f"{sum(map(len, manifest.values()))} states"

@@ -37,13 +37,13 @@ class GeneratorTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             source = Path(directory) / "screens.md"
             rows = []
-            for index in range(97):
-                variants = "a,b,c" if index < 63 else "a,b"
+            for index in range(96):
+                variants = "a,b,c" if index < 60 else "a,b"
                 rows.append(f"| S{index} | Name | Detail | {variants} |")
             source.write_text("\n".join(rows))
             manifest = parse(source)
-            self.assertEqual(len(manifest), 97)
-            self.assertEqual(sum(map(len, manifest.values())), 257)
+            self.assertEqual(len(manifest), 96)
+            self.assertEqual(sum(map(len, manifest.values())), 252)
             source.write_text("| S1 | Name | Detail | a |\n")
             with self.assertRaises(ValueError):
                 parse(source)

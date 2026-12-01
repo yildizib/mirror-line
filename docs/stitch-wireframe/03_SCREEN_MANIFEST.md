@@ -102,13 +102,12 @@ notification listener, battery exemption, or auto-start.
 
 | ID | Screen | Purpose and required content | Required variants |
 |---|---|---|---|
-| S01 | Source status | Protection summary and Main connection | active, needs attention, paused, disconnected |
+| S01 | Source status | Protection summary and Main connection | active, needs attention, disconnected |
 | S02 | Feature status list | Calls, SMS, app notifications, service, contacts | all active, mixed, unavailable |
 | S03 | Attention detail | Missing capabilities and recovery actions | one, several |
-| S04 | Privacy overview | Sharing categories and current privacy choices | default, paused |
+| S04 | Privacy overview | Sharing categories and current privacy choices | default |
 | S05 | Selected apps | Searchable application list with toggles | loading, populated, empty search, failed |
 | S06 | Content privacy | Hide previews and related content options | default |
-| S07 | Pause forwarding | Duration selection and consequences | select duration, active pause, resume |
 | S08 | Main information | Connected Main and remove action | connected, unavailable |
 
 ## H. Main Phone settings

@@ -42,8 +42,6 @@ import 'package:mirrorline/features/account/ui_service/authenticated_session_con
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/features/notifications/ui/notification_group_detail_screen.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
-import 'package:mirrorline/features/home/ui_service/source_pause_provider.dart';
-import 'package:mirrorline/features/home/ui/pause_forwarding_route.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/features/sync/facade/relay_test_facade.dart';
@@ -410,7 +408,6 @@ void main() {
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
-        sourcePauseStateProvider.overrideWith((ref) async => null),
         reliabilityStatusProvider.overrideWith(
           (ref) async => const ReliabilityStatus(
             battery: PermissionState.unknown,
@@ -939,18 +936,6 @@ void main() {
       expect(find.byType(WatchedAppsScreen), findsOneWidget);
       expect(store.value, isNotNull);
       expect(store.clearCount, 0);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.byType(RoleSettingsScreen), findsOneWidget);
-      final pause = find.text(
-        SettingsDestination.pauseForwarding.title(
-          tester.element(find.byType(RoleSettingsScreen)),
-        ),
-      );
-      await tester.ensureVisible(pause);
-      await tester.tap(pause);
-      await tester.pumpAndSettle();
-      expect(find.byType(PauseForwardingRoute), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);

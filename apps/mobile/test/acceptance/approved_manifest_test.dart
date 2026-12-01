@@ -27,7 +27,7 @@ Map<String, List<String>> parseApprovedManifest(String markdown) {
 }
 
 void main() {
-  test('approved screen inventory exactly tracks all 97 IDs and 257 states', () {
+  test('approved screen inventory exactly tracks all 96 IDs and 252 states', () {
     final root = Directory.current.parent.parent;
     final markdown = File(
       '${root.path}/docs/stitch-wireframe/03_SCREEN_MANIFEST.md',
@@ -45,8 +45,8 @@ void main() {
     );
     final parsed = parseApprovedManifest(markdown);
 
-    expect(expected.length, 97);
-    expect(expected.values.expand((variants) => variants), hasLength(257));
+    expect(expected.length, 96);
+    expect(expected.values.expand((variants) => variants), hasLength(252));
     expect(parsed, expected);
     for (final id in ['A12', 'A13', 'A14', 'R08', 'P17', 'SS10', 'X09']) {
       expect(expected[id], isNotNull, reason: '$id is required by approval');

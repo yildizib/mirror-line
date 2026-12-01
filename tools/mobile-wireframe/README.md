@@ -43,6 +43,6 @@ source, or coverage below the threshold fails the test command.
 The prototype follows the approved documents under `docs/stitch-wireframe/`.
 `03_SCREEN_MANIFEST.md` is parsed during validation. That command validates the
 documented target inventory; Playwright checks the implemented prototype registry.
-The prototype currently contains 90 IDs, while the target manifest contains 97.
+The prototype currently contains 89 IDs, while the target manifest contains 96.
 The additional target IDs are A12, A13, A14, R08, P17, SS10, and X09, so a passing
 prototype test run alone does not establish complete Flutter UI acceptance.

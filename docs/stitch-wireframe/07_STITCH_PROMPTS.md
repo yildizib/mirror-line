@@ -102,11 +102,11 @@ action and unsupported notification-reply states as non-blocking explanations.
 ## Batch 7 — Source Phone core
 
 ```text
-Create S01–S08 and Source bottom navigation: Status, Privacy, Settings. Status
+Create S01–S06 and S08 and Source bottom navigation: Status, Privacy, Settings. Status
 shows Main connection and feature status for calls, SMS, app notifications,
-service notification, and contacts. Create active, needs-attention, paused, and
+service notification, and contacts. Create active, needs-attention, and
 disconnected states. Privacy includes sharing categories, searchable Selected
-Apps, content-preview privacy, and temporary pause with clear consequences.
+Apps and content-preview privacy.
 Use rows and dividers rather than a dashboard grid.
 ```
 

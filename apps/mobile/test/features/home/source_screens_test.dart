@@ -48,7 +48,6 @@ void main() {
             mainName: 'Günlük Telefon',
             onAttention: noop,
             onMain: noop,
-            onResume: noop,
           ),
         for (final status in ApprovedStatus.values)
           ApprovedPage(
@@ -68,15 +67,12 @@ void main() {
             onResolve: (_) {},
             onBack: noop,
           ),
-        for (final paused in [false, true])
-          SourcePrivacyScreen(
-            sharing: const {},
-            paused: paused,
-            onSharingChanged: (_, _) {},
-            onApps: noop,
-            onContentPrivacy: noop,
-            onPause: noop,
-          ),
+        SourcePrivacyScreen(
+          sharing: const {},
+          onSharingChanged: (_, _) {},
+          onApps: noop,
+          onContentPrivacy: noop,
+        ),
         for (final state in AppSelectionState.values)
           SelectedAppsScreen(
             apps: const [
@@ -91,13 +87,6 @@ void main() {
             onRetry: noop,
           ),
         ContentPrivacyScreen(hidePreviews: true, onChanged: (_) {}),
-        for (final state in PausePresentation.values)
-          PauseForwardingScreen(
-            state: state,
-            until: DateTime.utc(2026, 11, 29, 14, 30),
-            onPause: (_) {},
-            onResume: noop,
-          ),
         for (final available in [false, true])
           ConnectedMainScreen(
             name: 'Günlük Telefon',
@@ -179,43 +168,6 @@ void main() {
       await tester.ensureVisible(find.text('Open Settings'));
       await tester.tap(find.text('Open Settings'));
       expect(requests, 1);
-    },
-  );
-
-  testWidgets(
-    'S07 pause changes only on confirmation and presents UTC instant locally',
-    (tester) async {
-      Duration? duration;
-      await show(
-        tester,
-        PauseForwardingScreen(
-          state: PausePresentation.selectDuration,
-          onPause: (value) => duration = value,
-          onResume: noop,
-        ),
-      );
-      await tester.tap(find.text('15 minutes'));
-      expect(duration, isNull);
-      await tester.ensureVisible(find.text('Pause'));
-      await tester.tap(find.text('Pause'));
-      expect(duration, const Duration(minutes: 15));
-      final utc = DateTime.utc(2026, 11, 29, 14, 30);
-      await show(
-        tester,
-        PauseForwardingScreen(
-          state: PausePresentation.paused,
-          until: utc,
-          onPause: (_) {},
-          onResume: noop,
-        ),
-      );
-      final context = tester.element(find.byType(PauseForwardingScreen));
-      final expected = MaterialLocalizations.of(context).formatTimeOfDay(
-        TimeOfDay.fromDateTime(utc.toLocal()),
-        alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-      );
-      expect(find.text(expected), findsOneWidget);
-      expect(utc.isUtc, true);
     },
   );
 }

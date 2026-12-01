@@ -2,7 +2,7 @@
 
 - [x] 1.1 Define target server-mediated product boundaries and canonical IDs.
 - [x] 1.2 Define cryptographic envelope, replay, pairing, rotation, retention,
-  session, audit, API, error, documentation, and 97-screen contracts.
+  session, audit, API, error, documentation, and 96-screen contracts.
 - [x] 1.3 Validate OpenSpec and the documentation manifest.
 
 ## T2. Interoperable cryptography
@@ -113,7 +113,7 @@ Software implementation: [PR #149](https://github.com/yildizib/mirror-line/pull/
 
 ## T14. Approved mobile UI
 
-- [ ] 14.1 Implement the approved 97-screen flow, including A12-A14, R08, P17,
+- [ ] 14.1 Implement the approved 96-screen flow, including A12-A14, R08, P17,
   SS10, and X09, through UI services only.
 - [ ] 14.2 Add widget/integration coverage for success, failure, accessibility,
   Turkish, and English states.
@@ -138,10 +138,8 @@ route tests; it cannot verify whether auto-start is enabled. Source Settings now
 reaches S05 selected apps with loading, empty, search, failure/retry and saved
 selection tests. MS02 Main notification preferences has partial production-route
 evidence for persisted local alert choices and device permission visibility.
-S07 Source forwarding pause has partial production-route evidence for a
-persisted timed deadline, manual resume, and suppression of new legacy Source
-events before send/queue, with EN/TR and failure/retry tests. Preexisting
-queued activity may still arrive, and physical forwarding is unverified.
+The S07 Source forwarding pause was cancelled and is excluded from the approved
+flow.
 Complete approved presentation, physical Android/iOS acceptance, full SS01, S08,
 other production routes, and T14 remain open. No
 dedicated 200% text-scale criterion applies to this #195 slice.
