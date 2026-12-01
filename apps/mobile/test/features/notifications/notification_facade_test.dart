@@ -42,7 +42,10 @@ void main() {
       'mirrorline_notification_facade_test',
     );
     PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'watched_packages_migrated': true,
+      'watched_packages': <String>[],
+    });
   });
 
   tearDown(() async {
@@ -88,9 +91,8 @@ void main() {
     // load; awaiting the same (idempotent) method explicitly here makes
     // the test deterministic instead of racing the container's disposal
     // in tearDown against whichever finishes last. In tests the
-    // watched-apps migration seeds nothing (native getInstalledApps()
-    // throws MissingPluginException, caught, returns []) -- every
-    // package starts unwatched by default.
+    // The test starts with a persisted empty selection, so every package
+    // is unwatched without depending on the native installed-apps plugin.
     await facade.load();
     await watchedApps.load();
 

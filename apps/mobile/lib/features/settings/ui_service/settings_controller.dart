@@ -13,6 +13,7 @@ import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/settings/facade/settings_gateways.dart';
 import 'package:mirrorline/features/settings/facade/settings_platform_facade.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/settings/facade/watched_apps_facade.dart';
 
 export 'package:mirrorline/features/settings/facade/settings_platform_facade.dart'
     show SettingsNativeOperations;
@@ -23,14 +24,20 @@ export 'package:mirrorline/features/settings/facade/diagnostics_facade.dart'
 export 'package:mirrorline/features/settings/facade/settings_gateways.dart';
 export 'package:mirrorline/core/platform/platform_capabilities.dart'
     show PlatformCapabilities, PlatformActionResult;
-export 'package:mirrorline/features/settings/facade/watched_apps_facade.dart'
-    show watchedAppsProvider;
 export 'package:mirrorline/features/sync/facade/sync_facade.dart'
     show
         syncConnectingProvider,
         syncFacadeProvider,
         SyncRecoveryState,
         syncRecoveryStateProvider;
+
+final selectedPackagesProvider = Provider<Set<String>>((ref) {
+  return ref.watch(watchedAppsProvider);
+});
+
+final selectedPackagesReadyProvider = FutureProvider<void>((ref) async {
+  await ref.read(watchedAppsProvider.notifier).load();
+});
 
 final settingsControllerProvider = Provider<SettingsController>((ref) {
   return SettingsController(
@@ -121,6 +128,9 @@ class SettingsController {
   bool get autoStartSettings => _capabilities.supportsAndroidFeatures;
   bool get batterySaverSettings =>
       _capabilities.supportsAndroidFeatures && _batterySaverAvailable;
+
+  Future<bool> setPackageSelected(String packageName, bool selected) =>
+      _ref.read(watchedAppsProvider.notifier).setWatched(packageName, selected);
 
   Future<WatchedAppsLoadResult> loadWatchedApps() async {
     if (!installedApps) {
