@@ -58,6 +58,7 @@ class PrimaryShellNavigationScope extends InheritedWidget {
 class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   var _request = AccountRequestState.idle;
   bool _unavailableFailure = false;
+  bool _verificationRequired = false;
   bool _accountRouteOpen = false;
   _AccountRoute _currentRoute = _AccountRoute.welcome;
   int _routeVisit = 0;
@@ -87,6 +88,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     setState(() {
       _request = AccountRequestState.idle;
       _unavailableFailure = false;
+      _verificationRequired = false;
       _route = _AccountRoute.signIn;
     });
   }
@@ -125,6 +127,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     setState(() {
       _request = AccountRequestState.submitting;
       _unavailableFailure = false;
+      _verificationRequired = false;
     });
     try {
       final result = await ref
@@ -174,8 +177,11 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
             _request = failure.code == AccountFailureCode.network
                 ? AccountRequestState.offline
                 : AccountRequestState.failed;
+            _verificationRequired =
+                failure.code == AccountFailureCode.emailVerificationRequired;
             _unavailableFailure =
-                failure.code != AccountFailureCode.invalidCredentials;
+                failure.code != AccountFailureCode.invalidCredentials &&
+                !_verificationRequired;
           });
       }
     } catch (_) {
@@ -222,6 +228,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
         setState(() {
           _request = AccountRequestState.idle;
           _unavailableFailure = false;
+          _verificationRequired = false;
           _route = _AccountRoute.signIn;
         });
       }
@@ -253,6 +260,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     setState(() {
       _request = AccountRequestState.idle;
       _unavailableFailure = false;
+      _verificationRequired = false;
       _route = _AccountRoute.welcome;
     });
   }
@@ -261,8 +269,40 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     viewModel: SignInViewModel(
       state: _request,
       unavailableFailure: _unavailableFailure,
+      verificationRequired: _verificationRequired,
     ),
     onSubmit: (email, password) => _login(email, password, visit),
+    onEnterVerificationCode: () async {
+      if (!mounted ||
+          visit != _routeVisit ||
+          _route != _AccountRoute.signIn ||
+          !_verificationRequired ||
+          _accountRouteOpen ||
+          _request == AccountRequestState.submitting ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      _accountRouteOpen = true;
+      try {
+        final completed = await openManualAccountAction(
+          context,
+          AccountActionKind.verifyEmail,
+          popOnComplete: false,
+        );
+        if (completed &&
+            mounted &&
+            visit == _routeVisit &&
+            _route == _AccountRoute.signIn &&
+            ModalRoute.of(context)?.isCurrent != false) {
+          setState(() {
+            _request = AccountRequestState.idle;
+            _verificationRequired = false;
+          });
+        }
+      } finally {
+        _accountRouteOpen = false;
+      }
+    },
     onForgotPassword: () => _openAccountRoute(
       const ForgotPasswordRoute(),
       _AccountRoute.signIn,
@@ -529,6 +569,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               setState(() {
                 _request = AccountRequestState.idle;
                 _unavailableFailure = false;
+                _verificationRequired = false;
                 _route = _AccountRoute.welcome;
               });
             },

@@ -420,6 +420,7 @@
   "@authPasswordMismatch": {},
   "authWrongCredentials": "E-posta veya parola doğru değil.",
   "@authWrongCredentials": {},
+  "authVerificationRequired": "Giriş yapmadan önce e-posta adresini doğrula. Onay kodunu gir.",
   "authSignInUnavailable": "Giriş şu anda kullanılamıyor. Tekrar dene.",
   "authRegistrationFailed": "Kayıt isteği tamamlanamadı. Tekrar dene.",
   "authRegistrationAccepted": "Kayıt isteğin kabul edildi. E-posta doğrulaması gereklidir; teslimat doğrulanmadı.",

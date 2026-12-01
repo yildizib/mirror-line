@@ -26,9 +26,14 @@ platform constraint is documented.
 | auth.passwordMismatch | Parolalar eşleşmiyor. | Passwords do not match. |
 | auth.emailExists | Bu e-postayla oluşturulmuş bir hesap var. | An account already exists for this email. |
 | auth.wrongCredentials | E-posta veya parola doğru değil. | The email or password is incorrect. |
+| auth.verificationRequired | Giriş yapmadan önce e-posta adresini doğrula. Onay kodunu gir. | Verify your email before signing in. Enter your confirmation code. |
+| accountActionCode | Onay kodu | Confirmation code |
 | auth.connectionFailed | Bağlantı kurulamadı. Bilgilerin korundu; tekrar deneyebilirsin. | Couldn’t connect. Your entries were kept; you can try again. |
 | auth.creating | Hesap oluşturuluyor… | Creating account… |
 | auth.signingIn | Giriş yapılıyor… | Signing in… |
+
+The sign-in verification-required message offers the existing manual confirmation
+code route. It does not assert that an email was delivered or offer a resend.
 
 ## Email verification and password reset
 

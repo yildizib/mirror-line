@@ -48,6 +48,7 @@ class SignInViewModel {
     this.emailError,
     this.passwordError,
     this.unavailableFailure = false,
+    this.verificationRequired = false,
   });
 
   final String email;
@@ -55,6 +56,7 @@ class SignInViewModel {
   final String? emailError;
   final String? passwordError;
   final bool unavailableFailure;
+  final bool verificationRequired;
 }
 
 class SignInScreen extends StatefulWidget {
@@ -63,6 +65,7 @@ class SignInScreen extends StatefulWidget {
     required this.onSubmit,
     required this.onForgotPassword,
     required this.onCreateAccount,
+    this.onEnterVerificationCode,
     this.onBack,
     super.key,
   });
@@ -71,6 +74,7 @@ class SignInScreen extends StatefulWidget {
   final void Function(String email, String password) onSubmit;
   final VoidCallback onForgotPassword;
   final VoidCallback onCreateAccount;
+  final VoidCallback? onEnterVerificationCode;
   final VoidCallback? onBack;
 
   @override
@@ -104,7 +108,8 @@ class _SignInScreenState extends State<SignInScreen> {
       children: [
         if (widget.viewModel.state == AccountRequestState.offline)
           InlineMessage(message: l10n.stateOffline, tone: MessageTone.warning),
-        if (widget.viewModel.state == AccountRequestState.failed) ...[
+        if (widget.viewModel.state == AccountRequestState.failed &&
+            !widget.viewModel.verificationRequired) ...[
           const SizedBox(height: 16),
           InlineMessage(
             message: widget.viewModel.unavailableFailure
@@ -143,6 +148,14 @@ class _SignInScreenState extends State<SignInScreen> {
             child: Text(l10n.authForgotPassword),
           ),
         ),
+        if (widget.viewModel.state == AccountRequestState.failed &&
+            widget.viewModel.verificationRequired) ...[
+          InlineMessage(message: l10n.authVerificationRequired),
+          TextButton(
+            onPressed: widget.onEnterVerificationCode,
+            child: Text(l10n.accountActionCode),
+          ),
+        ],
         FilledButton(
           onPressed: submit,
           child: _ActionLabel(
