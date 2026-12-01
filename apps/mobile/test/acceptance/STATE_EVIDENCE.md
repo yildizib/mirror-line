@@ -1,6 +1,6 @@
 # Issue #135: rendered state evidence (conservative audit)
 
-Each state is listed exactly as in `apps/mobile/test/fixtures/approved_screen_manifest.json`. Links point to executable rendered widget tests and the relevant assertion block; they establish only the asserted state behavior, not full visual, accessibility, copy, routing, or device acceptance. **Unverified** means this audit did not establish state-specific rendered assertion evidence; it does not prove no test exists. Broad pump/no-exception loops and inventory/constructor checks alone are not credited. This is not a completion claim.
+The current-scope states are listed as in `apps/mobile/test/fixtures/approved_screen_manifest.json`. Links point to executable rendered widget tests and the relevant assertion block; they establish only the asserted state behavior, not full visual, accessibility, copy, routing, or device acceptance. **Unverified** means this audit did not establish state-specific rendered assertion evidence; it does not prove no test exists. Broad pump/no-exception loops and inventory/constructor checks alone are not credited. This is not a completion claim.
 
 | ID | State-specific rendered evidence | Unverified required states |
 |---|---|---|
@@ -65,13 +65,12 @@ Each state is listed exactly as in `apps/mobile/test/fixtures/approved_screen_ma
 | M09 | — | 0, 1–4, 5 of 5, unavailable |
 | M10 | — | healthy, limited, inactive |
 | M11 | — | default, processing, failed |
-| S01 | — | active, needs attention, paused, disconnected |
+| S01 | — | active, needs attention, disconnected |
 | S02 | — | all active, mixed, unavailable |
 | S03 | — | one, several |
-| S04 | — | default, paused |
+| S04 | — | default |
 | S05 | populated: [source:118](../../../../apps/mobile/test/features/home/source_screens_test.dart#L118); empty search: [source:118](../../../../apps/mobile/test/features/home/source_screens_test.dart#L118) | loading, failed |
 | S06 | — | default |
-| S07 | select duration: [source:185](../../../../apps/mobile/test/features/home/source_screens_test.dart#L185); active pause: [source:185](../../../../apps/mobile/test/features/home/source_screens_test.dart#L185) | resume |
 | S08 | — | connected, unavailable |
 | MS01 | — | default |
 | MS02 | — | default |
@@ -168,13 +167,12 @@ File: [`home_permission_state_evidence_test.dart`](home_permission_state_evidenc
 | M08 | reply supported, view only | M08 reply supported sends and view only hides composer |
 | M10 | healthy, limited, inactive | M10 source health and M11 removal states |
 | M11 | default, failed | M10 source health and M11 removal states |
-| S01 | active, needs attention, paused, disconnected | S01 protection state copy and actions |
+| S01 | active, needs attention, disconnected | S01 protection state copy and actions |
 | S02 | all active, mixed, unavailable | S02 feature status all active mixed unavailable |
 | S03 | one, several | S03 one and several missing features resolve individually |
-| S04 | default, paused | S04 privacy default and paused plus sharing interaction |
+| S04 | default | S04 privacy default and sharing interaction |
 | S05 | loading, failed | S05 app selection loading and failed retry |
-| S06 | default | S06 privacy toggle and S07 resumed confirmation |
-| S07 | resume (rendered confirmation) | S06 privacy toggle and S07 resumed confirmation |
+| S06 | default | S06 privacy toggle |
 | S08 | connected, unavailable | S08 connected and unavailable Main |
 
 ### Settings and feedback
@@ -212,8 +210,6 @@ respectively. Open qualifications at this stage:
   distinct verified presentations.
 - M09 capacity states and M11 processing are not verified; M06 loading older
   and retry are tested only at shared pagination boundary level.
-- S07 resume confirmation is rendered, but the paused-to-resumed transition
-  remains unverified.
 - SS02 navigation and SS08 removal warning/reauthentication path remain
   unverified.
 - X06 uses the shared dialog; X07 uses a page rather than a sheet; X08 event
@@ -231,7 +227,6 @@ tests. These additions address the widget-level qualifications above:
 | M09 | All capacity counts and unavailable add action | home/permission: M09 source counts and unavailable disable adding |
 | M11 | Processing indicator, confirm and cancel disabled | home/permission: M11 processing disables confirmation and cancellation |
 | M06 | Loading older, retry within conversation | home/permission: M06 pagination is rendered and retried inside conversation |
-| S07 | Callback-driven paused-to-resumed presentation | home/permission: S07 resume callback drives paused to resumed presentation |
 | SS08 | Warning-to-password transition with test-supplied callback | settings/feedback: SS08 warning continues to password reauthentication |
 | X06 | Real session-revocation confirmation action and cancellation | settings/feedback: X06 session revoke invokes real security confirmation |
 | X07 | Default, submitting, failed inside a test-created modal | settings/feedback: X07 modal sheet default submitting failed reauthentication |
@@ -239,12 +234,12 @@ tests. These additions address the widget-level qualifications above:
 
 P07 intentionally retains the approved combined invalid-or-expired copy.
 P13 uses the generic Main label in live pairing when a trusted name is absent.
-The capability and pause tests establish presentation and interactions; they
+The capability tests establish presentation and interactions; they
 do not establish manufacturer-specific auto-start state or persisted live
 forwarding. The SS02 and SS08 production navigation, production X07 sheet,
 and visual-reference correspondence of X08 are not established by these
 tests. The source inventory and this evidence map do not establish physical
-device, visual parity, or live integration acceptance of all 257 states.
+device, visual parity, or live integration acceptance of all current-scope states.
 
 ### Production role Settings navigation (#156)
 
@@ -467,7 +462,7 @@ and complements the state-specific fixture evidence above.
 | M11 | Fixture only | Approved removal-confirmation presentation; no production removal action in the metadata detail. |
 | S01–S03 | Partial | Source status and related attention presentations; complete approved state evidence remains open. |
 | S04, S06 | Fixture only | Approved preference presentations; corresponding production routes remain unestablished. |
-| S07 | Partial | Source Settings reaches a persisted timed pause and manual resume, with a gate on new legacy Source product events. Physical Android/iOS behavior and full approved presentation remain open. |
+| S07 | Cancelled | Product cancelled Source forwarding pause; it is outside current acceptance scope. |
 | S05 | Partial | Source Settings reaches selected apps and returns; widget tests cover list and save states and persisted selections. Physical Android/iOS acceptance and complete approved presentation remain open. |
 | S08 | Partial | Read-only Main information from Source status and Settings; connection health and authorized removal remain open. |
 | MS01, MS03–MS05 | Partial | Settings entry, appearance, history and security hub are reachable; complete approved destination behavior remains open. |
@@ -681,30 +676,10 @@ covers loading, empty, search, unavailable, failed list/retry, and failed save.
 covers persistence and write failures. These automated tests do not establish
 physical-device acceptance.
 
-### S07 Source forwarding pause follow-up
+### S07 Source forwarding pause: cancelled
 
-Source Settings reaches a timed 15/30/60-minute pause route. The deadline is
-stored locally across facade recreation, expires without changing pairing or
-history, and can be cleared by explicit Resume. Source Status shows a paused
-state when the deadline is active, and an unknown state with retry if the
-stored state cannot be read. The pause route provides EN/TR loading, retry,
-pending-save, failed-save, Back, and resumed confirmation states. The page
-explains that activity already queued before the pause may still arrive.
-
-New call, SMS, and mirrored-app event messages in the current legacy Source
-pipeline are blocked before direct sending or offline queuing. The forwarding
-decision is serialized with pause writes so a confirmed pause cannot race an
-earlier in-flight event. Failed state reads block these event types. Main
-commands and preexisting queued messages are preserved. Call/SMS follow-up
-updates generated during the pause are suppressed, including updates for an
-event first sent before the pause. The encrypted product relay currently has
-no production enqueue caller, so this gate does not establish relay parity.
-
-[`source_pause_facade_test.dart`](../features/sync/facade/source_pause_facade_test.dart),
-[`sync_facade_coverage_test.dart`](../features/sync/facade/sync_facade_coverage_test.dart),
-[`pause_forwarding_route_test.dart`](../features/home/pause_forwarding_route_test.dart),
-and [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) cover
-persistence, expiry, failure, event suppression, concurrency, and EN/TR route
-behavior with fake/local dependencies. Physical Android/iOS forwarding,
-timing, visual and accessibility acceptance remain open. S07 and T14 remain
-partial; no dedicated 200% text-scale criterion applies.
+Product cancelled Source forwarding pause. S07 and the paused variants of S01
+and S04 are outside current scope and are not acceptance criteria. PR #219
+recorded historical implementation and test evidence for that former scope;
+it does not establish current functionality or acceptance. Other T14 work
+remains subject to its own applicable acceptance evidence.

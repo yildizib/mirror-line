@@ -104,13 +104,12 @@ export const screens: ScreenDefinition[] = [
   screen('M10', 'main-app', 'Kaynak Telefon ayrıntısı', 'Source Phone details', 'Özellik durumu, son etkinlik ve bağlantı yönetimi.', 'Capability status, last activity, and connection management.', ['healthy', 'limited', 'inactive']),
   screen('M11', 'main-app', 'Kaynak bağlantısını kaldır', 'Remove Source connection', 'Bağlantıyı kaldırmadan önce sonuçları onayla.', 'Confirm consequences before removing the connection.', ['default', 'processing', 'failed']),
 
-  screen('S01', 'source-app', 'Kaynak durumu', 'Source status', 'Koruma özetini ve Ana Telefon bağlantısını göster.', 'Show the protection summary and Main Phone connection.', ['active', 'needs attention', 'paused', 'disconnected']),
+  screen('S01', 'source-app', 'Kaynak durumu', 'Source status', 'Koruma özetini ve Ana Telefon bağlantısını göster.', 'Show the protection summary and Main Phone connection.', ['active', 'needs attention', 'disconnected']),
   screen('S02', 'source-app', 'Özellik durumları', 'Capability status', 'Arama, SMS, uygulama, servis ve kişi durumlarını göster.', 'Show call, SMS, app, service, and contact status.', ['all active', 'mixed', 'unavailable']),
   screen('S03', 'source-app', 'Dikkat gerekiyor', 'Attention needed', 'Eksik özellikleri ve çözüm eylemlerini listele.', 'List missing capabilities and recovery actions.', ['one', 'several']),
-  screen('S04', 'source-app', 'Gizlilik', 'Privacy', 'Paylaşım kategorilerini ve geçerli seçimleri göster.', 'Show sharing categories and current choices.', ['default', 'paused']),
+  screen('S04', 'source-app', 'Gizlilik', 'Privacy', 'Paylaşım kategorilerini ve geçerli seçimleri göster.', 'Show sharing categories and current choices.', ['default']),
   screen('S05', 'source-app', 'Seçili uygulamalar', 'Selected apps', 'Takip edilecek uygulamaları ara ve seç.', 'Search and select apps to follow.', ['loading', 'populated', 'empty search', 'failed']),
   screen('S06', 'source-app', 'İçerik gizliliği', 'Content privacy', 'Bildirim önizlemelerini ve hassas içeriği yönet.', 'Manage notification previews and sensitive content.'),
-  screen('S07', 'source-app', 'İletimi duraklat', 'Pause forwarding', 'Eşleştirmeyi bozmadan geçici olarak duraklat.', 'Pause temporarily without breaking the connection.', ['select duration', 'active pause', 'resume']),
   screen('S08', 'source-app', 'Ana Telefon bilgisi', 'Main Phone information', 'Bağlı Ana Telefonu ve bağlantı kaldırma eylemini göster.', 'Show the connected Main Phone and removal action.', ['connected', 'unavailable']),
 
   screen('MS01', 'main-settings', 'Ana Telefon ayarları', 'Main Phone settings', 'Ana Telefona ait tercih ve hesap işlemleri.', 'Preferences and account actions for the Main Phone.'),

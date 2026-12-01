@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
-enum SourceProtection { active, needsAttention, paused, disconnected, unknown }
+enum SourceProtection { active, needsAttention, disconnected }
 
 class SourceStatusScreen extends StatelessWidget {
   const SourceStatusScreen({
@@ -10,7 +10,6 @@ class SourceStatusScreen extends StatelessWidget {
     required this.features,
     required this.onAttention,
     required this.onMain,
-    required this.onResume,
     this.mainName,
     this.onRetry,
     this.onPairing,
@@ -26,7 +25,6 @@ class SourceStatusScreen extends StatelessWidget {
   final String? mainName;
   final VoidCallback onAttention;
   final VoidCallback? onMain;
-  final VoidCallback? onResume;
   final VoidCallback? onRetry;
   final VoidCallback? onPairing;
   final VoidCallback? onRelayTest;
@@ -45,14 +43,6 @@ class SourceStatusScreen extends StatelessWidget {
       SourceProtection.needsAttention => (
         'Bazı özellikler ayar gerektiriyor',
         'Some features need setup',
-      ),
-      SourceProtection.paused => (
-        'Aktarım duraklatıldı',
-        'Forwarding is paused',
-      ),
-      SourceProtection.unknown => (
-        'Aktarım durumu bilinmiyor',
-        'Forwarding status is unknown',
       ),
       SourceProtection.disconnected => (
         'Ana Telefon bağlantısı yok',
@@ -108,11 +98,6 @@ class SourceStatusScreen extends StatelessWidget {
                 'Review missing features',
               ),
             ),
-          ),
-        if (state == SourceProtection.paused)
-          ApprovedAction(
-            label: approvedText(context, 'Duraklatmayı yönet', 'Manage pause'),
-            onPressed: onResume,
           ),
         ApprovedRow(
           title: mainName ?? approvedText(context, 'Ana Telefon', 'Main Phone'),
@@ -189,34 +174,20 @@ class SourceAttentionScreen extends StatelessWidget {
 class SourcePrivacyScreen extends StatelessWidget {
   const SourcePrivacyScreen({
     required this.sharing,
-    required this.paused,
     required this.onSharingChanged,
     required this.onApps,
     required this.onContentPrivacy,
-    required this.onPause,
     super.key,
   });
   final Map<SourceCapability, bool> sharing;
-  final bool paused;
   final void Function(SourceCapability, bool) onSharingChanged;
   final VoidCallback onApps;
   final VoidCallback onContentPrivacy;
-  final VoidCallback onPause;
 
   @override
   Widget build(BuildContext context) => ApprovedPage(
     title: approvedText(context, 'Gizlilik', 'Privacy'),
     children: [
-      if (paused)
-        RecoveryNotice(
-          message: approvedText(
-            context,
-            'Aktarım duraklatıldı.',
-            'Forwarding is paused.',
-          ),
-          action: approvedText(context, 'Duraklatmayı yönet', 'Manage pause'),
-          onAction: onPause,
-        ),
       for (final capability in SourceCapability.values.take(3))
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -236,12 +207,6 @@ class SourcePrivacyScreen extends StatelessWidget {
         icon: Icons.visibility_off_outlined,
         action: approvedText(context, 'Düzenle', 'Edit'),
         onAction: onContentPrivacy,
-      ),
-      TextButton(
-        onPressed: onPause,
-        child: Text(
-          approvedText(context, 'Aktarımı duraklat', 'Pause forwarding'),
-        ),
       ),
     ],
   );
@@ -355,88 +320,6 @@ class ContentPrivacyScreen extends StatelessWidget {
         value: hidePreviews,
         onChanged: onChanged,
       ),
-    ],
-  );
-}
-
-enum PausePresentation { selectDuration, paused, resumed }
-
-class PauseForwardingScreen extends StatefulWidget {
-  const PauseForwardingScreen({
-    required this.state,
-    required this.onPause,
-    required this.onResume,
-    this.until,
-    super.key,
-  });
-  final PausePresentation state;
-  final DateTime? until;
-  final ValueChanged<Duration> onPause;
-  final VoidCallback onResume;
-
-  @override
-  State<PauseForwardingScreen> createState() => _PauseForwardingScreenState();
-}
-
-class _PauseForwardingScreenState extends State<PauseForwardingScreen> {
-  Duration _duration = const Duration(minutes: 30);
-
-  @override
-  Widget build(BuildContext context) => ApprovedPage(
-    title: approvedText(context, 'Aktarımı duraklat', 'Pause forwarding'),
-    children: [
-      Text(
-        approvedText(
-          context,
-          'Duraklatma sırasında yeni etkinlikler aktarılmaz. Bağlantın korunur.',
-          'New activity is not forwarded while paused. Your pairing is kept.',
-        ),
-      ),
-      if (widget.state == PausePresentation.selectDuration) ...[
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final minutes in [15, 30, 60])
-              ChoiceChip(
-                label: Text(
-                  approvedText(context, '$minutes dakika', '$minutes minutes'),
-                ),
-                selected: _duration.inMinutes == minutes,
-                onSelected: (_) =>
-                    setState(() => _duration = Duration(minutes: minutes)),
-              ),
-          ],
-        ),
-        ApprovedAction(
-          label: approvedText(context, 'Duraklat', 'Pause'),
-          onPressed: () => widget.onPause(_duration),
-        ),
-      ],
-      if (widget.state == PausePresentation.paused) ...[
-        if (widget.until != null)
-          Text(
-            MaterialLocalizations.of(context).formatTimeOfDay(
-              TimeOfDay.fromDateTime(widget.until!.toLocal()),
-              alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
-                context,
-              ),
-            ),
-          ),
-        ApprovedAction(
-          label: approvedText(context, 'Devam ettir', 'Resume'),
-          onPressed: widget.onResume,
-        ),
-      ],
-      if (widget.state == PausePresentation.resumed)
-        Text(
-          approvedText(
-            context,
-            'Aktarım devam ediyor.',
-            'Forwarding has resumed.',
-          ),
-        ),
     ],
   );
 }

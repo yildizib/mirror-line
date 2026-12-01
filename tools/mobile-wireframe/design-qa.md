@@ -18,7 +18,7 @@ Date: 2026-11-21
 
 - A partially completed Source permission setup now shows a meaningful mix of
   active and pending capabilities.
-- Paused and disconnected Source states now use distinct capability labels.
+- Disconnected Source states use distinct capability labels.
 - Main Settings now exposes the secure Main Phone replacement flow.
 - Source Settings now exposes connection removal and sign-out as separate
   actions.

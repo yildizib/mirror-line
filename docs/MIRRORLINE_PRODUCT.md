@@ -102,7 +102,7 @@ biçimde anonimleştirilir.
 
 Ana Telefon; birleşik gelen kutusu, çağrı ayrıntıları, SMS konuşmaları,
 bildirim ayrıntıları ve Kaynak yönetimi sunar. Kaynak Telefon; koruma/izin
-durumunu, paylaşım seçimlerini, duraklatmayı ve Ana bağlantısı bilgisini sunar.
+durumunu, paylaşım seçimlerini ve Ana bağlantısı bilgisini sunar.
 Uygulama Türkçe ve İngilizce çalışır. Canlı çağrı sesi aktarılmaz; yalnızca çağrı
 olayları ve geçerli kontrol komutları eşitlenir. MMS/RCS ve varsayılan SMS
 uygulaması olma kapsam dışıdır.
@@ -244,7 +244,7 @@ anonymized.
 
 Main provides a combined inbox, call details, SMS conversations, notification
 details, and Source management. Source provides protection/permission status,
-sharing choices, pause controls, and Main-connection information. The app is
+sharing choices and Main-connection information. The app is
 available in Turkish and English. Live call audio is not transported; only call
 events and valid control commands are synchronized. MMS/RCS and becoming the
 default SMS app are out of scope.
@@ -268,7 +268,7 @@ and accessibility improvements have automated test evidence.
 
 The fixed foreground synthetic-message test does not establish general
 synchronization of real communication events or background delivery. Full
-production reachability of all 97 screens, physical acceptance across
+production reachability of all 96 current screens, physical acceptance across
 independent networks, and production operations/recovery evidence are still
 incomplete. Transitional legacy LAN/VPN mechanisms remain until parity and
 migration evidence exists.

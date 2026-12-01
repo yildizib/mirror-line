@@ -14,7 +14,7 @@ mailbox, rotation, or audit contracts required for that product.
   server mailbox retention, eight-day device replay records, and local-history
   choices of 7/30/90/180 days (30 by default).
 - Update the bilingual product document and the wireframe manifest to the
-  approved 97-screen future product.
+  approved 96-screen future product (Source forwarding pause withdrawn).
 
 ## Capabilities
 

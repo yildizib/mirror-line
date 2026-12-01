@@ -308,7 +308,6 @@
   "S01": [
     "active",
     "needs attention",
-    "paused",
     "disconnected"
   ],
   "S02": [
@@ -321,8 +320,7 @@
     "several"
   ],
   "S04": [
-    "default",
-    "paused"
+    "default"
   ],
   "S05": [
     "loading",
@@ -332,11 +330,6 @@
   ],
   "S06": [
     "default"
-  ],
-  "S07": [
-    "select duration",
-    "active pause",
-    "resume"
   ],
   "S08": [
     "connected",

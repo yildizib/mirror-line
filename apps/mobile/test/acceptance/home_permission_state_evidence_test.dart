@@ -455,13 +455,10 @@ void main() {
 
   testWidgets('S01 protection state copy and actions', (tester) async {
     var attention = 0;
-    var resumed = 0;
     for (final entry in {
       SourceProtection.active: 'Source protection is active',
       SourceProtection.needsAttention: 'Some features need setup',
-      SourceProtection.paused: 'Forwarding is paused',
       SourceProtection.disconnected: 'Main Phone is disconnected',
-      SourceProtection.unknown: 'Forwarding status is unknown',
     }.entries) {
       await show(
         tester,
@@ -470,18 +467,14 @@ void main() {
           features: const {},
           onAttention: () => attention++,
           onMain: null,
-          onResume: () => resumed++,
         ),
       );
       expect(find.text(entry.value), findsOneWidget);
       if (entry.key == SourceProtection.needsAttention) {
         await tester.tap(find.text('Review missing features'));
       }
-      if (entry.key == SourceProtection.paused) {
-        await tester.tap(find.text('Manage pause'));
-      }
     }
-    expect((attention, resumed), (1, 1));
+    expect(attention, 1);
   });
 
   testWidgets('S02 feature status all active mixed unavailable', (
@@ -553,38 +546,23 @@ void main() {
     }
   });
 
-  testWidgets('S04 privacy default and paused plus sharing interaction', (
-    tester,
-  ) async {
+  testWidgets('S04 privacy default and sharing interaction', (tester) async {
     SourceCapability? changed;
     bool? enabled;
-    var pause = 0;
-    for (final paused in [false, true]) {
-      await show(
-        tester,
-        SourcePrivacyScreen(
-          sharing: const {},
-          paused: paused,
-          onSharingChanged: (capability, value) {
-            changed = capability;
-            enabled = value;
-          },
-          onApps: noop,
-          onContentPrivacy: noop,
-          onPause: () => pause++,
-        ),
-      );
-      expect(
-        find.text('Forwarding is paused.'),
-        paused ? findsOneWidget : findsNothing,
-      );
-      await tester.tap(find.byType(SwitchListTile).first);
-      expect((changed, enabled), (SourceCapability.calls, true));
-      if (paused) {
-        await tester.tap(find.text('Manage pause'));
-        expect(pause, 1);
-      }
-    }
+    await show(
+      tester,
+      SourcePrivacyScreen(
+        sharing: const {},
+        onSharingChanged: (capability, value) {
+          changed = capability;
+          enabled = value;
+        },
+        onApps: noop,
+        onContentPrivacy: noop,
+      ),
+    );
+    await tester.tap(find.byType(SwitchListTile).first);
+    expect((changed, enabled), (SourceCapability.calls, true));
   });
 
   testWidgets('S05 app selection loading and failed retry', (tester) async {
@@ -609,9 +587,7 @@ void main() {
     expect(retries, 1);
   });
 
-  testWidgets('S06 privacy toggle and S07 resumed confirmation', (
-    tester,
-  ) async {
+  testWidgets('S06 privacy toggle', (tester) async {
     bool? changed;
     await show(
       tester,
@@ -623,16 +599,6 @@ void main() {
     expect(find.text('Hide previews'), findsOneWidget);
     await tester.tap(find.byType(SwitchListTile));
     expect(changed, true);
-    await show(
-      tester,
-      PauseForwardingScreen(
-        state: PausePresentation.resumed,
-        onPause: (_) {},
-        onResume: noop,
-      ),
-    );
-    expect(find.text('Forwarding has resumed.'), findsOneWidget);
-    expect(find.text('Resume'), findsNothing);
   });
 
   testWidgets('S08 connected and unavailable Main', (tester) async {
@@ -817,26 +783,5 @@ void main() {
       }
     }
     expect(loads, 2);
-  });
-
-  testWidgets('S07 resume callback drives paused to resumed presentation', (
-    tester,
-  ) async {
-    var state = PausePresentation.paused;
-    await show(
-      tester,
-      StatefulBuilder(
-        builder: (context, setState) => PauseForwardingScreen(
-          state: state,
-          onPause: (_) {},
-          onResume: () => setState(() => state = PausePresentation.resumed),
-        ),
-      ),
-    );
-    expect(find.text('Resume'), findsOneWidget);
-    await tester.tap(find.text('Resume'));
-    await tester.pump();
-    expect(find.text('Resume'), findsNothing);
-    expect(find.text('Forwarding has resumed.'), findsOneWidget);
   });
 }

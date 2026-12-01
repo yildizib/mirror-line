@@ -3,8 +3,8 @@ import { normalizeVariant, readManifest } from './manifest';
 const manifest = readManifest();
 const errors: string[] = [];
 
-if (manifest.length !== 97) {
-  errors.push(`Expected 97 manifest IDs, found ${manifest.length}.`);
+if (manifest.length !== 96) {
+  errors.push(`Expected 96 manifest IDs, found ${manifest.length}.`);
 }
 
 const seen = new Set<string>();

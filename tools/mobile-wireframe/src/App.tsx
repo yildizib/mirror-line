@@ -329,7 +329,7 @@ function StateNotice({ variant, locale, id }: { variant: string; locale: Locale;
   const key = variantKey(variant);
   const loading = /(loading|submitting|checking|processing|refreshing|slow-startup)/.test(key);
   const danger = /(failed|wrong|invalid|expired|rejected|timed-out|unavailable)/.test(key);
-  const warning = /(offline|denied|attention|cached|quota|limited|paused|permanently)/.test(key);
+  const warning = /(offline|denied|attention|cached|quota|limited|permanently)/.test(key);
   const success = /(success|verified|granted|complete|current|enabled|sent|healthy|on|exempt)/.test(key);
   const tone = danger ? 'danger' : warning ? 'warning' : success ? 'success' : 'neutral';
   return (
@@ -834,16 +834,6 @@ function SourceAppBody({ definition, locale, variant, navigate }: MobileScreenPr
       </>
     );
   }
-  if (definition.id === 'S07') {
-    return (
-      <Card title={t(definition.title, locale)}>
-        <label className="radio-row"><input type="radio" name="pause" defaultChecked />{copy(locale, '1 saat', '1 hour')}</label>
-        <label className="radio-row"><input type="radio" name="pause" />{copy(locale, '4 saat', '4 hours')}</label>
-        <label className="radio-row"><input type="radio" name="pause" />{copy(locale, 'Sabaha kadar', 'Until morning')}</label>
-        <Button>{variant === 'resume' ? copy(locale, 'İletimi sürdür', 'Resume forwarding') : copy(locale, 'İletimi duraklat', 'Pause forwarding')}</Button>
-      </Card>
-    );
-  }
   if (definition.id === 'S08') {
     return (
       <>
@@ -867,12 +857,10 @@ function SourceAppBody({ definition, locale, variant, navigate }: MobileScreenPr
 
 function FeatureRows({ locale, variant }: { locale: Locale; variant: string }) {
   const disconnected = variant === 'disconnected' || variant === 'unavailable';
-  const paused = variant === 'paused';
   const limited = ['mixed', 'needs attention', 'several'].includes(variant);
   const active = copy(locale, 'Etkin', 'Active');
   const unavailable = copy(locale, 'Kullanılamıyor', 'Unavailable');
-  const pausedLabel = copy(locale, 'Duraklatıldı', 'Paused');
-  const status = disconnected ? unavailable : paused ? pausedLabel : active;
+  const status = disconnected ? unavailable : active;
   return (
     <>
       <Row icon={<Phone size={22} />} title={copy(locale, 'Arama izleme', 'Call monitoring')} trailing={status} />
