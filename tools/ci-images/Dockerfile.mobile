@@ -8,12 +8,15 @@ ENV PATH="${FLUTTER_ROOT}/bin:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl git unzip xz-utils zip python3 ruby libglu1-mesa \
     && rm -rf /var/lib/apt/lists/*
+COPY tools/ci-images/mobile_tar.py /usr/local/bin/tar
+RUN chmod 755 /usr/local/bin/tar
 RUN git clone --depth 1 --branch 3.47.1 https://github.com/flutter/flutter.git "$FLUTTER_ROOT" \
     && test "$(git -C "$FLUTTER_ROOT" rev-parse --short=10 HEAD)" = 6655482ec0 \
     && flutter --version \
     && dart --version 2>&1 | grep -F '3.13.1' \
     && flutter config --no-analytics \
-    && flutter precache --android
+    && flutter precache --android \
+    && rm /usr/local/bin/tar
 RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
     && curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o /tmp/android.zip \
     && echo '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  /tmp/android.zip' | sha256sum -c - \

@@ -26,6 +26,7 @@ INPUTS = {
         "apps/mobile/android/app/build.gradle.kts",
         "tools/ci-images/mobile_sqlite_assets.py",
         "tools/ci-images/mobile_prepare_pubspec.rb",
+        "tools/ci-images/mobile_tar.py",
     ),
 }
 

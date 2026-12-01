@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tarfile
+import io
 import unittest
 from unittest import mock
 
@@ -153,6 +155,20 @@ class SQLiteDependencyFilesTest(unittest.TestCase):
 
 
 class MobileImagePolicyTest(unittest.TestCase):
+    def test_flutter_wrapper_tar_rejects_unexpected_members(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            archive = Path(directory) / "gradle-wrapper.tgz"
+            with tarfile.open(archive, "w:gz") as tar:
+                info = tarfile.TarInfo("../escape")
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"x"))
+            result = subprocess.run(
+                ["python3", str(Path(__file__).parent / "mobile_tar.py"),
+                 "-xzf", str(archive), "-C", directory],
+                capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+
     def test_android_platform_uses_official_api_37_package_id(self):
         dockerfile = (Path(__file__).parent / "Dockerfile.mobile").read_text()
         self.assertIn('"platforms;android-37.0"', dockerfile)
