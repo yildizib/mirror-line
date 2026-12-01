@@ -24,6 +24,10 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
   bool _countLoading = false;
   bool _countFailed = false;
   int _readGeneration = 0;
+  int? _databaseBytes;
+  bool _sizeLoading = false;
+  bool _sizeFailed = false;
+  int _sizeGeneration = 0;
 
   bool get _canAct =>
       mounted && !_busy && ModalRoute.of(context)?.isCurrent != false;
@@ -42,8 +46,12 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
   }) async {
     if (!mounted || _busy) return;
     final generation = ++_readGeneration;
+    final sizeGeneration = ++_sizeGeneration;
     setState(() {
       _busy = true;
+      _databaseBytes = null;
+      _sizeLoading = true;
+      _sizeFailed = false;
       _recordCount = null;
       _countLoading = true;
       _countFailed = false;
@@ -64,6 +72,7 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
     if (!mounted) return;
 
     _readCount(controller, generation);
+    _readSize(controller, sizeGeneration);
     // Read the authoritative selection even when a mutation reports an
     // error: the write may have completed before its follow-up failed.
     int? days;
@@ -96,6 +105,37 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
       _countFailed = count == null;
       _countLoading = false;
     });
+  }
+
+  Future<void> _readSize(SettingsController controller, int generation) async {
+    int? bytes;
+    try {
+      bytes = await controller.getLocalDatabaseStorageBytes();
+    } catch (_) {
+      // File size is independent of the record count and retention setting.
+    }
+    if (!mounted || generation != _sizeGeneration) return;
+    setState(() {
+      _databaseBytes = bytes;
+      _sizeFailed = bytes == null;
+      _sizeLoading = false;
+    });
+  }
+
+  void _refreshSize() {
+    if (!mounted ||
+        _sizeLoading ||
+        _busy ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final generation = ++_sizeGeneration;
+    setState(() {
+      _databaseBytes = null;
+      _sizeLoading = true;
+      _sizeFailed = false;
+    });
+    _readSize(ref.read(settingsControllerProvider), generation);
   }
 
   void _refreshSummary() {
@@ -164,6 +204,10 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
             countLoading: _countLoading,
             countFailed: _countFailed,
             onRefresh: _refreshSummary,
+            databaseBytes: _databaseBytes,
+            sizeLoading: _sizeLoading,
+            sizeFailed: _sizeFailed,
+            onRefreshSize: _refreshSize,
           ),
           for (final message in failureMessages)
             RecoveryNotice(message: message),
@@ -213,6 +257,10 @@ class _HistorySettingsRouteState extends ConsumerState<HistorySettingsRoute> {
       countLoading: _countLoading,
       countFailed: _countFailed,
       onRefreshSummary: _refreshSummary,
+      databaseBytes: _databaseBytes,
+      sizeLoading: _sizeLoading,
+      sizeFailed: _sizeFailed,
+      onRefreshSize: _refreshSize,
     );
   }
 }

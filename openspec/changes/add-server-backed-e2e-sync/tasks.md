@@ -126,7 +126,9 @@ production reachability or physical visual/accessibility acceptance.
 
 Local issue progress for [#195](https://github.com/yildizib/mirror-line/issues/195):
 [PR #211](https://github.com/yildizib/mirror-line/pull/211) delivered the Source
-local-history route. [PR #212](https://github.com/yildizib/mirror-line/pull/212)
+local-history route. The shared history route also reports local database file
+size with independent retry and refresh, covered by EN/TR route tests; physical
+acceptance remains open. [PR #212](https://github.com/yildizib/mirror-line/pull/212)
 localized Source activation failure and its retry/back actions.
 [PR #213](https://github.com/yildizib/mirror-line/pull/213) added reset-link
 recovery. Source Settings also has read-only Main information, with loading,
