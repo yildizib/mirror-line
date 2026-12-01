@@ -2,17 +2,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:mirrorline/core/platform/platform_capabilities.dart';
 import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart'
-    show PermissionState;
+    show
+        PermissionState,
+        PermissionStatusFacade,
+        SystemPermissionStatusGateway,
+        permissionStatusFacadeProvider;
 
-enum SourcePermission { calls, sms, service, contacts }
+enum SourcePermission { calls, sms, service, contacts, apps }
 
 final sourcePermissionsFacadeProvider = Provider<SourcePermissionsFacade>(
-  (ref) => const SourcePermissionsFacade(),
+  (ref) => SourcePermissionsFacade(
+    permissionStatus: ref.read(permissionStatusFacadeProvider),
+  ),
 );
 
 class SourcePermissionsFacade {
-  const SourcePermissionsFacade({this.capabilities});
+  const SourcePermissionsFacade({this.capabilities, this.permissionStatus});
   final PlatformCapabilities? capabilities;
+  final PermissionStatusFacade? permissionStatus;
 
   Future<Map<SourcePermission, PermissionState>> check() async {
     if (!(capabilities ?? PlatformCapabilities.current())
@@ -42,6 +49,14 @@ class SourcePermissionsFacade {
       } catch (_) {
         results[entry.key] = PermissionState.unknown;
       }
+    }
+    try {
+      final facade =
+          permissionStatus ??
+          const PermissionStatusFacade(SystemPermissionStatusGateway());
+      results[SourcePermission.apps] = await facade.appAccessStatus();
+    } catch (_) {
+      results[SourcePermission.apps] = PermissionState.unknown;
     }
     return results;
   }

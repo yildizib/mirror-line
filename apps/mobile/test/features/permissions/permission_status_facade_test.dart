@@ -5,9 +5,13 @@ import 'package:mirrorline/features/permissions/facade/permission_status_facade.
 import 'package:permission_handler/permission_handler.dart' as platform;
 
 class _ThrowingBatteryGateway implements PermissionStatusGateway {
+  _ThrowingBatteryGateway([this.expectedKind = PermissionKind.battery]);
+
+  final PermissionKind expectedKind;
+
   @override
   Future<PermissionState> status(PermissionKind kind) async {
-    expect(kind, PermissionKind.battery);
+    expect(kind, expectedKind);
     throw StateError('battery read failed');
   }
 
@@ -98,6 +102,30 @@ void main() {
       expect(reads, 1);
       expect(
         await PermissionStatusFacade(_ThrowingBatteryGateway()).batteryStatus(),
+        PermissionState.unknown,
+      );
+    },
+  );
+
+  test(
+    'appAccessStatus reads only listener access and handles errors',
+    () async {
+      var reads = 0;
+      messenger.setMockMethodCallHandler(permissions, (_) async {
+        fail('Listener access must not read ordinary permissions');
+      });
+      messenger.setMockMethodCallHandler(telephony, (call) async {
+        reads++;
+        expect(call.method, 'isNotificationListenerEnabled');
+        return true;
+      });
+
+      expect(await facade.appAccessStatus(), PermissionState.granted);
+      expect(reads, 1);
+      expect(
+        await PermissionStatusFacade(
+          _ThrowingBatteryGateway(PermissionKind.appAccess),
+        ).appAccessStatus(),
         PermissionState.unknown,
       );
     },

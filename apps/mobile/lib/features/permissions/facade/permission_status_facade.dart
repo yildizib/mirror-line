@@ -119,6 +119,14 @@ class PermissionStatusFacade {
     }
   }
 
+  Future<PermissionState> appAccessStatus() async {
+    try {
+      return await gateway.status(PermissionKind.appAccess);
+    } catch (_) {
+      return PermissionState.unknown;
+    }
+  }
+
   Future<void> requestNotifications() async {
     try {
       await gateway.requestNotifications();
