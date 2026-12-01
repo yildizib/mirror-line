@@ -460,7 +460,7 @@ and complements the state-specific fixture evidence above.
 | M01–M08 | Partial | Existing Main destinations are reachable; approved screen/state correspondence and complete production parity remain open. |
 | M09–M10 | Partial | Registered-device list and read-only metadata detail are reachable; approved capacity, health and removal behavior not established. |
 | M11 | Fixture only | Approved removal-confirmation presentation; no production removal action in the metadata detail. |
-| S01–S03 | Partial | Source status and related attention presentations; complete approved state evidence remains open. |
+| S01–S03 | Partial | Source status reads Android notification-listener access and routes denied access to the matching Settings screen. Granted access does not claim forwarding; unknown and unavailable access offer no action. EN/TR widget tests cover those states, failed settings launch and refresh on return. Physical Android/iOS and complete approved state evidence remain open. |
 | S04 | Partial | Source Settings reaches a privacy overview with localized sharing explanations and a link to selected apps. Unsupported sharing and content-privacy controls are not presented as active. Physical acceptance and complete approved behavior remain open. |
 | S06 | Fixture only | Content privacy remains unimplemented; the fixture does not establish a production hide-preview control. |
 | S07 | Cancelled | Product cancelled Source forwarding pause; it is outside current acceptance scope. |
@@ -707,6 +707,20 @@ for loading, empty, initial failure, retained rows, live-region feedback and
 retry are in [`home_feed_recovery_test.dart`](../features/home/home_feed_recovery_test.dart).
 Full M01/M03 visual parity, Source badges, physical-device behavior and other
 approved states remain open.
+
+### S01–S03 Source notification access follow-up
+
+The production Source status and attention routes read Android notification
+listener access separately from the ordinary notification permission. Denied
+access shows a localized explanation and opens the notification access Settings
+screen; a failed launch has localized feedback. Granted access is described as
+permission only, with forwarding still unknown. Unknown and unavailable states
+do not offer a settings action. The route refreshes on app resume. The
+[`source_notification_access_route_test.dart`](../features/home/source_notification_access_route_test.dart)
+suite exercises these routes and actions in EN/TR, while
+[`source_permissions_facade_test.dart`](../features/home/source_permissions_facade_test.dart)
+checks Android and unsupported platform mappings. Physical Android/iOS behavior,
+actual event forwarding and complete S01–S03 acceptance remain open.
 
 ### S07 Source forwarding pause: cancelled
 

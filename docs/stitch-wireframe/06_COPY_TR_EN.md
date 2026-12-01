@@ -129,6 +129,8 @@ code route. It does not assert that an email was delivered or offer a resend.
 | sourcePermission.smsBody | SMS’leri Ana Telefonda göstermek ve bu hat üzerinden yanıtlamak için gereklidir. | Needed to show SMS on Main and reply using this phone’s line. |
 | sourcePermission.apps | Uygulama bildirimleri | App notifications |
 | sourcePermission.appsBody | Yalnızca seçtiğin uygulamaların bildirimlerini aktarır. | Forwards notifications only from apps you select. |
+| sourceStatus.appsAccessOff | Bildirim erişimi kapalı. Ayarlar üzerinden açabilirsiniz. | Notification access is off. You can enable it in Settings. |
+| sourceStatus.appsAccessGranted | Bildirim erişimi verildi; iletme durumu bilinmiyor. | Notification access granted; forwarding status unknown. |
 | sourcePermission.service | Çalışma durumu bildirimi | Service status notification |
 | sourcePermission.serviceBody | Kaynak özelliklerinin arka planda çalıştığını görünür tutar. | Keeps Source background operation visible. |
 | sourcePermission.contacts | Kişi adları | Contact names |

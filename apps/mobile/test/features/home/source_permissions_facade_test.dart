@@ -37,6 +37,44 @@ void main() {
     },
   );
 
+  for (final state in [
+    PermissionState.granted,
+    PermissionState.denied,
+    PermissionState.unknown,
+    PermissionState.unavailable,
+  ]) {
+    test('Android maps listener access $state independently', () async {
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => platform.PermissionStatus.granted.index,
+      );
+      final gateway = _AccessGateway(state);
+      final result = await SourcePermissionsFacade(
+        capabilities: const PlatformCapabilities(
+          platform: TargetPlatform.android,
+          isWeb: false,
+        ),
+        permissionStatus: PermissionStatusFacade(gateway),
+      ).check();
+      expect(result[SourcePermission.apps], state);
+      expect(gateway.accessReads, 1);
+      expect(result[SourcePermission.service], PermissionState.granted);
+    });
+  }
+
+  test('non-Android does not query listener access', () async {
+    final gateway = _AccessGateway(PermissionState.granted);
+    final result = await SourcePermissionsFacade(
+      capabilities: const PlatformCapabilities(
+        platform: TargetPlatform.iOS,
+        isWeb: false,
+      ),
+      permissionStatus: PermissionStatusFacade(gateway),
+    ).check();
+    expect(result[SourcePermission.apps], PermissionState.unavailable);
+    expect(gateway.accessReads, 0);
+  });
+
   test('Android retains actual granted and denied statuses', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'checkPermissionStatus');
@@ -59,4 +97,26 @@ void main() {
     expect(result[SourcePermission.service], PermissionState.granted);
     expect(result[SourcePermission.contacts], PermissionState.granted);
   });
+}
+
+class _AccessGateway implements PermissionStatusGateway {
+  _AccessGateway(this.access);
+  final PermissionState access;
+  int accessReads = 0;
+
+  @override
+  Future<PermissionState> status(PermissionKind kind) async {
+    if (kind == PermissionKind.appAccess) {
+      accessReads++;
+      return access;
+    }
+    return PermissionState.granted;
+  }
+
+  @override
+  Future<bool> openNotificationAccessSettings() async => false;
+  @override
+  Future<bool> openSettings() async => false;
+  @override
+  Future<void> requestNotifications() async {}
 }

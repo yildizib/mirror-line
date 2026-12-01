@@ -12,6 +12,7 @@ class SourceStatusScreen extends StatelessWidget {
     required this.onAttention,
     required this.onMain,
     this.mainName,
+    this.notificationAccessGranted = false,
     this.onRetry,
     this.onPairing,
     this.onRelayTest,
@@ -24,6 +25,7 @@ class SourceStatusScreen extends StatelessWidget {
   final SourceProtection state;
   final Map<SourceCapability, ApprovedStatus> features;
   final String? mainName;
+  final bool notificationAccessGranted;
   final VoidCallback onAttention;
   final VoidCallback? onMain;
   final VoidCallback? onRetry;
@@ -109,7 +111,10 @@ class SourceStatusScreen extends StatelessWidget {
               : approvedText(context, 'Bağlantıyı gör', 'View connection'),
           onAction: onMain,
         ),
-        SourceFeatureStatusList(features: features),
+        SourceFeatureStatusList(
+          features: features,
+          notificationAccessGranted: notificationAccessGranted,
+        ),
       ],
     );
   }
@@ -118,8 +123,13 @@ class SourceStatusScreen extends StatelessWidget {
 /// S02 is also embedded in S01; status never assumes that a missing permission
 /// result is active.
 class SourceFeatureStatusList extends StatelessWidget {
-  const SourceFeatureStatusList({required this.features, super.key});
+  const SourceFeatureStatusList({
+    required this.features,
+    this.notificationAccessGranted = false,
+    super.key,
+  });
   final Map<SourceCapability, ApprovedStatus> features;
+  final bool notificationAccessGranted;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -128,6 +138,13 @@ class SourceFeatureStatusList extends StatelessWidget {
         ApprovedRow(
           title: capability.title(context),
           icon: capability.icon,
+          description: capability == SourceCapability.apps
+              ? _notificationAccessDescription(
+                  context,
+                  features[capability],
+                  notificationAccessGranted,
+                )
+              : null,
           status: FeatureStatusLabel(
             features[capability] ?? ApprovedStatus.unavailable,
           ),
@@ -136,14 +153,38 @@ class SourceFeatureStatusList extends StatelessWidget {
   );
 }
 
+String? _notificationAccessDescription(
+  BuildContext context,
+  ApprovedStatus? status,
+  bool granted,
+) {
+  if (granted) {
+    return approvedText(
+      context,
+      'Bildirim erişimi verildi; iletme durumu bilinmiyor.',
+      'Notification access granted; forwarding status unknown.',
+    );
+  }
+  if (status == ApprovedStatus.disabled) {
+    return approvedText(
+      context,
+      'Bildirim erişimi kapalı. Ayarlar üzerinden açabilirsiniz.',
+      'Notification access is off. You can enable it in Settings.',
+    );
+  }
+  return null;
+}
+
 class SourceAttentionScreen extends StatelessWidget {
   const SourceAttentionScreen({
     required this.features,
     required this.onResolve,
     required this.onBack,
+    this.notificationAccessGranted = false,
     super.key,
   });
   final Map<SourceCapability, ApprovedStatus> features;
+  final bool notificationAccessGranted;
   final ValueChanged<SourceCapability> onResolve;
   final VoidCallback onBack;
 
@@ -160,13 +201,22 @@ class SourceAttentionScreen extends StatelessWidget {
         if (entry.value != ApprovedStatus.active)
           ApprovedRow(
             title: entry.key.title(context),
-            description: entry.key.rationale(context),
+            description: entry.key == SourceCapability.apps
+                ? _notificationAccessDescription(
+                        context,
+                        entry.value,
+                        notificationAccessGranted,
+                      ) ??
+                      entry.key.rationale(context)
+                : entry.key.rationale(context),
             icon: entry.key.icon,
             status: FeatureStatusLabel(entry.value),
             action: entry.value == ApprovedStatus.unavailable
                 ? null
                 : approvedText(context, 'Ayarları aç', 'Open Settings'),
-            onAction: () => onResolve(entry.key),
+            onAction: entry.value == ApprovedStatus.unavailable
+                ? null
+                : () => onResolve(entry.key),
           ),
     ],
   );

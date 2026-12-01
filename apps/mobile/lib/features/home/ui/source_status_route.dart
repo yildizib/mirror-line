@@ -70,19 +70,21 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
     final features = {
       SourceCapability.calls: status(SourcePermission.calls),
       SourceCapability.sms: status(SourcePermission.sms),
-      // Notification-listener access and forwarding are not established by
-      // the ordinary Android notification permission.
-      SourceCapability.apps: ApprovedStatus.unavailable,
+      SourceCapability.apps: status(SourcePermission.apps),
       SourceCapability.service: status(SourcePermission.service),
       SourceCapability.contacts: status(SourcePermission.contacts),
     };
     if (_attention) {
       return SourceAttentionScreen(
         features: features,
-        onResolve: (_) async {
-          final result = await ref
-              .read(settingsControllerProvider)
-              .openAppInfoSettings();
+        notificationAccessGranted:
+            permissions?[SourcePermission.apps] == PermissionState.granted,
+        onResolve: (capability) async {
+          final result = capability == SourceCapability.apps
+              ? await ref.read(sourceNotificationAccessActionProvider)()
+              : await ref
+                    .read(settingsControllerProvider)
+                    .openAppInfoSettings();
           if (context.mounted) showSettingsActionFeedback(context, result);
         },
         onBack: () => setState(() => _attention = false),
@@ -92,6 +94,8 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
       recovery: const SecureStorageRecovery(),
       state: SourceProtection.needsAttention,
       features: features,
+      notificationAccessGranted:
+          permissions?[SourcePermission.apps] == PermissionState.granted,
       mainName: mainName,
       onPairing: widget.onPairing,
       onRelayTest: widget.onRelayTest,
