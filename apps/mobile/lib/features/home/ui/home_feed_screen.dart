@@ -23,7 +23,22 @@ class HomeFeedScreen extends ConsumerWidget {
     final items = feedState.items;
     final l = AppLocalizations.of(context);
 
-    if (items.isEmpty && !feedState.isLoading) {
+    if (items.isEmpty &&
+        (feedState.isLoading ||
+            (!feedState.hasLoadedInitial && !feedState.hasError))) {
+      return Center(
+        child: CircularProgressIndicator(semanticsLabel: l.stateLoading),
+      );
+    }
+    if (items.isEmpty && feedState.hasError) {
+      return Center(
+        child: _FeedError(
+          message: l.homeFeedLoadError,
+          onRetry: ref.read(homeFeedPaginatedProvider.notifier).retry,
+        ),
+      );
+    }
+    if (items.isEmpty) {
       return EmptyState(
         icon: Icons.dashboard_outlined,
         message: l.homeFeedEmpty,
@@ -48,14 +63,24 @@ class HomeFeedScreen extends ConsumerWidget {
       children.add(const SizedBox(height: AppSpacing.sm));
       children.add(_FeedTile(item: item));
     }
-    if (feedState.isLoading) {
+    if (feedState.hasError) {
+      children.add(
+        _FeedError(
+          message: l.homeFeedUpdateError,
+          onRetry: ref.read(homeFeedPaginatedProvider.notifier).retry,
+        ),
+      );
+    } else if (feedState.isLoading) {
       children.add(const SizedBox(height: AppSpacing.md));
       children.add(
-        const Center(
+        Center(
           child: SizedBox(
             width: 24,
             height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              semanticsLabel: l.stateLoading,
+            ),
           ),
         ),
       );
@@ -65,6 +90,7 @@ class HomeFeedScreen extends ConsumerWidget {
       onNotification: (notification) {
         if (notification is ScrollEndNotification &&
             !feedState.isLoading &&
+            !feedState.hasError &&
             !feedState.hasReachedEnd) {
           final metrics = notification.metrics;
           if (metrics.pixels >= metrics.maxScrollExtent - 500) {
@@ -79,6 +105,25 @@ class HomeFeedScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _FeedError extends StatelessWidget {
+  const _FeedError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Semantics(liveRegion: true, child: Text(message)),
+      TextButton(
+        onPressed: onRetry,
+        child: Text(AppLocalizations.of(context).settingsRetry),
+      ),
+    ],
+  );
 }
 
 class _FeedTile extends StatelessWidget {

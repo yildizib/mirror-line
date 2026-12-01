@@ -32,7 +32,10 @@ class CallEventDao {
 
   Future<List<CallEvent>> getAll() async {
     final db = await _database;
-    final maps = await db.query('call_event', orderBy: 'timestamp DESC');
+    final maps = await db.query(
+      'call_event',
+      orderBy: 'timestamp DESC, id DESC',
+    );
     return Future.wait(maps.map(_fromStorage));
   }
 
@@ -47,7 +50,7 @@ class CallEventDao {
       'call_event',
       where: where,
       whereArgs: whereArgs,
-      orderBy: 'timestamp DESC',
+      orderBy: 'timestamp DESC, id DESC',
       limit: limit,
     );
     return Future.wait(maps.map(_fromStorage));
@@ -69,7 +72,7 @@ class CallEventDao {
       'call_event',
       where: where,
       whereArgs: whereArgs,
-      orderBy: 'timestamp DESC',
+      orderBy: 'timestamp DESC, id DESC',
       limit: limit,
       offset: offset,
     );

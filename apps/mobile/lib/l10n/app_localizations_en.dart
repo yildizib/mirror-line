@@ -30,6 +30,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navSettings => 'Settings';
 
   @override
+  String get homeFeedLoadError => 'Could not load activity.';
+
+  @override
+  String get homeFeedUpdateError =>
+      'Could not update activity. Showing loaded events.';
+
+  @override
   String get homeFeedEmpty => 'No activity yet';
 
   @override

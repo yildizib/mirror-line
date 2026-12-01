@@ -30,6 +30,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get navSettings => 'Ayarlar';
 
   @override
+  String get homeFeedLoadError => 'Etkinlik yüklenemedi.';
+
+  @override
+  String get homeFeedUpdateError =>
+      'Etkinlik güncellenemedi. Yüklenen etkinlikler gösteriliyor.';
+
+  @override
   String get homeFeedEmpty => 'Henüz etkinlik yok';
 
   @override

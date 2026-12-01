@@ -140,6 +140,18 @@ abstract class AppLocalizations {
   /// **'Ayarlar'**
   String get navSettings;
 
+  /// No description provided for @homeFeedLoadError.
+  ///
+  /// In tr, this message translates to:
+  /// **'Etkinlik yüklenemedi.'**
+  String get homeFeedLoadError;
+
+  /// No description provided for @homeFeedUpdateError.
+  ///
+  /// In tr, this message translates to:
+  /// **'Etkinlik güncellenemedi. Yüklenen etkinlikler gösteriliyor.'**
+  String get homeFeedUpdateError;
+
   /// No description provided for @homeFeedEmpty.
   ///
   /// In tr, this message translates to:
