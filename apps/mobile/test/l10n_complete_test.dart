@@ -95,6 +95,18 @@ void main() {
           'settingsRemoveBatteryOpt': locale.settingsRemoveBatteryOpt,
           'settingsRemoveBatteryOptDesc': locale.settingsRemoveBatteryOptDesc,
           'settingsBatteryOpened': locale.settingsBatteryOpened,
+          'settingsActionGranted': locale.settingsActionGranted,
+          'settingsActionDenied': locale.settingsActionDenied,
+          'settingsActionOpened': locale.settingsActionOpened,
+          'settingsActionUnavailable': locale.settingsActionUnavailable,
+          'settingsActionFailed': locale.settingsActionFailed,
+          'settingsWatchedAppsLoadFailed': locale.settingsWatchedAppsLoadFailed,
+          'settingsRetry': locale.settingsRetry,
+          'settingsSecureStorageCancelled':
+              locale.settingsSecureStorageCancelled,
+          'settingsSecureStorageFailed': locale.settingsSecureStorageFailed,
+          'settingsSecureStorageRetry': locale.settingsSecureStorageRetry,
+          'settingsSecureStorageRetrying': locale.settingsSecureStorageRetrying,
           'settingsNotifAccess': locale.settingsNotifAccess,
           'settingsNotifAccessDesc': locale.settingsNotifAccessDesc,
           'settingsWatchedApps': locale.settingsWatchedApps,
@@ -253,7 +265,7 @@ void main() {
           'stateOffline': locale.stateOffline,
           'stateLoading': locale.stateLoading,
         };
-        expect(values, hasLength(238));
+        expect(values, hasLength(249));
         for (final entry in values.entries) {
           expect(entry.value.trim(), isNotEmpty, reason: entry.key);
           expect(entry.value, isNot(contains('null')), reason: entry.key);

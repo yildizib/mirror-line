@@ -590,6 +590,72 @@ abstract class AppLocalizations {
   /// **'Pil ayarları açıldı'**
   String get settingsBatteryOpened;
 
+  /// No description provided for @settingsActionGranted.
+  ///
+  /// In tr, this message translates to:
+  /// **'İzin verildi.'**
+  String get settingsActionGranted;
+
+  /// No description provided for @settingsActionDenied.
+  ///
+  /// In tr, this message translates to:
+  /// **'İzin verilmedi.'**
+  String get settingsActionDenied;
+
+  /// No description provided for @settingsActionOpened.
+  ///
+  /// In tr, this message translates to:
+  /// **'Ayarlar açıldı. Ayarı oradan kontrol edin.'**
+  String get settingsActionOpened;
+
+  /// No description provided for @settingsActionUnavailable.
+  ///
+  /// In tr, this message translates to:
+  /// **'Bu cihazda kullanılamıyor.'**
+  String get settingsActionUnavailable;
+
+  /// No description provided for @settingsActionFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'İşlem tamamlanamadı. Tekrar deneyin.'**
+  String get settingsActionFailed;
+
+  /// No description provided for @settingsWatchedAppsLoadFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yüklü uygulamalar yüklenemedi. Tekrar deneyin.'**
+  String get settingsWatchedAppsLoadFailed;
+
+  /// No description provided for @settingsRetry.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tekrar dene'**
+  String get settingsRetry;
+
+  /// No description provided for @settingsSecureStorageCancelled.
+  ///
+  /// In tr, this message translates to:
+  /// **'Güvenli depolama erişimi iptal edildi. Eşitlemeye devam etmek için tekrar deneyin.'**
+  String get settingsSecureStorageCancelled;
+
+  /// No description provided for @settingsSecureStorageFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Güvenli depolama erişimi başarısız oldu. Tekrar deneyin.'**
+  String get settingsSecureStorageFailed;
+
+  /// No description provided for @settingsSecureStorageRetry.
+  ///
+  /// In tr, this message translates to:
+  /// **'Güvenli depolama erişimini tekrar dene'**
+  String get settingsSecureStorageRetry;
+
+  /// No description provided for @settingsSecureStorageRetrying.
+  ///
+  /// In tr, this message translates to:
+  /// **'Güvenli depolama erişimi tekrar deneniyor...'**
+  String get settingsSecureStorageRetrying;
+
   /// No description provided for @settingsNotifAccess.
   ///
   /// In tr, this message translates to:

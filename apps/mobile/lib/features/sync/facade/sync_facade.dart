@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart';
 import 'package:mirrorline/features/sync/base/known_network_dao.dart';
@@ -34,6 +35,7 @@ import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/sync/facade/message_router.dart';
 import 'package:uuid/uuid.dart';
+
 import 'dart:io';
 
 final syncFacadeProvider = StateNotifierProvider<SyncFacade, bool>((ref) {
@@ -44,6 +46,23 @@ final syncConnectingProvider = Provider<bool>((ref) {
   return ref.watch(syncFacadeProvider.notifier).isConnecting;
 });
 
+enum SyncRecoveryState {
+  normal,
+  secureStorageAccessCancelled,
+  retrying,
+  recoveryFailed,
+}
+
+enum SyncRefreshOutcome { success, unavailable, secureStorageAccessCancelled }
+
+final _syncRecoveryStateProvider = StateProvider<SyncRecoveryState>(
+  (ref) => SyncRecoveryState.normal,
+);
+
+final syncRecoveryStateProvider = Provider<SyncRecoveryState>(
+  (ref) => ref.watch(_syncRecoveryStateProvider),
+);
+
 class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // How long an outgoing SMS may sit on 'pending' before it's given up on
   // and shown as 'failed'. The queue's own 5-attempt retry only advances
@@ -53,6 +72,12 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // backstop so "Gönderiliyor" doesn't linger forever.
   final Logger _logger = Logger();
   final Ref _ref;
+  final Future<SecretKey?> Function() _readPeerKey;
+  final Future<List<LocalIpInfo>> Function() _readLocalIps;
+  final Future<String?> Function() _readSelfDeviceName;
+  final Future<SimpleKeyPair?> Function() _readDeviceKeyPair;
+  final Duration _healthInterval;
+  final Future<void> Function()? _startDiscoveryOverride;
   final ConnectivityService _connectivity = ConnectivityService();
   final PeerDao _peerDao = PeerDao();
   final KnownNetworkDao _knownNetworkDao = KnownNetworkDao();
@@ -75,6 +100,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   Timer? _healthTimer;
   bool _connecting = false;
   bool _refreshing = false;
+  Completer<void>? _refreshDone;
   bool _scanning = false;
   bool _telephonyHandlerRegistered = false;
   String? _lastDiscoveredIp;
@@ -102,6 +128,109 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // session -- this only needs to cover replay within one live session.
   int? _lastAcceptedMessageTimestamp;
   bool _disposed = false;
+  int _securityGeneration = 0;
+  LegacyLanTransportAdapter? _pendingConnectedSocket;
+  LegacyLanTransportAdapter? _retryConfiguredSocket;
+  String? _retryConfiguredPeerId;
+  String? _retryConfiguredPeerPublicKey;
+  Future<void>? _securityRetry;
+  Future<void> _secureTail = Future.value();
+  static final Object _retryZoneKey = Object();
+
+  SyncRecoveryState get recoveryState => _ref.read(syncRecoveryStateProvider);
+  bool get _securityBlocked => recoveryState != SyncRecoveryState.normal;
+
+  void _handleSecureStorageError(Object error) {
+    if (error is! PlatformException ||
+        !(error.code == '-128' ||
+            (error.code == 'Unexpected security result code' &&
+                (error.details == -128 || error.details == '-128')))) {
+      return;
+    }
+    if (_disposed) return;
+    _securityGeneration++;
+    final pending = _pendingConnectedSocket;
+    _pendingConnectedSocket = null;
+    if (pending != null) unawaited(pending.disconnectClient());
+    _retryConfiguredSocket = null;
+    _ref.read(_syncRecoveryStateProvider.notifier).state =
+        SyncRecoveryState.secureStorageAccessCancelled;
+    _connectGeneration++;
+    _connecting = false;
+    _reconnectScheduler.invalidate();
+    _peerDiscoveryCoordinator.invalidate();
+  }
+
+  Future<T> _secureRead<T>(Future<T> Function() read) {
+    final result = Completer<T>();
+    final isRetry = Zone.current[_retryZoneKey] == true;
+    _secureTail = _secureTail.then((_) async {
+      if (_disposed ||
+          (_securityBlocked &&
+              !(recoveryState == SyncRecoveryState.retrying && isRetry))) {
+        result.completeError(StateError('Secure storage access is suspended'));
+        return;
+      }
+      try {
+        result.complete(await read());
+      } catch (error, stack) {
+        _handleSecureStorageError(error);
+        result.completeError(error, stack);
+      }
+    });
+    return result.future;
+  }
+
+  Future<void> retrySecureStorageAccess() {
+    final existing = _securityRetry;
+    if (existing != null) return existing;
+    if (_disposed) return Future.value();
+    final future = _retrySecureStorageAccess();
+    _securityRetry = future;
+    return future.whenComplete(() {
+      if (identical(_securityRetry, future)) _securityRetry = null;
+    });
+  }
+
+  Future<void> _retrySecureStorageAccess() async {
+    final pendingRefresh = _refreshDone;
+    if (pendingRefresh != null) await pendingRefresh.future;
+    if (_disposed) return;
+    _ref.read(_syncRecoveryStateProvider.notifier).state =
+        SyncRecoveryState.retrying;
+    var result = SyncRefreshOutcome.unavailable;
+    try {
+      result = await runZoned(
+        () => _refresh(explicitRetry: true),
+        zoneValues: {_retryZoneKey: true},
+      );
+    } catch (error) {
+      _handleSecureStorageError(error);
+      _logger.e('Secure storage retry failed: $error');
+    } finally {
+      if (!_disposed && recoveryState == SyncRecoveryState.retrying) {
+        _ref.read(_syncRecoveryStateProvider.notifier).state = switch (result) {
+          SyncRefreshOutcome.success => SyncRecoveryState.normal,
+          SyncRefreshOutcome.secureStorageAccessCancelled =>
+            SyncRecoveryState.secureStorageAccessCancelled,
+          SyncRefreshOutcome.unavailable => SyncRecoveryState.recoveryFailed,
+        };
+        if (result == SyncRefreshOutcome.success) {
+          final pending = _pendingConnectedSocket;
+          _pendingConnectedSocket = null;
+          if (pending != null && pending.isConnected) {
+            _handleSocketConnected(pending);
+          }
+          _maybeScheduleReconnect();
+        } else {
+          final pending = _pendingConnectedSocket;
+          _pendingConnectedSocket = null;
+          if (pending != null) unawaited(pending.disconnectClient());
+          _retryConfiguredSocket = null;
+        }
+      }
+    }
+  }
 
   // Owns the periodic/backoff reconnect timer against the stored peer
   // address. Callbacks are tear-offs of this instance (see the comment
@@ -114,7 +243,21 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   late final PeerDiscoveryCoordinator _peerDiscoveryCoordinator;
   late final MessageRouter _messageRouter;
 
-  SyncFacade(this._ref) : super(false) {
+  SyncFacade(
+    this._ref, {
+    Future<SecretKey?> Function()? readPeerKey,
+    Future<List<LocalIpInfo>> Function()? readLocalIps,
+    Future<String?> Function()? readSelfDeviceName,
+    Future<SimpleKeyPair?> Function()? readDeviceKeyPair,
+    Duration? healthInterval,
+    Future<void> Function()? startDiscovery,
+  }) : _readPeerKey = readPeerKey ?? KeyStore.getPeerKey,
+       _readLocalIps = readLocalIps ?? PeerDiscovery().getAllLocalIps,
+       _readSelfDeviceName = readSelfDeviceName ?? KeyStore.getSelfDeviceName,
+       _readDeviceKeyPair = readDeviceKeyPair ?? KeyStore.getDeviceKeyPair,
+       _healthInterval = healthInterval ?? SecurityConstants.reconnectInterval,
+       _startDiscoveryOverride = startDiscovery,
+       super(false) {
     _reconnectScheduler = ReconnectScheduler(
       logger: _logger,
       onReconnect: (ip, port) => _connectTo(ip, port),
@@ -203,6 +346,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     } catch (e) {
       _logger.e('Connection init failed: $e');
     }
+    if (_disposed) return;
 
     // Self-healing safety net for BOTH roles (not just 'main'): if the
     // connection ever goes quietly stale -- silently dropped Wi-Fi, a dead
@@ -211,7 +355,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     // the same full (re)initialization that happens on a fresh app start,
     // so devices recover on their own instead of requiring the app to be
     // killed and reopened.
-    _healthTimer ??= Timer.periodic(SecurityConstants.reconnectInterval, (_) {
+    _healthTimer ??= Timer.periodic(_healthInterval, (_) {
       _ref
           .read(smsFacadeProvider.notifier)
           .failStalePending(SecurityConstants.pendingSmsTimeout);
@@ -236,21 +380,46 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   /// Reloads peer info and (re)starts role-specific networking machinery.
   /// Call after pairing, role changes or resets, and also called
   /// periodically by _healthTimer as a self-healing check.
-  Future<void> refresh() async {
-    if (_refreshing) return;
+  Future<SyncRefreshOutcome> refresh() => _refresh();
+
+  Future<SyncRefreshOutcome> _refresh({bool explicitRetry = false}) async {
+    if (_disposed) return SyncRefreshOutcome.unavailable;
+    if (_securityBlocked && !explicitRetry) {
+      return recoveryState == SyncRecoveryState.secureStorageAccessCancelled
+          ? SyncRefreshOutcome.secureStorageAccessCancelled
+          : SyncRefreshOutcome.unavailable;
+    }
+    if (_refreshing) return SyncRefreshOutcome.unavailable;
     _refreshing = true;
+    final generation = _securityGeneration;
+    final done = _refreshDone = Completer<void>();
     try {
       try {
         _peer = await _peerDao.getPeer();
-        _key = await KeyStore.getPeerKey();
+        if (_disposed || generation != _securityGeneration) {
+          return SyncRefreshOutcome.unavailable;
+        }
+        _key = await _secureRead(_readPeerKey);
       } catch (e) {
+        _handleSecureStorageError(e);
         _logger.e('Failed to load peer info: $e');
-        return;
+        return !_disposed &&
+                recoveryState == SyncRecoveryState.secureStorageAccessCancelled
+            ? SyncRefreshOutcome.secureStorageAccessCancelled
+            : SyncRefreshOutcome.unavailable;
       }
 
+      if (_disposed || generation != _securityGeneration) {
+        return SyncRefreshOutcome.unavailable;
+      }
       final statusNotifier = _ref.read(connectionStatusProvider.notifier);
       // Use getAllLocalIps for VPN support: collects WiFi + VPN TUN + etc.
-      final allIps = await PeerDiscovery().getAllLocalIps();
+      final allIps = await _readLocalIps();
+      if (_disposed ||
+          generation != _securityGeneration ||
+          (recoveryState == SyncRecoveryState.secureStorageAccessCancelled)) {
+        return SyncRefreshOutcome.secureStorageAccessCancelled;
+      }
       _allLocalIps = allIps.map((e) => e.ip).toList();
       statusNotifier.setLocalIp(allIps.isNotEmpty ? allIps.first.ip : null);
       statusNotifier.setPeerIp(_peer?.ip);
@@ -258,7 +427,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
       if (_peer == null || _key == null) {
         _logger.w('No peer info or key found. Waiting for pairing.');
         await _stopMachinery();
-        return;
+        return SyncRefreshOutcome.success;
       }
 
       try {
@@ -267,17 +436,30 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
         } else {
           await _startAsMain();
         }
+        if (_disposed ||
+            recoveryState == SyncRecoveryState.secureStorageAccessCancelled) {
+          return SyncRefreshOutcome.secureStorageAccessCancelled;
+        }
       } catch (e) {
+        _handleSecureStorageError(e);
         _logger.e('Failed to start networking: $e');
+        return !_disposed &&
+                recoveryState == SyncRecoveryState.secureStorageAccessCancelled
+            ? SyncRefreshOutcome.secureStorageAccessCancelled
+            : SyncRefreshOutcome.unavailable;
       }
+      return SyncRefreshOutcome.success;
     } finally {
       _refreshing = false;
+      _refreshDone = null;
+      done.complete();
     }
   }
 
   /// Invalidates normal reconnect/discovery work without closing the socket
   /// used by the temporary pairing transaction.
   Future<void> invalidateNormalConnectionWork() async {
+    _retryConfiguredSocket = null;
     _connectGeneration++;
     _connecting = false;
     _reconnectScheduler.invalidate();
@@ -327,6 +509,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
               ConnectionErrorCode.serverStartFailed,
               errorDetail: '$e',
             );
+        rethrow;
       }
     }
 
@@ -381,6 +564,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
               .setServer(peer.port, true);
         } catch (e) {
           _logger.e('Pairing-time server start failed: $e');
+          rethrow;
         }
       }
       return;
@@ -401,7 +585,18 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     // sync) -- matches the old code's "only resolve once" intent, which
     // relied on _listener.isListening as an implicit guard.
     await _ensureSelfDiscoveryIdentity();
-    await _peerDiscoveryCoordinator.startListening();
+    // Main normally loads its signing key in _connectTo. During recovery,
+    // automatic connects are gated, so perform that read within the user's
+    // explicit retry before declaring secure-storage access restored.
+    if (Zone.current[_retryZoneKey] == true) {
+      _socketManager ??= _createSocketManager();
+      await _configureAuth(_socketManager!);
+      _retryConfiguredSocket = _socketManager;
+      _retryConfiguredPeerId = peer.id;
+      _retryConfiguredPeerPublicKey = peer.publicKey;
+    }
+    await (_startDiscoveryOverride ??
+        _peerDiscoveryCoordinator.startListening)();
 
     // Periodic retries now come from the role-agnostic _healthTimer (see
     // _init()), which calls refresh() -- this immediate attempt just
@@ -423,18 +618,20 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   }
 
   Future<String> _ensureSelfDiscoveryIdentity() async {
-    final existingId = await KeyStore.getSelfId();
-    final existingName = await KeyStore.getSelfDeviceName();
+    final existingId = await _secureRead(KeyStore.getSelfId);
+    final existingName = await _secureRead(_readSelfDeviceName);
     final id = existingId?.isNotEmpty == true ? existingId! : const Uuid().v4();
     final name = existingName?.isNotEmpty == true
         ? existingName!
         : 'Android Device';
 
     if (existingId != id || existingName != name) {
-      await KeyStore.setSelfIdentity(
-        id: id,
-        deviceName: name,
-        role: _peer?.role ?? 'main',
+      await _secureRead(
+        () => KeyStore.setSelfIdentity(
+          id: id,
+          deviceName: name,
+          role: _peer?.role ?? 'main',
+        ),
       );
     }
     _selfDiscoveryId = id;
@@ -447,29 +644,18 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     sm = LegacyLanTransportAdapter(
       onMessage: _handleIncomingMessage,
       onConnected: () {
-        if (sm.isPairingMode) return;
-        state = true;
-        _reconnectScheduler.markConnected();
-        _peerDiscoveryCoordinator.markConnected();
-        _lastAcceptedMessageTimestamp = null;
-        _ref.read(connectionStatusProvider.notifier).clearError();
-        _logger.i('Socket connected and authenticated!');
-        // Source: the peer (Main) connected to us. Record its remote
-        // address so Settings shows the correct peer IP and future
-        // reconnects know where to find it. On Main this is a no-op
-        // (it already knows the IP it connected to).
-        final remote = _socketManager?.remoteAddress;
-        if (remote != null && remote.isNotEmpty) {
-          final peer = _peer;
-          if (peer != null && peer.ip != remote) {
-            _recordDiscoveredAddress(remote, peer.port);
-          }
+        if (_disposed || sm.isPairingMode) return;
+        if (recoveryState == SyncRecoveryState.retrying) {
+          _pendingConnectedSocket = sm;
+          return;
         }
-        _flushQueue();
-        _broadcaster.setThrottle(true);
-        _peerDiscoveryCoordinator.setThrottle(true);
+        if (!_securityBlocked) _handleSocketConnected(sm);
       },
       onDisconnected: () {
+        if (_disposed) return;
+        if (identical(_pendingConnectedSocket, sm)) {
+          _pendingConnectedSocket = null;
+        }
         if (sm.isPairingMode) {
           _ref
               .read(pairingFacadeProvider.notifier)
@@ -486,8 +672,27 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
         _maybeScheduleReconnect();
       },
     );
-    _configureAuth(sm);
     return sm;
+  }
+
+  void _handleSocketConnected(LegacyLanTransportAdapter sm) {
+    if (_disposed || _securityBlocked || !identical(_socketManager, sm)) return;
+    state = true;
+    _reconnectScheduler.markConnected();
+    _peerDiscoveryCoordinator.markConnected();
+    _lastAcceptedMessageTimestamp = null;
+    _ref.read(connectionStatusProvider.notifier).clearError();
+    _logger.i('Socket connected and authenticated!');
+    final remote = sm.remoteAddress;
+    if (remote != null && remote.isNotEmpty) {
+      final peer = _peer;
+      if (peer != null && peer.ip != remote) {
+        _recordDiscoveredAddress(remote, peer.port);
+      }
+    }
+    _flushQueue();
+    _broadcaster.setThrottle(true);
+    _peerDiscoveryCoordinator.setThrottle(true);
   }
 
   /// Sets the auth identity (peer's public key + our Ed25519 keypair) on
@@ -496,9 +701,9 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     final peer = _peer;
     if (peer == null || !hasCompletedRemotePeer(peer)) return;
     sm.requireAuthIdentity();
-    final localKeyPair = await KeyStore.getDeviceKeyPair();
+    final localKeyPair = await _secureRead(_readDeviceKeyPair);
     if (localKeyPair == null) return;
-    final localDeviceId = await KeyStore.getSelfId();
+    final localDeviceId = await _secureRead(KeyStore.getSelfId);
     sm.setAuthIdentity(
       peerPublicKeyBase64: peer.publicKey,
       localKeyPair: localKeyPair,
@@ -524,7 +729,9 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   /// broke Source's server, and only the next incoming connection from
   /// Main eventually revived it.
   void _maybeScheduleReconnect() {
-    if (_key == null ||
+    if (_disposed ||
+        _securityBlocked ||
+        _key == null ||
         !isUsablePeerEndpoint(peer: _peer, localIps: _allLocalIps)) {
       return;
     }
@@ -541,7 +748,9 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     Duration? connectTimeout,
   }) async {
     final key = _key;
-    if (key == null ||
+    if (_disposed ||
+        _securityBlocked ||
+        key == null ||
         !isUsableEndpoint(ip: ip, port: port, localIps: _allLocalIps) ||
         !isUsablePeerEndpoint(peer: _peer, localIps: _allLocalIps) ||
         _connecting ||
@@ -565,7 +774,17 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
         _socketManager = null;
       }
       _socketManager ??= _createSocketManager();
-      await _configureAuth(_socketManager!);
+      final peer = _peer;
+      final useRetryAuth =
+          identical(_retryConfiguredSocket, _socketManager) &&
+          peer != null &&
+          peer.id == _retryConfiguredPeerId &&
+          peer.publicKey == _retryConfiguredPeerPublicKey;
+      _retryConfiguredSocket = null;
+      if (!useRetryAuth) await _configureAuth(_socketManager!);
+      if (generation != _connectGeneration || _securityBlocked || _disposed) {
+        return false;
+      }
       final ok = await _socketManager!.connect(
         ip,
         port,
@@ -601,6 +820,10 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
         _maybeScheduleReconnect();
       }
       return ok;
+    } catch (e) {
+      _handleSecureStorageError(e);
+      _logger.e('Connection failed: $e');
+      return false;
     } finally {
       if (generation == _connectGeneration) _connecting = false;
     }
@@ -640,7 +863,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     bool immediate = false,
     bool force = false,
   }) async {
-    if (isSource) return; // only Main ever dials out
+    if (_disposed || _securityBlocked || isSource) return; // only Main dials
     if (state ||
         _connecting ||
         !isUsablePeerEndpoint(peer: _peer, localIps: _allLocalIps)) {
@@ -667,6 +890,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     int port, {
     required bool fromScan,
   }) async {
+    if (_disposed || _securityBlocked) return;
     if (!isUsablePeerEndpoint(peer: _peer, localIps: _allLocalIps) ||
         !isUsableEndpoint(ip: ip, port: port, localIps: _allLocalIps)) {
       _logger.w('Ignoring discovery result with unusable endpoint $ip:$port.');
@@ -734,6 +958,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   }
 
   Future<void> _handleNetworkChangedEvent(Map data) async {
+    if (_disposed || _securityBlocked) return;
     final newIp = data['localIp'] as String?;
     _logger.i('Native reported a network change (new local IP: $newIp).');
 
@@ -774,6 +999,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     // covers the new network's subnets (previously this was fire-and-forget
     // and the immediate scan could race it and probe the old subnet).
     final allIps = await PeerDiscovery().getAllLocalIps();
+    if (_disposed || _securityBlocked) return;
     _allLocalIps = allIps.map((e) => e.ip).toList();
 
     if (isSource) {
@@ -861,6 +1087,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   /// beacon broadcaster) so a silently-dead socket or broadcaster can't keep
   /// blocking Main's incoming reconnect attempts.
   Future<void> forceReconnect() async {
+    if (_disposed || _securityBlocked) return;
     if (state) return;
     final statusNotifier = _ref.read(connectionStatusProvider.notifier);
     statusNotifier.beginForceConnect();
@@ -873,8 +1100,14 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
       await _socketManager?.disconnectClient();
       await _broadcaster.stop();
       await _peerDiscoveryCoordinator.stopListening();
-      await refresh();
-      statusNotifier.logDiscovery('Source device ready.', isSuccess: true);
+      final result = await refresh();
+      statusNotifier.logDiscovery(
+        result == SyncRefreshOutcome.success
+            ? 'Source device ready.'
+            : 'Source device could not be initialized.',
+        isSuccess: result == SyncRefreshOutcome.success,
+        isError: result != SyncRefreshOutcome.success,
+      );
       statusNotifier.endForceConnect();
       return;
     }
@@ -1272,6 +1505,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // ---------------------------------------------------------------------
 
   Future<void> _stopMachinery() async {
+    _retryConfiguredSocket = null;
     // _healthTimer deliberately keeps running (not cancelled here) -- it's
     // a session-long self-healing loop, not tied to pairing state. If a
     // user pairs again later, its next tick picks the new peer straight
@@ -1311,6 +1545,9 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _securityGeneration++;
+    _pendingConnectedSocket = null;
+    _retryConfiguredSocket = null;
     WidgetsBinding.instance.removeObserver(this);
     _connectivity.stopListening();
     _healthTimer?.cancel();

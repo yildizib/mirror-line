@@ -4,6 +4,8 @@ import 'package:mirrorline/features/home/ui/source_screens.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
 import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
+import 'package:mirrorline/features/settings/ui/settings_action_feedback.dart';
+import 'package:mirrorline/features/settings/ui/secure_storage_recovery.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class SourceStatusRoute extends ConsumerStatefulWidget {
@@ -56,11 +58,15 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
     final permissions = permissionResult.valueOrNull;
     final mainName = ref.watch(sourceMainNameProvider).valueOrNull;
     ApprovedStatus status(SourcePermission permission) =>
-        permissions?[permission] == null
-        ? ApprovedStatus.unavailable
-        : permissions![permission]!
-        ? ApprovedStatus.unavailable
-        : ApprovedStatus.disabled;
+        switch (permissions?[permission]) {
+          PermissionState.denied ||
+          PermissionState.permanentlyDenied => ApprovedStatus.disabled,
+          // Permission alone does not establish that forwarding is active.
+          PermissionState.granted ||
+          PermissionState.unavailable ||
+          PermissionState.unknown ||
+          null => ApprovedStatus.unavailable,
+        };
     final features = {
       SourceCapability.calls: status(SourcePermission.calls),
       SourceCapability.sms: status(SourcePermission.sms),
@@ -73,12 +79,17 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
     if (_attention) {
       return SourceAttentionScreen(
         features: features,
-        onResolve: (_) =>
-            ref.read(settingsControllerProvider).openAppInfoSettings(),
+        onResolve: (_) async {
+          final result = await ref
+              .read(settingsControllerProvider)
+              .openAppInfoSettings();
+          if (context.mounted) showSettingsActionFeedback(context, result);
+        },
         onBack: () => setState(() => _attention = false),
       );
     }
     return SourceStatusScreen(
+      recovery: const SecureStorageRecovery(),
       state: SourceProtection.needsAttention,
       features: features,
       mainName: mainName,

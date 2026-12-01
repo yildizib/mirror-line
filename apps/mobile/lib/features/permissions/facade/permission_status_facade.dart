@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart' as platform;
+import 'package:mirrorline/core/telephony/telephony_channel.dart';
+import 'package:mirrorline/core/platform/platform_capabilities.dart';
 
 enum PermissionKind { notifications, calls, sms, contacts, battery, appAccess }
 
@@ -73,17 +75,15 @@ class SystemPermissionStatusGateway implements PermissionStatusGateway {
   }
 
   @override
-  Future<bool> openSettings() => platform.openAppSettings();
+  Future<bool> openSettings() async {
+    if (!PlatformCapabilities.current().supportsAppSettings) return false;
+    return platform.openAppSettings();
+  }
 
   @override
   Future<bool> openNotificationAccessSettings() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
-    try {
-      await _channel.invokeMethod<void>('openNotificationListenerSettings');
-      return true;
-    } catch (_) {
-      return false;
-    }
+    return await TelephonyChannel.openNotificationListenerSettingsResult() ==
+        PlatformActionResult.opened;
   }
 }
 

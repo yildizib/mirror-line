@@ -141,9 +141,11 @@ void main() {
         throw PlatformException(code: 'settings-failed');
       });
       expect(await facade.openNotificationAccessSettings(), isFalse);
+      messenger.setMockMethodCallHandler(telephony, (call) async => false);
+      expect(await facade.openNotificationAccessSettings(), isFalse);
       messenger.setMockMethodCallHandler(telephony, (call) async {
         expect(call.method, 'openNotificationListenerSettings');
-        return null;
+        return true;
       });
       expect(await facade.openNotificationAccessSettings(), isTrue);
     },

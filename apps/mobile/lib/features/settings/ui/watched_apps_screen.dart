@@ -5,10 +5,6 @@ import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 
-final installedAppsGatewayProvider = Provider<InstalledAppsGateway>((ref) {
-  return const PlatformInstalledAppsGateway();
-});
-
 class WatchedAppsScreen extends ConsumerStatefulWidget {
   const WatchedAppsScreen({super.key});
 
@@ -19,6 +15,7 @@ class WatchedAppsScreen extends ConsumerStatefulWidget {
 class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
   List<SettingsInstalledApp> _apps = [];
   bool _loading = true;
+  WatchedAppsLoadStatus? _status;
   String _query = '';
 
   @override
@@ -28,12 +25,12 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
   }
 
   Future<void> _loadApps() async {
-    final apps = await ref
-        .read(installedAppsGatewayProvider)
-        .getInstalledApps();
+    setState(() => _loading = true);
+    final result = await ref.read(settingsControllerProvider).loadWatchedApps();
     if (!mounted) return;
     setState(() {
-      _apps = apps;
+      _apps = result.apps;
+      _status = result.status;
       _loading = false;
     });
   }
@@ -55,22 +52,41 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
       appBar: AppBar(title: Text(l.watchedAppsTitle)),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search_rounded),
-                hintText: l.watchedAppsSearchHint,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+          if (_status == WatchedAppsLoadStatus.loaded)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: l.watchedAppsSearchHint,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
+                onChanged: (value) => setState(() => _query = value),
               ),
-              onChanged: (value) => setState(() => _query = value),
             ),
-          ),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
+                : _status != WatchedAppsLoadStatus.loaded
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _status == WatchedAppsLoadStatus.unavailable
+                              ? l.settingsActionUnavailable
+                              : l.settingsWatchedAppsLoadFailed,
+                        ),
+                        if (_status == WatchedAppsLoadStatus.failed)
+                          TextButton(
+                            onPressed: _loadApps,
+                            child: Text(l.settingsRetry),
+                          ),
+                      ],
+                    ),
+                  )
                 : ListView.builder(
                     itemCount: filtered.length,
                     itemBuilder: (context, index) {
@@ -78,7 +94,7 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
                       return SwitchListTile(
                         secondary: _AppIcon(
                           packageName: app.packageName,
-                          gateway: ref.read(installedAppsGatewayProvider),
+                          controller: ref.read(settingsControllerProvider),
                         ),
                         title: Text(app.appName),
                         value: watched.contains(app.packageName),
@@ -97,14 +113,14 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
 
 class _AppIcon extends StatelessWidget {
   final String packageName;
-  final InstalledAppsGateway gateway;
+  final SettingsController controller;
 
-  const _AppIcon({required this.packageName, required this.gateway});
+  const _AppIcon({required this.packageName, required this.controller});
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Uint8List?>(
-      future: gateway.getAppIcon(packageName),
+      future: controller.loadWatchedAppIcon(packageName),
       builder: (context, snapshot) {
         final bytes = snapshot.data;
         if (bytes == null) {

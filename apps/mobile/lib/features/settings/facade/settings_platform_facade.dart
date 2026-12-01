@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/core/telephony/telephony_channel.dart';
+import 'package:mirrorline/core/platform/platform_capabilities.dart';
 
 final settingsPlatformFacadeProvider = Provider<SettingsNativeOperations>((
   ref,
@@ -10,9 +11,9 @@ final settingsPlatformFacadeProvider = Provider<SettingsNativeOperations>((
 abstract interface class SettingsNativeOperations {
   Future<bool> hasKnownAutoStartSettings();
   Future<bool> hasKnownBatterySaverSettings();
-  Future<void> openNotificationListenerSettings();
-  Future<void> openAutoStartSettings();
-  Future<void> openBatterySaverSettings();
+  Future<PlatformActionResult> openNotificationListenerSettings();
+  Future<PlatformActionResult> openAutoStartSettings();
+  Future<PlatformActionResult> openBatterySaverSettings();
 }
 
 /// Facade boundary around Settings-related native platform operations.
@@ -28,14 +29,14 @@ final class SettingsPlatformFacade implements SettingsNativeOperations {
       TelephonyChannel.hasKnownBatterySaverSettings();
 
   @override
-  Future<void> openNotificationListenerSettings() =>
-      TelephonyChannel.openNotificationListenerSettings();
+  Future<PlatformActionResult> openNotificationListenerSettings() =>
+      TelephonyChannel.openNotificationListenerSettingsResult();
 
   @override
-  Future<void> openAutoStartSettings() =>
-      TelephonyChannel.openAutoStartSettings();
+  Future<PlatformActionResult> openAutoStartSettings() =>
+      TelephonyChannel.openAutoStartSettingsResult();
 
   @override
-  Future<void> openBatterySaverSettings() =>
-      TelephonyChannel.openBatterySaverSettings();
+  Future<PlatformActionResult> openBatterySaverSettings() =>
+      TelephonyChannel.openBatterySaverSettingsResult();
 }

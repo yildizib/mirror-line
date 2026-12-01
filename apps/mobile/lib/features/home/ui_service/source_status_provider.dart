@@ -4,9 +4,14 @@ import 'package:mirrorline/features/account/ui_service/account_controller_provid
 
 export 'package:mirrorline/features/home/facade/source_permissions_facade.dart'
     show SourcePermission, sourcePermissionsFacadeProvider;
+export 'package:mirrorline/features/permissions/facade/permission_status_facade.dart'
+    show PermissionState;
+
+import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart'
+    show PermissionState;
 
 final sourcePermissionStatusProvider =
-    FutureProvider.autoDispose<Map<SourcePermission, bool>>(
+    FutureProvider.autoDispose<Map<SourcePermission, PermissionState>>(
       (ref) => ref.read(sourcePermissionsFacadeProvider).check(),
     );
 

@@ -273,6 +273,45 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settingsBatteryOpened => 'Pil ayarları açıldı';
 
   @override
+  String get settingsActionGranted => 'İzin verildi.';
+
+  @override
+  String get settingsActionDenied => 'İzin verilmedi.';
+
+  @override
+  String get settingsActionOpened =>
+      'Ayarlar açıldı. Ayarı oradan kontrol edin.';
+
+  @override
+  String get settingsActionUnavailable => 'Bu cihazda kullanılamıyor.';
+
+  @override
+  String get settingsActionFailed => 'İşlem tamamlanamadı. Tekrar deneyin.';
+
+  @override
+  String get settingsWatchedAppsLoadFailed =>
+      'Yüklü uygulamalar yüklenemedi. Tekrar deneyin.';
+
+  @override
+  String get settingsRetry => 'Tekrar dene';
+
+  @override
+  String get settingsSecureStorageCancelled =>
+      'Güvenli depolama erişimi iptal edildi. Eşitlemeye devam etmek için tekrar deneyin.';
+
+  @override
+  String get settingsSecureStorageFailed =>
+      'Güvenli depolama erişimi başarısız oldu. Tekrar deneyin.';
+
+  @override
+  String get settingsSecureStorageRetry =>
+      'Güvenli depolama erişimini tekrar dene';
+
+  @override
+  String get settingsSecureStorageRetrying =>
+      'Güvenli depolama erişimi tekrar deneniyor...';
+
+  @override
   String get settingsNotifAccess => 'Bildirim erişimi';
 
   @override

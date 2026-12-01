@@ -1,0 +1,62 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/core/platform/platform_capabilities.dart';
+import 'package:mirrorline/features/home/facade/source_permissions_facade.dart';
+import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart';
+import 'package:permission_handler/permission_handler.dart' as platform;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('flutter.baseflow.com/permissions/methods');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test(
+    'unsupported platforms are unavailable without permission calls',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        fail('unsupported platform requested permissions');
+      });
+      for (final target in TargetPlatform.values.where(
+        (target) => target != TargetPlatform.android,
+      )) {
+        final result = await SourcePermissionsFacade(
+          capabilities: PlatformCapabilities(platform: target, isWeb: false),
+        ).check();
+        expect(result.values, everyElement(PermissionState.unavailable));
+      }
+      final web = await const SourcePermissionsFacade(
+        capabilities: PlatformCapabilities(
+          platform: TargetPlatform.android,
+          isWeb: true,
+        ),
+      ).check();
+      expect(web.values, everyElement(PermissionState.unavailable));
+    },
+  );
+
+  test('Android retains actual granted and denied statuses', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'checkPermissionStatus');
+      if (call.arguments == platform.Permission.phone.value) {
+        return platform.PermissionStatus.denied.index;
+      }
+      if (call.arguments == platform.Permission.sms.value) {
+        return platform.PermissionStatus.permanentlyDenied.index;
+      }
+      return platform.PermissionStatus.granted.index;
+    });
+    final result = await const SourcePermissionsFacade(
+      capabilities: PlatformCapabilities(
+        platform: TargetPlatform.android,
+        isWeb: false,
+      ),
+    ).check();
+    expect(result[SourcePermission.calls], PermissionState.denied);
+    expect(result[SourcePermission.sms], PermissionState.permanentlyDenied);
+    expect(result[SourcePermission.service], PermissionState.granted);
+    expect(result[SourcePermission.contacts], PermissionState.granted);
+  });
+}

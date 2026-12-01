@@ -15,6 +15,8 @@ import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart';
+import 'package:mirrorline/features/settings/ui/settings_action_feedback.dart';
+import 'package:mirrorline/features/settings/ui/secure_storage_recovery.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -79,6 +81,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
+        const SecureStorageRecovery(),
         if (widget.onRoleSettings != null) ...[
           ListTile(
             leading: const Icon(Icons.manage_accounts_outlined),
@@ -742,6 +745,7 @@ class _SystemSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
+    final controller = ref.watch(settingsControllerProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -792,45 +796,64 @@ class _SystemSection extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.battery_charging_full_rounded),
                 title: Text(l.settingsRemoveBatteryOpt),
-                subtitle: Text(l.settingsRemoveBatteryOptDesc),
+                subtitle: Text(
+                  controller.batteryOptimization
+                      ? l.settingsRemoveBatteryOptDesc
+                      : l.settingsActionUnavailable,
+                ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () async {
-                  await ref
-                      .read(settingsControllerProvider)
-                      .requestIgnoreBatteryOptimizations();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(l.settingsBatteryOpened)),
-                    );
-                  }
-                },
+                onTap: !controller.batteryOptimization
+                    ? null
+                    : () async {
+                        final result = await ref
+                            .read(settingsControllerProvider)
+                            .requestIgnoreBatteryOptimizations();
+                        if (context.mounted) {
+                          showSettingsActionFeedback(context, result);
+                        }
+                      },
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               ListTile(
                 leading: const Icon(Icons.notifications_active_rounded),
                 title: Text(l.settingsNotifAccess),
-                subtitle: Text(l.settingsNotifAccessDesc),
+                subtitle: Text(
+                  controller.notificationAccess
+                      ? l.settingsNotifAccessDesc
+                      : l.settingsActionUnavailable,
+                ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () async {
-                  await ref
-                      .read(settingsControllerProvider)
-                      .openNotificationListenerSettings();
-                },
+                onTap: !controller.notificationAccess
+                    ? null
+                    : () async {
+                        final result = await ref
+                            .read(settingsControllerProvider)
+                            .openNotificationListenerSettings();
+                        if (context.mounted) {
+                          showSettingsActionFeedback(context, result);
+                        }
+                      },
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               ListTile(
                 leading: const Icon(Icons.apps_rounded),
                 title: Text(l.settingsWatchedApps),
-                subtitle: Text(l.settingsWatchedAppsDesc),
+                subtitle: Text(
+                  controller.installedApps
+                      ? l.settingsWatchedAppsDesc
+                      : l.settingsActionUnavailable,
+                ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const WatchedAppsScreen(),
-                    ),
-                  );
-                },
+                onTap: !controller.installedApps
+                    ? null
+                    : () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const WatchedAppsScreen(),
+                          ),
+                        );
+                      },
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               ListTile(
@@ -851,42 +874,68 @@ class _SystemSection extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.shield_outlined),
                 title: Text(l.settingsKeepPermissions),
-                subtitle: Text(l.settingsKeepPermissionsDesc),
+                subtitle: Text(
+                  controller.appInfoSettings
+                      ? l.settingsKeepPermissionsDesc
+                      : l.settingsActionUnavailable,
+                ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () async {
-                  await ref
-                      .read(settingsControllerProvider)
-                      .openAppInfoSettings();
-                },
+                onTap: !controller.appInfoSettings
+                    ? null
+                    : () async {
+                        final result = await ref
+                            .read(settingsControllerProvider)
+                            .openAppInfoSettings();
+                        if (context.mounted) {
+                          showSettingsActionFeedback(context, result);
+                        }
+                      },
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               ListTile(
                 leading: const Icon(Icons.rocket_launch_rounded),
                 title: Text(l.settingsAutoStart),
                 subtitle: Text(
-                  hasKnownAutoStartScreen
+                  !controller.autoStartSettings
+                      ? l.settingsActionUnavailable
+                      : hasKnownAutoStartScreen
                       ? l.settingsAutoStartKnown
                       : l.settingsAutoStartFallback,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () async {
-                  await ref
-                      .read(settingsControllerProvider)
-                      .openAutoStartSettings();
-                },
+                onTap: !controller.autoStartSettings
+                    ? null
+                    : () async {
+                        final result = await ref
+                            .read(settingsControllerProvider)
+                            .openAutoStartSettings();
+                        if (context.mounted) {
+                          showSettingsActionFeedback(context, result);
+                        }
+                      },
               ),
-              if (hasKnownBatterySaverScreen) ...[
+              if (hasKnownBatterySaverScreen ||
+                  !controller.batterySaverSettings) ...[
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
                   leading: const Icon(Icons.battery_saver_rounded),
                   title: Text(l.settingsBatterySaver),
-                  subtitle: Text(l.settingsBatterySaverDesc),
+                  subtitle: Text(
+                    controller.batterySaverSettings
+                        ? l.settingsBatterySaverDesc
+                        : l.settingsActionUnavailable,
+                  ),
                   trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () async {
-                    await ref
-                        .read(settingsControllerProvider)
-                        .openBatterySaverSettings();
-                  },
+                  onTap: !controller.batterySaverSettings
+                      ? null
+                      : () async {
+                          final result = await ref
+                              .read(settingsControllerProvider)
+                              .openBatterySaverSettings();
+                          if (context.mounted) {
+                            showSettingsActionFeedback(context, result);
+                          }
+                        },
                 ),
               ],
             ],

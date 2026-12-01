@@ -310,7 +310,7 @@ void main() {
     PairingFlowPresenter? mainPairingPresenter,
     Future<ServerPairingFacade?> Function()? pairingComposition,
     SourceRoleActivator? sourceRoleActivator,
-    Future<Map<SourcePermission, bool>> Function()? loadPermissions,
+    Future<Map<SourcePermission, PermissionState>> Function()? loadPermissions,
     _RelaySpy Function()? relayFactory,
     AuthenticatedSessionController? authenticatedSession,
     ReleaseInformationFacade? releaseInformation,
@@ -367,10 +367,10 @@ void main() {
           (ref) =>
               loadPermissions?.call() ??
               Future.value({
-                SourcePermission.calls: false,
-                SourcePermission.sms: true,
-                SourcePermission.service: false,
-                SourcePermission.contacts: true,
+                SourcePermission.calls: PermissionState.denied,
+                SourcePermission.sms: PermissionState.granted,
+                SourcePermission.service: PermissionState.denied,
+                SourcePermission.contacts: PermissionState.granted,
               }),
         ),
         permissionStatusProvider.overrideWith(
@@ -1498,7 +1498,7 @@ void main() {
       gateway: gateway,
       loadPermissions: () async {
         if (++checks == 1) throw StateError('unavailable');
-        return {SourcePermission.calls: false};
+        return {SourcePermission.calls: PermissionState.denied};
       },
     );
     await openSignIn(tester);
