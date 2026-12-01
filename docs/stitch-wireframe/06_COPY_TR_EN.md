@@ -157,6 +157,8 @@ platform constraint is documented.
 | filter.allSources | Tüm Kaynaklar | All Sources |
 | inbox.emptyTitle | Henüz etkinlik yok | No activity yet |
 | inbox.emptyBody | Kaynak Telefonlarından gelen çağrı, SMS ve bildirimler burada görünecek. | Calls, SMS, and notifications from your Source Phones will appear here. |
+| inbox.loadError | Etkinlik yüklenemedi. | Could not load activity. |
+| inbox.updateError | Etkinlik güncellenemedi. Yüklenen etkinlikler gösteriliyor. | Could not update activity. Showing loaded events. |
 | inbox.cached | Güncel veriye ulaşılamadı. Daha önce yüklenen içerik gösteriliyor. | Couldn’t reach current data. Showing previously loaded content. |
 | list.retry | Yeniden dene | Retry |
 | list.end | Listenin sonu | End of list |

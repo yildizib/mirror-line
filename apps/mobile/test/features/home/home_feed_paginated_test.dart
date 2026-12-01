@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -28,6 +29,33 @@ class _FakePathProviderPlatform extends PathProviderPlatform
   Future<String?> getApplicationDocumentsPath() async => _path;
 }
 
+class _FailingCalls extends CallFacade {
+  _FailingCalls(Ref ref)
+    : super(
+        ref: ref,
+        logger: Logger(),
+        isSource: () => false,
+        sendOrQueue: (type, payload) async => true,
+        notify:
+            ({required id, required title, required body, payload}) async {},
+      );
+  int? failOffset;
+  Completer<void>? hold;
+  final offsets = <int>[];
+
+  @override
+  Future<List<CallEvent>> loadOlder({
+    required int limit,
+    required int offset,
+    DateTime? before,
+  }) async {
+    offsets.add(offset);
+    if (offset == failOffset) throw StateError('injected read failure');
+    await hold?.future;
+    return super.loadOlder(limit: limit, offset: offset, before: before);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tempDir;
@@ -51,10 +79,11 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  ProviderContainer buildContainer() {
+  ProviderContainer buildContainer({bool failingCalls = false}) {
     final container = ProviderContainer(
       overrides: [
         callFacadeProvider.overrideWith((ref) {
+          if (failingCalls) return _FailingCalls(ref);
           return CallFacade(
             ref: ref,
             logger: Logger(),
@@ -167,6 +196,77 @@ void main() {
     expect(state.items[1].timestamp.isAfter(state.items[2].timestamp), isTrue);
   });
 
+  test(
+    'failed continuation retries the same boundary and refresh retains rows',
+    () async {
+      final container = buildContainer(failingCalls: true);
+      final calls =
+          container.read(callFacadeProvider.notifier) as _FailingCalls;
+      await calls.load();
+      final newest = DateTime.utc(2026);
+      for (var i = 0; i < 60; i++) {
+        await calls.add(
+          makeCall('call-$i', newest.subtract(Duration(minutes: i))),
+        );
+      }
+      final notifier = container.read(homeFeedPaginatedProvider.notifier);
+      await notifier.loadInitial();
+      final first = container
+          .read(homeFeedPaginatedProvider)
+          .items
+          .map((e) => e.id)
+          .toList();
+      expect(first.length, 25);
+      calls.failOffset = 25;
+      await notifier.loadMore();
+      var state = container.read(homeFeedPaginatedProvider);
+      expect(state.hasError, isTrue);
+      expect(state.items.map((e) => e.id), first);
+      expect(state.hasReachedEnd, isFalse);
+      calls.failOffset = null;
+      await notifier.retry();
+      state = container.read(homeFeedPaginatedProvider);
+      expect(state.hasError, isFalse);
+      expect(state.items.map((e) => e.id), [
+        for (var i = 0; i < 50; i++) 'call-$i',
+      ]);
+      expect(calls.offsets.where((offset) => offset == 25).length, 2);
+      calls.failOffset = 0;
+      await notifier.refresh();
+      state = container.read(homeFeedPaginatedProvider);
+      expect(state.hasError, isTrue);
+      expect(state.items.length, 50);
+      calls.failOffset = null;
+      await notifier.retry();
+      state = container.read(homeFeedPaginatedProvider);
+      expect(state.hasError, isFalse);
+      expect(state.items.map((e) => e.id), [
+        for (var i = 0; i < 50; i++) 'call-$i',
+      ]);
+      await notifier.loadMore();
+      expect(container.read(homeFeedPaginatedProvider).items.length, 60);
+    },
+  );
+
+  test(
+    'overlapping load is suppressed and disposal fences completion',
+    () async {
+      final container = buildContainer(failingCalls: true);
+      final calls =
+          container.read(callFacadeProvider.notifier) as _FailingCalls;
+      await calls.load();
+      calls.hold = Completer<void>();
+      final notifier = container.read(homeFeedPaginatedProvider.notifier);
+      final pending = notifier.loadInitial();
+      await Future<void>.delayed(Duration.zero);
+      await notifier.loadMore();
+      expect(calls.offsets, [0]);
+      container.dispose();
+      calls.hold!.complete();
+      await pending;
+    },
+  );
+
   test('loadMore appends older items from all 3 sources', () async {
     final container = buildContainer();
     final callFacade = container.read(callFacadeProvider.notifier);
@@ -197,6 +297,86 @@ void main() {
     state = container.read(homeFeedPaginatedProvider);
     expect(state.items.length, greaterThan(initialCount));
   });
+
+  test('interleaved uneven sources survive every global page', () async {
+    final container = buildContainer();
+    final calls = container.read(callFacadeProvider.notifier);
+    final sms = container.read(smsFacadeProvider.notifier);
+    final notifications = container.read(notificationFacadeProvider.notifier);
+    await Future.wait([calls.load(), sms.load(), notifications.load()]);
+    final newest = DateTime.utc(2026, 1, 1);
+    final expected = <String>[];
+    for (var i = 0; i < 120; i++) {
+      final timestamp = newest.subtract(Duration(minutes: i));
+      final id = 'item-$i';
+      if (i % 3 == 0) {
+        await calls.add(makeCall(id, timestamp));
+        expected.add('CallFeedItem:$id');
+      } else if (i % 3 == 1 && i < 61) {
+        await sms.add(makeSms(id, timestamp));
+        expected.add('SmsFeedItem:$id');
+      } else if (i % 3 == 2) {
+        await notifications.add(makeNotif(id, timestamp));
+        expected.add('NotificationFeedItem:$id');
+      }
+    }
+
+    final notifier = container.read(homeFeedPaginatedProvider.notifier);
+    await notifier.loadInitial();
+    var state = container.read(homeFeedPaginatedProvider);
+    var pages = 1;
+    while (!state.hasReachedEnd && pages < 10) {
+      expect(state.items.length, lessThan(expected.length));
+      final before = state.items.length;
+      await notifier.loadMore();
+      state = container.read(homeFeedPaginatedProvider);
+      expect(state.items.length, greaterThan(before));
+      pages++;
+    }
+    expect(pages, greaterThan(2));
+    expect(state.hasReachedEnd, isTrue);
+    final actual = state.items.map((item) => '${item.runtimeType}:${item.id}');
+    expect(actual, expected);
+    expect(actual.toSet().length, expected.length);
+  });
+
+  test(
+    'same timestamps and IDs across types remain stable across pages',
+    () async {
+      final container = buildContainer();
+      final calls = container.read(callFacadeProvider.notifier);
+      final sms = container.read(smsFacadeProvider.notifier);
+      final notifications = container.read(notificationFacadeProvider.notifier);
+      await Future.wait([calls.load(), sms.load(), notifications.load()]);
+      final timestamp = DateTime.utc(2026, 1, 1);
+      for (var i = 0; i < 30; i++) {
+        final id = 'shared-$i';
+        await calls.add(makeCall(id, timestamp));
+        await sms.add(makeSms(id, timestamp));
+        await notifications.add(makeNotif(id, timestamp));
+      }
+      final notifier = container.read(homeFeedPaginatedProvider.notifier);
+      Future<List<String>> allPages() async {
+        await notifier.refresh();
+        var state = container.read(homeFeedPaginatedProvider);
+        var attempts = 0;
+        while (!state.hasReachedEnd && attempts++ < 10) {
+          await notifier.loadMore();
+          state = container.read(homeFeedPaginatedProvider);
+        }
+        expect(state.hasReachedEnd, isTrue);
+        return state.items
+            .map((item) => '${item.runtimeType}:${item.id}')
+            .toList();
+      }
+
+      final first = await allPages();
+      final second = await allPages();
+      expect(first.length, 90);
+      expect(first.toSet().length, 90);
+      expect(second, first);
+    },
+  );
 
   test('hasReachedEnd when all sources exhausted', () async {
     final container = buildContainer();

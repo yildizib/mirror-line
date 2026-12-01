@@ -104,167 +104,143 @@ final homeFeedPaginatedProvider =
       return notifier;
     });
 
+enum _FeedOperation { initial, more, refresh }
+
 class HomeFeedPaginated
     extends StateNotifier<PaginatedListState<HomeFeedItem>> {
   HomeFeedPaginated(this.ref) : super(PaginatedListState<HomeFeedItem>());
-
   final Ref ref;
+  _FeedCursor _cursor = _FeedCursor();
+  _FeedOperation? _failedOperation;
+  bool _refreshPending = false;
 
-  Future<void> loadInitial() async {
-    if (!mounted || state.isLoading) return;
-    state = state.copyWith(isLoading: true);
-    try {
-      final since = yesterdayStart();
-      final callFuture = ref
-          .read(callFacadeProvider.notifier)
-          .loadRecent(limit: kDefaultPageSize, since: since);
-      final smsFuture = ref
-          .read(smsFacadeProvider.notifier)
-          .loadRecent(limit: kDefaultPageSize, since: since);
-      final notifFuture = ref
-          .read(notificationFacadeProvider.notifier)
-          .loadRecent(limit: kDefaultPageSize, since: since);
+  Future<void> loadInitial() => _run(_FeedOperation.initial);
+  Future<void> loadMore() => _run(_FeedOperation.more);
+  Future<void> refresh() => _run(_FeedOperation.refresh);
+  Future<void> retry() => _run(_failedOperation ?? _FeedOperation.initial);
 
-      final calls = await callFuture;
-      final sms = await smsFuture;
-      final notifications = await notifFuture;
-      if (!mounted) return;
-
-      final merged = _mergeAndSort(calls, sms, notifications);
-      _recentItemIds = merged.map((item) => item.id).toSet();
-      final visible = merged.length > kDefaultPageSize
-          ? kDefaultPageSize
-          : merged.length;
-      final hasMore =
-          calls.length >= kDefaultPageSize ||
-          sms.length >= kDefaultPageSize ||
-          notifications.length >= kDefaultPageSize;
-      state = PaginatedListState<HomeFeedItem>(
-        items: merged.sublist(0, visible),
-        isLoading: false,
-        hasReachedEnd: !hasMore && visible == merged.length,
-        pageOffset: 0,
-      );
-      _callOffset = calls.length;
-      _smsOffset = sms.length;
-      _notifOffset = notifications.length;
-    } catch (e) {
-      if (!mounted) return;
-      state = state.copyWith(isLoading: false);
-      rethrow;
-    }
-  }
-
-  Future<void> loadMore() async {
-    if (!mounted || state.isLoading || state.hasReachedEnd) return;
-    state = state.copyWith(isLoading: true);
-    try {
-      final callFuture = ref
-          .read(callFacadeProvider.notifier)
-          .loadOlder(limit: kDefaultPageSize, offset: _callOffset);
-      final smsFuture = ref
-          .read(smsFacadeProvider.notifier)
-          .loadOlder(limit: kDefaultPageSize, offset: _smsOffset);
-      final notifFuture = ref
-          .read(notificationFacadeProvider.notifier)
-          .loadOlder(limit: kDefaultPageSize, offset: _notifOffset);
-
-      final calls = await callFuture;
-      final sms = await smsFuture;
-      final notifications = await notifFuture;
-      if (!mounted) return;
-
-      final merged = _mergeAndSort(calls, sms, notifications);
-      final combined = [...state.items, ...merged]
-        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      final visible = combined.length > kDefaultPageSize * 2
-          ? kDefaultPageSize * 2
-          : combined.length;
-      final hasReachedEnd =
-          calls.length < kDefaultPageSize &&
-          sms.length < kDefaultPageSize &&
-          notifications.length < kDefaultPageSize;
-      state = PaginatedListState<HomeFeedItem>(
-        items: combined.sublist(0, visible),
-        isLoading: false,
-        hasReachedEnd: hasReachedEnd,
-        pageOffset: 0,
-      );
-      _callOffset += calls.length;
-      _smsOffset += sms.length;
-      _notifOffset += notifications.length;
-    } catch (e) {
-      if (!mounted) return;
-      state = state.copyWith(isLoading: false);
-      rethrow;
-    }
-  }
-
-  List<HomeFeedItem> _mergeAndSort(
-    List<CallEvent> calls,
-    List<SmsMessage> sms,
-    List<NotificationEvent> notifications,
-  ) {
-    final items = <HomeFeedItem>[
-      ...calls.map(CallFeedItem.new),
-      ...sms.map(SmsFeedItem.new),
-      ...notifications.map(NotificationFeedItem.new),
-    ];
-    items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    return items;
-  }
-
-  /// Re-fetches the recent window from all three sources and merges any
-  /// new items into the already-loaded list (deduped by id) so live
-  /// updates from the socket appear without an app restart.
-  Future<void> refresh() async {
+  Future<void> _run(_FeedOperation operation) async {
     if (!mounted) return;
-    state = state.copyWith(isLoading: true);
+    if (state.isLoading) {
+      if (operation == _FeedOperation.refresh) _refreshPending = true;
+      return;
+    }
+    if (operation == _FeedOperation.more && state.hasReachedEnd) return;
+    state = state.copyWith(isLoading: true, hasError: false);
     try {
-      final since = yesterdayStart();
-      final callFuture = ref
-          .read(callFacadeProvider.notifier)
-          .loadRecent(limit: kDefaultPageSize, since: since);
-      final smsFuture = ref
-          .read(smsFacadeProvider.notifier)
-          .loadRecent(limit: kDefaultPageSize, since: since);
-      final notifFuture = ref
-          .read(notificationFacadeProvider.notifier)
-          .loadRecent(limit: kDefaultPageSize, since: since);
-
-      final calls = await callFuture;
-      final sms = await smsFuture;
-      final notifications = await notifFuture;
+      final cursor = operation == _FeedOperation.more
+          ? _cursor.copy()
+          : _FeedCursor();
+      final target = operation == _FeedOperation.more
+          ? kDefaultPageSize
+          : operation == _FeedOperation.refresh && state.items.isNotEmpty
+          ? state.items.length
+          : kDefaultPageSize;
+      final page = await _take(cursor, target);
       if (!mounted) return;
-
-      final fresh = _mergeAndSort(calls, sms, notifications);
-      final previousRecentItemIds = _recentItemIds;
-      final freshIds = fresh.map((item) => item.id).toSet();
-      _recentItemIds = freshIds;
-      final retainedOlder = state.items
-          .where(
-            (item) =>
-                !previousRecentItemIds.contains(item.id) ||
-                freshIds.contains(item.id),
-          )
-          .toList();
-      final merged = dedupeById([...fresh, ...retainedOlder], (i) => i.id)
-        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      final items = operation == _FeedOperation.more
+          ? [...state.items, ...page]
+          : page;
+      _cursor = cursor;
+      _failedOperation = null;
       state = PaginatedListState<HomeFeedItem>(
-        items: merged,
-        isLoading: false,
-        hasReachedEnd: state.hasReachedEnd,
-        pageOffset: state.pageOffset,
+        items: items,
+        hasLoadedInitial: true,
+        hasReachedEnd: cursor.finished,
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      state = state.copyWith(isLoading: false);
-      rethrow;
+      _failedOperation = operation;
+      state = state.copyWith(isLoading: false, hasError: true);
+    }
+    if (mounted && _refreshPending) {
+      _refreshPending = false;
+      await refresh();
     }
   }
 
-  int _callOffset = 0;
-  int _smsOffset = 0;
-  int _notifOffset = 0;
-  Set<String> _recentItemIds = {};
+  Future<List<HomeFeedItem>> _take(_FeedCursor cursor, int count) async {
+    final result = <HomeFeedItem>[];
+    while (result.length < count) {
+      for (var source = 0; source < 3; source++) {
+        if (cursor.buffers[source].isNotEmpty || cursor.exhausted[source]) {
+          continue;
+        }
+        final offset = cursor.offsets[source];
+        final List<HomeFeedItem> batch;
+        switch (source) {
+          case 0:
+            batch =
+                (await ref
+                        .read(callFacadeProvider.notifier)
+                        .loadOlder(limit: kDefaultPageSize, offset: offset))
+                    .map(CallFeedItem.new)
+                    .toList();
+          case 1:
+            batch =
+                (await ref
+                        .read(smsFacadeProvider.notifier)
+                        .loadOlder(limit: kDefaultPageSize, offset: offset))
+                    .map(SmsFeedItem.new)
+                    .toList();
+          default:
+            batch =
+                (await ref
+                        .read(notificationFacadeProvider.notifier)
+                        .loadOlder(limit: kDefaultPageSize, offset: offset))
+                    .map(NotificationFeedItem.new)
+                    .toList();
+        }
+        cursor.offsets[source] += batch.length;
+        cursor.exhausted[source] = batch.length < kDefaultPageSize;
+        cursor.buffers[source].addAll(batch);
+      }
+      var selected = -1;
+      for (var source = 0; source < 3; source++) {
+        if (cursor.buffers[source].isEmpty) continue;
+        if (selected == -1 ||
+            _compare(
+                  cursor.buffers[source].first,
+                  cursor.buffers[selected].first,
+                ) <
+                0) {
+          selected = source;
+        }
+      }
+      if (selected == -1) break;
+      result.add(cursor.buffers[selected].removeAt(0));
+    }
+    return result;
+  }
+
+  int _compare(HomeFeedItem a, HomeFeedItem b) {
+    final time = b.timestamp.compareTo(a.timestamp);
+    if (time != 0) return time;
+    final kind = _kind(a).compareTo(_kind(b));
+    return kind != 0 ? kind : b.id.compareTo(a.id);
+  }
+
+  int _kind(HomeFeedItem item) => switch (item) {
+    CallFeedItem() => 0,
+    SmsFeedItem() => 1,
+    NotificationFeedItem() => 2,
+  };
+}
+
+class _FeedCursor {
+  _FeedCursor()
+    : offsets = [0, 0, 0],
+      exhausted = [false, false, false],
+      buffers = List.generate(3, (_) => <HomeFeedItem>[]);
+  _FeedCursor._(this.offsets, this.exhausted, this.buffers);
+  final List<int> offsets;
+  final List<bool> exhausted;
+  final List<List<HomeFeedItem>> buffers;
+  _FeedCursor copy() => _FeedCursor._(
+    List.of(offsets),
+    List.of(exhausted),
+    buffers.map((buffer) => List<HomeFeedItem>.of(buffer)).toList(),
+  );
+  bool get finished =>
+      exhausted.every((value) => value) && buffers.every((b) => b.isEmpty);
 }

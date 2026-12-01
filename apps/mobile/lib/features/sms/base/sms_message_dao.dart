@@ -32,7 +32,10 @@ class SmsMessageDao {
 
   Future<List<SmsMessage>> getAll() async {
     final db = await _database;
-    final maps = await db.query('sms_message', orderBy: 'timestamp DESC');
+    final maps = await db.query(
+      'sms_message',
+      orderBy: 'timestamp DESC, id DESC',
+    );
     return Future.wait(maps.map(_fromStorage));
   }
 
@@ -47,7 +50,7 @@ class SmsMessageDao {
       'sms_message',
       where: where,
       whereArgs: whereArgs,
-      orderBy: 'timestamp DESC',
+      orderBy: 'timestamp DESC, id DESC',
       limit: limit,
     );
     return Future.wait(maps.map(_fromStorage));
@@ -69,7 +72,7 @@ class SmsMessageDao {
       'sms_message',
       where: where,
       whereArgs: whereArgs,
-      orderBy: 'timestamp DESC',
+      orderBy: 'timestamp DESC, id DESC',
       limit: limit,
       offset: offset,
     );
@@ -88,7 +91,10 @@ class SmsMessageDao {
     required int limit,
   }) async {
     final db = await _database;
-    final maps = await db.query('sms_message', orderBy: 'timestamp DESC');
+    final maps = await db.query(
+      'sms_message',
+      orderBy: 'timestamp DESC, id DESC',
+    );
     final result = (await Future.wait(
       maps.map(_fromStorage),
     )).where((message) => message.threadId == threadId).take(limit).toList();
@@ -101,7 +107,10 @@ class SmsMessageDao {
     required int limit,
   }) async {
     final db = await _database;
-    final maps = await db.query('sms_message', orderBy: 'timestamp DESC');
+    final maps = await db.query(
+      'sms_message',
+      orderBy: 'timestamp DESC, id DESC',
+    );
     final result = (await Future.wait(
       maps.map(_fromStorage),
     )).where((message) => message.address == address).take(limit).toList();
@@ -115,7 +124,10 @@ class SmsMessageDao {
     required int offset,
   }) async {
     final db = await _database;
-    final maps = await db.query('sms_message', orderBy: 'timestamp DESC');
+    final maps = await db.query(
+      'sms_message',
+      orderBy: 'timestamp DESC, id DESC',
+    );
     final result = (await Future.wait(maps.map(_fromStorage)))
         .where((message) => message.threadId == threadId)
         .skip(offset)
@@ -131,7 +143,10 @@ class SmsMessageDao {
     required int offset,
   }) async {
     final db = await _database;
-    final maps = await db.query('sms_message', orderBy: 'timestamp DESC');
+    final maps = await db.query(
+      'sms_message',
+      orderBy: 'timestamp DESC, id DESC',
+    );
     final result = (await Future.wait(maps.map(_fromStorage)))
         .where((message) => message.address == address)
         .skip(offset)

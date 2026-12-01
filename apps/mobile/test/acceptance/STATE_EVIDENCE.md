@@ -689,6 +689,25 @@ The fixture follows the same read-only presentation in
 [`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart).
 Physical Android/iOS acceptance remains open.
 
+### M01/M03 Main inbox pagination and recovery follow-up
+
+The production `HomeFeedScreen` uses a lossless chronological merge of local
+call, SMS and app-notification pages. Per-source cursors retain fetched rows
+until they are shown, so a global 25-item page cannot skip events or stop at
+50 items. Initial loading includes history older than yesterday. Equal
+timestamps have stable ordering and IDs from different event types remain
+distinct. A failed fetch retains visible rows and its cursor; Retry repeats
+the failed operation. Initial failure is distinct from a genuinely empty feed.
+
+[`home_feed_paginated_test.dart`](../features/home/home_feed_paginated_test.dart)
+uses real SQLite-backed facades to cover interleaved and uneven sources across
+multiple pages, old events, equal timestamps, colliding IDs, end detection,
+failure/retry and refresh. English and Turkish production-widget assertions
+for loading, empty, initial failure, retained rows, live-region feedback and
+retry are in [`home_feed_recovery_test.dart`](../features/home/home_feed_recovery_test.dart).
+Full M01/M03 visual parity, Source badges, physical-device behavior and other
+approved states remain open.
+
 ### S07 Source forwarding pause: cancelled
 
 Product cancelled Source forwarding pause. S07 and the paused variants of S01

@@ -8,6 +8,8 @@
   "navSms": "SMS",
   "navNotifications": "Notifications",
   "navSettings": "Settings",
+  "homeFeedLoadError": "Could not load activity.",
+  "homeFeedUpdateError": "Could not update activity. Showing loaded events.",
   "homeFeedEmpty": "No activity yet",
 
   "roleTitle": "Role Selection",

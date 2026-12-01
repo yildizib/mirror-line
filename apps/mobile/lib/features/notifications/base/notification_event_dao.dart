@@ -34,7 +34,7 @@ class NotificationEventDao {
     final db = await _database;
     final maps = await db.query(
       'notification_event',
-      orderBy: 'timestamp DESC',
+      orderBy: 'timestamp DESC, id DESC',
     );
     return Future.wait(maps.map(_fromStorage));
   }
@@ -54,7 +54,7 @@ class NotificationEventDao {
       'notification_event',
       where: where,
       whereArgs: whereArgs,
-      orderBy: 'timestamp DESC',
+      orderBy: 'timestamp DESC, id DESC',
       limit: limit,
     );
     return Future.wait(maps.map(_fromStorage));
@@ -76,7 +76,7 @@ class NotificationEventDao {
       'notification_event',
       where: where,
       whereArgs: whereArgs,
-      orderBy: 'timestamp DESC',
+      orderBy: 'timestamp DESC, id DESC',
       limit: limit,
       offset: offset,
     );
