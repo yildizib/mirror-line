@@ -22,11 +22,11 @@ jobs:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: "3.47.1"
-      - run: flutter pub get
+      - name: Set Pub cache path
+        run: echo "PUB_CACHE=$RUNNER_TEMP/mirrorline-pub-cache" >> "$GITHUB_ENV"
+      - name: Validate CI dependency-cache policy
+        run: python3 -B -m unittest discover -s ../../tools/ci
+      - uses: ./.github/actions/flutter-dependencies
       - run: dart format --set-exit-if-changed lib/ test/
       - run: dart analyze --fatal-infos
 
@@ -89,11 +89,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: "3.47.1"
-      - run: flutter pub get
+      - name: Set Pub cache path
+        run: echo "PUB_CACHE=$RUNNER_TEMP/mirrorline-pub-cache" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/flutter-dependencies
       - name: Test mobile quality checker
         run: python3 -m unittest discover -s ../../tools/mobile-quality
       - name: Verify local and production build configuration
@@ -353,11 +351,18 @@ jobs:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - name: Set dependency cache paths
+        run: |
+          echo "PUB_CACHE=$RUNNER_TEMP/mirrorline-pub-cache" >> "$GITHUB_ENV"
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/mirrorline-android-gradle" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/flutter-dependencies
+      - name: Set up Android Gradle cache
+        uses: gradle/actions/setup-gradle@v4
         with:
-          channel: stable
-          flutter-version: "3.47.1"
-      - run: flutter pub get
+          cache-read-only: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main') }}
+          gradle-home-cache-excludes: |
+            caches/build-cache-1
+            caches/keyrings
       - name: Build APK
         run: flutter build apk --debug --dart-define-from-file=config/production.json
       - name: Compile production release APK
@@ -368,14 +373,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Set Gradle user home
+        run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/mirrorline-ci-gradle" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
+      - name: Set up server Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main') }}
+          gradle-home-cache-excludes: |
+            caches/build-cache-1
+            caches/keyrings
       - name: Build and test server
         working-directory: apps/server
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/mirrorline-ci-gradle
         run: ./gradlew clean build --no-build-cache
 
   server-container:
