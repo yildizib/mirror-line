@@ -16,17 +16,12 @@ def workflow(name):
 
 
 class ManualPolicyTest(unittest.TestCase):
-    def test_dispatch_uses_shared_publisher_only(self):
+    def test_no_hosted_environment_publisher(self):
         ci = workflow("ci.yml")
-        publisher = workflow("ci-images.yml")
-        manual = ci["jobs"]["publish-environments"]
-        self.assertEqual(manual["if"], "github.event_name == 'workflow_dispatch'")
-        self.assertEqual(manual["concurrency"], publisher["concurrency"])
-        commands = [step.get("run", "") for step in manual["steps"]]
-        self.assertIn("python3 tools/ci-images/publish.py", commands)
-        self.assertNotIn("git archive", "\n".join(commands))
-        self.assertEqual(ci["true"]["workflow_dispatch"]["inputs"]["mode"]["options"],
-                         ["server", "mobile", "both"])
+        self.assertNotIn("workflow_dispatch", ci["true"])
+        self.assertNotIn("publish-environments", ci["jobs"])
+        self.assertFalse((ROOT / ".github/workflows/ci-images.yml").exists())
+        self.assertNotIn("tools/ci-images/publish.py", json.dumps(ci))
 
     def test_ci_uses_real_pins_and_preserves_server_artifact_chain(self):
         jobs = workflow("ci.yml")["jobs"]
