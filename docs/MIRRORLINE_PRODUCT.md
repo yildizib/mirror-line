@@ -6,6 +6,11 @@
 
 ## Onaylanmış hedef ürün
 
+Mobil ürün kapsamı Android ve iOS ile sınırlıdır; Android önceliklidir. Aşağıda
+açıklanan çağrı, SMS ve bildirim yakalama hedefi Android'e odaklanır; iOS'ta
+eşdeğer özelliklerin mevcut olduğu anlamına gelmez. Web iskeleti desteklenen
+ürün hedefi değildir.
+
 MirrorLine, iki Android telefon arasındaki çağrı olaylarını, SMS'leri ve
 seçili uygulama bildirimlerini **sunucu aracılı uçtan uca şifreli** olarak
 eşitler. SIM kartın bulunduğu telefon **Kaynak (Source)**, kullanıcının günlük
@@ -141,6 +146,11 @@ altında izlenir.
 # MirrorLine Product Document
 
 ## Approved target product
+
+The mobile product targets Android and iOS only, with Android first. The call,
+SMS, and notification capture described below focuses on Android and does not
+claim equivalent capabilities on iOS. The web scaffold is not a supported
+product target.
 
 MirrorLine synchronizes phone-call events, SMS messages, and selected app
 notifications between two Android phones through a **server-mediated,

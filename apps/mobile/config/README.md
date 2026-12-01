@@ -8,7 +8,6 @@ From `apps/mobile`, use:
 
 ```sh
 flutter run --dart-define-from-file=config/local.json
-flutter run -d macos --dart-define-from-file=config/local.json
 flutter run --dart-define-from-file=config/local.json --dart-define=SERVER_HOST=10.0.2.2
 flutter build apk --release --dart-define-from-file=config/production.json
 ```
@@ -32,13 +31,10 @@ Older messages containing only a token can be used by pasting the token into
 `MIRRORLINE_LOCAL_PUBLIC_URL=http://<host-ip>` along with `MIRRORLINE_LOCAL_BIND`.
 Production links use HTTPS and the configured `MIRRORLINE_DOMAIN`.
 
-Native clients use the same API configuration on Android, iOS, macOS,
-Windows and Linux. iOS simulators use the host loopback; physical devices
-need an accessible host address. Linux needs a running desktop keyring
-and notification service. Existing provisioned macOS builds that used
-the data-protection Keychain must retain their signing and select
-`--dart-define=MACOS_DATA_PROTECTION_KEYCHAIN=true` to access existing keys.
-Unprovisioned macOS development builds use the standard Keychain.
+The Android-first app targets Android and iOS. Both use this API configuration.
+iOS simulators use the host loopback; physical devices need an accessible host
+address. Native desktop targets are retired; this does not uninstall existing
+apps or promise migration of desktop data or keys.
 
 For a separate physical device on a trusted development network, set
 `MIRRORLINE_LOCAL_BIND` to the host's LAN IP when starting local Compose and

@@ -3,7 +3,6 @@ import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:mirrorline/core/services/local_storage_migration.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
@@ -21,8 +20,7 @@ class AppDatabase {
     final documentsDirectory = await getApplicationDocumentsDirectory();
     final path = join(documentsDirectory.path, 'mirrorline.db');
 
-    final factory = databaseFactoryForPlatform(defaultTargetPlatform);
-    final database = await factory.openDatabase(
+    final database = await databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
         version: schemaVersion,
@@ -33,16 +31,6 @@ class AppDatabase {
     );
     await LocalStorageMigrationCoordinator().migrate(database);
     return database;
-  }
-
-  @visibleForTesting
-  static DatabaseFactory databaseFactoryForPlatform(TargetPlatform platform) {
-    if (platform == TargetPlatform.windows ||
-        platform == TargetPlatform.linux) {
-      ffi.sqfliteFfiInit();
-      return ffi.databaseFactoryFfi;
-    }
-    return databaseFactory;
   }
 
   /// Keeps every database connection consistent with the production setup.

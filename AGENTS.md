@@ -434,6 +434,11 @@ pass before committing.
 
 #### Mobile changes
 
+The mobile product targets Android and iOS only, with Android first. Do not
+assume Android call, SMS, or notification-capture capabilities exist on iOS.
+The retained web scaffold is not a supported product target. Host-side SQLite
+tests may inject `databaseFactoryFfi`; this is not desktop runtime support.
+
 Run from `apps/mobile`:
 
 ```bash

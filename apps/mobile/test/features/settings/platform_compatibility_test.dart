@@ -57,13 +57,13 @@ void main() {
   });
 
   test(
-    'macOS notification permission request is unavailable without plugin',
+    'unsupported notification permission request is unavailable without plugin',
     () async {
       const permissions = MethodChannel(
         'flutter.baseflow.com/permissions/methods',
       );
       messenger.setMockMethodCallHandler(permissions, (_) async {
-        fail('macOS must not invoke permission_handler');
+        fail('unsupported platform must not invoke permission_handler');
       });
       addTearDown(() => messenger.setMockMethodCallHandler(permissions, null));
       const mac = PlatformCapabilities(

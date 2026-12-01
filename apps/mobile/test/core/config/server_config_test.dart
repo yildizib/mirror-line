@@ -5,20 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/config/server_config.dart';
 
 void main() {
-  test('macOS sandbox permits outgoing API connections in every build', () {
-    for (final name in ['DebugProfile', 'Release']) {
-      final entitlements = File(
-        'macos/Runner/$name.entitlements',
-      ).readAsStringSync();
-      for (final key in [
-        'com.apple.security.app-sandbox',
-        'com.apple.security.network.client',
-      ]) {
-        expect(entitlements, matches(RegExp('<key>$key</key>\\s*<true/>')));
-      }
-    }
-  });
-
   Uri configFile(String name, {required bool requireHttps}) {
     final settings =
         jsonDecode(File('config/$name.json').readAsStringSync())
