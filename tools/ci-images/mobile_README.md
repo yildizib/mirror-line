@@ -1,5 +1,14 @@
 # Mobile dependency-image feasibility candidate
 
+> **Historical evidence, not the current image contract.** The source-prewarm
+> and standalone proof instructions below were superseded by issue #206's
+> source-free environment-image design. Do not execute them for image creation.
+> They remain here to preserve the earlier investigation and its limitations.
+> The current image accepts only the allowlisted dependency context, runs Pub
+> and Gradle dependency resolution without application build, analysis or tests,
+> and keeps networking enabled. Normal CI checks out source and runs the
+> existing gates. Native image validation remains outstanding.
+
 This is an **unapproved manual-only candidate**, not evidence of an offline
 build. The manual CI mode is network-open; push and PR workflows do not build
 this image.

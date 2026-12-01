@@ -18,7 +18,10 @@ class SQLiteDependencyFilesTest(unittest.TestCase):
         )
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.asset_dir = self.root / "assets"
+        self.release = "sqlite3-3.9.2"
+        self.assets_root = self.root / "assets"
+        self.asset_dir = self.assets_root / self.release
+        self.assets_root.mkdir()
         self.asset_dir.mkdir()
         self.entries = {}
         for name in assets.ASSETS:
@@ -28,7 +31,7 @@ class SQLiteDependencyFilesTest(unittest.TestCase):
         self.hash_file = self.root / "upstream.dart"
         self.write_hashes()
 
-    def write_hashes(self, release=assets.RELEASE):
+    def write_hashes(self, release="sqlite3-3.9.2"):
         entries = "\n".join(
             f"'{name}': '{digest}'," for name, digest in self.entries.items()
         )
@@ -36,7 +39,7 @@ class SQLiteDependencyFilesTest(unittest.TestCase):
 
     def test_seeds_only_hash_verified_shared_dependency_files(self):
         project = self.root / "project"
-        assets.seed(self.hash_file, self.asset_dir, project)
+        assets.seed(self.hash_file, self.assets_root, project)
         files = sorted(p for p in project.rglob("*") if p.is_file())
         self.assertEqual(len(files), len(assets.ASSETS))
         for name, digest in self.entries.items():
@@ -50,11 +53,11 @@ class SQLiteDependencyFilesTest(unittest.TestCase):
     def test_rejects_tampered_dependency(self):
         (self.asset_dir / assets.ASSETS[0]).write_bytes(b"tampered")
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):
-            assets.seed(self.hash_file, self.asset_dir, self.root / "project")
+            assets.seed(self.hash_file, self.assets_root, self.root / "project")
 
     def test_rejects_changed_release_and_incomplete_hashes(self):
-        self.write_hashes("sqlite3-other")
-        with self.assertRaisesRegex(ValueError, "unexpected sqlite3 release"):
+        self.write_hashes("../unsafe")
+        with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
             assets.hashes(self.hash_file)
         self.entries.pop(assets.ASSETS[0])
         self.write_hashes()
@@ -68,6 +71,86 @@ class SQLiteDependencyFilesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             assets.hashes(self.hash_file)
 
+    def test_changed_release_uses_network_fallback_without_seeding_stale_files(self):
+        self.write_hashes("sqlite3-4.0.0")
+        project = self.root / "project"
+        assets.seed(self.hash_file, self.assets_root, project)
+        self.assertFalse(project.exists())
+
+    def test_finds_resolved_package_from_package_config(self):
+        package = self.root / "sqlite3"
+        package.mkdir()
+        project = self.root / "project"
+        config = project / ".dart_tool"
+        config.mkdir(parents=True)
+        import json
+        (config / "package_config.json").write_text(json.dumps({
+            "packages": [{"name": "sqlite3", "rootUri": package.as_uri() + "/"}]
+        }))
+        self.assertEqual(
+            assets.resolved_package(project),
+            package,
+        )
+
+    def test_uncached_version_with_missing_hash_metadata_falls_back(self):
+        package = self.root / "new-sqlite"
+        package.mkdir()
+        (package / "pubspec.yaml").write_text("name: sqlite3\nversion: 4.0.0\n")
+        project = self.root / "project"
+        config = project / ".dart_tool"
+        config.mkdir(parents=True)
+        import json
+        (config / "package_config.json").write_text(json.dumps({
+            "packages": [{"name": "sqlite3", "rootUri": package.as_uri() + "/"}]
+        }))
+        result = subprocess.run(
+            ["python3", str(Path(assets.__file__)), "seed",
+             "--project", str(project), "--assets", str(self.assets_root)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("sqlite3-4.0.0", result.stdout)
+        self.assertFalse((project / ".dart_tool/hooks_runner").exists())
+
+    def test_cached_version_rejects_corrupt_asset_through_cli(self):
+        package = self.root / "sqlite"
+        source = package / "lib/src/hook/asset_hashes.dart"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(self.hash_file.read_bytes())
+        (package / "pubspec.yaml").write_text("name: sqlite3\nversion: 3.9.2\n")
+        project = self.root / "project"
+        config = project / ".dart_tool"
+        config.mkdir(parents=True)
+        import json
+        (config / "package_config.json").write_text(json.dumps({
+            "packages": [{"name": "sqlite3", "rootUri": package.as_uri() + "/"}]
+        }))
+        (self.asset_dir / assets.ASSETS[0]).write_bytes(b"corrupt")
+        result = subprocess.run(
+            ["python3", str(Path(assets.__file__)), "seed",
+             "--project", str(project), "--assets", str(self.assets_root)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum mismatch", result.stderr)
+
+    def test_pubspec_normalizer_preserves_dependencies_and_removes_assets(self):
+        manifest = self.root / "pubspec.yaml"
+        manifest.write_text(
+            "name: example\ndependencies:\n  example: ^1.0.0\n"
+            "flutter:\n  generate: true\n  fonts:\n    - family: Foo\n"
+            "  uses-material-design: true\n"
+        )
+        subprocess.run(
+            ["ruby", str(Path(__file__).parent / "mobile_prepare_pubspec.rb"), str(manifest)],
+            check=True,
+        )
+        normalized = manifest.read_text()
+        self.assertIn("example: \"^1.0.0\"", normalized)
+        self.assertIn("uses-material-design: true", normalized)
+        self.assertNotIn("generate:", normalized)
+        self.assertNotIn("fonts:", normalized)
+
 
 class MobileImagePolicyTest(unittest.TestCase):
     def test_android_platform_uses_official_api_37_package_id(self):
@@ -77,22 +160,24 @@ class MobileImagePolicyTest(unittest.TestCase):
         self.assertIn('"ndk;28.2.13676358"', dockerfile)
         self.assertIn('"build-tools;37.0.0"', dockerfile)
 
-    def test_candidate_separates_prewarm_and_final_artifacts(self):
+    def test_candidate_resolves_metadata_without_application_builds(self):
         dockerfile = (Path(__file__).parent / "Dockerfile.mobile").read_text()
-        warm, final = dockerfile.split("\nFROM toolchain\n", 1)
+        dependencies, final = dockerfile.split("\nFROM toolchain\n", 1)
         for command in (
-            "flutter test --no-pub",
-            "flutter build apk --debug --no-pub",
-            "flutter build apk --release --no-pub",
+            "flutter test",
+            "flutter build",
+            "flutter analyze",
+            "dart analyze",
         ):
-            self.assertIn(command, warm)
-        self.assertIn("COPY protocol-fixtures/ /workspace/protocol-fixtures/", warm)
-        for path in ("docs/stitch-wireframe/", "tools/mobile-quality/", "tools/ci/"):
-            self.assertIn(f"COPY {path} /workspace/{path}", warm)
-        self.assertEqual(warm.count("--dart-define-from-file=config/production.json"), 2)
-        self.assertNotIn("COPY --from=prewarm /workspace", final)
+            self.assertNotIn(command, dockerfile)
+        self.assertIn("COPY apps/mobile/pubspec.yaml ./", dependencies)
+        self.assertNotIn("COPY apps/mobile/ ./", dependencies)
+        self.assertIn("flutter pub get --no-example", dependencies)
+        self.assertIn("ciResolveDependencies", dependencies)
+        self.assertNotIn("COPY --from=dependencies /dependencies", final)
         self.assertNotIn("hooks_runner", final)
-        self.assertNotIn("build-cache", final)
+        self.assertIn("COPY --from=dependencies /opt/pub-cache /opt/pub-cache", final)
+        self.assertIn("COPY --from=dependencies /opt/sqlite-assets /opt/sqlite-assets", final)
 
     def test_network_open_proof_preserves_product_checks(self):
         script = (Path(__file__).parent / "mobile_offline_proof.sh").read_text()

@@ -8,16 +8,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Manual feasibility mode
+        description: CI environment to publish
         type: choice
         required: true
         options: [server, mobile, both]
       source_sha:
-        description: Reviewed full source commit SHA
+        description: New version (vMAJOR.MINOR.PATCH); legacy input name
         type: string
         required: true
       base_sha:
-        description: Full ancestor SHA required for mobile quality checks
+        description: Unused legacy input
         type: string
         required: false
 
@@ -29,151 +29,79 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mobile-image-feasibility:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'mobile' || inputs.mode == 'both')
-    name: Manual / Mobile image feasibility
+  publish-environments:
+    if: github.event_name == 'workflow_dispatch'
+    name: Manual / Publish CI environments
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-ci-environments
+      cancel-in-progress: false
     steps:
-      - name: Validate request
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          BASE_SHA: ${{ inputs.base_sha }}
-        run: |
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$(uname -m)" = x86_64
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source_sha }}
-          fetch-depth: 0
           persist-credentials: false
-          path: mobile-source
-      - name: Build and test mobile candidate
+      - name: Validate policy
+        run: python3 -B -m unittest discover -s tools/ci-images -p '*test*.py'
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish source-free environments
         env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          BASE_SHA: ${{ inputs.base_sha }}
-        run: |
-          set -o pipefail
-          cd mobile-source
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          git merge-base --is-ancestor "$BASE_SHA" "$SOURCE_SHA"
-          mkdir -p "$RUNNER_TEMP/mobile-context" "$RUNNER_TEMP/mobile-evidence"
-          git archive "$SOURCE_SHA" apps/mobile protocol-fixtures docs/stitch-wireframe \
-            tools/ci tools/mobile-quality tools/ci-images |
-            tar -x -C "$RUNNER_TEMP/mobile-context"
-          docker build --platform linux/amd64 -f tools/ci-images/Dockerfile.mobile \
-            -t mirrorline-ci-mobile-feasibility:local "$RUNNER_TEMP/mobile-context" \
-            2>&1 | tee "$RUNNER_TEMP/mobile-evidence/image-build.log"
-          docker image inspect mirrorline-ci-mobile-feasibility:local \
-            --format 'image={{.Id}} uncompressed_bytes={{.Size}}' \
-            | tee "$RUNNER_TEMP/mobile-evidence/image-size.txt"
-          docker run --rm \
-            -v "$PWD:/workspace" -v "$RUNNER_TEMP/mobile-evidence:/evidence" \
-            -e SOURCE_SHA -e BASE_SHA -e RUNNER_TEMP=/evidence \
-            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory \
-            -e GIT_CONFIG_VALUE_0=/workspace \
-            -w /workspace mirrorline-ci-mobile-feasibility:local \
-            /bin/bash /opt/ci/mobile_offline_proof.sh \
-            2>&1 | tee "$RUNNER_TEMP/mobile-evidence/mobile-qa.log"
-      - name: Archive mobile evidence
+          SELECTION: ${{ inputs.mode }}
+          VERSION: ${{ inputs.source_sha }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/ci-images/publish.py
+      - name: Archive published references
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mobile-image-feasibility-${{ github.run_id }}
-          path: ${{ runner.temp }}/mobile-evidence/
+          name: ci-image-references-${{ github.run_id }}
+          path: ${{ runner.temp }}/ci-image-results/
           if-no-files-found: warn
 
-  server-image-feasibility:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'server' || inputs.mode == 'both')
-    name: Manual / Server image feasibility
+  image-references:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    outputs:
+      server: ${{ steps.refs.outputs.server }}
+      mobile: ${{ steps.refs.outputs.mobile }}
     steps:
-      - name: Validate reviewed source and runner
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
-        run: |
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::source_sha must be a reviewed full lowercase commit SHA"
-            exit 1
-          }
-          test "$(uname -m)" = x86_64
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.source_sha }}
-          persist-credentials: false
-      - name: Build unapproved local candidate
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
+      - name: Validate CI policies
         run: |
-          set -o pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          mkdir -p "$RUNNER_TEMP/ci-image-context" "$RUNNER_TEMP/ci-image-evidence"
-          git archive HEAD apps/server tools/ci-images/prewarm-server.gradle |
-            tar -x -C "$RUNNER_TEMP/ci-image-context"
-          docker build --platform linux/amd64 \
-            -f tools/ci-images/Dockerfile.server \
-            -t mirrorline-ci-server-feasibility:local "$RUNNER_TEMP/ci-image-context" \
-            2>&1 | tee "$RUNNER_TEMP/ci-image-evidence/build.log"
-          docker image inspect mirrorline-ci-server-feasibility:local \
-            --format 'image={{.Id}} uncompressed_bytes={{.Size}}' \
-            | tee "$RUNNER_TEMP/ci-image-evidence/image-size.txt"
-      - name: Prepare fresh source and Testcontainers images
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
-        run: |
-          set -o pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          mkdir -p "$RUNNER_TEMP/ci-offline-source"
-          git archive "$SOURCE_SHA" apps/server protocol-fixtures | tar -x -C "$RUNNER_TEMP/ci-offline-source"
-          test ! -e "$RUNNER_TEMP/ci-offline-source/apps/server/build"
-          printf '%s\n' "$SOURCE_SHA" > "$RUNNER_TEMP/ci-image-evidence/source-sha.txt"
-          for image in postgres:16-alpine postgres:17-alpine postgres:18-alpine; do
-            docker pull "$image"
-            docker image inspect "$image" --format '{{json .RepoDigests}}'
-          done 2>&1 | tee "$RUNNER_TEMP/ci-image-evidence/testcontainers-images.log"
-      - name: Run fresh-source server build
-        run: |
-          set -o pipefail
-          echo "Network access is enabled; this run is not an offline proof." \
-            | tee "$RUNNER_TEMP/ci-image-evidence/isolation-limit.txt"
-          echo "Docker daemon can pull Testcontainers helper images and access its network." \
-            | tee -a "$RUNNER_TEMP/ci-image-evidence/isolation-limit.txt"
-          docker run --rm --network host \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "$RUNNER_TEMP/ci-offline-source:/workspace" \
-            -e DOCKER_HOST=unix:///var/run/docker.sock \
-            -e TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock \
-            -e TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1 \
-            -w /workspace/apps/server mirrorline-ci-server-feasibility:local \
-            ./gradlew clean build --no-build-cache --no-daemon \
-            2>&1 | tee "$RUNNER_TEMP/ci-image-evidence/server-build.log"
-      - name: Archive feasibility evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: server-image-feasibility-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/ci-image-evidence/
-            ${{ runner.temp }}/ci-offline-source/apps/server/build/test-results/
-            ${{ runner.temp }}/ci-offline-source/apps/server/build/reports/
-          if-no-files-found: warn
+          python3 -B -m unittest discover -s tools/ci
+          python3 -B -m unittest discover -s tools/ci-images -p '*test*.py'
+      - id: refs
+        run: python3 tools/ci-images/references.py >> "$GITHUB_OUTPUT"
 
   mobile-analyze:
     if: github.event_name != 'workflow_dispatch'
     name: Mobile / Analyze
     runs-on: ubuntu-latest
+    needs: image-references
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image-references.outputs.mobile }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
+        shell: bash
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v7
-      - name: Set Pub cache path
-        run: echo "PUB_CACHE=$RUNNER_TEMP/mirrorline-pub-cache" >> "$GITHUB_ENV"
-      - name: Validate CI dependency-cache policy
-        run: python3 -B -m unittest discover -s ../../tools/ci
-      - uses: ./.github/actions/flutter-dependencies
+      - name: Resolve Pub dependencies
+        run: flutter pub get
       - run: dart format --set-exit-if-changed lib/ test/
       - run: dart analyze --fatal-infos
 
@@ -231,17 +159,29 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     name: Mobile / Test
     runs-on: ubuntu-latest
+    needs: image-references
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image-references.outputs.mobile }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 30
     defaults:
       run:
+        shell: bash
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Set Pub cache path
-        run: echo "PUB_CACHE=$RUNNER_TEMP/mirrorline-pub-cache" >> "$GITHUB_ENV"
-      - uses: ./.github/actions/flutter-dependencies
+      - name: Resolve Pub dependencies and seed verified SQLite assets
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          flutter pub get
+          python3 /opt/ci/mobile_sqlite_assets.py seed --project . --assets /opt/sqlite-assets
       - name: Test mobile quality checker
         run: python3 -m unittest discover -s ../../tools/mobile-quality
       - name: Verify local and production build configuration
@@ -497,23 +437,26 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     name: Mobile / Build
     runs-on: ubuntu-latest
+    needs: image-references
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image-references.outputs.mobile }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
+        shell: bash
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v7
-      - name: Set dependency cache paths
+      - name: Resolve Pub dependencies and seed verified SQLite assets
         run: |
-          echo "PUB_CACHE=$RUNNER_TEMP/mirrorline-pub-cache" >> "$GITHUB_ENV"
-          echo "GRADLE_USER_HOME=$RUNNER_TEMP/mirrorline-android-gradle" >> "$GITHUB_ENV"
-      - uses: ./.github/actions/flutter-dependencies
-      - name: Set up Android Gradle cache
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main') }}
-          gradle-home-cache-excludes: |
-            caches/build-cache-1
-            caches/keyrings
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          flutter pub get
+          python3 /opt/ci/mobile_sqlite_assets.py seed --project . --assets /opt/sqlite-assets
       - name: Build APK
         run: flutter build apk --debug --dart-define-from-file=config/production.json
       - name: Compile production release APK
@@ -523,24 +466,30 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     name: Server / Build
     runs-on: ubuntu-latest
+    needs: image-references
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
-      - name: Set Gradle user home
-        run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/mirrorline-ci-gradle" >> "$GITHUB_ENV"
-      - uses: actions/setup-java@v5
+      - name: Authenticate to GHCR
+        uses: docker/login-action@v3
         with:
-          distribution: temurin
-          java-version: "21"
-      - name: Set up server Gradle cache
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main') }}
-          gradle-home-cache-excludes: |
-            caches/build-cache-1
-            caches/keyrings
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and test server
-        working-directory: apps/server
-        run: ./gradlew clean build --no-build-cache
+        env:
+          SERVER_IMAGE: ${{ needs.image-references.outputs.server }}
+        run: |
+          docker run --rm --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -e DOCKER_HOST=unix:///var/run/docker.sock \
+            -e TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock \
+            -e TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1 \
+            -w /workspace/apps/server "$SERVER_IMAGE" \
+            ./gradlew clean build --no-build-cache --no-daemon
       - name: Publish tested bootable server JAR
         uses: actions/upload-artifact@v4
         with:

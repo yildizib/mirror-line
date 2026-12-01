@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import urllib.parse
 import urllib.request
 
 
@@ -16,7 +17,6 @@ ASSETS = (
     "libsqlite3.arm64.android.so",
     "libsqlite3.x64.android.so",
 )
-RELEASE = "sqlite3-3.9.2"
 QUALITY_STEPS = (
     "Collect mobile-quality tooling coverage",
     "Run all mobile tests with coverage",
@@ -77,13 +77,35 @@ def run_quality(workflow, project):
 
 def hashes(source):
     text = source.read_text(encoding="utf-8")
-    if f"releaseTag = '{RELEASE}'" not in text:
-        raise ValueError("unexpected sqlite3 release")
+    releases = re.findall(r"releaseTag\s*=\s*'(sqlite3-[0-9A-Za-z.+-]+)'", text)
+    if len(releases) != 1:
+        raise ValueError("missing or ambiguous sqlite3 release")
     matches = re.findall(r"'([^']+)': '([0-9a-f]{64})'", text)
     result = dict(matches)
     if len(matches) != len(result) or any(name not in result for name in ASSETS):
         raise ValueError("incomplete or ambiguous upstream SQLite hashes")
-    return {name: result[name] for name in ASSETS}
+    return releases[0], {name: result[name] for name in ASSETS}
+
+
+def resolved_package(project):
+    config = project / ".dart_tool/package_config.json"
+    packages = json.loads(config.read_text(encoding="utf-8"))["packages"]
+    matches = [package for package in packages if package["name"] == "sqlite3"]
+    if len(matches) != 1:
+        raise ValueError("expected exactly one resolved sqlite3 package")
+    root = urllib.parse.urljoin(config.resolve().as_uri(), matches[0]["rootUri"])
+    parsed = urllib.parse.urlparse(root)
+    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+        raise ValueError("sqlite3 package root must be a local file URI")
+    return Path(urllib.request.url2pathname(parsed.path))
+
+
+def resolved_release(package):
+    manifest = (package / "pubspec.yaml").read_text(encoding="utf-8")
+    versions = re.findall(r"(?m)^version:\s*['\"]?([0-9A-Za-z.+-]+)['\"]?\s*$", manifest)
+    if len(versions) != 1:
+        raise ValueError("missing or ambiguous resolved sqlite3 version")
+    return f"sqlite3-{versions[0]}"
 
 
 def verify(path, expected):
@@ -93,11 +115,12 @@ def verify(path, expected):
 
 
 def fetch(source, target):
-    expected = hashes(source)
+    release, expected = hashes(source)
+    target = target / release
     target.mkdir(parents=True, exist_ok=True)
     for name, digest in expected.items():
         path = target / name
-        url = f"https://github.com/simolus3/sqlite3.dart/releases/download/{RELEASE}/{name}"
+        url = f"https://github.com/simolus3/sqlite3.dart/releases/download/{release}/{name}"
         with urllib.request.urlopen(url, timeout=120) as response:
             data = response.read()
         if hashlib.sha256(data).hexdigest() != digest:
@@ -106,7 +129,12 @@ def fetch(source, target):
 
 
 def seed(source, assets, project):
-    for name, digest in hashes(source).items():
+    release, expected = hashes(source)
+    assets = assets / release
+    if not assets.exists():
+        print(f"No prepared SQLite assets for {release}; normal Pub hooks may download them.")
+        return
+    for name, digest in expected.items():
         src = assets / name
         verify(src, digest)
         destination = (
@@ -132,14 +160,25 @@ def main():
             parser.error("quality requires --workflow and --project")
         run_quality(args.workflow, args.project)
         return
-    if args.hashes is None or args.assets is None:
-        parser.error("fetch and seed require --hashes and --assets")
+    if args.assets is None or (args.hashes is None and args.project is None):
+        parser.error("fetch and seed require --assets and either --hashes or --project")
+    if args.hashes is not None:
+        source = args.hashes
+    else:
+        package = resolved_package(args.project)
+        release = resolved_release(package)
+        if args.mode == "seed" and not (args.assets / release).exists():
+            print(f"No prepared SQLite assets for {release}; normal Pub hooks may download them.")
+            return
+        source = package / "lib/src/hook/asset_hashes.dart"
+        if hashes(source)[0] != release:
+            raise ValueError("resolved sqlite3 version does not match asset release")
     if args.mode == "fetch":
-        fetch(args.hashes, args.assets)
+        fetch(source, args.assets)
     else:
         if args.project is None:
             parser.error("seed requires --project")
-        seed(args.hashes, args.assets, args.project)
+        seed(source, args.assets, args.project)
 
 
 if __name__ == "__main__":

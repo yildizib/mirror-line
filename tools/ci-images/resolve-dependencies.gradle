@@ -1,0 +1,45 @@
+// Source-free resolution only. Never attach compile, test or analysis tasks.
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+// Application and test classpaths, plus the tools used by the server checks
+// and Android builds. Avoid unrelated consumable or project-output variants.
+def selectedConfiguration = { name ->
+    name.endsWith("CompileClasspath") ||
+        name.endsWith("RuntimeClasspath") ||
+        name in [
+            "compileClasspath", "runtimeClasspath",
+            "kotlinCompilerClasspath", "kotlinCompilerPluginClasspath",
+            "kotlinKlibCommonizerClasspath", "ktlint", "ktlintRuleset",
+            "jacocoAgent", "jacocoAnt", "lintClassPath",
+            "coreLibraryDesugaring", "androidJdkImage"
+        ]
+}
+
+def resolveExternalArtifacts = { config ->
+    println("Resolving external artifacts for ${config.name}")
+    // Project components can require application outputs; resolve only published
+    // modules. The default non-lenient view propagates external failures.
+    config.incoming.artifactView {
+        componentFilter { it instanceof ModuleComponentIdentifier }
+    }.files.files
+}
+
+gradle.projectsEvaluated {
+    rootProject.tasks.register("ciResolveDependencies") {
+        doLast {
+            rootProject.allprojects.each { project ->
+                project.buildscript.configurations.findAll {
+                    it.canBeResolved && it.name == "classpath"
+                }.each {
+                    resolveExternalArtifacts(it)
+                }
+                project.configurations.findAll {
+                    it.canBeResolved && selectedConfiguration(it.name)
+                }.each { config ->
+                    println("Resolving ${project.path}:${config.name}")
+                    resolveExternalArtifacts(config)
+                }
+            }
+        }
+    }
+}

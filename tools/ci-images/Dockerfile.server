@@ -1,18 +1,18 @@
-# Feasibility candidate only: not yet an approved or offline-proven CI image.
-FROM --platform=linux/amd64 eclipse-temurin:21-jdk AS prewarm
+# Build only with the context emitted by prepare_context.py.
+FROM eclipse-temurin:21-jdk@sha256:928e6025be4491872ec701d072bf7a0699a91555b7a346b02b54f3729d832bea AS tools
 ENV GRADLE_USER_HOME=/opt/gradle-home
-WORKDIR /workspace/apps/server
-COPY apps/server/ ./
-COPY tools/ci-images/prewarm-server.gradle /opt/prewarm-server.gradle
-RUN JAVA_OPTS="-Xmx384m -XX:MaxMetaspaceSize=256m -XX:ActiveProcessorCount=2" \
-    ./gradlew --no-daemon --no-build-cache --max-workers=1 \
-    -Dorg.gradle.jvmargs= \
-    -Pkotlin.compiler.execution.strategy=in-process \
-    -I /opt/prewarm-server.gradle clean build ciResolveDependencies \
-    -x test -x jacocoTestReport -x jacocoTestCoverageVerification
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl git unzip python3 \
+    && rm -rf /var/lib/apt/lists/*
 
-FROM --platform=linux/amd64 eclipse-temurin:21-jdk
-ENV GRADLE_USER_HOME=/opt/gradle-home
-COPY --from=prewarm /opt/gradle-home/caches/modules-2 /opt/gradle-home/caches/modules-2
-COPY --from=prewarm /opt/gradle-home/wrapper /opt/gradle-home/wrapper
+FROM tools AS dependencies
+WORKDIR /dependencies
+COPY apps/server/build.gradle.kts apps/server/settings.gradle.kts apps/server/gradle.properties apps/server/gradlew ./
+COPY apps/server/gradle/wrapper/gradle-wrapper.jar apps/server/gradle/wrapper/gradle-wrapper.properties gradle/wrapper/
+COPY tools/ci-images/resolve-dependencies.gradle /opt/resolve-dependencies.gradle
+RUN ./gradlew --no-daemon --no-build-cache -I /opt/resolve-dependencies.gradle ciResolveDependencies
+
+FROM tools
+COPY --from=dependencies /opt/gradle-home/caches/modules-2 /opt/gradle-home/caches/modules-2
+COPY --from=dependencies /opt/gradle-home/wrapper /opt/gradle-home/wrapper
 WORKDIR /workspace

@@ -1,4 +1,6 @@
 #!/bin/bash
+# Historical evidence only: superseded by the source-free environment-image
+# design. This script is not copied into or run during image creation.
 # Run in a fresh, writable checkout; the manual diagnostic permits network access.
 set -euo pipefail
 test "$(uname -m)" = x86_64

@@ -1,0 +1,12 @@
+{
+  "server": {
+    "image": "ghcr.io/yildizib/mirror-line-ci-server",
+    "version": "v1.0.0",
+    "digest": null
+  },
+  "mobile": {
+    "image": "ghcr.io/yildizib/mirror-line-ci-mobile",
+    "version": "v1.0.0",
+    "digest": null
+  }
+}

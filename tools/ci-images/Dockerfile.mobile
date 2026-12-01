@@ -1,5 +1,5 @@
-# Manual feasibility candidate; no hosted/offline acceptance or digest implied.
-FROM --platform=linux/amd64 eclipse-temurin:21-jdk@sha256:928e6025be4491872ec701d072bf7a0699a91555b7a346b02b54f3729d832bea AS toolchain
+# Build only with the source-free context emitted by prepare_context.py.
+FROM eclipse-temurin:21-jdk@sha256:928e6025be4491872ec701d072bf7a0699a91555b7a346b02b54f3729d832bea AS toolchain
 ARG DEBIAN_FRONTEND=noninteractive
 ENV FLUTTER_ROOT=/opt/flutter ANDROID_HOME=/opt/android-sdk \
     ANDROID_SDK_ROOT=/opt/android-sdk PUB_CACHE=/opt/pub-cache \
@@ -24,35 +24,33 @@ RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
 RUN sdkmanager "platform-tools" "platforms;android-37.0" \
     "build-tools;36.0.0" "build-tools;37.0.0" "ndk;28.2.13676358"
 
-FROM toolchain AS prewarm
-WORKDIR /workspace/apps/mobile
-COPY apps/mobile/ ./
-COPY protocol-fixtures/ /workspace/protocol-fixtures/
-COPY docs/stitch-wireframe/ /workspace/docs/stitch-wireframe/
-COPY tools/mobile-quality/ /workspace/tools/mobile-quality/
-COPY tools/ci/ /workspace/tools/ci/
+FROM toolchain AS dependencies
+WORKDIR /dependencies/mobile
+COPY apps/mobile/pubspec.yaml ./
+COPY apps/mobile/android/build.gradle.kts apps/mobile/android/settings.gradle.kts apps/mobile/android/gradle.properties android/
+COPY apps/mobile/android/app/build.gradle.kts android/app/
+COPY apps/mobile/android/gradle/wrapper/gradle-wrapper.properties android/gradle/wrapper/
+COPY apps/server/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/
+COPY apps/server/gradlew android/gradlew
+COPY tools/ci-images/resolve-dependencies.gradle /opt/resolve-dependencies.gradle
 COPY tools/ci-images/mobile_sqlite_assets.py /opt/ci/mobile_sqlite_assets.py
-RUN flutter pub get \
-    && mkdir -p /opt/mobile-evidence \
-    && cp pubspec.lock /opt/mobile-evidence/pubspec.resolved.lock \
+COPY tools/ci-images/mobile_prepare_pubspec.rb /opt/ci/mobile_prepare_pubspec.rb
+RUN ruby /opt/ci/mobile_prepare_pubspec.rb pubspec.yaml \
+    && flutter pub get --no-example \
+    && mkdir -p /opt/dependency-metadata \
+    && cp pubspec.lock /opt/dependency-metadata/pubspec.resolved.lock \
     && python3 /opt/ci/mobile_sqlite_assets.py fetch \
-       --hashes "$PUB_CACHE/hosted/pub.dev/sqlite3-3.9.2/lib/src/hook/asset_hashes.dart" \
-       --assets /opt/sqlite-assets \
-    && python3 /opt/ci/mobile_sqlite_assets.py seed \
-       --hashes "$PUB_CACHE/hosted/pub.dev/sqlite3-3.9.2/lib/src/hook/asset_hashes.dart" \
-       --assets /opt/sqlite-assets --project . \
-    && dart analyze --fatal-infos \
-    && flutter test --no-pub \
-    && flutter build apk --debug --no-pub --dart-define-from-file=config/production.json \
-    && flutter build apk --release --no-pub --dart-define-from-file=config/production.json
+       --project . --assets /opt/sqlite-assets \
+    && printf 'flutter.sdk=%s\nsdk.dir=%s\nflutter.versionCode=1\nflutter.versionName=1.0\n' \
+       "$FLUTTER_ROOT" "$ANDROID_HOME" > android/local.properties \
+    && cd android \
+    && ./gradlew --no-daemon --no-build-cache -I /opt/resolve-dependencies.gradle ciResolveDependencies
 
 FROM toolchain
-COPY --from=prewarm /opt/flutter /opt/flutter
-COPY --from=prewarm /opt/pub-cache /opt/pub-cache
-COPY --from=prewarm /opt/gradle-home/caches/modules-2 /opt/gradle-home/caches/modules-2
-COPY --from=prewarm /opt/gradle-home/wrapper /opt/gradle-home/wrapper
-COPY --from=prewarm /opt/sqlite-assets /opt/sqlite-assets
-COPY --from=prewarm /opt/mobile-evidence /opt/mobile-evidence
+COPY --from=dependencies /opt/pub-cache /opt/pub-cache
+COPY --from=dependencies /opt/gradle-home/caches/modules-2 /opt/gradle-home/caches/modules-2
+COPY --from=dependencies /opt/gradle-home/wrapper /opt/gradle-home/wrapper
+COPY --from=dependencies /opt/sqlite-assets /opt/sqlite-assets
+COPY --from=dependencies /opt/dependency-metadata /opt/dependency-metadata
 COPY tools/ci-images/mobile_sqlite_assets.py /opt/ci/mobile_sqlite_assets.py
-COPY tools/ci-images/mobile_offline_proof.sh /opt/ci/mobile_offline_proof.sh
 WORKDIR /workspace

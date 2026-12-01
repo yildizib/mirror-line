@@ -117,10 +117,9 @@ class DependencyCachePolicyTest(unittest.TestCase):
         self.assertEqual(pub_get["working-directory"], "apps/mobile")
         for job_name in ("mobile-analyze", "mobile-test", "mobile-build"):
             steps = self.workflow["jobs"][job_name]["steps"]
-            self.assertEqual(sum(step.get("uses") == "./.github/actions/flutter-dependencies"
-                                 for step in steps), 1)
-            self.assertTrue(any("PUB_CACHE=$RUNNER_TEMP/mirrorline-pub-cache"
-                                in step.get("run", "") for step in steps))
+            self.assertFalse(any(step.get("uses") == "./.github/actions/flutter-dependencies"
+                                 for step in steps))
+            self.assertTrue(any("flutter pub get" in step.get("run", "") for step in steps))
 
     def test_actual_save_and_gradle_predicates(self):
         cases = [
@@ -147,22 +146,12 @@ class DependencyCachePolicyTest(unittest.TestCase):
                                      trusted and hit != "true", (event, ref, hit))
         for job_name in ("mobile-build", "server"):
             steps = self.workflow["jobs"][job_name]["steps"]
-            gradle = [step for step in steps
-                      if step.get("uses") == "gradle/actions/setup-gradle@v4"]
-            self.assertEqual(len(gradle), 1)
-            policy = gradle[0]["with"]["cache-read-only"]
-            self.assertEqual(policy, "${{ " + READ_ONLY + " }}")
-            for event, ref, trusted in cases:
-                self.assertEqual(evaluate_expression(policy, {
-                    "github.event_name": event, "github.ref": ref}), not trusted)
-            self.assertIn("caches/build-cache-1",
-                          gradle[0]["with"]["gradle-home-cache-excludes"].splitlines())
-            self.assertTrue(any("GRADLE_USER_HOME=$RUNNER_TEMP/" in step.get("run", "")
-                                for step in steps))
+            self.assertFalse(any(step.get("uses") == "gradle/actions/setup-gradle@v4"
+                                 for step in steps))
             self.assertFalse(any(step.get("with", {}).get("cache") == "gradle"
                                  for step in steps))
-        self.assertIn("./gradlew clean build --no-build-cache",
-                      [s.get("run") for s in self.workflow["jobs"]["server"]["steps"]])
+        self.assertTrue(any("./gradlew clean build --no-build-cache" in s.get("run", "")
+                            for s in self.workflow["jobs"]["server"]["steps"]))
 
 
 if __name__ == "__main__":
