@@ -34,12 +34,14 @@ class ServerEnvironmentTest(unittest.TestCase):
 
     def test_server_image_only_runs_dependency_resolution(self):
         dockerfile = (ROOT / "tools/ci-images/Dockerfile.server").read_text()
-        gradle_commands = [
-            line.strip() for line in dockerfile.splitlines() if "./gradlew" in line
-        ]
+        instructions = dockerfile.replace("\\\n", " ").splitlines()
+        gradle_commands = [line.strip() for line in instructions if "./gradlew" in line]
         self.assertEqual(len(gradle_commands), 1)
         self.assertRegex(gradle_commands[0], r"\bciResolveDependencies\s*$")
         self.assertNotRegex(gradle_commands[0], r"(?:^|\s)(clean|build|test|check)(?:\s|$)")
+        self.assertIn('JAVA_OPTS="-Xmx64m -XX:MaxMetaspaceSize=128m', gradle_commands[0])
+        self.assertIn("-Dorg.gradle.jvmargs=-Xmx384m -XX:MaxMetaspaceSize=256m", gradle_commands[0])
+        self.assertIn("--no-parallel --max-workers=1", gradle_commands[0])
         self.assertIn("ENV GRADLE_USER_HOME=/opt/gradle-home", dockerfile)
 
     def test_shared_resolver_has_no_application_task_dependencies(self):

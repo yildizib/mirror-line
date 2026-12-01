@@ -160,6 +160,15 @@ class MobileImagePolicyTest(unittest.TestCase):
         self.assertIn('"ndk;28.2.13676358"', dockerfile)
         self.assertIn('"build-tools;37.0.0"', dockerfile)
 
+    def test_dependency_resolution_bounds_gradle_resources(self):
+        dockerfile = (Path(__file__).parent / "Dockerfile.mobile").read_text()
+        self.assertIn('GRADLE_OPTS="-Xmx128m" ./gradlew', dockerfile)
+        self.assertIn("--max-workers=1", dockerfile)
+        self.assertIn("-Dorg.gradle.jvmargs=-Xmx512m", dockerfile)
+        self.assertIn("-XX:MaxMetaspaceSize=256m", dockerfile)
+        self.assertIn("-XX:ReservedCodeCacheSize=128m", dockerfile)
+        self.assertIn("-Pkotlin.compiler.execution.strategy=in-process", dockerfile)
+
     def test_candidate_resolves_metadata_without_application_builds(self):
         dockerfile = (Path(__file__).parent / "Dockerfile.mobile").read_text()
         dependencies, final = dockerfile.split("\nFROM toolchain\n", 1)
