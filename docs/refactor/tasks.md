@@ -256,6 +256,11 @@ unit-testing the server path (B2–B8).
 
 ### B5. Inbound replay and ACK
 
+- [x] Characterize the legacy call/SMS SQLite histories: both lack account and
+  device owner columns, and equal IDs replace earlier rows. Evidence:
+  `apps/mobile/test/features/sync/base/legacy_observation_storage_boundary_test.dart`.
+  Do not commit relay observations through these unscoped DAOs; design a
+  separate owner-scoped projection with atomic replay evidence first.
 - [ ] Authenticate and decrypt before dispatch; atomically persist local SQLite
   effects with replay evidence and ACK only after the required commit.
 - [ ] For external call/SMS platform actions, durably claim before dispatch,
@@ -320,6 +325,10 @@ unit-testing the server path (B2–B8).
   build, integration tests and coverage passed using Colima's Docker socket;
   the server image built and its non-root readable JAR check passed. These
   tests do not establish live product forwarding or physical parity.
+- [x] Verify the B5 legacy-storage characterization with the whole mobile
+  suite: 1,498 tests passed, zero skipped; Dart formatting and fatal-info
+  Dart/Flutter analysis clean. Existing debug APK and server checks remain
+  valid because this slice changes only a mobile test and documentation.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

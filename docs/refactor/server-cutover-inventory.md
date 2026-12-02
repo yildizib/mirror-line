@@ -29,3 +29,30 @@ sends or receives events nor authorizes call rejection, SMS or any OS action.
 The sender/receiver freshness window and real consent/capability sources must
 be selected and wired in later work. Production push and physical evidence
 remain separate #197 and #196 gates.
+
+## B5 observation persistence boundary
+
+Current `call_event` and `sms_message` tables lack account/device owner columns,
+and their DAOs replace an existing row with the same global ID. Their read
+methods are unscoped. The deterministic
+`apps/mobile/test/features/sync/base/legacy_observation_storage_boundary_test.dart`
+characterizes both properties; it does not simulate account authentication.
+Consequently these legacy DAOs must not be used as the commit target for
+server observations merely by routing a decrypted envelope to the LAN handler.
+
+The notification path is narrower: `SyncPersistenceDao.completeNotificationInbox`
+commits an owner-scoped notification and replay tombstone in one SQLite
+transaction, with session checks around commit; the mailbox ACK follows commit.
+Generic `EncryptedRelayFacade.pullNext` instead durably claims an external
+dispatch and records uncertain outcomes, and is not an atomic history insert.
+
+A future call/SMS observation store needs an explicit design before wiring:
+owner account and recipient device must scope every read, write and deletion;
+authenticated sender device and message identity must prevent cross-Source and
+cross-account collisions; encrypted observation data and replay completion
+must commit atomically before ACK. Distinguish event updates from new events,
+and retain existing legacy history and identity without implicit migration or
+reset. A separate owner-scoped store versus a compatible schema extension and
+the required scoped history UI integration remain decisions, not implemented
+behavior. Real purpose-specific consent, current session/trust, capability and
+freshness must be enforced before such a transaction is reached.
