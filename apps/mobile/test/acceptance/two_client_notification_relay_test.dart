@@ -612,7 +612,156 @@ void main() {
           ),
         ),
       );
-      expect(await sourceDao.pendingEnvelopes('outbox'), hasLength(1));
+      final heldForContinuity = (await sourceDao.pendingEnvelopes(
+        'outbox',
+      )).single;
+      final historyBeforeContinuity =
+          await NotificationEventDao.forDatabase(mainDb).getAll(
+            scope: const NotificationHistoryScope(
+              userId: _user,
+              deviceId: _main,
+            ),
+          );
+      final sourceVault = vaults[_source]!;
+      final originalSourceRecord = (await sourceVault.read())!;
+      final originalSourceJson = jsonEncode(originalSourceRecord);
+      final mainRecord = (await vaults[_main]!.read())!;
+      final mainOld = Map<String, Object?>.from(
+        (mainRecord['keys'] as List).single as Map,
+      );
+      final replacement = await DeviceKeyVault.generatePending(2);
+      final proposal = <String, Object?>{
+        'rotationId': '00000000-0000-4000-8000-000000000015',
+        'userId': _user,
+        'deviceId': _main,
+        'previousKeyVersion': 1,
+        'nextKeyVersion': 2,
+        'signingPublicKey': replacement['signingPublicKey'],
+        'encryptionPublicKey': replacement['encryptionPublicKey'],
+        'reason': 'MANUAL',
+        'protocolVersion': 1,
+      };
+      final bytes = KeyRotationCrypto.proposalBytes(proposal);
+      final rotation = {
+        'proposal': proposal,
+        'state': 'ACTIVE',
+        'oldSignature': await KeyRotationCrypto.sign(
+          KeyRotationCrypto.decode(mainOld['signingSeed']! as String, 32),
+          bytes,
+        ),
+        'newSignature': await KeyRotationCrypto.sign(
+          KeyRotationCrypto.decode(replacement['signingSeed']! as String, 32),
+          bytes,
+        ),
+      };
+      server.peerDirectoryOverride = {
+        'userId': _user,
+        'deviceId': _main,
+        'activeKeyVersion': 2,
+        'recoveryRequired': false,
+        'keys': [
+          {
+            ...server.publicKeys[_main]!,
+            'status': 'RETIRING',
+            'verificationEndsAt': DateTime.now()
+                .toUtc()
+                .add(const Duration(days: 14))
+                .toIso8601String(),
+          },
+          {
+            ...DevicePublicKeyVersion.fromJson(replacement).toJson(),
+            'status': 'ACTIVE',
+          },
+        ],
+        'rotations': [
+          {
+            'rotation': rotation,
+            'requiredPeers': [
+              {'deviceId': _source, 'waived': false, 'acknowledged': true},
+            ],
+          },
+        ],
+      };
+      server.offline = false;
+      final postsBeforeContinuity = server.postBodies.length;
+      final consentGeneration = sourceConsent.generation;
+      await expectLater(
+        sender.flushHeld(),
+        throwsA(
+          isA<RelayMailboxException>().having(
+            (error) => error.code,
+            'code',
+            'KEY_VERSION_INVALID',
+          ),
+        ),
+      );
+      expect(server.postBodies, hasLength(postsBeforeContinuity));
+      final afterRotation = (await sourceDao.pendingEnvelopes('outbox')).single;
+      expect(afterRotation.messageId, heldForContinuity.messageId);
+      expect(afterRotation.nonce, orderedEquals(heldForContinuity.nonce));
+      expect(
+        afterRotation.ciphertext,
+        orderedEquals(heldForContinuity.ciphertext),
+      );
+      expect(
+        afterRotation.signature,
+        orderedEquals(heldForContinuity.signature),
+      );
+      expect(sourceConsent.generation, consentGeneration);
+      expect(sourceConsent.active, isTrue);
+      expect((await restartedSource.trustedPeerKey(_main)).keyVersion, 2);
+
+      // Independent recovery case: restore the pre-rotation fixture snapshot,
+      // then require local recovery while the original held row remains.
+      await sourceVault.write(
+        Map<String, Object?>.from(jsonDecode(originalSourceJson) as Map),
+      );
+      server.peerDirectoryOverride = null;
+      final recoveryRecord = (await sourceVault.read())!
+        ..['recoveryRequired'] = true;
+      await sourceVault.write(recoveryRecord);
+      expect(await sender.flushHeld(), 0);
+      expect(server.postBodies, hasLength(postsBeforeContinuity));
+      final afterRecovery = (await sourceDao.pendingEnvelopes('outbox')).single;
+      expect(afterRecovery.messageId, heldForContinuity.messageId);
+      expect(
+        afterRecovery.ciphertext,
+        orderedEquals(heldForContinuity.ciphertext),
+      );
+      expect(sourceConsent.generation, consentGeneration);
+      expect(sourceConsent.active, isTrue);
+      await sourceVault.write(
+        Map<String, Object?>.from(jsonDecode(originalSourceJson) as Map),
+      );
+      final lostTrustRecord = (await sourceVault.read())!
+        ..['comparedPeers'] = <String, Object?>{};
+      await sourceVault.write(lostTrustRecord);
+      expect(await sender.flushHeld(), 0);
+      expect(server.postBodies, hasLength(postsBeforeContinuity));
+      final afterLostTrust = (await sourceDao.pendingEnvelopes(
+        'outbox',
+      )).single;
+      expect(afterLostTrust.messageId, heldForContinuity.messageId);
+      expect(
+        afterLostTrust.ciphertext,
+        orderedEquals(heldForContinuity.ciphertext),
+      );
+      expect(sourceConsent.generation, consentGeneration);
+      expect(sourceConsent.active, isTrue);
+      final historyAfterContinuity =
+          await NotificationEventDao.forDatabase(mainDb).getAll(
+            scope: const NotificationHistoryScope(
+              userId: _user,
+              deviceId: _main,
+            ),
+          );
+      expect(
+        historyAfterContinuity.map((event) => event.id),
+        historyBeforeContinuity.map((event) => event.id),
+      );
+      await sourceVault.write(
+        Map<String, Object?>.from(jsonDecode(originalSourceJson) as Map),
+      );
       final restarted = ProviderContainer(
         overrides: [
           accountSessionFacadeProvider.overrideWithValue(
@@ -737,6 +886,7 @@ class _Server implements AccountHttpTransport {
   final acknowledgedIds = <String>{};
   bool offline = false;
   bool sourceRevoked = false;
+  Map<String, Object?>? peerDirectoryOverride;
   Completer<void>? deviceGate;
   Completer<void>? deviceStarted;
 
@@ -880,14 +1030,16 @@ class _Server implements AccountHttpTransport {
       }
       return AccountHttpResponse(
         statusCode: 200,
-        body: {
-          'userId': _user,
-          'deviceId': peer,
-          'activeKeyVersion': 1,
-          'recoveryRequired': false,
-          'keys': [publicKeys[peer]],
-          'rotations': [],
-        },
+        body: peer == _main && peerDirectoryOverride != null
+            ? peerDirectoryOverride
+            : {
+                'userId': _user,
+                'deviceId': peer,
+                'activeKeyVersion': 1,
+                'recoveryRequired': false,
+                'keys': [publicKeys[peer]],
+                'rotations': [],
+              },
       );
     }
     if (request.method == 'GET' &&
