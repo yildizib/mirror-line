@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
+import 'package:mirrorline/features/notifications/ui/notification_event_detail_route.dart';
+import 'package:mirrorline/features/notifications/ui_service/notification_detail_provider.dart';
 import 'package:mirrorline/features/home/ui/home_feed_screen.dart';
 import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
@@ -209,5 +211,57 @@ void main() {
         );
       },
     );
+  }
+  for (final language in ['en', 'tr']) {
+    testWidgets('$language Back returns from notification detail to Home', (
+      tester,
+    ) async {
+      late _Feed feed;
+      final date = DateTime(2025, 6, 3, 12, 30);
+      final event = NotificationEvent(
+        id: 'relay:event',
+        nativeId: 'native-id',
+        packageName: 'example.app',
+        appName: 'Selected App',
+        title: 'A title',
+        text: 'A message',
+        encrypted: 'ciphertext',
+        timestamp: date,
+        createdAt: date,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeFeedPaginatedProvider.overrideWith((ref) => feed = _Feed(ref)),
+            notificationDetailProvider.overrideWith(
+              (ref, id) async => id == event.id ? event : null,
+            ),
+          ],
+          child: MaterialApp(
+            locale: Locale(language),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(body: HomeFeedScreen()),
+          ),
+        ),
+      );
+      feed.show(
+        PaginatedListState(
+          items: [NotificationFeedItem(event)],
+          hasLoadedInitial: true,
+          hasReachedEnd: true,
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Selected App'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotificationEventDetailRoute), findsOneWidget);
+      expect(find.text('A message'), findsOneWidget);
+      await tester.tap(find.text(language == 'tr' ? 'Geri' : 'Back'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotificationEventDetailRoute), findsNothing);
+      expect(find.byType(HomeFeedScreen), findsOneWidget);
+      expect(find.text('Selected App'), findsOneWidget);
+    });
   }
 }

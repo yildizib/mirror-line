@@ -93,6 +93,25 @@ class NotificationFacade extends StateNotifier<List<NotificationEvent>> {
     }
   }
 
+  /// Reads exactly one visible notification and fences the active session.
+  /// Missing rows return null; storage and session failures remain errors.
+  Future<NotificationEvent?> loadById(String id) async {
+    if (!mounted || _sessionSuspended) {
+      throw StateError('Notification detail unavailable');
+    }
+    final store = _ref.read(accountSessionFacadeProvider).tokenStore;
+    final tokens = await store.read();
+    if (!mounted || _sessionSuspended) {
+      throw StateError('Notification detail unavailable');
+    }
+    final event = await _dao.getById(id, scope: _scope(tokens));
+    final current = await store.read();
+    if (!mounted || _sessionSuspended || !_sameSession(tokens, current)) {
+      throw StateError('Notification detail unavailable');
+    }
+    return event;
+  }
+
   Future<List<NotificationEvent>> loadRecent({
     required int limit,
     DateTime? since,
