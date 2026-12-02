@@ -475,7 +475,7 @@ void main() {
     expect(find.text('Work phone — Source Phone added'), findsOneWidget);
     await tester.tap(find.text('View devices'));
     await tester.pumpWidget(screen(PairingRole.source));
-    await tester.tap(find.text('Set up permissions'));
+    await tester.tap(find.text('Continue'));
     expect(calls, 2);
   });
 

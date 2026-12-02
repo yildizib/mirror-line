@@ -376,7 +376,10 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(FilledButton), findsNothing);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
 
     await tester.pumpWidget(
       app(

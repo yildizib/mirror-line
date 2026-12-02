@@ -26,6 +26,7 @@ enum PairingPhase {
   timedOut,
   quotaChanged,
   waitingProof,
+  waitingPeer,
   comparisonRequired,
   verified,
   securityFailed,
@@ -670,9 +671,13 @@ class VerificationComparisonScreen extends StatelessWidget {
     required this.code,
     required this.onMatch,
     required this.onMismatch,
+    this.busy = false,
+    this.onSecurity,
     super.key,
   });
   final PairingRole role;
+  final bool busy;
+  final VoidCallback? onSecurity;
   final String code;
   final VoidCallback onMatch;
   final VoidCallback onMismatch;
@@ -708,8 +713,17 @@ class VerificationComparisonScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
-        FilledButton(onPressed: onMatch, child: Text(c.matches)),
-        OutlinedButton(onPressed: onMismatch, child: Text(c.mismatch)),
+        FilledButton(onPressed: busy ? null : onMatch, child: Text(c.matches)),
+        OutlinedButton(
+          onPressed: busy ? null : onMismatch,
+          child: Text(c.mismatch),
+        ),
+        if (busy) const Center(child: CircularProgressIndicator()),
+        if (onSecurity != null)
+          TextButton(
+            onPressed: busy ? null : onSecurity,
+            child: Text(c.security),
+          ),
       ],
     );
   }
@@ -721,8 +735,10 @@ class ReviewSourceScreen extends StatelessWidget {
     required this.deviceLabel,
     required this.submitting,
     required this.onConfirm,
+    this.onSecurity,
     super.key,
   });
+  final VoidCallback? onSecurity;
   final String sourceName;
   final String deviceLabel;
   final bool submitting;
@@ -734,7 +750,7 @@ class ReviewSourceScreen extends StatelessWidget {
       title: c.tr ? 'Kaynak Telefonu incele' : 'Review Source Phone',
       children: [
         Text(sourceName, style: Theme.of(context).textTheme.titleLarge),
-        Text(deviceLabel),
+        if (deviceLabel != sourceName) Text(deviceLabel),
         const SizedBox(height: 24),
         FilledButton(
           onPressed: submitting ? null : onConfirm,
@@ -746,6 +762,11 @@ class ReviewSourceScreen extends StatelessWidget {
                 )
               : Text(c.confirm),
         ),
+        if (onSecurity != null)
+          TextButton(
+            onPressed: submitting ? null : onSecurity,
+            child: Text(c.security),
+          ),
       ],
     );
   }
@@ -756,8 +777,10 @@ class PairingSuccessScreen extends StatelessWidget {
     required this.role,
     required this.sourceName,
     required this.onNext,
+    this.onSecurity,
     super.key,
   });
+  final VoidCallback? onSecurity;
   final PairingRole role;
   final String sourceName;
   final VoidCallback onNext;
@@ -773,10 +796,12 @@ class PairingSuccessScreen extends StatelessWidget {
           onPressed: onNext,
           child: Text(
             role == PairingRole.source
-                ? (c.tr ? 'İzinleri ayarla' : 'Set up permissions')
+                ? (c.tr ? 'Devam et' : 'Continue')
                 : (c.tr ? 'Cihazları görüntüle' : 'View devices'),
           ),
         ),
+        if (onSecurity != null)
+          TextButton(onPressed: onSecurity, child: Text(c.security)),
       ],
     );
   }
@@ -788,8 +813,14 @@ class PairingFailureScreen extends StatelessWidget {
     required this.onRetry,
     required this.onCancel,
     required this.onManage,
+    this.onSecurity,
+    this.retryIsBack = false,
+    this.busy = false,
     super.key,
   });
+  final VoidCallback? onSecurity;
+  final bool retryIsBack;
+  final bool busy;
   final PairingPhase phase;
   final VoidCallback onRetry;
   final VoidCallback onCancel;
@@ -811,10 +842,25 @@ class PairingFailureScreen extends StatelessWidget {
         PairingMessage(text: reason),
         const SizedBox(height: 20),
         FilledButton(
-          onPressed: quota ? onManage : onRetry,
-          child: Text(quota ? c.manage : c.retry),
+          onPressed: busy
+              ? null
+              : quota
+              ? onManage
+              : onRetry,
+          child: Text(
+            quota
+                ? c.manage
+                : retryIsBack
+                ? c.back
+                : c.retry,
+          ),
         ),
-        TextButton(onPressed: onCancel, child: Text(c.cancel)),
+        TextButton(onPressed: busy ? null : onCancel, child: Text(c.cancel)),
+        if (onSecurity != null)
+          TextButton(
+            onPressed: busy ? null : onSecurity,
+            child: Text(c.security),
+          ),
       ],
     );
   }
@@ -985,12 +1031,16 @@ class PairingSecurityStatusScreen extends StatelessWidget {
     required this.onContinue,
     required this.onCancel,
     this.onRetry,
+    this.onBack,
+    this.busy = false,
     super.key,
   });
   final PairingPhase phase;
   final VoidCallback onContinue;
   final VoidCallback onCancel;
   final VoidCallback? onRetry;
+  final VoidCallback? onBack;
+  final bool busy;
   @override
   Widget build(BuildContext context) {
     final c = PairingCopy.of(context);
@@ -998,6 +1048,10 @@ class PairingSecurityStatusScreen extends StatelessWidget {
         ? (c.tr
               ? 'Telefonların doğrulama bilgileri bekleniyor.'
               : 'Waiting for the phones to provide verification information.')
+        : phase == PairingPhase.waitingPeer
+        ? (c.tr
+              ? 'Diğer telefonun doğrulaması bekleniyor.'
+              : 'Waiting for the other phone to verify.')
         : phase == PairingPhase.comparisonRequired
         ? (c.tr
               ? 'Her iki telefondaki kodu karşılaştırman gerekiyor.'
@@ -1013,15 +1067,33 @@ class PairingSecurityStatusScreen extends StatelessWidget {
         PairingMessage(
           text: text,
           success: phase == PairingPhase.verified,
-          warning: phase == PairingPhase.comparisonRequired,
+          warning:
+              phase == PairingPhase.comparisonRequired ||
+              phase == PairingPhase.waitingProof ||
+              phase == PairingPhase.waitingPeer,
         ),
         const SizedBox(height: 20),
-        if (phase == PairingPhase.comparisonRequired ||
+        if (onBack != null)
+          FilledButton(onPressed: busy ? null : onBack, child: Text(c.back))
+        else if (phase == PairingPhase.waitingProof ||
+            phase == PairingPhase.waitingPeer)
+          FilledButton(
+            onPressed: busy ? null : onRetry,
+            child: Text(c.tr ? 'Tekrar kontrol et' : 'Check again'),
+          )
+        else if (phase == PairingPhase.comparisonRequired ||
             phase == PairingPhase.verified)
-          FilledButton(onPressed: onContinue, child: Text(c.confirm))
+          FilledButton(
+            onPressed: busy ? null : onContinue,
+            child: Text(c.confirm),
+          )
         else if (phase == PairingPhase.securityFailed)
-          FilledButton(onPressed: onRetry ?? onContinue, child: Text(c.retry)),
-        TextButton(onPressed: onCancel, child: Text(c.cancel)),
+          FilledButton(
+            onPressed: busy ? null : onRetry ?? onContinue,
+            child: Text(c.retry),
+          ),
+        if (onBack == null)
+          TextButton(onPressed: busy ? null : onCancel, child: Text(c.cancel)),
       ],
     );
   }

@@ -453,9 +453,10 @@ and complements the state-specific fixture evidence above.
 | P01–P02 | Partial | Main production pairing route checks eligibility and displays received capacity and active Sources. EN/TR Home-to-eligibility navigation: `test/app/primary_app_shell_test.dart` (Home enters eligibility, failure and retry); component state coverage: `test/features/pairing/ui/main_pairing_eligibility_route_test.dart`. Real-device verification remains outstanding. |
 | P03–P07 | Partial | Main capacity details and Source scanner/manual routes are wired; camera, expiry and recovery require production-route and physical-device verification. |
 | P08 | Partial | Invalid or expired Source QR routes to recovery directing the user to request a new Main code; physical-device verification remains open. |
-| P09–P13 | Partial | Related comparison, review, result, and existing-pair presentations; complete role/state evidence remains open. |
+| P09–P12 | Partial | Both roles reach comparison, typed failure and result screens; security status is available during comparison, review, result and failure. Full route and physical-device evidence remain open. |
+| P13 | Partial | Related existing-pair presentation; complete role/state evidence remains open. |
 | P14–P16 | Fixture only | Approved removal and reauthentication presentations; corresponding production action is not established. |
-| P17 | Partial | Related waiting and comparison presentation; complete approved status screen remains open. |
+| P17 | Partial | Server-backed progress is visible during waiting and from pairing trust screens; complete state and physical-device evidence remain open. |
 | MP01–MP02 | Partial | Fresh Main enrollment reaches notification-only intro and result with continuation and settings recovery. Physical-device and complete state evidence remain open. |
 | SP01–SP07 | Partial | Source permission visibility exists; approved individual onboarding journeys remain unestablished. |
 | SP08–SP09 | Fixture only | Approved guidance and finish presentation; no corresponding production route established. |

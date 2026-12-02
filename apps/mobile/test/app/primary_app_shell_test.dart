@@ -402,6 +402,14 @@ class _DelayedFailingVault extends DeviceKeyVault {
   }
 }
 
+class _RecoveredPairingFacade implements ServerPairingFacade {
+  _RecoveredPairingFacade(this.recoveredTransactions);
+  @override
+  final List<ServerPairingTransaction> recoveredTransactions;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _PairingGateway implements ServerPairingGateway {
   Completer<Map<String, Object?>>? pendingEligibility;
   int createCalls = 0;
@@ -894,13 +902,20 @@ void main() {
     required bool main,
     ServerPairingUiState state = const ServerPairingUiState(),
   }) {
-    final controller = ServerPairingController(
-      ServerPairingFacade(
-        gateway: _PairingGateway(),
-        tokenStore: _Store(),
-        signer: _PairingSigner(),
-      ),
-    )..state = state;
+    final role = main ? ServerPairingRole.main : ServerPairingRole.source;
+    final recovered = state.transaction;
+    final controller = recovered?.state == ServerPairingState.completed
+        ? ServerPairingController(
+            _RecoveredPairingFacade([recovered!]),
+            resumeRole: role,
+          )
+        : (ServerPairingController(
+            ServerPairingFacade(
+              gateway: _PairingGateway(),
+              tokenStore: _Store(),
+              signer: _PairingSigner(),
+            ),
+          )..state = state);
     return PairingFlowPresenter(isMain: main, controller: controller);
   }
 
@@ -2601,9 +2616,7 @@ void main() {
             find.text(tr ? 'Eşleştirmeye devam et' : 'Resume pairing'),
           );
           await tester.pumpAndSettle();
-          await tester.tap(
-            find.text(tr ? 'İzinleri ayarla' : 'Set up permissions'),
-          );
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
           await tester.pumpAndSettle();
           expect(activator.calls, 1);
           expect(
@@ -2651,10 +2664,7 @@ void main() {
             );
           } else {
             expect(find.byType(ApprovedPairingFlow), findsOneWidget);
-            expect(
-              find.text(tr ? 'İzinleri ayarla' : 'Set up permissions'),
-              findsOneWidget,
-            );
+            expect(find.text(tr ? 'Devam et' : 'Continue'), findsOneWidget);
           }
           expect(store.value, isNotNull);
           expect(store.clearCount, 0);
@@ -2707,7 +2717,7 @@ void main() {
     await tester.tap(find.text('Resume pairing'));
     await tester.pumpAndSettle();
     expect(activator.calls, 0);
-    await tester.tap(find.text('Set up permissions'));
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(activator.calls, 1);
     expect(find.text('Some features need setup'), findsOneWidget);
@@ -2869,26 +2879,9 @@ void main() {
     final store = _Store();
     final session = AccountSessionFacade(gateway: gateway, tokenStore: store);
     final vaultStorage = _KeyStore();
-    final sourceController =
-        ServerPairingController(
-            ServerPairingFacade(
-              gateway: _PairingGateway(),
-              tokenStore: store,
-              signer: _PairingSigner(),
-            ),
-          )
-          ..state = ServerPairingUiState(
-            transaction: ServerPairingTransaction(
-              pairingId: '00000000-0000-4000-8000-000000000001',
-              state: ServerPairingState.completed,
-              localRole: ServerPairingRole.source,
-              expiresAt: DateTime.now().add(const Duration(minutes: 5)),
-              capacity: const PairingCapacity(current: 1, maximum: 5),
-            ),
-          );
-    final sourcePresenter = PairingFlowPresenter(
-      isMain: false,
-      controller: sourceController,
+    final sourcePresenter = presenter(
+      main: false,
+      state: completed(ServerPairingRole.source),
     );
     addTearDown(sourcePresenter.dispose);
 
@@ -2922,7 +2915,7 @@ void main() {
 
     expect(find.text('Source Phone added'), findsOneWidget);
     expect(find.text('Home'), findsNothing);
-    await tester.tap(find.widgetWithText(FilledButton, 'Set up permissions'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
     await tester.pumpAndSettle();
     expect(find.text('Some features need setup'), findsOneWidget);
     expect(find.text('Source protection is active'), findsNothing);

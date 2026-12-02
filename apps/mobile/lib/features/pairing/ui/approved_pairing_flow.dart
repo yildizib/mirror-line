@@ -48,6 +48,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
     with WidgetsBindingObserver {
   bool _scanning = false;
   bool _showLimit = false;
+  bool _showSecurity = false;
   bool _cameraError = false;
   bool _cameraUnavailable = false;
   int _cameraRevision = 0;
@@ -98,6 +99,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
     if (oldWidget.presenter != widget.presenter) {
       _scanning = !widget.presenter.isMain;
       _showLimit = false;
+      _showSecurity = false;
       _cameraError = false;
       _cameraUnavailable = false;
       _scanLocked = false;
@@ -161,186 +163,201 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
           if (await presenter.cancel() && mounted) widget.onExit();
         }
 
-        final screen = switch (presenter.destination) {
-          PairingDestination.eligibility => PairingEligibilityScreen(
-            phase: presenter.eligibilityChecking
-                ? PairingPhase.checking
-                : PairingPhase.failed,
-            onRetry: presenter.loadEligibility,
-          ),
-          PairingDestination.sources
-              when _showLimit && !presenter.state.capacity!.isAvailable =>
-            PairingLimitScreen(
-              onManage: () {
-                setState(() => _showLimit = false);
-                widget.onManageDevices();
-              },
-              onBack: () => setState(() => _showLimit = false),
-            ),
-          PairingDestination.sources => SourceListScreen(
-            current: presenter.state.capacity!.current,
-            maximum: presenter.state.capacity!.maximum,
-            phase:
-                presenter.canAddSource || !presenter.state.capacity!.isAvailable
-                ? PairingPhase.active
-                : PairingPhase.unavailable,
-            sourceNames: presenter.sourceNames,
-            onAdd: presenter.showIntroduction,
-            onManage: widget.onManageDevices,
-            onLimit: () => setState(() => _showLimit = true),
-          ),
-          PairingDestination.invalidCode => InvalidPairingCodeScreen(
-            phase: switch (presenter.codeFailure) {
-              PairingCodeFailure.expired => PairingPhase.expired,
-              PairingCodeFailure.used => PairingPhase.codeUsed,
-              _ => PairingPhase.invalid,
-            },
-            onNewCode: () {
-              presenter.retryCode();
-              setState(() {
-                _scanning = true;
-                _scanLocked = false;
-                _invalidScan = false;
-              });
-            },
-            onCancel: cancel,
-          ),
-          PairingDestination.introduction => PairingIntroductionScreen(
-            onContinue: presenter.create,
-          ),
-          PairingDestination.manual when _scanning => SourceScannerScreen(
-            phase: !_cameraError
-                ? PairingPhase.active
-                : (camera?.busy ?? false)
-                ? PairingPhase.checking
-                : _cameraUnavailable
-                ? PairingPhase.unavailable
-                : switch (camera!.state) {
-                    CameraPermissionState.denied => PairingPhase.denied,
-                    CameraPermissionState.permanentlyDenied =>
-                      PairingPhase.permanentlyDenied,
-                    _ => PairingPhase.unavailable,
-                  },
-            busy: presenter.busy || (camera?.busy ?? false),
-            invalid: _invalidScan,
-            settingsFailed: camera?.settingsFailed ?? false,
-            onCameraRetry: () => setState(() {
-              _cameraError = false;
-              _cameraUnavailable = false;
-              _cameraRevision++;
-            }),
-            onSettings: () => unawaited(camera!.openSettings()),
-            onScan: () => setState(() {
-              _scanLocked = false;
-              _invalidScan = false;
-            }),
-            onManual: _manual,
-            onBack: _manual,
-            camera: presenter.busy
-                ? const SizedBox.shrink()
-                : widget.scannerWithErrorBuilder?.call(
-                        context,
-                        _detected,
-                        _cameraFailed,
-                      ) ??
-                      widget.scannerBuilder?.call(context, _detected) ??
-                      _PairingQrCamera(
-                        key: ValueKey(_cameraRevision),
-                        onDetected: _detected,
-                        onError: _cameraFailed,
-                      ),
-          ),
-          PairingDestination.manual => ManualCodeScreen(
-            phase: presenter.busy
-                ? PairingPhase.submitting
-                : presenter.invalidCode
-                ? PairingPhase.invalid
-                : PairingPhase.active,
-            onSubmit: presenter.redeemManual,
-            onBack: cancel,
-            onScan: () => setState(() => _scanning = true),
-          ),
-          PairingDestination.code => MainPairingCodeScreen(
-            payload: presenter.qrPayload ?? '',
-            code: presenter.transferCode ?? '',
-            remaining: presenter.remainingLabel,
-            phase: presenter.busy
-                ? PairingPhase.refreshing
-                : presenter.expired
-                ? PairingPhase.expired
-                : presenter.expiring
-                ? PairingPhase.expiring
-                : PairingPhase.active,
-            onRefresh: presenter.create,
-            onCancel: cancel,
-          ),
-          PairingDestination.comparison => VerificationComparisonScreen(
-            role: role,
-            code: presenter.comparison!,
-            onMatch: presenter.match,
-            onMismatch: presenter.mismatch,
-          ),
-          PairingDestination.review => ReviewSourceScreen(
-            sourceName: name,
-            deviceLabel: name,
-            submitting: presenter.busy,
-            onConfirm: presenter.confirmReview,
-          ),
-          PairingDestination.completed => PairingSuccessScreen(
-            role: role,
-            sourceName: name,
-            onNext: widget.onCompleted,
-          ),
-          PairingDestination.capacityLimited => PairingLimitScreen(
-            onManage: widget.onManageDevices,
-          ),
-          PairingDestination.alreadyPaired => AlreadyPairedScreen(
-            phase: PairingPhase.connected,
-            onRemove: widget.onManageDevices,
-          ),
-          PairingDestination.failed => PairingFailureScreen(
-            phase: presenter.rejected
-                ? PairingPhase.rejected
-                : presenter.expired
-                ? PairingPhase.timedOut
-                : PairingPhase.genericFailure,
-            onRetry: presenter.canRetryCurrent
-                ? presenter.retry
-                : presenter.isMain
-                ? presenter.create
-                : widget.onExit,
-            onCancel: cancel,
-            onManage: widget.onManageDevices,
-          ),
-          PairingDestination.waiting => ApprovedPage(
-            title: PairingCopy.of(context).security,
-            children: [
-              const ApprovedSkeleton(shape: SkeletonShape.devices),
-              Text(
-                approvedText(
-                  context,
-                  'Diğer telefonun doğrulaması bekleniyor.',
-                  'Waiting for the other phone to verify.',
-                ),
-              ),
-              TextButton(
-                onPressed: presenter.busy ? null : presenter.refresh,
-                child: Text(
-                  approvedText(context, 'Tekrar kontrol et', 'Check again'),
-                ),
-              ),
-              TextButton(
-                onPressed: presenter.busy ? null : cancel,
-                child: Text(PairingCopy.of(context).cancel),
-              ),
-            ],
-          ),
+        final progress = presenter.securityProgress;
+        final securityPhase = switch (progress) {
+          PairingSecurityProgress.waitingProof => PairingPhase.waitingProof,
+          PairingSecurityProgress.comparisonRequired =>
+            PairingPhase.comparisonRequired,
+          PairingSecurityProgress.waitingPeer => PairingPhase.waitingPeer,
+          PairingSecurityProgress.verified => PairingPhase.verified,
+          PairingSecurityProgress.failed => PairingPhase.securityFailed,
+          null => null,
         };
+        void showSecurity() => setState(() => _showSecurity = true);
+        final screen = _showSecurity && securityPhase != null
+            ? PairingSecurityStatusScreen(
+                phase: securityPhase,
+                busy: presenter.busy,
+                onContinue: () {},
+                onCancel: cancel,
+                onBack: () => setState(() => _showSecurity = false),
+              )
+            : switch (presenter.destination) {
+                PairingDestination.eligibility => PairingEligibilityScreen(
+                  phase: presenter.eligibilityChecking
+                      ? PairingPhase.checking
+                      : PairingPhase.failed,
+                  onRetry: presenter.loadEligibility,
+                ),
+                PairingDestination.sources
+                    when _showLimit && !presenter.state.capacity!.isAvailable =>
+                  PairingLimitScreen(
+                    onManage: () {
+                      setState(() => _showLimit = false);
+                      widget.onManageDevices();
+                    },
+                    onBack: () => setState(() => _showLimit = false),
+                  ),
+                PairingDestination.sources => SourceListScreen(
+                  current: presenter.state.capacity!.current,
+                  maximum: presenter.state.capacity!.maximum,
+                  phase:
+                      presenter.canAddSource ||
+                          !presenter.state.capacity!.isAvailable
+                      ? PairingPhase.active
+                      : PairingPhase.unavailable,
+                  sourceNames: presenter.sourceNames,
+                  onAdd: presenter.showIntroduction,
+                  onManage: widget.onManageDevices,
+                  onLimit: () => setState(() => _showLimit = true),
+                ),
+                PairingDestination.invalidCode => InvalidPairingCodeScreen(
+                  phase: switch (presenter.codeFailure) {
+                    PairingCodeFailure.expired => PairingPhase.expired,
+                    PairingCodeFailure.used => PairingPhase.codeUsed,
+                    _ => PairingPhase.invalid,
+                  },
+                  onNewCode: () {
+                    presenter.retryCode();
+                    setState(() {
+                      _scanning = true;
+                      _scanLocked = false;
+                      _invalidScan = false;
+                    });
+                  },
+                  onCancel: cancel,
+                ),
+                PairingDestination.introduction => PairingIntroductionScreen(
+                  onContinue: presenter.create,
+                ),
+                PairingDestination.manual when _scanning => SourceScannerScreen(
+                  phase: !_cameraError
+                      ? PairingPhase.active
+                      : (camera?.busy ?? false)
+                      ? PairingPhase.checking
+                      : _cameraUnavailable
+                      ? PairingPhase.unavailable
+                      : switch (camera!.state) {
+                          CameraPermissionState.denied => PairingPhase.denied,
+                          CameraPermissionState.permanentlyDenied =>
+                            PairingPhase.permanentlyDenied,
+                          _ => PairingPhase.unavailable,
+                        },
+                  busy: presenter.busy || (camera?.busy ?? false),
+                  invalid: _invalidScan,
+                  settingsFailed: camera?.settingsFailed ?? false,
+                  onCameraRetry: () => setState(() {
+                    _cameraError = false;
+                    _cameraUnavailable = false;
+                    _cameraRevision++;
+                  }),
+                  onSettings: () => unawaited(camera!.openSettings()),
+                  onScan: () => setState(() {
+                    _scanLocked = false;
+                    _invalidScan = false;
+                  }),
+                  onManual: _manual,
+                  onBack: _manual,
+                  camera: presenter.busy
+                      ? const SizedBox.shrink()
+                      : widget.scannerWithErrorBuilder?.call(
+                              context,
+                              _detected,
+                              _cameraFailed,
+                            ) ??
+                            widget.scannerBuilder?.call(context, _detected) ??
+                            _PairingQrCamera(
+                              key: ValueKey(_cameraRevision),
+                              onDetected: _detected,
+                              onError: _cameraFailed,
+                            ),
+                ),
+                PairingDestination.manual => ManualCodeScreen(
+                  phase: presenter.busy
+                      ? PairingPhase.submitting
+                      : presenter.invalidCode
+                      ? PairingPhase.invalid
+                      : PairingPhase.active,
+                  onSubmit: presenter.redeemManual,
+                  onBack: cancel,
+                  onScan: () => setState(() => _scanning = true),
+                ),
+                PairingDestination.code => MainPairingCodeScreen(
+                  payload: presenter.qrPayload ?? '',
+                  code: presenter.transferCode ?? '',
+                  remaining: presenter.remainingLabel,
+                  phase: presenter.busy
+                      ? PairingPhase.refreshing
+                      : presenter.expired
+                      ? PairingPhase.expired
+                      : presenter.expiring
+                      ? PairingPhase.expiring
+                      : PairingPhase.active,
+                  onRefresh: presenter.create,
+                  onCancel: cancel,
+                ),
+                PairingDestination.comparison => VerificationComparisonScreen(
+                  role: role,
+                  code: presenter.comparison!,
+                  onMatch: presenter.match,
+                  onMismatch: presenter.mismatch,
+                  busy: presenter.busy,
+                  onSecurity: securityPhase == null ? null : showSecurity,
+                ),
+                PairingDestination.review => ReviewSourceScreen(
+                  sourceName: name,
+                  deviceLabel: name,
+                  submitting: presenter.busy,
+                  onConfirm: presenter.confirmReview,
+                  onSecurity: securityPhase == null ? null : showSecurity,
+                ),
+                PairingDestination.completed => PairingSuccessScreen(
+                  role: role,
+                  sourceName: name,
+                  onNext: widget.onCompleted,
+                  onSecurity: securityPhase == null ? null : showSecurity,
+                ),
+                PairingDestination.capacityLimited => PairingLimitScreen(
+                  onManage: widget.onManageDevices,
+                ),
+                PairingDestination.alreadyPaired => AlreadyPairedScreen(
+                  phase: PairingPhase.connected,
+                  onRemove: widget.onManageDevices,
+                ),
+                PairingDestination.failed => PairingFailureScreen(
+                  phase: switch (presenter.failureReason) {
+                    PairingFailureReason.rejected => PairingPhase.rejected,
+                    PairingFailureReason.timedOut => PairingPhase.timedOut,
+                    PairingFailureReason.quotaChanged =>
+                      PairingPhase.quotaChanged,
+                    PairingFailureReason.generic => PairingPhase.genericFailure,
+                  },
+                  onRetry: presenter.canRetryCurrent
+                      ? presenter.retry
+                      : presenter.isMain
+                      ? presenter.create
+                      : cancel,
+                  retryIsBack: !presenter.canRetryCurrent && !presenter.isMain,
+                  onCancel: cancel,
+                  onManage: widget.onManageDevices,
+                  busy: presenter.busy,
+                  onSecurity: securityPhase == null ? null : showSecurity,
+                ),
+                PairingDestination.waiting => PairingSecurityStatusScreen(
+                  phase: securityPhase ?? PairingPhase.waitingProof,
+                  busy: presenter.busy,
+                  onContinue: () {},
+                  onRetry: presenter.refresh,
+                  onCancel: cancel,
+                ),
+              };
         return PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) {
-              if (_showLimit) {
+              if (_showSecurity) {
+                setState(() => _showSecurity = false);
+              } else if (_showLimit) {
                 setState(() => _showLimit = false);
               } else if (_scanning && !presenter.busy) {
                 _manual();
