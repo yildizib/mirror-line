@@ -225,8 +225,12 @@ class SourceCapabilityPermissionScreen extends StatelessWidget {
     this.busy = false,
     this.actionFailed = false,
     this.permissionOnly = false,
+    this.statusLabel,
+    this.unavailableMessage,
     super.key,
   });
+  final String? statusLabel;
+  final String? unavailableMessage;
   final bool busy;
   final bool actionFailed;
   final bool permissionOnly;
@@ -254,16 +258,20 @@ class SourceCapabilityPermissionScreen extends StatelessWidget {
       children: [
         Text(capability.rationale(context)),
         const SizedBox(height: 24),
-        PermissionStatus(state, permissionOnly: permissionOnly),
+        if (statusLabel != null)
+          Semantics(liveRegion: true, child: Text(statusLabel!))
+        else
+          PermissionStatus(state, permissionOnly: permissionOnly),
         if (guidance != null) ...[const SizedBox(height: 16), Text(guidance!)],
         if (state == PermissionPresentation.unavailable) ...[
           const SizedBox(height: 16),
           Text(
-            approvedText(
-              context,
-              'Bu özellik bu cihazda kullanılamıyor. Diğer özellikleri kullanmaya devam edebilirsin.',
-              'This feature is unavailable on this device. You can keep using other features.',
-            ),
+            unavailableMessage ??
+                approvedText(
+                  context,
+                  'Bu özellik bu cihazda kullanılamıyor. Diğer özellikleri kullanmaya devam edebilirsin.',
+                  'This feature is unavailable on this device. You can keep using other features.',
+                ),
           ),
         ],
         if (actionFailed)
@@ -294,9 +302,13 @@ class SourceCapabilityPermissionScreen extends StatelessWidget {
                 ? onSettings
                 : onRequest,
           ),
-        if (capability == SourceCapability.contacts && onSkip != null)
+        if (capability == SourceCapability.contacts &&
+            onSkip != null &&
+            state != PermissionPresentation.granted)
           TextButton(
-            onPressed: state == PermissionPresentation.checking ? null : onSkip,
+            onPressed: busy || state == PermissionPresentation.checking
+                ? null
+                : onSkip,
             child: Text(approvedText(context, 'Atla', 'Skip')),
           ),
         TextButton(
@@ -320,8 +332,10 @@ class SourcePermissionOverviewScreen extends StatelessWidget {
     this.availableCapabilities,
     this.permissionOnly = false,
     this.busy = false,
+    this.statusLabels = const {},
     super.key,
   });
+  final Map<SourceCapability, String> statusLabels;
   final Set<SourceCapability>? availableCapabilities;
   final bool permissionOnly;
   final bool busy;
@@ -344,11 +358,17 @@ class SourcePermissionOverviewScreen extends StatelessWidget {
               )),
     children: [
       Text(
-        approvedText(
-          context,
-          'Yalnızca kullanmak istediğin özellikler için izin ver. Eksik izinleri daha sonra tamamlayabilirsin.',
-          'Allow only the features you want to use. You can complete missing permissions later.',
-        ),
+        summary
+            ? approvedText(
+                context,
+                'Bu liste izin ve ayar durumlarını gösterir; veri aktarımının çalıştığını doğrulamaz.',
+                'This lists permission and settings states; it does not confirm that forwarding is working.',
+              )
+            : approvedText(
+                context,
+                'Yalnızca kullanmak istediğin özellikler için izin ver. Eksik izinleri daha sonra tamamlayabilirsin.',
+                'Allow only the features you want to use. You can complete missing permissions later.',
+              ),
       ),
       for (final capability in SourceCapability.values)
         ApprovedRow(
@@ -364,6 +384,8 @@ class SourcePermissionOverviewScreen extends StatelessWidget {
                     'Available in a later setup',
                   ),
                 )
+              : statusLabels.containsKey(capability)
+              ? Text(statusLabels[capability]!)
               : PermissionStatus(
                   states[capability] ?? PermissionPresentation.notRequested,
                   permissionOnly: permissionOnly,

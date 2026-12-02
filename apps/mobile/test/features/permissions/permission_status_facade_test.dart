@@ -18,6 +18,12 @@ class _ThrowingBatteryGateway implements PermissionStatusGateway {
   }
 
   @override
+  Future<void> requestSourceNotifications() async {}
+
+  @override
+  Future<void> requestContacts() async {}
+
+  @override
   Future<void> requestCalls() async {}
 
   @override
@@ -180,6 +186,8 @@ void main() {
       await gateway.requestNotifications();
       expect(await facade.requestCalls(), isFalse);
       expect(await facade.requestSms(), isFalse);
+      expect(await facade.requestSourceNotifications(), isFalse);
+      expect(await facade.requestContacts(), isFalse);
       expect(await gateway.openNotificationAccessSettings(), isFalse);
     },
   );
@@ -228,6 +236,8 @@ void main() {
   for (final entry in {
     PermissionKind.calls: platform.Permission.phone,
     PermissionKind.sms: platform.Permission.sms,
+    PermissionKind.notifications: platform.Permission.notification,
+    PermissionKind.contacts: platform.Permission.contacts,
   }.entries) {
     test('explicit ${entry.key.name} request is isolated and reread', () async {
       final methods = <String>[];
@@ -244,11 +254,15 @@ void main() {
       messenger.setMockMethodCallHandler(telephony, (_) async {
         fail('Permission request must not start the service');
       });
-      if (entry.key == PermissionKind.calls) {
-        expect(await facade.requestCalls(), isTrue);
-      } else {
-        expect(await facade.requestSms(), isTrue);
-      }
+      final completed = switch (entry.key) {
+        PermissionKind.calls => await facade.requestCalls(),
+        PermissionKind.sms => await facade.requestSms(),
+        PermissionKind.notifications =>
+          await facade.requestSourceNotifications(),
+        PermissionKind.contacts => await facade.requestContacts(),
+        _ => false,
+      };
+      expect(completed, isTrue);
       expect(await gateway.status(entry.key), PermissionState.denied);
       expect(methods, ['requestPermissions', 'checkPermissionStatus']);
     });
@@ -263,6 +277,8 @@ void main() {
     });
     expect(await facade.requestCalls(), isFalse);
     expect(await facade.requestSms(), isFalse);
+    expect(await facade.requestSourceNotifications(), isFalse);
+    expect(await facade.requestContacts(), isFalse);
   });
 
   test(

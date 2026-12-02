@@ -19,6 +19,12 @@ class FakeGateway implements PermissionStatusGateway {
   }
 
   @override
+  Future<void> requestSourceNotifications() async {}
+
+  @override
+  Future<void> requestContacts() async {}
+
+  @override
   Future<void> requestCalls() async {}
 
   @override
