@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/features/account/ui/widgets/auth_widgets.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart'
+    show approvedText;
 
 enum AccountRequestState { idle, submitting, offline, failed, success }
 
@@ -50,6 +52,7 @@ class SignInViewModel {
     this.passwordError,
     this.unavailableFailure = false,
     this.verificationRequired = false,
+    this.deviceRevoked = false,
   });
 
   final String email;
@@ -59,6 +62,7 @@ class SignInViewModel {
   final String? passwordError;
   final bool unavailableFailure;
   final bool verificationRequired;
+  final bool deviceRevoked;
 }
 
 class SignInScreen extends StatefulWidget {
@@ -68,6 +72,7 @@ class SignInScreen extends StatefulWidget {
     required this.onForgotPassword,
     required this.onCreateAccount,
     this.onEnterVerificationCode,
+    this.onReenroll,
     this.onOpenVerification,
     this.onBack,
     super.key,
@@ -78,6 +83,7 @@ class SignInScreen extends StatefulWidget {
   final VoidCallback onForgotPassword;
   final VoidCallback onCreateAccount;
   final VoidCallback? onEnterVerificationCode;
+  final void Function(String, String)? onReenroll;
   final void Function(String, String)? onOpenVerification;
   final VoidCallback? onBack;
 
@@ -122,7 +128,8 @@ class _SignInScreenState extends State<SignInScreen> {
         if (widget.viewModel.state == AccountRequestState.offline)
           InlineMessage(message: l10n.stateOffline, tone: MessageTone.warning),
         if (widget.viewModel.state == AccountRequestState.failed &&
-            !widget.viewModel.verificationRequired) ...[
+            !widget.viewModel.verificationRequired &&
+            !widget.viewModel.deviceRevoked) ...[
           const SizedBox(height: 16),
           InlineMessage(
             message: widget.viewModel.unavailableFailure
@@ -173,6 +180,27 @@ class _SignInScreenState extends State<SignInScreen> {
           TextButton(
             onPressed: widget.onEnterVerificationCode,
             child: Text(l10n.accountActionCode),
+          ),
+        ],
+        if (widget.viewModel.deviceRevoked && widget.onReenroll != null) ...[
+          Text(
+            approvedText(
+              context,
+              'Bu telefonun kaydı kaldırıldı. Yeniden kaydetmek için devam edebilirsin.',
+              'This phone was removed. You can continue to enroll it again.',
+            ),
+          ),
+          TextButton(
+            onPressed: submitting
+                ? null
+                : () => widget.onReenroll!(_email.text, _password.text),
+            child: Text(
+              approvedText(
+                context,
+                'Bu telefonu yeniden kaydet',
+                'Enroll this phone again',
+              ),
+            ),
           ),
         ],
         FilledButton(

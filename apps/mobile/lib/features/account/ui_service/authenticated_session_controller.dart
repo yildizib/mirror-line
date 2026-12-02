@@ -33,6 +33,13 @@ class AuthenticatedSessionController {
     return result;
   }
 
+  /// Discard session-scoped views after a confirmed self-revocation.
+  void afterConfirmedSelfUnpair() {
+    _clearNotificationView();
+    _invalidateSessionUi();
+    _refreshNotificationView();
+  }
+
   void _clearNotificationView() {
     _ref.read(notificationFacadeProvider.notifier).clearSessionView();
     _ref.invalidate(homeFeedPaginatedProvider);

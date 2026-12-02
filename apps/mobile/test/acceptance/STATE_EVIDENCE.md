@@ -454,7 +454,7 @@ and complements the state-specific fixture evidence above.
 | P08 | Partial | Invalid or expired Source QR routes to recovery directing the user to request a new Main code; physical-device verification remains open. |
 | P09–P12 | Partial | Both roles reach comparison, typed failure and result screens; security status is available during comparison, review, result and failure. Full route and physical-device evidence remain open. |
 | P13 | Partial | Related existing-pair presentation; complete role/state evidence remains open. |
-| P14–P16 | Fixture only | Approved removal and reauthentication presentations; corresponding production action is not established. |
+| P14–P16 | Partial | Source can reach a removal warning, password confirmation, and a server-confirmed result; confirmed local cleanup is required before sign-in and re-enrollment. Physical-device and complete accessibility acceptance remain open. |
 | P17 | Partial | Server-backed progress is visible during waiting and from pairing trust screens; complete state and physical-device evidence remain open. |
 | MP01–MP02 | Partial | Fresh Main enrollment reaches notification-only intro and result with continuation and settings recovery. Physical-device and complete state evidence remain open. |
 | SP01–SP04 | Partial | Fresh Source activation opens the overview, call, SMS and notification-listener steps. Production-shell EN/TR tests cover denial, continuation without requests, listener Settings return and preserved pairing/session. Permissions alone do not establish forwarding. Physical-device acceptance remains open. |
@@ -467,7 +467,7 @@ and complements the state-specific fixture evidence above.
 | S06 | Fixture only | Content privacy remains unimplemented; the fixture does not establish a production hide-preview control. |
 | S07 | Cancelled | Product cancelled Source forwarding pause; it is outside current acceptance scope. |
 | S05 | Partial | Source Settings reaches selected apps and returns; widget tests cover list and save states and persisted selections. Physical Android/iOS acceptance and complete approved presentation remain open. |
-| S08 | Partial | Read-only Main information from Source status and Settings; connection health and authorized removal remain open. |
+| S08 | Partial | Source status and Settings reach Main information and, when one active Main is identified, the Source self-removal action. Connection health and physical-device evidence remain open. |
 | MS01, MS03–MS05 | Partial | Settings entry, appearance, history and security hub are reachable; complete approved destination behavior remains open. |
 | MS02 | Partial | Main notification preferences and permission visibility are reachable; physical Android/iOS acceptance remains open. |
 | MS06 | Reached | Persisted language choice and Back. |
@@ -479,7 +479,7 @@ and complements the state-specific fixture evidence above.
 | SS04 | Partial | Source Settings opens the shared history route; the count, retention and clear action apply only to received notifications owned by the current account/device, while database size measures the whole local database. Physical acceptance remains open. |
 | SS05 | Reached | Persisted language choice and Back. |
 | SS06–SS07 | Partial | Release information and passive report; complete approved states remain open. |
-| SS08 | Fixture only | Removal-warning presentation; production removal is unavailable. |
+| SS08 | Partial | Source Settings reaches the production self-removal warning and password flow through Main information. Physical-device and complete accessibility acceptance remain open. |
 | SS09 | Reached | Sign-out cancellation and confirmed exit. |
 | SS10 | Fixture only | Key lifecycle presentation has fixture evidence and a Main route, but no equivalent Source Settings route established. |
 | X01 | Partial | Related feedback in production; complete variant and entry-point correspondence remains open. |
@@ -813,3 +813,26 @@ permission, opens notification-listener settings through a gateway substitute,
 and refreshes the displayed status on a simulated app resume. It verifies the
 account session is retained and the mocked Source remains active. This is not
 physical Android permission or pairing-persistence evidence.
+
+### Source self-removal (S08 / SS08 / P14–P16)
+
+Source Status and Source Settings reach Main information; the removal action is
+available there only after one active Main is identified. The already-paired
+Source pairing state also reaches the same warning and password flow. The
+production shell tests cover both locales, unavailable Main information,
+cancellation, the already-paired entry, confirmed result, and removal-route
+and controller disposal on return to sign-in. The success shell test substitutes
+the account facade outcome; it does not prove a real server or device action.
+See [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart).
+
+[`source_self_unpair_route_test.dart`](../features/pairing/ui/source_self_unpair_route_test.dart)
+uses a controller substitute to cover English and Turkish warning, pending,
+uncertain result, confirmed result, accessible error announcement, and local
+cleanup retry. [`source_self_unpair_test.dart`](../features/account/source_self_unpair_test.dart)
+exercises the account boundary with simulated HTTP and storage, including
+strict 204 handling, account changes, cleanup retry without another DELETE, and
+explicit re-enrollment after verified revoked-device login. Server integration
+tests separately exercise authorization and the self-revocation contract. The
+confirmed result directs the user to sign in and enroll again; it does not
+claim that a revoked session can immediately pair. Physical Android/iOS and
+end-to-end device acceptance remain open.

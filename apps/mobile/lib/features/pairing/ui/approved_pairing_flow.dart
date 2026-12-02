@@ -26,6 +26,7 @@ class ApprovedPairingFlow extends ConsumerStatefulWidget {
     required this.onExit,
     required this.onCompleted,
     required this.onManageDevices,
+    this.onRemoveConnection,
     this.sourceName,
     this.scannerBuilder,
     this.scannerWithErrorBuilder,
@@ -35,6 +36,7 @@ class ApprovedPairingFlow extends ConsumerStatefulWidget {
   final VoidCallback onExit;
   final VoidCallback onCompleted;
   final VoidCallback onManageDevices;
+  final VoidCallback? onRemoveConnection;
   final String? sourceName;
   final PairingScannerBuilder? scannerBuilder;
   final PairingScannerWithErrorBuilder? scannerWithErrorBuilder;
@@ -322,7 +324,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
                 ),
                 PairingDestination.alreadyPaired => AlreadyPairedScreen(
                   phase: PairingPhase.connected,
-                  onRemove: widget.onManageDevices,
+                  onRemove: widget.onRemoveConnection ?? widget.onManageDevices,
                 ),
                 PairingDestination.failed => PairingFailureScreen(
                   phase: switch (presenter.failureReason) {

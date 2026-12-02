@@ -113,6 +113,20 @@ class AccountController {
     return result;
   }
 
+  Future<AccountResult<LoginOutcome>> loginForRevokedDeviceEnrollment(
+    AccountCredentials credentials,
+  ) async {
+    if (_disposed) return _disposedFailure();
+    final generation = _beginAccountTransition();
+    state = const AccountUiState(isWorking: true);
+    final result = await _facade.loginForRevokedDeviceEnrollment(credentials);
+    if (_isCurrent(generation)) {
+      _registeredDevicesBlocked = true;
+      state = _withResult(result);
+    }
+    return result;
+  }
+
   /// Resolve only the authenticated device, never a different account device.
   Future<String?> authenticatedDeviceRole(String deviceId) async {
     final devices = await accountDevices();

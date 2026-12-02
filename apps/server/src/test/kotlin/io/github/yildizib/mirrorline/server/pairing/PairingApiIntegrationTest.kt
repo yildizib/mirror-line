@@ -1042,6 +1042,76 @@ class PairingApiIntegrationTest {
     }
 
     @Test
+    fun `source self removal requires password and revokes its own session`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        val pairing = prepare(main, source, "self-removal")
+        confirm(main, pairing.id, true, "self-removal-main")
+        confirm(source, pairing.id, true, "self-removal-source")
+
+        listOf<String?>(null, "wrong-password").forEach { password ->
+            mockMvc
+                .delete("/v1/devices/${source.deviceId}") {
+                    bearer(source.token)
+                    header("Idempotency-Key", "self-removal")
+                    if (password != null) {
+                        contentType = MediaType.APPLICATION_JSON
+                        content = mapper.writeValueAsString(mapOf("password" to password))
+                    }
+                }.andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.code") { value("AUTH_FORBIDDEN") }
+                }
+        }
+        assertThat(pairingCount(pairing.id)).isEqualTo(1)
+        mockMvc.get("/v1/devices") { bearer(source.token) }.andExpect { status { isOk() } }
+        mockMvc
+            .delete("/v1/devices/${main.deviceId}") {
+                bearer(source.token)
+                header("Idempotency-Key", "self-removal-other")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
+            }.andExpect { status { isForbidden() } }
+        repeat(3) {
+            mockMvc
+                .delete("/v1/devices/${source.deviceId}") {
+                    bearer(source.token)
+                    header("Idempotency-Key", "self-removal")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"password":"wrong-password"}"""
+                }.andExpect { status { isForbidden() } }
+        }
+        mockMvc
+            .delete("/v1/devices/${source.deviceId}") {
+                bearer(source.token)
+                header("Idempotency-Key", "self-removal")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
+            }.andExpect { status { isForbidden() } }
+        jdbc.update(
+            "UPDATE device_removal_attempts SET window_started_at=CURRENT_TIMESTAMP - INTERVAL '6 minutes' WHERE user_id=?",
+            main.userId,
+        )
+        mockMvc
+            .delete("/v1/devices/${source.deviceId}") {
+                bearer(source.token)
+                header("Idempotency-Key", "self-removal")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
+            }.andExpect { status { isNoContent() } }
+        mockMvc
+            .delete("/v1/devices/${source.deviceId}") {
+                bearer(source.token)
+                header("Idempotency-Key", "self-removal")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
+            }.andExpect { status { isUnauthorized() } }
+        assertThat(pairingCount(pairing.id)).isEqualTo(1)
+        assertThat(pairs.get(UUID.fromString(pairing.id))!!.state).isEqualTo("COMPLETED")
+        mockMvc.get("/v1/devices") { bearer(main.token) }.andExpect { status { isOk() } }
+    }
+
+    @Test
     fun `revoked Main or pending Source cannot complete a pairing`() {
         val main = mainAccount()
         val source = sourceFor(main.email)
