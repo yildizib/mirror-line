@@ -118,5 +118,11 @@ class _AccessGateway implements PermissionStatusGateway {
   @override
   Future<bool> openSettings() async => false;
   @override
+  Future<void> requestCalls() async {}
+
+  @override
+  Future<void> requestSms() async {}
+
+  @override
   Future<void> requestNotifications() async {}
 }

@@ -19,6 +19,12 @@ class _BatteryGateway implements PermissionStatusGateway {
   }
 
   @override
+  Future<void> requestCalls() async {}
+
+  @override
+  Future<void> requestSms() async {}
+
+  @override
   Future<void> requestNotifications() async =>
       throw StateError('unexpected request');
 

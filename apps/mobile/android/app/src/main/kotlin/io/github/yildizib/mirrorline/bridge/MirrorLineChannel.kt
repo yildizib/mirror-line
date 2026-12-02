@@ -12,7 +12,6 @@ import android.os.Handler
 import android.os.Looper
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -75,12 +74,6 @@ object MirrorLineChannel {
             add(Manifest.permission.FOREGROUND_SERVICE_PHONE_CALL)
         }
     }.toTypedArray()
-
-    // Requested alongside the required ones (one combined system dialog),
-    // but never gates hasAllPermissions()/startMirrorService(): contact
-    // name resolution (see ContactResolver) is a nice-to-have, not
-    // required for call/SMS mirroring to work.
-    private val optionalPermissions = arrayOf(Manifest.permission.READ_CONTACTS)
 
     fun setActivity(activity: MainActivity?) {
         activityRef = if (activity != null) WeakReference(activity) else null
@@ -231,10 +224,6 @@ object MirrorLineChannel {
             startMirrorService(context)
             return
         }
-        // Requesting runtime permissions requires a live Activity. If none
-        // is currently resumed (e.g. this is a headless restart with no
-        // UI), there's nothing to do until the user opens the app once.
-        activityRef?.get()?.let { requestTelephonyPermissions(it) }
     }
 
     private fun startMirrorService(context: Context) {
@@ -248,19 +237,6 @@ object MirrorLineChannel {
 
     private fun stopMirrorService(context: Context) {
         context.stopService(Intent(context, MirrorLineService::class.java))
-    }
-
-    private fun requestTelephonyPermissions(activity: MainActivity) {
-        val missing = (requiredPermissions.toList() + optionalPermissions.toList()).filter {
-            ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isNotEmpty()) {
-            ActivityCompat.requestPermissions(
-                activity,
-                missing.toTypedArray(),
-                TELEPHONY_PERMISSIONS_REQUEST_CODE
-            )
-        }
     }
 
     private fun sendSms(context: Context, address: String, body: String) {

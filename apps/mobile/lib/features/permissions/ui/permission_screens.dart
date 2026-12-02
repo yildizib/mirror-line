@@ -7,6 +7,7 @@ enum PermissionPresentation {
   denied,
   permanentlyDenied,
   unavailable,
+  unknown,
   checking,
   skipped,
   recommended,
@@ -93,8 +94,9 @@ extension SourceCapabilityCopy on SourceCapability {
 }
 
 class PermissionStatus extends StatelessWidget {
-  const PermissionStatus(this.state, {super.key});
+  const PermissionStatus(this.state, {this.permissionOnly = false, super.key});
   final PermissionPresentation state;
+  final bool permissionOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +107,11 @@ class PermissionStatus extends StatelessWidget {
         'Needs Settings',
       ),
       PermissionPresentation.checking => ('Kontrol ediliyor…', 'Checking…'),
+      PermissionPresentation.unknown => ('Durum bilinmiyor', 'Status unknown'),
+      PermissionPresentation.granted when permissionOnly => (
+        'İzin verildi',
+        'Permission granted',
+      ),
       PermissionPresentation.skipped => ('Etkinleştirilmedi', 'Not enabled'),
       PermissionPresentation.recommended => (
         'Önerilen işlem',
@@ -213,15 +220,23 @@ class SourceCapabilityPermissionScreen extends StatelessWidget {
     required this.onSettings,
     required this.onContinue,
     this.onSkip,
+    this.onCheck,
     this.guidance,
+    this.busy = false,
+    this.actionFailed = false,
+    this.permissionOnly = false,
     super.key,
   });
+  final bool busy;
+  final bool actionFailed;
+  final bool permissionOnly;
   final SourceCapability capability;
   final PermissionPresentation state;
   final VoidCallback onRequest;
   final VoidCallback onSettings;
   final VoidCallback onContinue;
   final VoidCallback? onSkip;
+  final VoidCallback? onCheck;
   final String? guidance;
 
   @override
@@ -229,6 +244,7 @@ class SourceCapabilityPermissionScreen extends StatelessWidget {
     final actionable =
         state != PermissionPresentation.granted &&
         state != PermissionPresentation.unavailable &&
+        state != PermissionPresentation.unknown &&
         state != PermissionPresentation.checking;
     final settings =
         capability.usesSettings ||
@@ -238,7 +254,7 @@ class SourceCapabilityPermissionScreen extends StatelessWidget {
       children: [
         Text(capability.rationale(context)),
         const SizedBox(height: 24),
-        PermissionStatus(state),
+        PermissionStatus(state, permissionOnly: permissionOnly),
         if (guidance != null) ...[const SizedBox(height: 16), Text(guidance!)],
         if (state == PermissionPresentation.unavailable) ...[
           const SizedBox(height: 16),
@@ -250,12 +266,33 @@ class SourceCapabilityPermissionScreen extends StatelessWidget {
             ),
           ),
         ],
+        if (actionFailed)
+          RecoveryNotice(
+            message: approvedText(
+              context,
+              'İşlem tamamlanamadı. Tekrar dene.',
+              'The action could not be completed. Try again.',
+            ),
+          ),
+        if (state == PermissionPresentation.unknown && onCheck != null)
+          ApprovedAction(
+            label: approvedText(
+              context,
+              'Durumu yeniden kontrol et',
+              'Check status again',
+            ),
+            onPressed: busy ? null : onCheck,
+          ),
         if (actionable)
           ApprovedAction(
             label: settings
                 ? approvedText(context, 'Ayarları aç', 'Open Settings')
                 : approvedText(context, 'İzin ver', 'Allow'),
-            onPressed: settings ? onSettings : onRequest,
+            onPressed: busy
+                ? null
+                : settings
+                ? onSettings
+                : onRequest,
           ),
         if (capability == SourceCapability.contacts && onSkip != null)
           TextButton(
@@ -263,7 +300,7 @@ class SourceCapabilityPermissionScreen extends StatelessWidget {
             child: Text(approvedText(context, 'Atla', 'Skip')),
           ),
         TextButton(
-          onPressed: onContinue,
+          onPressed: busy ? null : onContinue,
           child: Text(approvedText(context, 'Devam et', 'Continue')),
         ),
       ],
@@ -280,8 +317,14 @@ class SourcePermissionOverviewScreen extends StatelessWidget {
     required this.onContinue,
     this.summary = false,
     this.title,
+    this.availableCapabilities,
+    this.permissionOnly = false,
+    this.busy = false,
     super.key,
   });
+  final Set<SourceCapability>? availableCapabilities;
+  final bool permissionOnly;
+  final bool busy;
   final Map<SourceCapability, PermissionPresentation> states;
   final ValueChanged<SourceCapability> onCapability;
   final VoidCallback onContinue;
@@ -311,17 +354,32 @@ class SourcePermissionOverviewScreen extends StatelessWidget {
         ApprovedRow(
           title: capability.title(context),
           icon: capability.icon,
-          status: PermissionStatus(
-            states[capability] ?? PermissionPresentation.notRequested,
-          ),
-          action: approvedText(context, 'Ayrıntıları gör', 'View details'),
-          onAction: () => onCapability(capability),
+          status:
+              availableCapabilities != null &&
+                  !availableCapabilities!.contains(capability)
+              ? Text(
+                  approvedText(
+                    context,
+                    'Bu kurulumda daha sonra',
+                    'Available in a later setup',
+                  ),
+                )
+              : PermissionStatus(
+                  states[capability] ?? PermissionPresentation.notRequested,
+                  permissionOnly: permissionOnly,
+                ),
+          action:
+              availableCapabilities == null ||
+                  availableCapabilities!.contains(capability)
+              ? approvedText(context, 'Ayrıntıları gör', 'View details')
+              : null,
+          onAction: busy ? null : () => onCapability(capability),
         ),
       ApprovedAction(
         label: summary
             ? approvedText(context, 'Tamam', 'Done')
             : approvedText(context, 'Devam et', 'Continue'),
-        onPressed: onContinue,
+        onPressed: busy ? null : onContinue,
       ),
     ],
   );

@@ -458,7 +458,8 @@ and complements the state-specific fixture evidence above.
 | P14–P16 | Fixture only | Approved removal and reauthentication presentations; corresponding production action is not established. |
 | P17 | Partial | Server-backed progress is visible during waiting and from pairing trust screens; complete state and physical-device evidence remain open. |
 | MP01–MP02 | Partial | Fresh Main enrollment reaches notification-only intro and result with continuation and settings recovery. Physical-device and complete state evidence remain open. |
-| SP01–SP07 | Partial | Source permission visibility exists; approved individual onboarding journeys remain unestablished. |
+| SP01–SP04 | Partial | Fresh Source activation opens the overview, call, SMS and notification-listener steps. Production-shell EN/TR tests cover denial, continuation without requests, listener Settings return and preserved pairing/session. Permissions alone do not establish forwarding. Physical-device acceptance remains open. |
+| SP05–SP07 | Partial | The overview identifies these capabilities as deferred; approved individual onboarding journeys remain unestablished. |
 | SP08–SP09 | Fixture only | Approved guidance and finish presentation; no corresponding production route established. |
 | M01–M08 | Partial | Existing Main destinations are reachable; approved screen/state correspondence and complete production parity remain open. |
 | M09–M10 | Partial | Registered-device list and read-only metadata detail are reachable; approved capacity, health and removal behavior not established. |

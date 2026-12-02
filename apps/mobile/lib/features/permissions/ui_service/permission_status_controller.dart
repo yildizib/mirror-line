@@ -18,6 +18,8 @@ class PermissionActions {
   final PermissionStatusFacade _facade;
 
   Future<void> requestNotifications() => _facade.requestNotifications();
+  Future<bool> requestCalls() => _facade.requestCalls();
+  Future<bool> requestSms() => _facade.requestSms();
   Future<bool> openSettings() => _facade.openSettings();
   Future<bool> openNotificationAccessSettings() =>
       _facade.openNotificationAccessSettings();
