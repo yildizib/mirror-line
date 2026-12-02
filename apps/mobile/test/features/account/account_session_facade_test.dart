@@ -13,6 +13,58 @@ import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 
 void main() {
   test(
+    'change registration email forwards credentials and maps outcomes',
+    () async {
+      final gateway = _FakeGateway();
+      final controller = AccountController(
+        AccountSessionFacade(gateway: gateway, tokenStore: _MemoryTokenStore()),
+      );
+      const credentials = AccountCredentials(
+        email: 'old@example.com',
+        password: 'secret',
+      );
+      final result = await controller.changeRegistrationEmail(
+        credentials,
+        ' New@Example.com ',
+      );
+      expect((result as AccountSuccess<String>).value, 'new@example.com');
+      expect(gateway.changeEmailRequest, {
+        'email': credentials.email,
+        'password': credentials.password,
+        'newEmail': ' New@Example.com ',
+      });
+      for (final entry in {
+        'EMAIL_ALREADY_IN_USE': AccountFailureCode.emailAlreadyExists,
+        'AUTH_INVALID_CREDENTIALS': AccountFailureCode.invalidCredentials,
+        'AUTH_FORBIDDEN': AccountFailureCode.forbidden,
+        'NETWORK_ERROR': AccountFailureCode.network,
+      }.entries) {
+        gateway.changeEmailError = AccountApiException(entry.key);
+        final denied = await controller.changeRegistrationEmail(
+          credentials,
+          'new@example.com',
+        );
+        expect(
+          (denied as AccountFailureResult<String>).failure.code,
+          entry.value,
+        );
+        expect(controller.state.failure?.code, entry.value);
+      }
+      gateway.changeEmailError = null;
+      gateway.changeEmailResponse = {'sent': false, 'retryAfterSeconds': 60};
+      final malformed = await controller.changeRegistrationEmail(
+        credentials,
+        'new@example.com',
+      );
+      expect(
+        (malformed as AccountFailureResult<String>).failure.code,
+        AccountFailureCode.malformedResponse,
+      );
+      controller.dispose();
+    },
+  );
+
+  test(
     'verification operations forward credentials and parse typed responses',
     () async {
       final gateway = _FakeGateway();
@@ -1150,6 +1202,22 @@ class _MemorySecureStore implements SecureKeyValueStore {
 }
 
 class _FakeGateway implements AccountApiGateway {
+  Map<String, Object?> changeEmailResponse = {
+    'sent': true,
+    'retryAfterSeconds': 60,
+  };
+  Map<String, Object?>? changeEmailRequest;
+  AccountApiException? changeEmailError;
+
+  @override
+  Future<Map<String, Object?>> changeRegistrationEmail(
+    Map<String, Object?> request,
+  ) async {
+    changeEmailRequest = request;
+    if (changeEmailError != null) throw changeEmailError!;
+    return changeEmailResponse;
+  }
+
   Map<String, Object?> verificationResponse = {
     'verified': false,
     'expired': true,

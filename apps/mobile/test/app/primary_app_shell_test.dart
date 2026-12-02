@@ -191,6 +191,11 @@ class _LoginFailureGateway extends _Gateway {
   String? verifiedToken;
 
   @override
+  Future<Map<String, Object?>> changeRegistrationEmail(
+    Map<String, Object?> request,
+  ) async => {'sent': true, 'retryAfterSeconds': 60};
+
+  @override
   Future<Map<String, Object?>> login(Map<String, Object?> request) {
     calls++;
     return pending.future;
@@ -278,7 +283,19 @@ class _VerificationGateway extends _Gateway {
   int cooldown = 0;
   int statusFailures = 0;
   int resendFailures = 0;
+  String? changeFailure;
+  Completer<Map<String, Object?>>? changePending;
   String? verifiedToken;
+
+  @override
+  Future<Map<String, Object?>> changeRegistrationEmail(
+    Map<String, Object?> request,
+  ) async {
+    requests.add(request);
+    if (changeFailure case final code?) throw AccountApiException(code);
+    if (changePending case final pending?) return pending.future;
+    return {'sent': true, 'retryAfterSeconds': 0};
+  }
 
   @override
   Future<void> verifyEmail(String token) async {
@@ -607,6 +624,75 @@ void main() {
   }
 
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('change registration email route ${locale.languageCode}', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(320, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final gateway = _VerificationGateway();
+      final l = await openVerificationFromRegistration(tester, gateway, locale);
+      await tester.ensureVisible(find.text(l.verifyChangeEmail));
+      await tester.tap(find.text(l.verifyChangeEmail));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(l.verifyBody('person@example.com')), findsOneWidget);
+      await tester.tap(find.text(l.verifyChangeEmail));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'new@example.com');
+      gateway.changeFailure = 'EMAIL_ALREADY_IN_USE';
+      final save = find.text(locale.languageCode == 'tr' ? 'Kaydet' : 'Save');
+      await tester.tap(save);
+      await tester.pump();
+      expect(find.text('new@example.com'), findsOneWidget);
+      expect(
+        find.text(
+          locale.languageCode == 'tr'
+              ? 'Bu e-postayla oluşturulmuş bir hesap var.'
+              : 'An account already exists for this email.',
+        ),
+        findsOneWidget,
+      );
+      for (final failure in [
+        (
+          'VALIDATION_FAILED',
+          'Geçerli bir e-posta adresi gir.',
+          'Enter a valid email address.',
+        ),
+        (
+          'NETWORK_ERROR',
+          'Bağlantını kontrol edip tekrar dene.',
+          'Check your connection and try again.',
+        ),
+        (
+          'UNAVAILABLE',
+          'Bir sorun oluştu. Tekrar dene.',
+          'Something went wrong. Try again.',
+        ),
+      ]) {
+        gateway.changeFailure = failure.$1;
+        await tester.tap(save);
+        await tester.pump();
+        expect(
+          find.text(locale.languageCode == 'tr' ? failure.$2 : failure.$3),
+          findsOneWidget,
+        );
+        expect(find.text('new@example.com'), findsOneWidget);
+      }
+      gateway.changeFailure = null;
+      gateway.changePending = Completer<Map<String, Object?>>();
+      await tester.tap(save);
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+      gateway.changePending!.complete({'sent': true, 'retryAfterSeconds': 0});
+      await tester.pumpAndSettle();
+      expect(find.text(l.verifyBody('new@example.com')), findsOneWidget);
+      expect(gateway.requests.last, {
+        'email': 'new@example.com',
+        'password': 'Password123!',
+      });
+      expect(find.text(l.accountActionCode), findsOneWidget);
+    });
     testWidgets(
       'verification pending cooldown and retry ${locale.languageCode}',
       (tester) async {
@@ -708,7 +794,7 @@ void main() {
     expect(find.byType(VerifyEmailScreen), findsOneWidget);
     expect(find.text(l10n.verifyBody('person@example.com')), findsOneWidget);
     expect(find.text(l10n.verifyExpired), findsOneWidget);
-    expect(find.text(l10n.verifyChangeEmail), findsNothing);
+    expect(find.text(l10n.verifyChangeEmail), findsOneWidget);
     expect(gateway.requests.last, {
       'email': 'person@example.com',
       'password': 'Password123!',
@@ -2832,6 +2918,48 @@ void main() {
   });
 
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('changed email returns to sign in ${locale.languageCode}', (
+      tester,
+    ) async {
+      final gateway = _LoginFailureGateway('AUTH_FORBIDDEN');
+      final store = _Store();
+      await show(
+        tester,
+        const {},
+        gateway: gateway,
+        store: store,
+        locale: locale,
+      );
+      await openSignIn(tester);
+      final l = AppLocalizations.of(tester.element(find.byType(SignInScreen)));
+      await tester.enterText(find.byType(TextField).first, 'old@example.com');
+      await tester.enterText(find.byType(TextField).last, 'Password123!');
+      await tester.tap(find.byType(FilledButton));
+      await tester.pump();
+      gateway.fail();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, l.verifyTitle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.verifyChangeEmail));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'new@example.com');
+      await tester.tap(
+        find.text(locale.languageCode == 'tr' ? 'Kaydet' : 'Save'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.authSignIn));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        'new@example.com',
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        'Password123!',
+      );
+      expect(gateway.calls, 1);
+      expect(store.value, isNull);
+    });
     testWidgets(
       'verification required production sign-in ${locale.languageCode}',
       (tester) async {

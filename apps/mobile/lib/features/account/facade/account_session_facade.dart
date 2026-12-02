@@ -80,6 +80,23 @@ class AccountSessionFacade {
     return EmailVerificationResend(sent: sent, retryAfterSeconds: retry);
   });
 
+  Future<AccountResult<String>> changeRegistrationEmail(
+    AccountCredentials credentials,
+    String newEmail,
+  ) => _guard(_AccountOperation.verification, () async {
+    final body = await gateway.changeRegistrationEmail({
+      'email': credentials.email,
+      'password': credentials.password,
+      'newEmail': newEmail,
+    });
+    if (body['sent'] != true ||
+        body['retryAfterSeconds'] is! int ||
+        (body['retryAfterSeconds'] as int) < 0) {
+      throw const AccountApiException('MALFORMED_RESPONSE');
+    }
+    return newEmail.trim().toLowerCase();
+  });
+
   Future<AccountResult<LoginOutcome>> login(
     AccountCredentials credentials, {
     String? deviceId,
@@ -845,6 +862,7 @@ class AccountSessionFacade {
   ) => AccountFailure(switch (error.code) {
     'VALIDATION_FAILED' => AccountFailureCode.validation,
     'AUTH_INVALID_CREDENTIALS' => AccountFailureCode.invalidCredentials,
+    'EMAIL_ALREADY_IN_USE' => AccountFailureCode.emailAlreadyExists,
     'AUTH_FORBIDDEN' =>
       operation == _AccountOperation.login
           ? AccountFailureCode.emailVerificationRequired

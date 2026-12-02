@@ -166,6 +166,11 @@ class AccountController {
     AccountCredentials credentials,
   ) => _run(() => _facade.resendVerification(credentials));
 
+  Future<AccountResult<String>> changeRegistrationEmail(
+    AccountCredentials credentials,
+    String newEmail,
+  ) => _run(() => _facade.changeRegistrationEmail(credentials, newEmail));
+
   Future<AccountResult<AccountTokenSet>> enroll(
     DeviceEnrollmentRequest request,
   ) async {

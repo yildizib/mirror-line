@@ -56,6 +56,12 @@ data class LoginRequest(
     val deviceId: UUID? = null,
 )
 
+data class ChangeRegistrationEmailRequest(
+    @field:Email @field:NotBlank @field:Size(max = 320) val email: String,
+    @field:NotBlank @field:Size(max = 256) val password: String,
+    @field:Email @field:NotBlank @field:Size(max = 320) val newEmail: String,
+)
+
 data class RefreshRequest(
     @field:NotBlank @field:Size(max = 512) val refreshToken: String,
 )
@@ -131,6 +137,11 @@ class IdentityController(
     fun resendVerification(
         @Valid @RequestBody request: LoginRequest,
     ): VerificationResend = accounts.resendVerification(request.email, request.password)
+
+    @PostMapping("/auth/change-registration-email")
+    fun changeRegistrationEmail(
+        @Valid @RequestBody request: ChangeRegistrationEmailRequest,
+    ): VerificationResend = accounts.changeRegistrationEmail(request.email, request.password, request.newEmail)
 
     @PostMapping("/auth/login")
     fun login(

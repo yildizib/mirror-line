@@ -44,6 +44,7 @@ class WelcomeScreen extends StatelessWidget {
 class SignInViewModel {
   const SignInViewModel({
     this.email = '',
+    this.emailRevision = 0,
     this.state = AccountRequestState.idle,
     this.emailError,
     this.passwordError,
@@ -52,6 +53,7 @@ class SignInViewModel {
   });
 
   final String email;
+  final int emailRevision;
   final AccountRequestState state;
   final String? emailError;
   final String? passwordError;
@@ -89,6 +91,15 @@ class _SignInScreenState extends State<SignInScreen> {
   );
   final TextEditingController _password = TextEditingController();
   final FocusNode _passwordFocus = FocusNode();
+
+  @override
+  void didUpdateWidget(covariant SignInScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.viewModel.emailRevision != oldWidget.viewModel.emailRevision &&
+        widget.viewModel.email.isNotEmpty) {
+      _email.text = widget.viewModel.email;
+    }
+  }
 
   @override
   void dispose() {

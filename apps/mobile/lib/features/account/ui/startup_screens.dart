@@ -34,7 +34,14 @@ class AccountLaunchScreen extends StatelessWidget {
   );
 }
 
-enum ChangeEmailPresentation { idle, invalid, alreadyUsed, submitting }
+enum ChangeEmailPresentation {
+  idle,
+  invalid,
+  alreadyUsed,
+  offline,
+  failed,
+  submitting,
+}
 
 class ChangeRegistrationEmailScreen extends StatefulWidget {
   const ChangeRegistrationEmailScreen({
@@ -90,10 +97,30 @@ class _ChangeRegistrationEmailScreenState
         },
         onChanged: (_) => setState(() {}),
       ),
+      if (widget.state == ChangeEmailPresentation.offline ||
+          widget.state == ChangeEmailPresentation.failed)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            widget.state == ChangeEmailPresentation.offline
+                ? approvedText(
+                    context,
+                    'Bağlantını kontrol edip tekrar dene.',
+                    'Check your connection and try again.',
+                  )
+                : approvedText(
+                    context,
+                    'Bir sorun oluştu. Tekrar dene.',
+                    'Something went wrong. Try again.',
+                  ),
+          ),
+        ),
       ApprovedAction(
         label: approvedText(context, 'Kaydet', 'Save'),
         busy: widget.state == ChangeEmailPresentation.submitting,
-        onPressed: _email.text.trim().isEmpty
+        onPressed:
+            _email.text.trim().isEmpty ||
+                widget.state == ChangeEmailPresentation.submitting
             ? null
             : () => widget.onSubmit(_email.text.trim()),
       ),
