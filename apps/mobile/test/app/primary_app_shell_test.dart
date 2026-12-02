@@ -220,6 +220,8 @@ class _SourceHistory implements LocalHistoryFacade {
   Future<void> selectDays(int value) async {}
   @override
   Future<void> sweep() async {}
+  @override
+  Future<void> resetForDevice() async {}
 }
 
 class _RelayFacadeStub implements RelayTestFacade {
@@ -1228,17 +1230,33 @@ void main() {
       expect(
         find.text(
           tr
-              ? 'Son kontrolde yerel geçmiş kaydı: 4'
-              : 'Local history records at last check: 4',
+              ? 'Bu hesap ve cihazda alınan bildirim: 4'
+              : 'Received notifications for this account and device: 4',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          tr
+              ? 'Bu hesap ve cihazın aldığı uygulama bildirimleri. Önceki yerel kayıtlar ve diğer hesapların geçmişi korunur.'
+              : 'Received app notifications for this account and device. Earlier local records and other accounts’ history are kept.',
         ),
         findsOneWidget,
       );
       final clear = find.text(
-        tr ? 'Yerel geçmişi temizle' : 'Clear local history',
+        tr ? 'Alınan bildirimleri temizle' : 'Clear received notifications',
       );
       await tester.ensureVisible(clear);
       await tester.tap(clear);
       await tester.pumpAndSettle();
+      expect(
+        find.text(
+          tr
+              ? 'Yalnızca bu hesap ve cihazın aldığı uygulama bildirimleri silinecek. Önceki yerel kayıtlar, diğer hesapların geçmişi ve eşleştirme korunur.'
+              : 'Only received app notifications for this account and device will be deleted. Earlier local records, other accounts’ history and pairing are kept.',
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text(tr ? 'Vazgeç' : 'Cancel'));
       await tester.pumpAndSettle();
       expect(history.clears, 0);
@@ -1250,8 +1268,8 @@ void main() {
       expect(
         find.text(
           tr
-              ? 'Son kontrolde yerel geçmiş kaydı: 0'
-              : 'Local history records at last check: 0',
+              ? 'Bu hesap ve cihazda alınan bildirim: 0'
+              : 'Received notifications for this account and device: 0',
         ),
         findsOneWidget,
       );

@@ -56,6 +56,8 @@ class _History implements LocalHistoryFacade {
       throw StateError('Unexpected write');
   @override
   Future<void> sweep() async {}
+  @override
+  Future<void> resetForDevice() async {}
 }
 
 class _Appearance extends AppearancePreferenceFacade {
@@ -456,8 +458,8 @@ void main() {
       expect(
         find.text(
           locale == 'en'
-              ? 'Local history records at last check: 7'
-              : 'Son kontrolde yerel geçmiş kaydı: 7',
+              ? 'Received notifications for this account and device: 7'
+              : 'Bu hesap ve cihazda alınan bildirim: 7',
         ),
         findsOneWidget,
       );

@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart';
+import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
+import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 
 import 'dart:typed_data';
 
@@ -90,10 +92,20 @@ class WatchedAppsLoadResult {
   final List<SettingsInstalledApp> apps;
 }
 
-/// UI Service for SettingsScreen (issue #39's F4): orchestrates the
-/// facade calls each action chains together, so the screen itself only
-/// ever calls one thing per user action instead of sequencing facades
-/// inline. Pure extraction, no behavior change.
+/// Prevents a history route from acting after its account session changes.
+class HistorySessionGuard {
+  HistorySessionGuard(this._ref, this._account)
+    : _generation = _account.accountGeneration;
+  final Ref _ref;
+  final AccountController _account;
+  final int _generation;
+  bool get current =>
+      identical(_ref.read(accountControllerProvider), _account) &&
+      _account.accountGeneration == _generation;
+  Stream<int> get transitions => _account.accountTransitions;
+}
+
+/// Orchestrates settings actions through their facades.
 class SettingsController {
   final Ref _ref;
   final SettingsNativeOperations _native;
@@ -203,6 +215,9 @@ class SettingsController {
   Future<int> getLocalDatabaseStorageBytes() =>
       _ref.read(localStorageFacadeProvider).getDatabaseStorageBytes();
 
+  HistorySessionGuard captureHistorySession() =>
+      HistorySessionGuard(_ref, _ref.read(accountControllerProvider));
+
   Future<int> historyDays() => _ref.read(localHistoryFacadeProvider).days();
 
   Future<int> historyRecordCount() =>
@@ -232,6 +247,7 @@ class SettingsController {
   Future<void> resetDevice() async {
     await _ref.read(syncFacadeProvider.notifier).stopAll();
     await _ref.read(syncFacadeProvider.notifier).clearQueue();
+    await _ref.read(localHistoryFacadeProvider).resetForDevice();
     await _ref.read(callFacadeProvider.notifier).removeAll();
     await _ref.read(smsFacadeProvider.notifier).removeAll();
     await _ref.read(notificationFacadeProvider.notifier).removeAll();

@@ -2,6 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
+import 'package:mirrorline/features/account/facade/account_session_facade.dart';
+import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logger/logger.dart';
@@ -19,6 +24,29 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+const _historyTokens = AccountTokenSet(
+  accessToken: 'access',
+  refreshToken: 'refresh',
+  userId: '11111111-1111-4111-8111-111111111111',
+  deviceId: '22222222-2222-4222-8222-222222222222',
+);
+
+class _HistoryTokenStore implements AccountTokenStore {
+  @override
+  Future<AccountTokenSet?> read() async => _historyTokens;
+  @override
+  Future<void> write(AccountTokenSet tokens) async {}
+  @override
+  Future<void> clear() async {}
+}
+
+class _HistoryAccount implements AccountSessionFacade {
+  @override
+  final AccountTokenStore tokenStore = _HistoryTokenStore();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakePathProviderPlatform extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -79,9 +107,14 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  ProviderContainer buildContainer({bool failingCalls = false}) {
+  ProviderContainer buildContainer({
+    bool failingCalls = false,
+    bool scopedHistory = false,
+  }) {
     final container = ProviderContainer(
       overrides: [
+        if (scopedHistory)
+          accountSessionFacadeProvider.overrideWithValue(_HistoryAccount()),
         callFacadeProvider.overrideWith((ref) {
           if (failingCalls) return _FailingCalls(ref);
           return CallFacade(
@@ -419,9 +452,9 @@ void main() {
   });
 
   test(
-    'history sweep resets every active history view and SMS conversation',
+    'scoped history sweep refreshes owned notifications and preserves legacy views',
     () async {
-      final container = buildContainer();
+      final container = buildContainer(scopedHistory: true);
       final calls = container.read(callFacadeProvider.notifier);
       final sms = container.read(smsFacadeProvider.notifier);
       final notifications = container.read(notificationFacadeProvider.notifier);
@@ -432,11 +465,22 @@ void main() {
         await sms.add(makeSms('old-sms-$i', old));
       }
       await calls.add(makeCall('old-call', old));
-      await notifications.add(makeNotif('old-notification', old));
+      await notifications.add(makeNotif('legacy-notification', old));
       await sms.add(makeSms('recent-sms', recent));
       await calls.add(makeCall('recent-call', recent));
-      await notifications.add(makeNotif('recent-notification', recent));
-
+      final dao = NotificationEventDao();
+      final db = await AppDatabase.instance.database;
+      for (final event in [
+        makeNotif('owned-old', old),
+        makeNotif('owned-recent', recent),
+      ]) {
+        await db.insert('notification_event', {
+          ...await dao.encryptForStorage(event),
+          'owner_user_id': _historyTokens.userId,
+          'owner_device_id': _historyTokens.deviceId,
+        });
+      }
+      await notifications.load();
       final subscriptions = [
         container.listen(homeFeedPaginatedProvider, (_, _) {}),
         container.listen(callGroupsPaginatedProvider, (_, _) {}),
@@ -453,28 +497,25 @@ void main() {
         smsThreadDetailPaginatedProvider('+222').notifier,
       );
       await detail.loadInitial();
-      await detail.loadOlder();
+      await container
+          .read(smsThreadDetailPaginatedProvider('+222').notifier)
+          .loadOlder();
       expect(
-        container.read(smsThreadDetailPaginatedProvider('+222')).items.length,
-        31,
+        container.read(smsThreadDetailPaginatedProvider('+222')).items,
+        hasLength(31),
       );
-
       await container.read(localHistoryFacadeProvider).sweep();
       await Future<void>.delayed(const Duration(milliseconds: 100));
+      await container
+          .read(smsThreadDetailPaginatedProvider('+222').notifier)
+          .loadOlder();
       expect(
-        container
-            .read(smsThreadDetailPaginatedProvider('+222'))
-            .items
-            .map((m) => m.id),
-        ['recent-sms'],
+        container.read(smsThreadDetailPaginatedProvider('+222')).items,
+        hasLength(31),
       );
       expect(
-        container
-            .read(smsThreadsPaginatedProvider)
-            .items
-            .expand((g) => g.messages)
-            .map((m) => m.id),
-        ['recent-sms'],
+        container.read(callFacadeProvider).map((e) => e.id),
+        contains('old-call'),
       );
       expect(
         container
@@ -482,38 +523,52 @@ void main() {
             .items
             .expand((g) => g.calls)
             .map((e) => e.id),
-        ['recent-call'],
+        contains('recent-call'),
       );
       expect(
-        container
-            .read(notificationGroupsPaginatedProvider)
-            .items
-            .expand((g) => g.events)
-            .map((e) => e.id),
-        ['recent-notification'],
+        container.read(notificationFacadeProvider).map((e) => e.id),
+        containsAll(['legacy-notification', 'owned-recent']),
       );
       expect(
-        container
-            .read(homeFeedPaginatedProvider)
-            .items
-            .map((e) => e.id)
-            .toSet(),
-        {'recent-call', 'recent-sms', 'recent-notification'},
+        container.read(notificationFacadeProvider).map((e) => e.id),
+        isNot(contains('owned-old')),
       );
-
+      final afterSweep = container
+          .read(notificationGroupsPaginatedProvider)
+          .items
+          .expand((g) => g.events)
+          .map((e) => e.id)
+          .toSet();
+      expect(afterSweep, contains('owned-recent'));
+      expect(afterSweep, isNot(contains('owned-old')));
+      expect(
+        container.read(homeFeedPaginatedProvider).items.map((e) => e.id),
+        contains('owned-recent'),
+      );
       await container.read(localHistoryFacadeProvider).clear();
       await Future<void>.delayed(const Duration(milliseconds: 100));
+      await container
+          .read(smsThreadDetailPaginatedProvider('+222').notifier)
+          .loadOlder();
       expect(
         container.read(smsThreadDetailPaginatedProvider('+222')).items,
-        isEmpty,
+        hasLength(31),
       );
-      expect(container.read(smsThreadsPaginatedProvider).items, isEmpty);
-      expect(container.read(callGroupsPaginatedProvider).items, isEmpty);
       expect(
-        container.read(notificationGroupsPaginatedProvider).items,
-        isEmpty,
+        container.read(notificationFacadeProvider).map((e) => e.id),
+        contains('legacy-notification'),
       );
-      expect(container.read(homeFeedPaginatedProvider).items, isEmpty);
+      final afterClear = container
+          .read(notificationGroupsPaginatedProvider)
+          .items
+          .expand((g) => g.events)
+          .map((e) => e.id)
+          .toSet();
+      expect(afterClear, isNot(contains('owned-recent')));
+      expect(
+        container.read(homeFeedPaginatedProvider).items.map((e) => e.id),
+        isNot(contains('owned-recent')),
+      );
     },
   );
 

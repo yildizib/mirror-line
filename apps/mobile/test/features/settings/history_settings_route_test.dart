@@ -5,11 +5,109 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/features/calls/domain/call_event.dart';
+import 'package:mirrorline/features/calls/facade/call_facade.dart';
+import 'package:mirrorline/features/sms/domain/sms_message.dart';
+import 'package:mirrorline/features/sms/facade/sms_facade.dart';
+import 'package:mirrorline/features/notifications/domain/notification_event.dart';
+import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
+import 'package:mirrorline/features/pairing/domain/peer.dart';
+import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
+
+import 'package:mirrorline/features/account/ui_service/account_controller.dart';
+import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
+import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/features/settings/facade/local_storage_facade.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
+
+class _Account implements AccountController {
+  int generation = 0;
+  final controller = StreamController<int>.broadcast(sync: true);
+  @override
+  int get accountGeneration => generation;
+  @override
+  Stream<int> get accountTransitions => controller.stream;
+  void switchAccount() {
+    generation++;
+    controller.add(generation);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ResetSync extends StateNotifier<bool> implements SyncFacade {
+  _ResetSync(this.operations) : super(false);
+  final List<String> operations;
+  @override
+  Future<void> stopAll() async => operations.add('stop');
+  @override
+  Future<void> clearQueue() async => operations.add('queue');
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ResetCalls extends StateNotifier<List<CallEvent>> implements CallFacade {
+  _ResetCalls(this.operations) : super([]);
+  final List<String> operations;
+  @override
+  Future<void> removeAll() async {
+    operations.add('calls');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ResetSms extends StateNotifier<List<SmsMessage>> implements SmsFacade {
+  _ResetSms(this.operations) : super([]);
+  final List<String> operations;
+  @override
+  Future<void> removeAll() async {
+    operations.add('sms');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ResetNotifications extends StateNotifier<List<NotificationEvent>>
+    implements NotificationFacade {
+  _ResetNotifications(this.operations) : super([]);
+  final List<String> operations;
+  @override
+  Future<void> removeAll() async {
+    operations.add('notifications');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ResetPeer extends StateNotifier<Peer?> implements PeerFacade {
+  _ResetPeer(this.operations) : super(null);
+  final List<String> operations;
+  @override
+  Future<void> reset() async {
+    operations.add('peer');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ResetIdentity implements SettingsIdentityGateway {
+  _ResetIdentity(this.operations);
+  final List<String> operations;
+  @override
+  Future<void> clearAll() async {
+    operations.add('identity');
+  }
+}
 
 class _FakeHistory implements LocalHistoryFacade {
   int persistedDays = 30;
@@ -22,6 +120,7 @@ class _FakeHistory implements LocalHistoryFacade {
   Future<int> Function()? readCount;
   Future<void> Function(int)? select;
   Future<void> Function()? clearCallback;
+  Future<void> Function()? resetCallback;
 
   @override
   Future<int> days() {
@@ -49,6 +148,9 @@ class _FakeHistory implements LocalHistoryFacade {
 
   @override
   Future<void> sweep() async {}
+
+  @override
+  Future<void> resetForDevice() async => resetCallback?.call();
 }
 
 class _FakeStorage extends LocalStorageFacade {
@@ -99,8 +201,8 @@ Future<void> _open(
 }
 
 Future<void> _confirmClear(WidgetTester tester) async {
-  await tester.ensureVisible(find.text('Clear local history'));
-  await tester.tap(find.text('Clear local history'));
+  await tester.ensureVisible(find.text('Clear received notifications'));
+  await tester.tap(find.text('Clear received notifications'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Clear'));
   await tester.pump();
@@ -109,15 +211,15 @@ Future<void> _confirmClear(WidgetTester tester) async {
 void main() {
   for (final locale in ['en', 'tr']) {
     String summary(int count) => locale == 'en'
-        ? 'Local history records at last check: $count'
-        : 'Son kontrolde yerel geçmiş kaydı: $count';
+        ? 'Received notifications for this account and device: $count'
+        : 'Bu hesap ve cihazda alınan bildirim: $count';
     final refresh = locale == 'en' ? 'Refresh summary' : 'Özeti yenile';
     final loading = locale == 'en'
-        ? 'Loading local history summary…'
-        : 'Yerel geçmiş özeti yükleniyor…';
+        ? 'Loading received notification summary…'
+        : 'Alınan bildirim özeti yükleniyor…';
     final failure = locale == 'en'
-        ? 'Couldn’t load local history record count.'
-        : 'Yerel geçmiş kayıt sayısı yüklenemedi.';
+        ? 'Couldn’t load received notification count.'
+        : 'Alınan bildirim sayısı yüklenemedi.';
 
     final size = locale == 'en'
         ? 'Size of local database files at last check: 4.0 KiB'
@@ -180,8 +282,8 @@ void main() {
       expect(find.text(size), findsNothing);
       storage.read = () async => 8192;
       final clear = locale == 'en'
-          ? 'Clear local history'
-          : 'Yerel geçmişi temizle';
+          ? 'Clear received notifications'
+          : 'Alınan bildirimleri temizle';
       await tester.ensureVisible(find.text(clear));
       await tester.tap(find.text(clear));
       await tester.pumpAndSettle();
@@ -341,7 +443,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(summary(5)), findsOneWidget);
       final clear = find.text(
-        locale == 'en' ? 'Clear local history' : 'Yerel geçmişi temizle',
+        locale == 'en'
+            ? 'Clear received notifications'
+            : 'Alınan bildirimleri temizle',
       );
       await tester.ensureVisible(clear);
       await tester.tap(clear);
@@ -467,14 +571,14 @@ void main() {
       expect(
         find.text(
           locale == 'en'
-              ? 'Couldn’t confirm the local history retention change.'
-              : 'Yerel geçmiş saklama süresi değişikliği doğrulanamadı.',
+              ? 'Couldn’t confirm the retention change for this account and device.'
+              : 'Bu hesap ve cihazın alınan bildirim saklama süresi doğrulanamadı.',
         ),
         findsOneWidget,
       );
       final clearLabel = locale == 'en'
-          ? 'Clear local history'
-          : 'Yerel geçmişi temizle';
+          ? 'Clear received notifications'
+          : 'Alınan bildirimleri temizle';
       await tester.ensureVisible(find.text(clearLabel));
       await tester.tap(find.text(clearLabel));
       await tester.pumpAndSettle();
@@ -483,8 +587,8 @@ void main() {
       expect(
         find.text(
           locale == 'en'
-              ? 'Couldn’t confirm local history was cleared.'
-              : 'Yerel geçmişin temizlendiği doğrulanamadı.',
+              ? 'Couldn’t confirm received notifications were cleared for this account and device.'
+              : 'Bu hesap ve cihazın alınan bildirimlerinin temizlendiği doğrulanamadı.',
         ),
         findsOneWidget,
       );
@@ -498,17 +602,26 @@ void main() {
     final pending = Completer<int>();
     final history = _FakeHistory()..readCount = () => pending.future;
     await _open(tester, history);
-    expect(find.text('Loading local history summary…'), findsOneWidget);
+    expect(find.text('Loading received notification summary…'), findsOneWidget);
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
     history.readCount = () async => 2;
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(find.text('Local history records at last check: 2'), findsOneWidget);
+    expect(
+      find.text('Received notifications for this account and device: 2'),
+      findsOneWidget,
+    );
     pending.complete(9);
     await tester.pumpAndSettle();
-    expect(find.text('Local history records at last check: 2'), findsOneWidget);
-    expect(find.text('Local history records at last check: 9'), findsNothing);
+    expect(
+      find.text('Received notifications for this account and device: 2'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Received notifications for this account and device: 9'),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -524,7 +637,7 @@ void main() {
       expect(chip.onSelected, isNull);
     }
     final clear = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Clear local history'),
+      find.widgetWithText(FilledButton, 'Clear received notifications'),
     );
     expect(clear.onPressed, isNull);
     expect(history.selections, [90]);
@@ -545,8 +658,8 @@ void main() {
   ) async {
     final history = _FakeHistory();
     await _open(tester, history);
-    await tester.ensureVisible(find.text('Clear local history'));
-    await tester.tap(find.text('Clear local history'));
+    await tester.ensureVisible(find.text('Clear received notifications'));
+    await tester.tap(find.text('Clear received notifications'));
     await tester.pumpAndSettle();
     final staleConfirm = tester
         .widget<SecurityConfirmationDialog>(
@@ -565,35 +678,38 @@ void main() {
     expect(history.reads, 2);
   });
 
-  testWidgets(
-    'retention failure rereads persisted value and identifies action',
-    (tester) async {
-      final history = _FakeHistory();
-      history.select = (_) async {
-        history.persistedDays = 90;
-        throw StateError('mutation may have committed');
-      };
-      await _open(tester, history);
-      await tester.tap(find.text('90 days'));
-      await tester.pumpAndSettle();
-      expect(history.reads, 2);
-      expect(history.selections, [90]);
-      expect(
-        tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '90 days'))
-            .selected,
-        isTrue,
-      );
-      expect(
-        find.text('Couldn’t confirm the local history retention change.'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Couldn’t confirm local history was cleared.'),
-        findsNothing,
-      );
-    },
-  );
+  testWidgets('retention failure rereads persisted value and identifies action', (
+    tester,
+  ) async {
+    final history = _FakeHistory();
+    history.select = (_) async {
+      history.persistedDays = 90;
+      throw StateError('mutation may have committed');
+    };
+    await _open(tester, history);
+    await tester.tap(find.text('90 days'));
+    await tester.pumpAndSettle();
+    expect(history.reads, 2);
+    expect(history.selections, [90]);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '90 days'))
+          .selected,
+      isTrue,
+    );
+    expect(
+      find.text(
+        'Couldn’t confirm the retention change for this account and device.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Couldn’t confirm received notifications were cleared for this account and device.',
+      ),
+      findsNothing,
+    );
+  });
 
   testWidgets('clear failure is distinct and rereads persisted value', (
     tester,
@@ -606,7 +722,9 @@ void main() {
     expect(history.clears, 1);
     expect(history.reads, 2);
     expect(
-      find.text('Couldn’t confirm local history was cleared.'),
+      find.text(
+        'Couldn’t confirm received notifications were cleared for this account and device.',
+      ),
       findsOneWidget,
     );
   });
@@ -620,7 +738,9 @@ void main() {
     await tester.tap(find.text('90 days'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Couldn’t confirm the local history retention change.'),
+      find.text(
+        'Couldn’t confirm the retention change for this account and device.',
+      ),
       findsOneWidget,
     );
     await _confirmClear(tester);
@@ -628,10 +748,17 @@ void main() {
     expect(history.selections, [90]);
     expect(history.clears, 1);
     expect(
-      find.text('Couldn’t confirm the local history retention change.'),
+      find.text(
+        'Couldn’t confirm the retention change for this account and device.',
+      ),
       findsOneWidget,
     );
-    expect(find.text('Local history clear completed.'), findsOneWidget);
+    expect(
+      find.text(
+        'Received notifications for this account and device were cleared.',
+      ),
+      findsOneWidget,
+    );
   });
 
   for (final locale in ['en', 'tr']) {
@@ -645,11 +772,11 @@ void main() {
             : Future.value(30);
         await _open(tester, history, locale: Locale(locale));
         final clearLabel = locale == 'en'
-            ? 'Clear local history'
-            : 'Yerel geçmişi temizle';
+            ? 'Clear received notifications'
+            : 'Alınan bildirimleri temizle';
         final success = locale == 'en'
-            ? 'Local history clear completed.'
-            : 'Yerel geçmiş temizleme işlemi tamamlandı.';
+            ? 'Received notifications for this account and device were cleared.'
+            : 'Bu hesap ve cihazın alınan bildirimleri temizlendi.';
         await tester.ensureVisible(find.text(clearLabel));
         await tester.tap(find.text(clearLabel));
         await tester.pumpAndSettle();
@@ -747,7 +874,9 @@ void main() {
       expect(history.reads, 3);
       expect(history.selections, [90]);
       expect(
-        find.text('Couldn’t confirm the local history retention change.'),
+        find.text(
+          'Couldn’t confirm the retention change for this account and device.',
+        ),
         findsOneWidget,
       );
     },
@@ -783,4 +912,133 @@ void main() {
     expect(find.text('Open'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  for (final locale in ['en', 'tr']) {
+    testWidgets('stale clear confirmation cannot affect switched account ($locale)', (
+      tester,
+    ) async {
+      final account = _Account();
+      final history = _FakeHistory()..count = 0;
+      addTearDown(account.controller.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            accountControllerProvider.overrideWith((ref) => account),
+            localHistoryFacadeProvider.overrideWithValue(history),
+            localStorageFacadeProvider.overrideWithValue(_FakeStorage()),
+          ],
+          child: MaterialApp(
+            locale: Locale(locale),
+            supportedLocales: const [Locale('en'), Locale('tr')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const HistorySettingsRoute(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          locale == 'tr'
+              ? 'Bu hesap ve cihazda alınan bildirim: 0'
+              : 'Received notifications for this account and device: 0',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          locale == 'tr'
+              ? 'Bu hesap ve cihazın aldığı uygulama bildirimleri. Önceki yerel kayıtlar ve diğer hesapların geçmişi korunur.'
+              : 'Received app notifications for this account and device. Earlier local records and other accounts’ history are kept.',
+        ),
+        findsOneWidget,
+      );
+      final clear = locale == 'tr'
+          ? 'Alınan bildirimleri temizle'
+          : 'Clear received notifications';
+      await tester.ensureVisible(find.text(clear));
+      await tester.tap(find.text(clear));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          locale == 'tr'
+              ? 'Yalnızca bu hesap ve cihazın aldığı uygulama bildirimleri silinecek. Önceki yerel kayıtlar, diğer hesapların geçmişi ve eşleştirme korunur.'
+              : 'Only received app notifications for this account and device will be deleted. Earlier local records, other accounts’ history and pairing are kept.',
+        ),
+        findsOneWidget,
+      );
+      account.switchAccount();
+      await tester.pump();
+      await tester.tap(find.text(locale == 'tr' ? 'Temizle' : 'Clear'));
+      await tester.pumpAndSettle();
+      expect(history.clears, 0);
+      expect(
+        find.text(
+          locale == 'tr'
+              ? 'Oturum değişti. Geçmiş ayarlarını yeniden aç.'
+              : 'The session changed. Reopen history settings.',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+  test(
+    'device reset stops and clears queue before transactional history reset',
+    () async {
+      final operations = <String>[];
+      final history = _FakeHistory()
+        ..resetCallback = () async {
+          operations.add('history');
+          throw StateError('transaction failed');
+        };
+      final container = ProviderContainer(
+        overrides: [
+          syncFacadeProvider.overrideWith((ref) => _ResetSync(operations)),
+          localHistoryFacadeProvider.overrideWithValue(history),
+        ],
+      );
+      addTearDown(container.dispose);
+      await expectLater(
+        container.read(settingsControllerProvider).resetDevice(),
+        throwsStateError,
+      );
+      expect(operations, ['stop', 'queue', 'history']);
+    },
+  );
+  test(
+    'successful device reset removes all local data in safe order',
+    () async {
+      final operations = <String>[];
+      final history = _FakeHistory()
+        ..resetCallback = () async {
+          operations.add('history');
+        };
+      final container = ProviderContainer(
+        overrides: [
+          syncFacadeProvider.overrideWith((ref) => _ResetSync(operations)),
+          localHistoryFacadeProvider.overrideWithValue(history),
+          callFacadeProvider.overrideWith((ref) => _ResetCalls(operations)),
+          smsFacadeProvider.overrideWith((ref) => _ResetSms(operations)),
+          notificationFacadeProvider.overrideWith(
+            (ref) => _ResetNotifications(operations),
+          ),
+          peerFacadeProvider.overrideWith((ref) => _ResetPeer(operations)),
+          settingsControllerProvider.overrideWith(
+            (ref) =>
+                SettingsController(ref, identity: _ResetIdentity(operations)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider).resetDevice();
+      expect(operations, [
+        'stop',
+        'queue',
+        'history',
+        'calls',
+        'sms',
+        'notifications',
+        'peer',
+        'identity',
+      ]);
+    },
+  );
 }

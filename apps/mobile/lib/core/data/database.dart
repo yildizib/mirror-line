@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 11;
+  static const int schemaVersion = 12;
 
   AppDatabase._internal();
 
@@ -126,6 +126,9 @@ class AppDatabase {
         'ALTER TABLE notification_event ADD COLUMN owner_device_id TEXT',
       );
     }
+    if (oldVersion < 12 && newVersion >= 12) {
+      await _createScopedHistoryPolicy(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -202,6 +205,15 @@ class AppDatabase {
     ''');
     await _createSyncPersistenceTables(db, includeDispatchClaim: version >= 9);
     if (version >= 10) await _createTestRelayTables(db);
+    if (version >= 12) await _createScopedHistoryPolicy(db);
+  }
+
+  Future<void> _createScopedHistoryPolicy(Database db) async {
+    await db.execute("""CREATE TABLE IF NOT EXISTS scoped_history_policy (
+      user_id TEXT NOT NULL, device_id TEXT NOT NULL,
+      retention_days INTEGER NOT NULL CHECK(retention_days IN (7, 30, 90, 180)),
+      PRIMARY KEY (user_id, device_id)
+    )""");
   }
 
   Future<void> _createTestRelayTables(Database db) async {
@@ -306,6 +318,7 @@ class AppDatabase {
   /// Clears user data and restores the default local-history retention.
   @visibleForTesting
   Future<void> resetDatabase(Database db) => db.transaction((txn) async {
+    await txn.delete('scoped_history_policy');
     await txn.delete('test_relay_status');
     await txn.delete('test_relay_cursor');
     await txn.delete('relay_envelope');
