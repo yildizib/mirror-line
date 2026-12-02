@@ -122,6 +122,16 @@ class IdentityController(
         return ResponseEntity.noContent().build()
     }
 
+    @PostMapping("/auth/verification-status")
+    fun verificationStatus(
+        @Valid @RequestBody request: LoginRequest,
+    ): VerificationStatus = accounts.verificationStatus(request.email, request.password)
+
+    @PostMapping("/auth/resend-verification")
+    fun resendVerification(
+        @Valid @RequestBody request: LoginRequest,
+    ): VerificationResend = accounts.resendVerification(request.email, request.password)
+
     @PostMapping("/auth/login")
     fun login(
         @Valid @RequestBody request: LoginRequest,

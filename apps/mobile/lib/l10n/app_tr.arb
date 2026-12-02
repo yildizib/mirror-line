@@ -487,6 +487,7 @@
   "verifySent": "Doğrulama e-postası yeniden gönderildi.",
   "@verifySent": {},
   "verifyResendFailed": "Doğrulama e-postası yeniden gönderilemedi. Tekrar dene.",
+  "verifyCheckFailed": "Doğrulama kontrol edilemedi. Tekrar dene veya giriş yap.",
   "@verifyResendFailed": {},
   "resetTitle": "Parolanı sıfırla",
   "@resetTitle": {},

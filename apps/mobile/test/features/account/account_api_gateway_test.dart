@@ -3,6 +3,32 @@ import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/base/account_http_transport.dart';
 
 void main() {
+  test('verification endpoints post credentials to contract paths', () async {
+    final transport = _RecordingTransport([
+      const AccountHttpResponse(
+        statusCode: 200,
+        body: {'verified': false, 'expired': false, 'retryAfterSeconds': 30},
+      ),
+      const AccountHttpResponse(
+        statusCode: 200,
+        body: {'sent': true, 'retryAfterSeconds': 60},
+      ),
+    ]);
+    final gateway = HttpAccountApiGateway(transport);
+    const credentials = {'email': 'person@example.com', 'password': 'password'};
+    await gateway.verificationStatus(credentials);
+    await gateway.resendVerification(credentials);
+    expect(transport.requests.map((r) => r.method), ['POST', 'POST']);
+    expect(transport.requests.map((r) => r.path), [
+      '/v1/auth/verification-status',
+      '/v1/auth/resend-verification',
+    ]);
+    for (final request in transport.requests) {
+      expect(request.body, credentials);
+      expect(request.headers.containsKey('authorization'), isFalse);
+    }
+  });
+
   test(
     'security history requests use contract paths, query, and bearer',
     () async {

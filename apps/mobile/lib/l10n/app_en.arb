@@ -245,6 +245,7 @@
   "verifySuccess": "Email verified.",
   "verifySent": "Verification email sent again.",
   "verifyResendFailed": "Verification email couldn’t be resent. Try again.",
+  "verifyCheckFailed": "Couldn’t check verification. Try again or sign in.",
   "resetTitle": "Reset your password",
   "resetBody": "Enter your email to request password reset instructions.",
   "resetSend": "Request reset instructions",

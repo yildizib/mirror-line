@@ -272,6 +272,16 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       verificationRequired: _verificationRequired,
     ),
     onSubmit: (email, password) => _login(email, password, visit),
+    onOpenVerification: (email, password) => _openAccountRoute(
+      _CreateAccountRoute(
+        initialCredentials: AccountCredentials(
+          email: email.trim(),
+          password: password,
+        ),
+      ),
+      _AccountRoute.signIn,
+      visit,
+    ),
     onEnterVerificationCode: () async {
       if (!mounted ||
           visit != _routeVisit ||
@@ -653,7 +663,9 @@ class _SourceEnrollmentPairingRoute extends ConsumerWidget {
 }
 
 class _CreateAccountRoute extends ConsumerStatefulWidget {
-  const _CreateAccountRoute();
+  const _CreateAccountRoute({this.initialCredentials});
+
+  final AccountCredentials? initialCredentials;
 
   @override
   ConsumerState<_CreateAccountRoute> createState() =>
@@ -664,6 +676,118 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
   var _state = AccountRequestState.idle;
   bool _passwordMismatch = false;
   bool _termsRequired = false;
+  AccountCredentials? _verificationCredentials;
+  VerificationState _verificationState = VerificationState.pending;
+  DateTime? _cooldownUntil;
+  Timer? _cooldownTimer;
+  bool _verificationBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _verificationCredentials = widget.initialCredentials;
+    if (_verificationCredentials != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _verificationCredentials != null) _checkVerification();
+      });
+    }
+  }
+
+  int get _cooldownSeconds {
+    final remaining =
+        _cooldownUntil?.difference(DateTime.now()).inMilliseconds ?? 0;
+    return remaining <= 0 ? 0 : (remaining / 1000).ceil();
+  }
+
+  void _setCooldown(int seconds) {
+    _cooldownTimer?.cancel();
+    _cooldownUntil = seconds > 0
+        ? DateTime.now().add(Duration(seconds: seconds))
+        : null;
+    if (seconds > 0) {
+      _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        setState(() {
+          if (_cooldownSeconds == 0) {
+            timer.cancel();
+            if (_verificationState == VerificationState.cooldown) {
+              _verificationState = VerificationState.pending;
+            }
+          }
+        });
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _cooldownTimer?.cancel();
+    _verificationCredentials = null;
+    super.dispose();
+  }
+
+  Future<void> _checkVerification() async {
+    final credentials = _verificationCredentials;
+    if (credentials == null || _verificationBusy) return;
+    setState(() {
+      _verificationBusy = true;
+      _verificationState = VerificationState.checking;
+    });
+    final result = await ref
+        .read(accountControllerProvider)
+        .verificationStatus(credentials);
+    if (!mounted || !identical(_verificationCredentials, credentials)) return;
+    setState(() {
+      _verificationBusy = false;
+      if (result case AccountSuccess<EmailVerificationStatus>(
+        value: final value,
+      )) {
+        _setCooldown(value.retryAfterSeconds);
+        _verificationState = value.verified
+            ? VerificationState.verified
+            : value.expired
+            ? VerificationState.expired
+            : value.retryAfterSeconds > 0
+            ? VerificationState.cooldown
+            : VerificationState.pending;
+      } else {
+        _verificationState = VerificationState.checkFailed;
+      }
+    });
+  }
+
+  Future<void> _resendVerification() async {
+    final credentials = _verificationCredentials;
+    if (credentials == null || _verificationBusy || _cooldownSeconds > 0) {
+      return;
+    }
+    setState(() {
+      _verificationBusy = true;
+      _verificationState = VerificationState.checking;
+    });
+    final result = await ref
+        .read(accountControllerProvider)
+        .resendVerification(credentials);
+    if (!mounted || !identical(_verificationCredentials, credentials)) return;
+    setState(() {
+      _verificationBusy = false;
+      if (result case AccountSuccess<EmailVerificationResend>(
+        value: final value,
+      )) {
+        _setCooldown(value.retryAfterSeconds);
+        _verificationState = value.sent
+            ? VerificationState.sent
+            : value.retryAfterSeconds > 0
+            ? VerificationState.cooldown
+            : VerificationState.verified;
+      } else {
+        _verificationState = VerificationState.resendFailed;
+      }
+    });
+  }
 
   Future<void> _submit(
     String email,
@@ -689,9 +813,9 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
       final result = await ref
           .read(accountControllerProvider)
           .register(AccountCredentials(email: email, password: password));
-      if (mounted) {
-        setState(
-          () => _state = switch (result) {
+      if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+        setState(() {
+          _state = switch (result) {
             AccountSuccess<AccountRegistration>() =>
               AccountRequestState.success,
             AccountFailureResult<AccountRegistration>(
@@ -699,45 +823,90 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
             ) =>
               AccountRequestState.offline,
             _ => AccountRequestState.failed,
-          },
-        );
+          };
+          if (_state == AccountRequestState.success) {
+            _verificationCredentials = AccountCredentials(
+              email: email.trim(),
+              password: password,
+            );
+            _verificationState = VerificationState.pending;
+          }
+        });
+        if (_verificationCredentials != null) _checkVerification();
       }
     } catch (_) {
-      if (mounted) setState(() => _state = AccountRequestState.failed);
+      if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+        setState(() => _state = AccountRequestState.failed);
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => CreateAccountScreen(
-    viewModel: CreateAccountViewModel(
-      state: _state,
-      confirmPasswordError: _passwordMismatch
-          ? AppLocalizations.of(context).authPasswordMismatch
-          : null,
-      termsError: _termsRequired
-          ? AppLocalizations.of(context).authTermsRequired
-          : null,
-    ),
-    onSubmit: _submit,
-    onOpenTerms: () {
-      if (!mounted ||
-          ModalRoute.of(context)?.isCurrent == false ||
-          _state == AccountRequestState.submitting) {
-        return;
-      }
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const TermsDocumentScreen()));
-    },
-    onEnterVerificationCode: () =>
-        openManualAccountAction(context, AccountActionKind.verifyEmail),
-    onSignIn: () {
-      if (!mounted ||
-          ModalRoute.of(context)?.isCurrent == false ||
-          _state == AccountRequestState.submitting) {
-        return;
-      }
-      Navigator.of(context).pop(true);
-    },
-  );
+  Widget build(BuildContext context) {
+    final credentials = _verificationCredentials;
+    if (credentials != null) {
+      return VerifyEmailScreen(
+        email: credentials.email,
+        state: _verificationState,
+        cooldownSeconds: _cooldownSeconds,
+        onCheckAgain: _checkVerification,
+        onResend: _resendVerification,
+        onEnterCode: _verificationBusy
+            ? null
+            : () async {
+                final completed = await openManualAccountAction(
+                  context,
+                  AccountActionKind.verifyEmail,
+                  popOnComplete: false,
+                );
+                if (completed &&
+                    mounted &&
+                    identical(_verificationCredentials, credentials) &&
+                    ModalRoute.of(this.context)?.isCurrent != false) {
+                  setState(() {
+                    _setCooldown(0);
+                    _verificationState = VerificationState.verified;
+                  });
+                }
+              },
+        onSignOut: () {
+          _verificationCredentials = null;
+          Navigator.of(context).pop(true);
+        },
+        exitLabel: AppLocalizations.of(context).authSignIn,
+      );
+    }
+    return CreateAccountScreen(
+      viewModel: CreateAccountViewModel(
+        state: _state,
+        confirmPasswordError: _passwordMismatch
+            ? AppLocalizations.of(context).authPasswordMismatch
+            : null,
+        termsError: _termsRequired
+            ? AppLocalizations.of(context).authTermsRequired
+            : null,
+      ),
+      onSubmit: _submit,
+      onOpenTerms: () {
+        if (!mounted ||
+            ModalRoute.of(context)?.isCurrent == false ||
+            _state == AccountRequestState.submitting) {
+          return;
+        }
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const TermsDocumentScreen()));
+      },
+      onEnterVerificationCode: () =>
+          openManualAccountAction(context, AccountActionKind.verifyEmail),
+      onSignIn: () {
+        if (!mounted ||
+            ModalRoute.of(context)?.isCurrent == false ||
+            _state == AccountRequestState.submitting) {
+          return;
+        }
+        Navigator.of(context).pop(true);
+      },
+    );
+  }
 }

@@ -755,6 +755,7 @@ void main() {
         ),
       );
       await KeyStore.setPeerKey(SecretKey(List<int>.filled(32, 1)));
+      var captureAttempts = false;
       var calls = 0;
       final oldStarted = Completer<void>();
       final newStarted = Completer<void>();
@@ -768,9 +769,9 @@ void main() {
               readLocalIps: () async => [],
               startDiscovery: () async {},
               connectAttempt: (_, _, _, _) {
+                if (!captureAttempts) return Future.value(false);
                 calls++;
-                if (calls == 1) return Future.value(false);
-                if (calls == 2) {
+                if (calls == 1) {
                   oldStarted.complete();
                   return oldResult.future;
                 }
@@ -784,6 +785,8 @@ void main() {
       facade = container.read(syncFacadeProvider.notifier);
       await facade.refresh();
       await _settleFacadeStartup();
+      await facade.stopAll();
+      captureAttempts = true;
       final oldAttempt = facade.connectForTesting('192.0.2.10', 65431);
       await oldStarted.future;
       expect(facade.isConnecting, isTrue);
