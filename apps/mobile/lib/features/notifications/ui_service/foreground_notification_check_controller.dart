@@ -56,7 +56,18 @@ class ForegroundNotificationCheckController extends ChangeNotifier {
       received = result.received;
       hasMore = result.hasMore;
     } catch (_) {
-      if (!_disposed && generation == _generation && _foreground) failed = true;
+      if (!_disposed && generation == _generation && _foreground) {
+        // A prior page may already have committed before a later failure.
+        // Reload the scoped feed even though the check remains retryable.
+        try {
+          await _ref.read(notificationFacadeProvider.notifier).load();
+        } catch (_) {
+          // Keep the original failure visible if the local reload also fails.
+        }
+        if (!_disposed && generation == _generation && _foreground) {
+          failed = true;
+        }
+      }
     } finally {
       if (!_disposed && generation == _generation) {
         busy = false;

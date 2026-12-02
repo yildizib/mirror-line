@@ -9,13 +9,34 @@ import 'package:mirrorline/features/notifications/ui/notification_group_detail_s
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/shared/widgets/date_header.dart';
 import 'package:mirrorline/shared/widgets/empty_state.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 /// Default landing screen: SMS + Call + Notification events merged into
 /// one read-only chronological stream (see homeFeedProvider). Tapping a
 /// row opens the same detail screen its dedicated tab would -- no
 /// delete/multi-select here, that stays on the per-type screens.
 class HomeFeedScreen extends ConsumerWidget {
-  const HomeFeedScreen({super.key});
+  const HomeFeedScreen({this.onOpenNotificationCheck, super.key});
+  final VoidCallback? onOpenNotificationCheck;
+
+  Widget _withCheck(BuildContext context, Widget content) {
+    if (onOpenNotificationCheck == null) return content;
+    return Column(
+      children: [
+        TextButton(
+          onPressed: onOpenNotificationCheck,
+          child: Text(
+            approvedText(
+              context,
+              'Bildirimlerde yeni etkinlikleri kontrol et',
+              'Check for new activity in Notifications',
+            ),
+          ),
+        ),
+        Expanded(child: content),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -26,35 +47,53 @@ class HomeFeedScreen extends ConsumerWidget {
     if (items.isEmpty &&
         (feedState.isLoading ||
             (!feedState.hasLoadedInitial && !feedState.hasError))) {
-      return Center(
-        child: CircularProgressIndicator(semanticsLabel: l.stateLoading),
+      return _withCheck(
+        context,
+        Center(
+          child: CircularProgressIndicator(semanticsLabel: l.stateLoading),
+        ),
       );
     }
     if (items.isEmpty && feedState.hasError) {
-      return Center(
-        child: _FeedError(
-          message: l.homeFeedLoadError,
-          onRetry: ref.read(homeFeedPaginatedProvider.notifier).retry,
+      return _withCheck(
+        context,
+        Center(
+          child: _FeedError(
+            message: l.homeFeedLoadError,
+            onRetry: ref.read(homeFeedPaginatedProvider.notifier).retry,
+          ),
         ),
       );
     }
     if (items.isEmpty) {
-      return EmptyState(
-        icon: Icons.dashboard_outlined,
-        message: l.homeFeedEmpty,
+      return _withCheck(
+        context,
+        EmptyState(icon: Icons.dashboard_outlined, message: l.homeFeedEmpty),
       );
     }
 
     // items are already sorted newest first by homeFeedProvider. Walk the
     // list and insert a DateHeader between rows whenever the calendar day
     // changes (same HR divider the per-type screens use).
-    final children = <Widget>[];
+    final children = <Widget>[
+      Semantics(
+        header: true,
+        child: Text(
+          approvedText(
+            context,
+            'Bu telefona kaydedilen etkinlikler',
+            'Activity saved on this phone',
+          ),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+    ];
     DateTime? previousDay;
     for (final item in items) {
       final ts = item.timestamp;
       final day = DateTime(ts.year, ts.month, ts.day);
       if (previousDay == null || day != previousDay) {
-        if (children.isNotEmpty) {
+        if (previousDay != null) {
           children.add(const SizedBox(height: AppSpacing.sm));
         }
         children.add(DateHeader(date: day));
@@ -84,24 +123,45 @@ class HomeFeedScreen extends ConsumerWidget {
           ),
         ),
       );
+    } else if (feedState.hasReachedEnd) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+          child: Center(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                approvedText(
+                  context,
+                  'Kaydedilen etkinliklerin sonu',
+                  'End of saved activity',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
-    return NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        if (notification is ScrollEndNotification &&
-            !feedState.isLoading &&
-            !feedState.hasError &&
-            !feedState.hasReachedEnd) {
-          final metrics = notification.metrics;
-          if (metrics.pixels >= metrics.maxScrollExtent - 500) {
-            ref.read(homeFeedPaginatedProvider.notifier).loadMore();
+    return _withCheck(
+      context,
+      NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is ScrollEndNotification &&
+              !feedState.isLoading &&
+              !feedState.hasError &&
+              !feedState.hasReachedEnd) {
+            final metrics = notification.metrics;
+            if (metrics.pixels >= metrics.maxScrollExtent - 500) {
+              ref.read(homeFeedPaginatedProvider.notifier).loadMore();
+            }
           }
-        }
-        return false;
-      },
-      child: ListView(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        children: children,
+          return false;
+        },
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          children: children,
+        ),
       ),
     );
   }

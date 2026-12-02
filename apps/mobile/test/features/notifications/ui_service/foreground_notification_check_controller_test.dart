@@ -121,6 +121,37 @@ void main() {
     },
   );
 
+  test('failed pull still reloads locally committed notifications', () async {
+    final controller = container.read(
+      foregroundNotificationCheckControllerProvider,
+    );
+    container.read(notificationFacadeProvider.notifier);
+    final before = notifications.loads;
+    coordinator.fail = true;
+    await controller.check();
+    expect(notifications.loads, before + 1);
+    expect(controller.failed, isTrue);
+    expect(controller.received, isNull);
+    expect(controller.busy, isFalse);
+  });
+
+  test('leaving during failure refresh suppresses stale error', () async {
+    final controller = container.read(
+      foregroundNotificationCheckControllerProvider,
+    );
+    container.read(notificationFacadeProvider.notifier);
+    notifications.pendingLoad = Completer<void>();
+    coordinator.fail = true;
+    final pending = controller.check();
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.busy, isTrue);
+    controller.setForeground(false, notify: false);
+    notifications.pendingLoad!.complete();
+    await pending;
+    expect(controller.failed, isFalse);
+    expect(controller.received, isNull);
+  });
+
   test(
     'background revokes in-flight guard, suppresses stale result and duplicate check',
     () async {

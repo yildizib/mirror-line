@@ -712,6 +712,11 @@ multiple pages, old events, equal timestamps, colliding IDs, end detection,
 failure/retry and refresh. English and Turkish production-widget assertions
 for loading, empty, initial failure, retained rows, live-region feedback and
 retry are in [`home_feed_recovery_test.dart`](../features/home/home_feed_recovery_test.dart).
+The production feed also has English and Turkish coverage using a real SQLite
+owner-scoped, encrypted relay-format notification. After the notification facade
+loads it, the event appears for account A, is hidden after switching to B, and
+reappears on returning to A: [`main_inbox_persisted_route_test.dart`](main_inbox_persisted_route_test.dart).
+This test seeds a stored event and does not claim to exercise network delivery.
 Full M01/M03 visual parity, Source badges, physical-device behavior and other
 approved states remain open.
 

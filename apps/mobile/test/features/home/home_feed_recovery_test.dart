@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
+import 'package:mirrorline/features/notifications/domain/notification_event.dart';
 import 'package:mirrorline/features/home/ui/home_feed_screen.dart';
 import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
@@ -103,6 +104,109 @@ void main() {
         expect(feed.moreRequests, 0);
         await tester.tap(find.text(retry));
         expect(feed.retries, 2);
+      },
+    );
+  }
+  for (final language in ['en', 'tr']) {
+    testWidgets(
+      '$language saved notification supports pagination and retry states',
+      (tester) async {
+        late _Feed feed;
+        var opened = false;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              homeFeedPaginatedProvider.overrideWith(
+                (ref) => feed = _Feed(ref),
+              ),
+            ],
+            child: MaterialApp(
+              locale: Locale(language),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: HomeFeedScreen(
+                  onOpenNotificationCheck: () => opened = true,
+                ),
+              ),
+            ),
+          ),
+        );
+        final check = language == 'tr'
+            ? 'Bildirimlerde yeni etkinlikleri kontrol et'
+            : 'Check for new activity in Notifications';
+        await tester.tap(find.text(check));
+        expect(opened, isTrue);
+        final date = DateTime.utc(2026);
+        final item = NotificationFeedItem(
+          NotificationEvent(
+            id: 'relay:test',
+            nativeId: 'private-native-id',
+            packageName: 'example.app',
+            appName: 'Selected App',
+            title: 'Hello',
+            text: 'World',
+            encrypted: 'ciphertext',
+            timestamp: date,
+            createdAt: date,
+          ),
+        );
+        feed.show(
+          PaginatedListState(
+            items: [item],
+            hasLoadedInitial: true,
+            isLoading: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Selected App'), findsOneWidget);
+        expect(find.text('Hello: World'), findsOneWidget);
+        expect(
+          find.text(
+            language == 'tr'
+                ? 'Bu telefona kaydedilen etkinlikler'
+                : 'Activity saved on this phone',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.text('ciphertext'), findsNothing);
+        expect(find.text('private-native-id'), findsNothing);
+        feed.show(
+          PaginatedListState(
+            items: [item],
+            hasLoadedInitial: true,
+            hasError: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Selected App'), findsOneWidget);
+        expect(
+          find.text(
+            language == 'tr'
+                ? 'Etkinlik güncellenemedi. Yüklenen etkinlikler gösteriliyor.'
+                : 'Could not update activity. Showing loaded events.',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(language == 'tr' ? 'Tekrar dene' : 'Retry'));
+        expect(feed.retries, 1);
+        feed.show(
+          PaginatedListState(
+            items: [item],
+            hasLoadedInitial: true,
+            hasReachedEnd: true,
+          ),
+        );
+        await tester.pump();
+        expect(
+          find.text(
+            language == 'tr'
+                ? 'Kaydedilen etkinliklerin sonu'
+                : 'End of saved activity',
+          ),
+          findsOneWidget,
+        );
       },
     );
   }
