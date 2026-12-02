@@ -18,6 +18,7 @@ import 'package:mirrorline/features/pairing/ui_service/source_role_activation_co
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
 import 'package:mirrorline/features/home/ui/source_privacy_overview_screen.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
+import 'package:mirrorline/features/permissions/ui/source_permission_onboarding_route.dart';
 import 'package:mirrorline/features/permissions/ui/main_notification_onboarding_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
@@ -394,7 +395,9 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     if (!mounted) return;
     setState(() {
       _route = result == SourceRoleActivationResult.activated
-          ? _AccountRoute.sourceStatus
+          ? (_returningSource
+                ? _AccountRoute.sourceStatus
+                : _AccountRoute.sourcePermissions)
           : _AccountRoute.sourceActivationFailed;
     });
   }
@@ -477,6 +480,9 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
               : _AccountRoute.signIn,
         ),
         onCompleted: _activateSource,
+      ),
+      _AccountRoute.sourcePermissions => SourcePermissionOnboardingRoute(
+        onCompleted: () => setState(() => _route = _AccountRoute.sourceStatus),
       ),
       _AccountRoute.sourceActivating => const Scaffold(
         body: Center(child: CircularProgressIndicator()),
@@ -656,6 +662,7 @@ enum _AccountRoute {
   mainReady,
   sourcePairing,
   sourceActivating,
+  sourcePermissions,
   sourceActivationFailed,
   sourceStatus,
 }

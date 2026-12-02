@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,12 @@ class _ThrowingBatteryGateway implements PermissionStatusGateway {
     expect(kind, expectedKind);
     throw StateError('battery read failed');
   }
+
+  @override
+  Future<void> requestCalls() async {}
+
+  @override
+  Future<void> requestSms() async {}
 
   @override
   Future<void> requestNotifications() async =>
@@ -170,6 +178,8 @@ void main() {
         expect(await gateway.status(kind), PermissionState.unavailable);
       }
       await gateway.requestNotifications();
+      expect(await facade.requestCalls(), isFalse);
+      expect(await facade.requestSms(), isFalse);
       expect(await gateway.openNotificationAccessSettings(), isFalse);
     },
   );
@@ -199,6 +209,61 @@ void main() {
       expect(methods, ['checkPermissionStatus', 'requestPermissions']);
     },
   );
+
+  test('native service start checks existing grants and never requests them', () {
+    final source = File(
+      'android/app/src/main/kotlin/io/github/yildizib/mirrorline/bridge/MirrorLineChannel.kt',
+    ).readAsStringSync();
+    final start = source.indexOf('private fun ensureAndStart(');
+    final end = source.indexOf('private fun startMirrorService(', start);
+    expect(start, greaterThanOrEqualTo(0));
+    expect(end, greaterThan(start));
+    final body = source.substring(start, end);
+    expect(body, contains('if (hasAllPermissions(context))'));
+    expect(body, contains('startMirrorService(context)'));
+    expect(source, isNot(contains('requestPermissions(')));
+    expect(source, isNot(contains('requestTelephonyPermissions')));
+  });
+
+  for (final entry in {
+    PermissionKind.calls: platform.Permission.phone,
+    PermissionKind.sms: platform.Permission.sms,
+  }.entries) {
+    test('explicit ${entry.key.name} request is isolated and reread', () async {
+      final methods = <String>[];
+      messenger.setMockMethodCallHandler(permissions, (call) async {
+        methods.add(call.method);
+        if (call.method == 'requestPermissions') {
+          expect(call.arguments, [entry.value.value]);
+          return {entry.value.value: platform.PermissionStatus.denied.index};
+        }
+        expect(call.method, 'checkPermissionStatus');
+        expect(call.arguments, entry.value.value);
+        return platform.PermissionStatus.denied.index;
+      });
+      messenger.setMockMethodCallHandler(telephony, (_) async {
+        fail('Permission request must not start the service');
+      });
+      if (entry.key == PermissionKind.calls) {
+        expect(await facade.requestCalls(), isTrue);
+      } else {
+        expect(await facade.requestSms(), isTrue);
+      }
+      expect(await gateway.status(entry.key), PermissionState.denied);
+      expect(methods, ['requestPermissions', 'checkPermissionStatus']);
+    });
+  }
+
+  test('source request failure is safe and does not start service', () async {
+    messenger.setMockMethodCallHandler(permissions, (_) async {
+      throw PlatformException(code: 'request-failed');
+    });
+    messenger.setMockMethodCallHandler(telephony, (_) async {
+      fail('Service must not start after a failed request');
+    });
+    expect(await facade.requestCalls(), isFalse);
+    expect(await facade.requestSms(), isFalse);
+  });
 
   test(
     'settings failures are safe and listener settings are user directed',

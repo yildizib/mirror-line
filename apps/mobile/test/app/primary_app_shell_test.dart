@@ -79,6 +79,12 @@ class _MainPermissionGateway implements PermissionStatusGateway {
   }
 
   @override
+  Future<void> requestCalls() async {}
+
+  @override
+  Future<void> requestSms() async {}
+
+  @override
   Future<void> requestNotifications() async {
     requests++;
     state = requestedState;
@@ -92,6 +98,50 @@ class _MainPermissionGateway implements PermissionStatusGateway {
 
   @override
   Future<bool> openNotificationAccessSettings() async => false;
+}
+
+class _SourcePermissionGateway implements PermissionStatusGateway {
+  final states = <PermissionKind, PermissionState>{
+    for (final kind in PermissionKind.values) kind: PermissionState.denied,
+  };
+  PermissionState callResult = PermissionState.denied;
+  PermissionState smsResult = PermissionState.denied;
+  int calls = 0;
+  int sms = 0;
+  bool throwRequests = false;
+  int notificationSettings = 0;
+  bool settingsResult = true;
+  final checked = <PermissionKind>[];
+  @override
+  Future<PermissionState> status(PermissionKind kind) async {
+    checked.add(kind);
+    return states[kind]!;
+  }
+
+  @override
+  Future<void> requestCalls() async {
+    calls++;
+    if (throwRequests) throw StateError('request failed');
+    states[PermissionKind.calls] = callResult;
+  }
+
+  @override
+  Future<void> requestSms() async {
+    sms++;
+    if (throwRequests) throw StateError('request failed');
+    states[PermissionKind.sms] = smsResult;
+  }
+
+  @override
+  Future<void> requestNotifications() async =>
+      throw StateError('Unexpected notification request');
+  @override
+  Future<bool> openSettings() async => settingsResult;
+  @override
+  Future<bool> openNotificationAccessSettings() async {
+    notificationSettings++;
+    return settingsResult;
+  }
 }
 
 class _SourceHistory implements LocalHistoryFacade {
@@ -556,6 +606,7 @@ void main() {
     Future<KeyLifecycleController?> Function(Ref ref)? lifecycleFactory,
     DeviceEnrollmentFacade? enrollmentFacade,
     _MainPermissionGateway? mainPermissions,
+    _SourcePermissionGateway? sourcePermissions,
     PairingFlowPresenter? sourcePairingPresenter,
     PairingFlowPresenter? mainPairingPresenter,
     Future<ServerPairingFacade?> Function()? pairingComposition,
@@ -610,6 +661,10 @@ void main() {
           keyLifecycleControllerProvider.overrideWith(
             (_) async => lifecycleController,
           ),
+        if (sourcePermissions != null)
+          permissionStatusFacadeProvider.overrideWithValue(
+            PermissionStatusFacade(sourcePermissions),
+          ),
         if (mainPermissions != null)
           permissionStatusFacadeProvider.overrideWithValue(
             PermissionStatusFacade(mainPermissions),
@@ -642,12 +697,13 @@ void main() {
                 SourcePermission.contacts: PermissionState.granted,
               }),
         ),
-        permissionStatusProvider.overrideWith(
-          (ref, isMain) async => {
-            PermissionKind.notifications: PermissionState.denied,
-            if (!isMain) PermissionKind.calls: PermissionState.granted,
-          },
-        ),
+        if (sourcePermissions == null)
+          permissionStatusProvider.overrideWith(
+            (ref, isMain) async => {
+              PermissionKind.notifications: PermissionState.denied,
+              if (!isMain) PermissionKind.calls: PermissionState.granted,
+            },
+          ),
       ],
       child: Consumer(
         builder: (context, ref, _) => MaterialApp(
@@ -2917,6 +2973,12 @@ void main() {
     expect(find.text('Home'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
     await tester.pumpAndSettle();
+    expect(find.text('Set up Source features'), findsOneWidget);
+    for (var step = 0; step < 4; step++) {
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+    }
     expect(find.text('Some features need setup'), findsOneWidget);
     expect(find.text('Source protection is active'), findsNothing);
     expect(find.text('Home'), findsNothing);
@@ -2924,6 +2986,245 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Call monitoring'), findsOneWidget);
   });
+
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    for (final mode in ['grant', 'deny', 'skip', 'failure', 'unknown']) {
+      final skip = mode == 'skip' || mode == 'unknown';
+      testWidgets(
+        'fresh Source permission setup ${locale.languageCode} $mode',
+        (tester) async {
+          final tr = locale.languageCode == 'tr';
+          final gateway = _Gateway(
+            const {
+              'enrollment': {
+                'enrollmentToken': 'enrollment-token',
+                'enrollmentChallenge': 'Y2hhbGxlbmdl',
+              },
+            },
+            enrollResponse: const {
+              'accessToken': 'access',
+              'refreshToken': 'refresh',
+              'userId': 'user',
+              'deviceId': 'device',
+            },
+          );
+          final store = _Store();
+          final session = AccountSessionFacade(
+            gateway: gateway,
+            tokenStore: store,
+          );
+          final vaultStorage = _KeyStore();
+          final permission = _SourcePermissionGateway();
+          permission.throwRequests = mode == 'failure';
+          if (mode == 'unknown') {
+            permission.states[PermissionKind.calls] = PermissionState.unknown;
+            permission.states[PermissionKind.sms] = PermissionState.unknown;
+          }
+          if (mode == 'grant') {
+            permission.callResult = PermissionState.granted;
+            permission.smsResult = PermissionState.granted;
+          }
+          final pairing = presenter(
+            main: false,
+            state: completed(ServerPairingRole.source),
+          );
+          final activator = _SuccessfulSourceActivator();
+          addTearDown(pairing.dispose);
+          await show(
+            tester,
+            gateway.response,
+            locale: locale,
+            sessionFacade: session,
+            sourcePermissions: permission,
+            sourcePairingPresenter: pairing,
+            sourceRoleActivator: activator,
+            enrollmentFacade: DeviceEnrollmentFacade(
+              session,
+              vaultFor: (tokens) => DeviceKeyVault(
+                userId: tokens.userId,
+                deviceId: tokens.deviceId,
+                storage: vaultStorage,
+              ),
+            ),
+          );
+          await openSignIn(tester);
+          final l10n = AppLocalizations.of(
+            tester.element(find.byType(SignInScreen)),
+          );
+          await tester.enterText(
+            find.byType(TextField).first,
+            'person@example.test',
+          );
+          await tester.enterText(find.byType(TextField).last, 'password');
+          await tester.tap(find.widgetWithText(FilledButton, l10n.authSignIn));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10n.roleSourcePhone));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.widgetWithText(FilledButton, l10n.actionContinue),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.widgetWithText(FilledButton, l10n.deviceRegisterAction),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(
+            find.text(tr ? 'Kaynak Telefon eklendi' : 'Source Phone added'),
+            findsOneWidget,
+          );
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(activator.calls, 1);
+          expect(
+            find.text(
+              tr ? 'Kaynak özelliklerini ayarla' : 'Set up Source features',
+            ),
+            findsOneWidget,
+          );
+          expect(permission.calls, 0);
+          expect(permission.sms, 0);
+          await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(tr ? 'Arama izleme' : 'Call monitoring'),
+            findsOneWidget,
+          );
+          if (mode == 'unknown') {
+            expect(find.text(tr ? 'İzin ver' : 'Allow'), findsNothing);
+            final reads = permission.checked.length;
+            await tester.ensureVisible(
+              find.text(
+                tr ? 'Durumu yeniden kontrol et' : 'Check status again',
+              ),
+            );
+            await tester.tap(
+              find.text(
+                tr ? 'Durumu yeniden kontrol et' : 'Check status again',
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(permission.checked.length, greaterThan(reads));
+            expect(permission.calls, 0);
+            expect(permission.sms, 0);
+          }
+          if (!skip) {
+            await tester.ensureVisible(find.text(tr ? 'İzin ver' : 'Allow'));
+            await tester.tap(find.text(tr ? 'İzin ver' : 'Allow'));
+            await tester.pumpAndSettle();
+            expect(permission.calls, 1);
+            if (mode == 'failure') {
+              expect(
+                find.text(
+                  tr
+                      ? 'İşlem tamamlanamadı. Tekrar dene.'
+                      : 'The action could not be completed. Try again.',
+                ),
+                findsOneWidget,
+              );
+              expect(store.value?.deviceId, 'device');
+              expect(store.clearCount, 0);
+              expect(
+                pairing.state.transaction?.state,
+                ServerPairingState.completed,
+              );
+            }
+          }
+          await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              tr ? 'SMS görüntüleme ve yanıtlama' : 'SMS viewing and replies',
+            ),
+            findsOneWidget,
+          );
+          if (mode == 'unknown') {
+            expect(find.text(tr ? 'İzin ver' : 'Allow'), findsNothing);
+            final reads = permission.checked.length;
+            await tester.ensureVisible(
+              find.text(
+                tr ? 'Durumu yeniden kontrol et' : 'Check status again',
+              ),
+            );
+            await tester.tap(
+              find.text(
+                tr ? 'Durumu yeniden kontrol et' : 'Check status again',
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(permission.checked.length, greaterThan(reads));
+            expect(permission.calls, 0);
+            expect(permission.sms, 0);
+          }
+          if (!skip) {
+            await tester.ensureVisible(find.text(tr ? 'İzin ver' : 'Allow'));
+            await tester.tap(find.text(tr ? 'İzin ver' : 'Allow'));
+            await tester.pumpAndSettle();
+            expect(permission.sms, 1);
+            if (mode == 'failure') {
+              expect(
+                find.text(
+                  tr
+                      ? 'İşlem tamamlanamadı. Tekrar dene.'
+                      : 'The action could not be completed. Try again.',
+                ),
+                findsOneWidget,
+              );
+              expect(store.value?.deviceId, 'device');
+              expect(store.clearCount, 0);
+              expect(
+                pairing.state.transaction?.state,
+                ServerPairingState.completed,
+              );
+            }
+          }
+          await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(tr ? 'Uygulama bildirimleri' : 'App notifications'),
+            findsOneWidget,
+          );
+          if (!skip) {
+            await tester.ensureVisible(
+              find.text(tr ? 'Ayarları aç' : 'Open Settings'),
+            );
+            await tester.tap(find.text(tr ? 'Ayarları aç' : 'Open Settings'));
+            await tester.pumpAndSettle();
+            expect(permission.notificationSettings, 1);
+            permission.states[PermissionKind.appAccess] =
+                PermissionState.granted;
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.resumed,
+            );
+            await tester.pumpAndSettle();
+          }
+          await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              tr
+                  ? 'Bazı özellikler ayar gerektiriyor'
+                  : 'Some features need setup',
+            ),
+            findsOneWidget,
+          );
+          expect(store.value?.deviceId, 'device');
+          expect(store.clearCount, 0);
+          expect(
+            pairing.state.transaction?.state,
+            ServerPairingState.completed,
+          );
+          expect(permission.calls, skip ? 0 : 1);
+          expect(permission.sms, skip ? 0 : 1);
+          expect(find.text('Home'), findsNothing);
+        },
+      );
+    }
+  }
 
   testWidgets('enrollment submits proof, installs keys, then signs in', (
     tester,

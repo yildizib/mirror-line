@@ -18,6 +18,8 @@ enum PermissionState {
 abstract interface class PermissionStatusGateway {
   Future<PermissionState> status(PermissionKind kind);
   Future<void> requestNotifications();
+  Future<void> requestCalls();
+  Future<void> requestSms();
   Future<bool> openSettings();
   Future<bool> openNotificationAccessSettings();
 }
@@ -72,6 +74,19 @@ class SystemPermissionStatusGateway implements PermissionStatusGateway {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       await platform.Permission.notification.request();
     }
+  }
+
+  @override
+  Future<void> requestCalls() => _requestSource(platform.Permission.phone);
+
+  @override
+  Future<void> requestSms() => _requestSource(platform.Permission.sms);
+
+  Future<void> _requestSource(platform.Permission permission) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      throw UnsupportedError('Source permissions are unavailable');
+    }
+    await permission.request();
   }
 
   @override
@@ -132,6 +147,24 @@ class PermissionStatusFacade {
       await gateway.requestNotifications();
     } catch (_) {
       // Refresh will report the actual state, or unknown if it cannot be read.
+    }
+  }
+
+  Future<bool> requestCalls() async {
+    try {
+      await gateway.requestCalls();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestSms() async {
+    try {
+      await gateway.requestSms();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
