@@ -23,6 +23,16 @@ enum PairingDestination {
 
 enum PairingCodeFailure { invalid, expired, used }
 
+enum PairingSecurityProgress {
+  waitingProof,
+  comparisonRequired,
+  waitingPeer,
+  verified,
+  failed,
+}
+
+enum PairingFailureReason { generic, rejected, timedOut, quotaChanged }
+
 /// Presentation orchestration over the existing UI service. No keys, native
 /// camera, transport, or facade construction belongs in the widget tree.
 class PairingFlowPresenter extends ChangeNotifier {
@@ -86,7 +96,10 @@ class PairingFlowPresenter extends ChangeNotifier {
     return value.isNegative ? Duration.zero : value;
   }
 
-  bool get expired => state.expiresAt != null && remaining == Duration.zero;
+  bool get expired =>
+      state.transaction?.state == ServerPairingState.expired ||
+      state.failure?.code == ServerPairingFailureCode.codeExpired ||
+      (state.expiresAt != null && remaining == Duration.zero);
   bool get expiring => !expired && remaining <= const Duration(minutes: 1);
   String get remainingLabel {
     final seconds = remaining.inSeconds;
@@ -104,6 +117,36 @@ class PairingFlowPresenter extends ChangeNotifier {
   bool get rejected =>
       state.transaction?.state == ServerPairingState.rejected ||
       state.failure?.code == ServerPairingFailureCode.comparisonMismatch;
+  PairingFailureReason get failureReason {
+    if (state.failure?.code == ServerPairingFailureCode.deviceLimitReached) {
+      return PairingFailureReason.quotaChanged;
+    }
+    if (rejected) return PairingFailureReason.rejected;
+    if (expired) return PairingFailureReason.timedOut;
+    return PairingFailureReason.generic;
+  }
+
+  /// Never treats the other phone's confirmation as local consent.
+  PairingSecurityProgress? get securityProgress {
+    final transaction = state.transaction;
+    if (state.failure != null) return PairingSecurityProgress.failed;
+    if (transaction == null) return null;
+    if (transaction.state == ServerPairingState.completed) {
+      return _confirmed
+          ? PairingSecurityProgress.verified
+          : PairingSecurityProgress.failed;
+    }
+    if (transaction.state.isTerminal || expired) {
+      return PairingSecurityProgress.failed;
+    }
+    if (transaction.needsComparison) {
+      return _confirmed
+          ? PairingSecurityProgress.waitingPeer
+          : PairingSecurityProgress.comparisonRequired;
+    }
+    return PairingSecurityProgress.waitingProof;
+  }
+
   PairingCodeFailure? get codeFailure => switch (state.failure?.code) {
     ServerPairingFailureCode.codeInvalid => PairingCodeFailure.invalid,
     ServerPairingFailureCode.codeExpired => PairingCodeFailure.expired,
@@ -182,13 +225,18 @@ class PairingFlowPresenter extends ChangeNotifier {
       return PairingDestination.manual;
     }
     if (state.phase == ServerPairingUiPhase.capacityLimited) {
-      return PairingDestination.capacityLimited;
+      return state.transaction != null &&
+              state.failure?.code == ServerPairingFailureCode.deviceLimitReached
+          ? PairingDestination.failed
+          : PairingDestination.capacityLimited;
     }
     if (state.phase == ServerPairingUiPhase.alreadyPaired) {
       return PairingDestination.alreadyPaired;
     }
     if (state.transaction?.state == ServerPairingState.completed) {
-      return PairingDestination.completed;
+      return _confirmed
+          ? PairingDestination.completed
+          : PairingDestination.failed;
     }
     if (state.failure != null) {
       if (!isMain && invalidCode && _qrCodeFailure) {

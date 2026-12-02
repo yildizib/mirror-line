@@ -43,6 +43,177 @@ void main() {
       },
     );
     test(
+      'security progress requires local consent and honors server expiry',
+      () {
+        final controller = ServerPairingController(
+          _facade(_Gateway(), _Tokens()),
+        );
+        final presenter = PairingFlowPresenter(
+          controller: controller,
+          isMain: false,
+          clock: () => DateTime.utc(2026),
+        );
+        addTearDown(presenter.dispose);
+        controller.state = ServerPairingUiState(
+          transaction: _transactionModel(state: ServerPairingState.redeemed),
+        );
+        expect(
+          presenter.securityProgress,
+          PairingSecurityProgress.waitingProof,
+        );
+        controller.state = ServerPairingUiState(
+          transaction: _transactionModel(
+            state: ServerPairingState.comparisonConfirmed,
+          ),
+        );
+        expect(
+          presenter.securityProgress,
+          PairingSecurityProgress.comparisonRequired,
+        );
+        controller.state = ServerPairingUiState(
+          transaction: _transactionModel(state: ServerPairingState.completed),
+        );
+        expect(presenter.securityProgress, PairingSecurityProgress.failed);
+        expect(presenter.destination, PairingDestination.failed);
+        controller.state = ServerPairingUiState(
+          transaction: _transactionModel(state: ServerPairingState.expired),
+        );
+        expect(presenter.expired, isTrue);
+        expect(presenter.failureReason, PairingFailureReason.timedOut);
+        expect(presenter.securityProgress, PairingSecurityProgress.failed);
+        controller.state = ServerPairingUiState(
+          transaction: _transactionModel(state: ServerPairingState.rejected),
+        );
+        expect(presenter.failureReason, PairingFailureReason.rejected);
+        controller.state = const ServerPairingUiState(
+          failure: ServerPairingFailure(
+            ServerPairingFailureCode.deviceLimitReached,
+          ),
+        );
+        expect(presenter.failureReason, PairingFailureReason.quotaChanged);
+      },
+    );
+
+    for (final isMain in [true, false]) {
+      test(
+        'validated completed recovery verifies ${isMain ? "Main" : "Source"}',
+        () async {
+          final role = isMain
+              ? ServerPairingRole.main
+              : ServerPairingRole.source;
+          final deviceId = isMain ? _mainId : _sourceId;
+          final vault = DeviceKeyVault(
+            userId: _userId,
+            deviceId: deviceId,
+            storage: _MemoryStorage(),
+          );
+          await vault.write({});
+          final store = ComparedPeerStore(
+            vault: vault,
+            userId: _userId,
+            deviceId: deviceId,
+          );
+          final gateway = _Gateway()
+            ..statusResponse = _transaction(
+              role: role.wireValue,
+              state: 'proofs_verified',
+            );
+          final facade = ServerPairingFacade(
+            gateway: gateway,
+            tokenStore: _Tokens(deviceId: deviceId),
+            signer: _Signer(),
+            comparedPeers: store,
+            clock: () => DateTime.utc(2026),
+          );
+          final initial = isMain
+              ? _success(await facade.createMain())
+              : _success(await facade.redeemCode('ABCDEFGHJK'));
+          final compared = _success(await facade.refresh(initial));
+          await store.confirm(compared);
+          gateway.statusResponse = _transaction(
+            role: role.wireValue,
+            state: 'completed',
+          );
+          expect(
+            await facade.recoverComparedPeers(),
+            isA<ServerPairingSuccess<void>>(),
+          );
+          final presenter = PairingFlowPresenter(
+            controller: ServerPairingController(facade, resumeRole: role),
+            isMain: isMain,
+            clock: () => DateTime.utc(2026),
+          );
+          addTearDown(presenter.dispose);
+          expect(presenter.securityProgress, PairingSecurityProgress.verified);
+          expect(presenter.destination, PairingDestination.completed);
+          expect(await store.pendingPairings(), isEmpty);
+        },
+      );
+    }
+
+    for (final terminal in ['expired', 'rejected', 'failed']) {
+      test('recovery clears pending trust on $terminal', () async {
+        final vault = DeviceKeyVault(
+          userId: _userId,
+          deviceId: _mainId,
+          storage: _MemoryStorage(),
+        );
+        await vault.write({});
+        final store = ComparedPeerStore(
+          vault: vault,
+          userId: _userId,
+          deviceId: _mainId,
+        );
+        final gateway = _Gateway()
+          ..statusResponse = _transaction(state: 'proofs_verified');
+        final facade = ServerPairingFacade(
+          gateway: gateway,
+          tokenStore: _Tokens(),
+          signer: _Signer(),
+          comparedPeers: store,
+          clock: () => DateTime.utc(2026),
+        );
+        final initial = _success(await facade.createMain());
+        final compared = _success(await facade.refresh(initial));
+        await store.confirm(compared);
+        gateway.statusResponse = _transaction(state: terminal);
+        expect(
+          await facade.recoverComparedPeers(),
+          isA<ServerPairingSuccess<void>>(),
+        );
+        expect(await store.pendingPairings(), isEmpty);
+        expect((await vault.read())!['comparedPeers'], isNull);
+      });
+    }
+
+    for (final isMain in [true, false]) {
+      test(
+        'capacity failure during confirmation shows quota failure for ${isMain ? "Main" : "Source"}',
+        () {
+          final controller = ServerPairingController(
+            _facade(_Gateway(), _Tokens()),
+          );
+          final presenter = PairingFlowPresenter(
+            controller: controller,
+            isMain: isMain,
+          );
+          addTearDown(presenter.dispose);
+          controller.state = ServerPairingUiState(
+            transaction: _transactionModel(
+              state: ServerPairingState.proofsVerified,
+            ),
+            failure: const ServerPairingFailure(
+              ServerPairingFailureCode.deviceLimitReached,
+            ),
+            phase: ServerPairingUiPhase.capacityLimited,
+          );
+          expect(presenter.destination, PairingDestination.failed);
+          expect(presenter.failureReason, PairingFailureReason.quotaChanged);
+        },
+      );
+    }
+
+    test(
       'preloaded unconfirmed server state still requires human comparison',
       () async {
         final controller = ServerPairingController(
@@ -251,6 +422,7 @@ void main() {
           );
           addTearDown(resumed.dispose);
           expect(resumed.destination, PairingDestination.waiting);
+          expect(resumed.securityProgress, PairingSecurityProgress.waitingPeer);
           expect(await store.pendingPairings(), {_pairId: role});
         },
       );
