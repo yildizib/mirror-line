@@ -684,6 +684,14 @@ covers loading, empty, search, unavailable, failed list/retry, and failed save.
 covers persistence and write failures. These automated tests do not establish
 physical-device acceptance.
 
+[`source_selected_apps_boundary_test.dart`](source_selected_apps_boundary_test.dart)
+composes the production settings, privacy and selected-app screens with a
+test-owned navigation callback. EN/TR cases cover search and no results, saved
+selection after reopening, list failure and retry, and confirm selection alone
+does not start the separately opened foreground relay prototype. Actual shell
+navigation is covered separately by the `primary_app_shell_test.dart` cases
+above; neither test establishes physical event delivery.
+
 ### S04 Source privacy overview follow-up
 
 Source Settings opens an overview explaining sharing categories, with
