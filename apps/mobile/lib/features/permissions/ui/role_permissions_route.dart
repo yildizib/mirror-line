@@ -15,6 +15,8 @@ class RolePermissionsRoute extends ConsumerStatefulWidget {
 class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
     with WidgetsBindingObserver {
   bool _busy = false;
+  PermissionKind? _failedAction;
+  bool _settingsFailed = false;
 
   @override
   void initState() {
@@ -33,7 +35,15 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
-  void _refresh() => ref.invalidate(permissionStatusProvider(widget.isMain));
+  void _refresh({bool clearErrors = true}) {
+    if (clearErrors && (_failedAction != null || _settingsFailed)) {
+      setState(() {
+        _failedAction = null;
+        _settingsFailed = false;
+      });
+    }
+    ref.invalidate(permissionStatusProvider(widget.isMain));
+  }
 
   Future<void> _request() async {
     if (_busy || !widget.isMain) return;
@@ -44,13 +54,46 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
     _refresh();
   }
 
-  Future<void> _settings({bool notificationAccess = false}) async {
+  Future<void> _requestSource(PermissionKind kind) async {
+    if (_busy || widget.isMain) return;
+    setState(() {
+      _busy = true;
+      _failedAction = null;
+    });
+    final result = await ref
+        .read(permissionActionsProvider)
+        .requestSource(kind);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _failedAction = result.failed ? kind : null;
+    });
+    _refresh(clearErrors: false);
+  }
+
+  Future<void> _settings({
+    bool notificationAccess = false,
+    PermissionKind? kind,
+  }) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _failedAction = null;
+      _settingsFailed = false;
+    });
     final actions = ref.read(permissionActionsProvider);
     final opened = notificationAccess
         ? await actions.openNotificationAccessSettings()
         : await actions.openSettings();
     if (!mounted) return;
-    if (!opened) {
+    setState(() {
+      _busy = false;
+      if (!opened && !widget.isMain) {
+        _failedAction = kind;
+        _settingsFailed = kind == null;
+      }
+    });
+    if (!opened && widget.isMain) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -102,6 +145,51 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
     ),
   };
 
+  String? _action(PermissionKind kind, PermissionState state) {
+    if (kind == PermissionKind.appAccess) {
+      if (state == PermissionState.unknown ||
+          state == PermissionState.unavailable) {
+        return null;
+      }
+      return approvedText(
+        context,
+        'Bildirim erişimini incele',
+        'Review notification access',
+      );
+    }
+    if (widget.isMain ||
+        kind == PermissionKind.battery ||
+        state == PermissionState.granted ||
+        state == PermissionState.unknown ||
+        state == PermissionState.unavailable) {
+      return null;
+    }
+    if (state == PermissionState.permanentlyDenied) {
+      return approvedText(
+        context,
+        'Ayarları aç: ${_title(kind)}',
+        'Open settings: ${_title(kind)}',
+      );
+    }
+    if (state == PermissionState.denied) {
+      return approvedText(
+        context,
+        'İzin iste: ${_title(kind)}',
+        'Request permission: ${_title(kind)}',
+      );
+    }
+    return null;
+  }
+
+  void _act(PermissionKind kind, PermissionState state) {
+    if (kind == PermissionKind.appAccess) {
+      _settings(notificationAccess: true, kind: kind);
+    } else if (state == PermissionState.permanentlyDenied ||
+        state == PermissionState.denied) {
+      _requestSource(kind);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final status = ref.watch(permissionStatusProvider(widget.isMain));
@@ -122,8 +210,8 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
                 )
               : approvedText(
                   context,
-                  'Bu sayfa cihaz izinlerini gösterir ve değiştirmez. İzinleri Android ayarlarında inceleyebilir veya kaldırabilirsin. İzin verilmesi, bir özelliğin etkin olduğu veya verilerin aktarıldığı anlamına gelmez.',
-                  'This page shows device permissions without changing them. You can review or revoke permissions in Android settings. A granted permission does not mean a feature is active or data is being forwarded.',
+                  'İzinleri ayrı ayrı inceleyebilir ve isteyebilirsin. İzin verilmesi, bir özelliğin etkin olduğu veya verilerin aktarıldığı anlamına gelmez.',
+                  'Review and request permissions individually. A granted permission does not mean a feature is active or data is being forwarded.',
                 ),
         ),
         const SizedBox(height: 16),
@@ -137,22 +225,26 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
           data: (states) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final entry in states.entries)
+              for (final entry in states.entries) ...[
                 ApprovedRow(
                   title: _title(entry.key),
                   icon: Icons.privacy_tip_outlined,
                   status: Text(_status(entry.value)),
-                  action:
-                      entry.key == PermissionKind.appAccess &&
-                          entry.value != PermissionState.unavailable
-                      ? approvedText(
-                          context,
-                          'Bildirim erişimini incele',
-                          'Review notification access',
-                        )
-                      : null,
-                  onAction: () => _settings(notificationAccess: true),
+                  action: _action(entry.key, entry.value),
+                  onAction: _busy ? null : () => _act(entry.key, entry.value),
                 ),
+                if (_failedAction == entry.key)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      approvedText(
+                        context,
+                        'İşlem tamamlanamadı. Yeniden dene.',
+                        'Could not complete this action. Try again.',
+                      ),
+                    ),
+                  ),
+              ],
               if (widget.isMain &&
                   states[PermissionKind.notifications] ==
                       PermissionState.denied)
@@ -169,7 +261,7 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
                 (state) => state != PermissionState.unavailable,
               ))
                 TextButton(
-                  onPressed: () => _settings(),
+                  onPressed: _busy ? null : () => _settings(),
                   child: Text(
                     approvedText(
                       context,
@@ -181,8 +273,19 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
             ],
           ),
         ),
+        if (_settingsFailed)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              approvedText(
+                context,
+                'Ayarlar açılamadı.',
+                'Could not open Settings.',
+              ),
+            ),
+          ),
         TextButton(
-          onPressed: _busy ? null : _refresh,
+          onPressed: _busy ? null : () => _refresh(),
           child: Text(approvedText(context, 'Durumu yenile', 'Refresh status')),
         ),
         TextButton(

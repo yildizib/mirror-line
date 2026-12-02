@@ -2,7 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart';
 
 export 'package:mirrorline/features/permissions/facade/permission_status_facade.dart'
-    show PermissionKind, PermissionState, permissionStatusFacadeProvider;
+    show
+        PermissionActionResult,
+        PermissionKind,
+        PermissionState,
+        permissionStatusFacadeProvider;
 
 final permissionStatusProvider = FutureProvider.autoDispose
     .family<Map<PermissionKind, PermissionState>, bool>(
@@ -17,6 +21,8 @@ class PermissionActions {
   PermissionActions(this._facade);
   final PermissionStatusFacade _facade;
 
+  Future<PermissionActionResult> requestSource(PermissionKind kind) =>
+      _facade.requestSource(kind);
   Future<void> requestNotifications() => _facade.requestNotifications();
   Future<bool> requestCalls() => _facade.requestCalls();
   Future<bool> requestSms() => _facade.requestSms();

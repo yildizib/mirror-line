@@ -15,6 +15,18 @@ enum PermissionState {
   unavailable,
 }
 
+/// Result of one user-requested Source permission action.
+class PermissionActionResult {
+  const PermissionActionResult({
+    required this.state,
+    this.failed = false,
+    this.openedSettings = false,
+  });
+  final PermissionState state;
+  final bool failed;
+  final bool openedSettings;
+}
+
 abstract interface class PermissionStatusGateway {
   Future<PermissionState> status(PermissionKind kind);
   Future<void> requestNotifications();
@@ -157,6 +169,59 @@ class PermissionStatusFacade {
       await gateway.requestNotifications();
     } catch (_) {
       // Refresh will report the actual state, or unknown if it cannot be read.
+    }
+  }
+
+  /// Re-check before acting so a stale Settings screen cannot request an
+  /// unavailable permission or imply that launching a prompt granted it.
+  Future<PermissionActionResult> requestSource(PermissionKind kind) async {
+    if (kind == PermissionKind.appAccess || kind == PermissionKind.battery) {
+      return const PermissionActionResult(state: PermissionState.unavailable);
+    }
+    PermissionState current;
+    try {
+      current = await gateway.status(kind);
+    } catch (_) {
+      return const PermissionActionResult(
+        state: PermissionState.unknown,
+        failed: true,
+      );
+    }
+    if (current == PermissionState.permanentlyDenied) {
+      try {
+        final opened = await gateway.openSettings();
+        return PermissionActionResult(
+          state: current,
+          openedSettings: opened,
+          failed: !opened,
+        );
+      } catch (_) {
+        return PermissionActionResult(state: current, failed: true);
+      }
+    }
+    if (current != PermissionState.denied) {
+      return PermissionActionResult(state: current);
+    }
+    try {
+      switch (kind) {
+        case PermissionKind.notifications:
+          await gateway.requestSourceNotifications();
+        case PermissionKind.calls:
+          await gateway.requestCalls();
+        case PermissionKind.sms:
+          await gateway.requestSms();
+        case PermissionKind.contacts:
+          await gateway.requestContacts();
+        case PermissionKind.battery:
+        case PermissionKind.appAccess:
+          throw StateError('Not a runtime permission');
+      }
+      return PermissionActionResult(state: await gateway.status(kind));
+    } catch (_) {
+      return const PermissionActionResult(
+        state: PermissionState.unknown,
+        failed: true,
+      );
     }
   }
 

@@ -1408,6 +1408,8 @@ void main() {
         ],
       );
       final store = _Store();
+      final permissionsGateway = _SourcePermissionGateway()
+        ..callResult = PermissionState.granted;
       final release = _ReleaseInformation();
       final lifecycleActions = _SourceLifecycleActions();
       final lifecycle = KeyLifecycleController(lifecycleActions);
@@ -1421,6 +1423,7 @@ void main() {
         textScale: 2,
         releaseInformation: release,
         lifecycleController: lifecycle,
+        sourcePermissions: permissionsGateway,
       );
       await loginForRelay(tester);
       final settings = tr ? 'Ayarlar' : 'Settings';
@@ -1625,6 +1628,32 @@ void main() {
             .isMain,
         isFalse,
       );
+      final savedSession = store.value;
+      final phoneAction = tr
+          ? 'İzin iste: Telefon'
+          : 'Request permission: Phone';
+      await tester.ensureVisible(find.text(phoneAction));
+      await tester.tap(find.text(phoneAction));
+      await tester.pumpAndSettle();
+      expect(permissionsGateway.calls, 1);
+      expect(
+        permissionsGateway.states[PermissionKind.calls],
+        PermissionState.granted,
+      );
+      final listenerAction = tr
+          ? 'Bildirim erişimini incele'
+          : 'Review notification access';
+      await tester.ensureVisible(find.text(listenerAction));
+      await tester.tap(find.text(listenerAction));
+      await tester.pumpAndSettle();
+      expect(permissionsGateway.notificationSettings, 1);
+      permissionsGateway.states[PermissionKind.appAccess] =
+          PermissionState.granted;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text(tr ? 'İzin verildi' : 'Granted'), findsWidgets);
+      expect(store.value, savedSession);
+      expect(gateway.devicesResponse.single['status'], 'ACTIVE');
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);

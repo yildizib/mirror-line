@@ -268,6 +268,126 @@ void main() {
     });
   }
 
+  for (final entry in {
+    PermissionKind.calls: platform.Permission.phone,
+    PermissionKind.sms: platform.Permission.sms,
+    PermissionKind.notifications: platform.Permission.notification,
+    PermissionKind.contacts: platform.Permission.contacts,
+  }.entries) {
+    test(
+      'Settings ${entry.key.name} acts only on selected permission and rereads',
+      () async {
+        final methods = <String>[];
+        var checked = 0;
+        messenger.setMockMethodCallHandler(permissions, (call) async {
+          methods.add(call.method);
+          if (call.method == 'checkPermissionStatus') {
+            expect(call.arguments, entry.value.value);
+            return ++checked == 1
+                ? platform.PermissionStatus.denied.index
+                : platform.PermissionStatus.granted.index;
+          }
+          expect(call.method, 'requestPermissions');
+          expect(call.arguments, [entry.value.value]);
+          return {entry.value.value: platform.PermissionStatus.granted.index};
+        });
+        final result = await facade.requestSource(entry.key);
+        expect(result.state, PermissionState.granted);
+        expect(result.failed, isFalse);
+        expect(methods, [
+          'checkPermissionStatus',
+          'requestPermissions',
+          'checkPermissionStatus',
+        ]);
+      },
+    );
+  }
+
+  test(
+    'Settings action returns observed denial and unknown on read failure',
+    () async {
+      messenger.setMockMethodCallHandler(permissions, (call) async {
+        if (call.method == 'checkPermissionStatus') {
+          return platform.PermissionStatus.denied.index;
+        }
+        return {
+          platform.Permission.phone.value:
+              platform.PermissionStatus.denied.index,
+        };
+      });
+      final denied = await facade.requestSource(PermissionKind.calls);
+      expect(denied.state, PermissionState.denied);
+      expect(denied.failed, isFalse);
+      messenger.setMockMethodCallHandler(
+        permissions,
+        (_) async => throw PlatformException(code: 'failed'),
+      );
+      expect(
+        (await facade.requestSource(PermissionKind.calls)).state,
+        PermissionState.unknown,
+      );
+    },
+  );
+
+  test('Settings request and Settings launch failures are reported', () async {
+    var permanent = false;
+    messenger.setMockMethodCallHandler(permissions, (call) async {
+      if (call.method == 'checkPermissionStatus') {
+        return permanent
+            ? platform.PermissionStatus.permanentlyDenied.index
+            : platform.PermissionStatus.denied.index;
+      }
+      throw PlatformException(code: 'failed');
+    });
+    final request = await facade.requestSource(PermissionKind.calls);
+    expect(request.state, PermissionState.unknown);
+    expect(request.failed, isTrue);
+    permanent = true;
+    final settings = await facade.requestSource(PermissionKind.calls);
+    expect(settings.state, PermissionState.permanentlyDenied);
+    expect(settings.failed, isTrue);
+    expect(settings.openedSettings, isFalse);
+  });
+
+  test(
+    'Settings action opens app settings only for permanent denial',
+    () async {
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(permissions, (call) async {
+        calls.add(call.method);
+        if (call.method == 'checkPermissionStatus') {
+          return platform.PermissionStatus.permanentlyDenied.index;
+        }
+        expect(call.method, 'openAppSettings');
+        return true;
+      });
+      final result = await facade.requestSource(PermissionKind.calls);
+      expect(result.state, PermissionState.permanentlyDenied);
+      expect(result.openedSettings, isTrue);
+      expect(calls, ['checkPermissionStatus', 'openAppSettings']);
+    },
+  );
+
+  test('Settings does not request unsupported or unknown states', () async {
+    messenger.setMockMethodCallHandler(permissions, (call) async {
+      expect(call.method, 'checkPermissionStatus');
+      return platform.PermissionStatus.restricted.index;
+    });
+    expect(
+      (await facade.requestSource(PermissionKind.contacts)).state,
+      PermissionState.unknown,
+    );
+    expect(
+      (await facade.requestSource(PermissionKind.appAccess)).state,
+      PermissionState.unavailable,
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(
+      (await facade.requestSource(PermissionKind.calls)).state,
+      PermissionState.unavailable,
+    );
+  });
+
   test('source request failure is safe and does not start service', () async {
     messenger.setMockMethodCallHandler(permissions, (_) async {
       throw PlatformException(code: 'request-failed');
