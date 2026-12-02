@@ -56,6 +56,20 @@ class NotificationEventDao {
   List<Object> _scopeArgs(NotificationHistoryScope? scope) =>
       scope == null ? [] : [scope.userId, scope.deviceId];
 
+  /// Read one event without loading its entire package or a paginated page.
+  Future<NotificationEvent?> getById(
+    String id, {
+    NotificationHistoryScope? scope,
+  }) async {
+    final rows = await (await _database).query(
+      'notification_event',
+      where: 'id = ? AND ${_scopeWhere(scope)}',
+      whereArgs: [id, ..._scopeArgs(scope)],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _fromStorage(rows.single);
+  }
+
   Future<List<NotificationEvent>> getAll({
     NotificationHistoryScope? scope,
   }) async {

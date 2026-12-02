@@ -720,6 +720,18 @@ This test seeds a stored event and does not claim to exercise network delivery.
 Full M01/M03 visual parity, Source badges, physical-device behavior and other
 approved states remain open.
 
+### M08 production notification detail follow-up
+
+The Main feed opens the selected saved notification by event ID. English and
+Turkish production-route tests in
+[`main_notification_detail_route_test.dart`](main_notification_detail_route_test.dart)
+use encrypted, account-owned SQLite rows, including two from the same app. They
+verify the selected content, view-only presentation, no package/ID exposure,
+account A→B→A isolation, and the unavailable state after deletion. The test
+seeds saved rows and does not establish network delivery. Reply-supported and
+hidden-content states above remain fixture evidence only; trustworthy Source
+attribution and physical-device acceptance remain open.
+
 ### S01–S03 Source notification access follow-up
 
 The production Source status and attention routes read Android notification

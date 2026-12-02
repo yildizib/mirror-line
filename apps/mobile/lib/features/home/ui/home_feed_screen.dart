@@ -5,7 +5,7 @@ import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/calls/ui/call_group_detail_screen.dart';
 import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart';
 import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
-import 'package:mirrorline/features/notifications/ui/notification_group_detail_screen.dart';
+import 'package:mirrorline/features/notifications/ui/notification_event_detail_route.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/shared/widgets/date_header.dart';
 import 'package:mirrorline/shared/widgets/empty_state.dart';
@@ -13,8 +13,8 @@ import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 /// Default landing screen: SMS + Call + Notification events merged into
 /// one read-only chronological stream (see homeFeedProvider). Tapping a
-/// row opens the same detail screen its dedicated tab would -- no
-/// delete/multi-select here, that stays on the per-type screens.
+/// notification row opens its individual detail; delete/multi-select remains
+/// in the per-type screens.
 class HomeFeedScreen extends ConsumerWidget {
   const HomeFeedScreen({this.onOpenNotificationCheck, super.key});
   final VoidCallback? onOpenNotificationCheck;
@@ -240,8 +240,7 @@ class _FeedTile extends StatelessWidget {
         onTap = () => Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) =>
-                NotificationGroupDetailScreen(packageName: event.packageName),
+            builder: (_) => NotificationEventDetailRoute(eventId: event.id),
           ),
         );
     }
