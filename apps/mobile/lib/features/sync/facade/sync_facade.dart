@@ -32,7 +32,7 @@ import 'package:mirrorline/features/sync/base/reconnect_scheduler.dart';
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
 import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
 import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
-import 'package:mirrorline/features/pairing/facade/pairing_facade.dart';
+import 'package:mirrorline/features/pairing/facade/legacy_pairing_dispatch.dart';
 import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/sync/facade/message_router.dart';
@@ -322,10 +322,10 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
           .read(notificationFacadeProvider.notifier)
           .handleIncomingMessage(type, payload, message, receivedAt),
       onPairingRequest: (payload, {liveRemoteAddress}) => _ref
-          .read(pairingFacadeProvider.notifier)
-          .handleIncomingRequest(payload, liveRemoteAddress: liveRemoteAddress),
+          .read(legacyPairingDispatchProvider)
+          .request(payload, liveRemoteAddress: liveRemoteAddress),
       onPairingAck: (payload) =>
-          _ref.read(pairingFacadeProvider.notifier).handlePairingAck(payload),
+          _ref.read(legacyPairingDispatchProvider).acknowledge(payload),
       onAck: (message) => _logger.i('ACK received: ${message.id}'),
       onUnknown: (message) =>
           _logger.i('Unknown message type: ${message.type}'),
@@ -698,9 +698,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
           _pendingConnectedSocket = null;
         }
         if (sm.isPairingMode) {
-          _ref
-              .read(pairingFacadeProvider.notifier)
-              .handleSocketDisconnected(sm);
+          _ref.read(legacyPairingDispatchProvider).disconnected(sm);
           return;
         }
         state = false;

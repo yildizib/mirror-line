@@ -18,6 +18,8 @@ import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/features/pairing/base/peer_dao.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
+import 'package:mirrorline/features/pairing/facade/legacy_pairing_dispatch.dart';
+import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/legacy_lan_transport_adapter.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
 import 'package:mirrorline/features/sync/base/outbox/queue_service.dart';
@@ -1180,6 +1182,63 @@ void main() {
       expect(container.read(connectionStatusProvider).serverRunning, isFalse);
     },
   );
+
+  test('pairing socket dispatches request, ack and disconnect', () async {
+    container.dispose();
+    final requests = <Map<String, dynamic>>[];
+    final addresses = <String?>[];
+    final acknowledgements = <Map<String, dynamic>>[];
+    final disconnects = <SocketManager>[];
+    container = ProviderContainer(
+      overrides: [
+        legacyPairingDispatchProvider.overrideWithValue(
+          LegacyPairingDispatch(
+            onRequest: (payload, {liveRemoteAddress}) async {
+              requests.add(payload);
+              addresses.add(liveRemoteAddress);
+            },
+            onAck: acknowledgements.add,
+            onDisconnected: disconnects.add,
+          ),
+        ),
+      ],
+    );
+    facade = container.read(syncFacadeProvider.notifier);
+    await _settleFacadeStartup();
+    final port = await _availableLoopbackPort();
+    await _storeSourceSession(port: port);
+    await facade.refresh();
+    final socket = facade.socketManager!;
+    final client = LegacyLanTransportAdapter(onMessage: (_) {});
+    addTearDown(client.disconnect);
+    expect(
+      await client.connect(
+        InternetAddress.loopbackIPv4.address,
+        port,
+        SecretKey(List<int>.filled(32, 1)),
+      ),
+      isTrue,
+    );
+    expect(
+      await client.sendMessage(MessageTypes.pairingRequest, {'id': 'request'}),
+      isTrue,
+    );
+    expect(
+      await client.sendMessage(MessageTypes.pairingAck, {'id': 'ack'}),
+      isTrue,
+    );
+    await _settleFacadeStartup();
+    expect(requests, [
+      {'id': 'request'},
+    ]);
+    expect(addresses, [InternetAddress.loopbackIPv4.address]);
+    expect(acknowledgements, [
+      {'id': 'ack'},
+    ]);
+    await client.disconnect();
+    await _settleFacadeStartup();
+    expect(disconnects, [same(socket)]);
+  });
 
   test(
     'pairing bootstrap connection cannot flush a trusted-session queue',
