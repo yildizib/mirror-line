@@ -63,7 +63,7 @@ class AuthenticatedAppShell extends ConsumerWidget {
       ).push(MaterialPageRoute(builder: (_) => const RelayTestRoute())),
       onAddSource: () => Navigator.of(
         context,
-      ).push(MaterialPageRoute(builder: (_) => const _MainPairingRoute())),
+      ).push(MaterialPageRoute(builder: (_) => const MainPairingRoute())),
       onSecurity: () => Navigator.of(
         context,
       ).push(MaterialPageRoute(builder: (_) => const SecurityHubScreen())),
@@ -205,8 +205,8 @@ class _SignOutRouteState extends ConsumerState<SignOutRoute> {
   );
 }
 
-class _MainPairingRoute extends ConsumerWidget {
-  const _MainPairingRoute();
+class MainPairingRoute extends ConsumerWidget {
+  const MainPairingRoute({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

@@ -447,7 +447,8 @@ and complements the state-specific fixture evidence above.
 | A11 | Partial | Release information reachable from Settings; complete approved presentation remains open. |
 | A12–A14 | Reached | Main security session list, session detail, and activity navigation with test gateways; full state and physical evidence remain open. |
 | R01–R02 | Reached | Role selection and confirmation in the enrollment journey. |
-| R03–R07 | Fixture only | Approved replacement and ready presentations are not established in production navigation. |
+| R03–R06 | Fixture only | Approved replacement presentations are not established in production navigation. |
+| R07 | Partial | Fresh Main enrollment reaches Main ready and can continue to Home or pairing; returning Main replacement and physical-device evidence remain open. |
 | R08 | Reached | Device-registration presentation exercised during enrollment. |
 | P01–P02 | Partial | Main production pairing route checks eligibility and displays received capacity and active Sources. EN/TR Home-to-eligibility navigation: `test/app/primary_app_shell_test.dart` (Home enters eligibility, failure and retry); component state coverage: `test/features/pairing/ui/main_pairing_eligibility_route_test.dart`. Real-device verification remains outstanding. |
 | P03–P07 | Partial | Related pairing presentations reached; not every approved variant established. |
@@ -455,7 +456,7 @@ and complements the state-specific fixture evidence above.
 | P09–P13 | Partial | Related comparison, review, result, and existing-pair presentations; complete role/state evidence remains open. |
 | P14–P16 | Fixture only | Approved removal and reauthentication presentations; corresponding production action is not established. |
 | P17 | Partial | Related waiting and comparison presentation; complete approved status screen remains open. |
-| MP01–MP02 | Partial | Main permission visibility route exists; approved intro/result sequence remains unestablished. |
+| MP01–MP02 | Partial | Fresh Main enrollment reaches notification-only intro and result with continuation and settings recovery. Physical-device and complete state evidence remain open. |
 | SP01–SP07 | Partial | Source permission visibility exists; approved individual onboarding journeys remain unestablished. |
 | SP08–SP09 | Fixture only | Approved guidance and finish presentation; no corresponding production route established. |
 | M01–M08 | Partial | Existing Main destinations are reachable; approved screen/state correspondence and complete production parity remain open. |
