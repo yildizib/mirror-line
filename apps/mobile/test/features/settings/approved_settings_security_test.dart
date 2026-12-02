@@ -318,15 +318,15 @@ void main() {
           onClear: () => cleared++,
         ),
       );
-      await tester.ensureVisible(find.text('Clear local history'));
-      await tester.tap(find.text('Clear local history'));
+      await tester.ensureVisible(find.text('Clear received notifications'));
+      await tester.tap(find.text('Clear received notifications'));
       await tester.pumpAndSettle();
       expect(cleared, 0);
-      expect(find.text('Clear local history?'), findsOneWidget);
+      expect(find.text('Clear received notifications?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(cleared, 0);
-      await tester.tap(find.text('Clear local history'));
+      await tester.tap(find.text('Clear received notifications'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Clear'));
       await tester.tap(find.text('Clear'));

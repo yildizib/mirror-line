@@ -342,8 +342,8 @@ class HistorySummary extends StatelessWidget {
           child: Text(
             approvedText(
               context,
-              'Yerel geçmiş özeti yükleniyor…',
-              'Loading local history summary…',
+              'Alınan bildirim özeti yükleniyor…',
+              'Loading received notification summary…',
             ),
           ),
         )
@@ -351,8 +351,8 @@ class HistorySummary extends StatelessWidget {
         RecoveryNotice(
           message: approvedText(
             context,
-            'Yerel geçmiş kayıt sayısı yüklenemedi.',
-            'Couldn’t load local history record count.',
+            'Alınan bildirim sayısı yüklenemedi.',
+            'Couldn’t load received notification count.',
           ),
           action: approvedText(context, 'Özeti yeniden dene', 'Retry summary'),
           onAction: onRefresh,
@@ -363,8 +363,8 @@ class HistorySummary extends StatelessWidget {
           child: Text(
             approvedText(
               context,
-              'Son kontrolde yerel geçmiş kaydı: $recordCount',
-              'Local history records at last check: $recordCount',
+              'Bu hesap ve cihazda alınan bildirim: $recordCount',
+              'Received notifications for this account and device: $recordCount',
             ),
           ),
         ),
@@ -486,7 +486,13 @@ class HistorySettingsScreen extends StatelessWidget {
         onRefreshSize: onRefreshSize,
       ),
       const SizedBox(height: 16),
-      Text(approvedText(context, 'Yerel geçmişi sakla', 'Keep local history')),
+      Text(
+        approvedText(
+          context,
+          'Alınan bildirimleri sakla',
+          'Keep received notifications',
+        ),
+      ),
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,
@@ -504,8 +510,8 @@ class HistorySettingsScreen extends StatelessWidget {
       Text(
         approvedText(
           context,
-          'Yerel geçmiş seçimi, yedi günlük teslim süresini veya sekiz günlük tekrar korumasını değiştirmez.',
-          'Local history does not change the seven-day delivery window or eight-day duplicate protection.',
+          'Bu saklama seçimi, yedi günlük teslim süresini veya sekiz günlük tekrar korumasını değiştirmez.',
+          'This retention setting does not change the seven-day delivery window or eight-day duplicate protection.',
         ),
       ),
       for (final message in failureMessages) RecoveryNotice(message: message),
@@ -514,8 +520,8 @@ class HistorySettingsScreen extends StatelessWidget {
       ApprovedAction(
         label: approvedText(
           context,
-          'Yerel geçmişi temizle',
-          'Clear local history',
+          'Alınan bildirimleri temizle',
+          'Clear received notifications',
         ),
         busy: processing,
         onPressed: () => showDialog<void>(
@@ -523,13 +529,13 @@ class HistorySettingsScreen extends StatelessWidget {
           builder: (dialogContext) => SecurityConfirmationDialog(
             title: approvedText(
               context,
-              'Yerel geçmişi temizle?',
-              'Clear local history?',
+              'Alınan bildirimleri temizle?',
+              'Clear received notifications?',
             ),
             consequences: approvedText(
               context,
-              'Bu telefondaki etkinlik geçmişi silinecek. Eşleştirme ve güvenlik geçmişi korunur.',
-              'Activity history on this phone will be deleted. Pairing and security history are kept.',
+              'Yalnızca bu hesap ve cihazın aldığı uygulama bildirimleri silinecek. Önceki yerel kayıtlar, diğer hesapların geçmişi ve eşleştirme korunur.',
+              'Only received app notifications for this account and device will be deleted. Earlier local records, other accounts’ history and pairing are kept.',
             ),
             confirmLabel: approvedText(context, 'Temizle', 'Clear'),
             onCancel: () => Navigator.pop(dialogContext),

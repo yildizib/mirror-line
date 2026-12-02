@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
@@ -11,6 +13,21 @@ import 'package:mirrorline/features/settings/ui_service/settings_controller.dart
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _HistoryTokens implements AccountTokenStore {
+  static const current = AccountTokenSet(
+    accessToken: 'access',
+    refreshToken: 'refresh',
+    userId: '11111111-1111-4111-8111-111111111111',
+    deviceId: '22222222-2222-4222-8222-222222222222',
+  );
+  @override
+  Future<AccountTokenSet?> read() async => current;
+  @override
+  Future<void> write(AccountTokenSet tokens) async {}
+  @override
+  Future<void> clear() async {}
+}
 
 void main() {
   late Database db;
@@ -222,10 +239,43 @@ void main() {
     }
   });
 
+  test(
+    'explicit device reset clears all history and policy, not identity',
+    () async {
+      await insertHistory('legacy', now);
+      await insertHistory('owned', now);
+      await db.update(
+        'notification_event',
+        {
+          'owner_user_id': _HistoryTokens.current.userId,
+          'owner_device_id': _HistoryTokens.current.deviceId,
+        },
+        where: 'id = ?',
+        whereArgs: ['owned'],
+      );
+      await dao.saveServerIdentity(
+        _HistoryTokens.current.userId,
+        _HistoryTokens.current.deviceId,
+      );
+      await dao.setHistoryPolicy(LocalHistoryRetention.days7);
+      await dao.applyScopedHistoryPolicy(
+        _HistoryTokens.current.userId,
+        _HistoryTokens.current.deviceId,
+        LocalHistoryRetention.days90,
+      );
+      expect(await dao.resetAllDeviceHistory(), greaterThan(0));
+      expect(await dao.historyRecordCount(), 0);
+      expect(await dao.historyPolicy(), LocalHistoryRetention.days30);
+      expect(await db.query('scoped_history_policy'), isEmpty);
+      expect(await db.query('server_identity'), hasLength(1));
+    },
+  );
+
   test('facade refreshes caches after committed changes only', () async {
     var refreshes = 0;
     final facade = LocalHistoryFacade(
       dao: dao,
+      tokenStore: _HistoryTokens(),
       onChanged: () async => refreshes++,
     );
     expect(await facade.days(), 30);
@@ -233,15 +283,42 @@ void main() {
     await facade.selectDays(7);
     expect(refreshes, 0);
     await insertHistory('old', now.subtract(const Duration(days: 8)));
-    expect(await facade.recordCount(), 4);
+    await db.update(
+      'notification_event',
+      {
+        'owner_user_id': _HistoryTokens.current.userId,
+        'owner_device_id': _HistoryTokens.current.deviceId,
+      },
+      where: 'id = ?',
+      whereArgs: ['old'],
+    );
+    expect(await facade.recordCount(), 1);
     await facade.sweep();
     expect(await facade.recordCount(), 0);
     expect(refreshes, 1);
     await insertHistory('old-again', now.subtract(const Duration(days: 9)));
+    await db.update(
+      'notification_event',
+      {
+        'owner_user_id': _HistoryTokens.current.userId,
+        'owner_device_id': _HistoryTokens.current.deviceId,
+      },
+      where: 'id = ?',
+      whereArgs: ['old-again'],
+    );
     await facade.selectDays(7);
     expect(refreshes, 2);
     await insertHistory('recent', now);
-    expect(await facade.recordCount(), 4);
+    await db.update(
+      'notification_event',
+      {
+        'owner_user_id': _HistoryTokens.current.userId,
+        'owner_device_id': _HistoryTokens.current.deviceId,
+      },
+      where: 'id = ?',
+      whereArgs: ['recent'],
+    );
+    expect(await facade.recordCount(), 1);
     await facade.clear();
     expect(await facade.recordCount(), 0);
     expect(refreshes, 3);
@@ -253,6 +330,7 @@ void main() {
     var refreshes = 0;
     final facade = LocalHistoryFacade(
       dao: dao,
+      tokenStore: _HistoryTokens(),
       onChanged: () async => refreshes++,
     );
     final container = ProviderContainer(
@@ -262,7 +340,16 @@ void main() {
     final controller = container.read(settingsControllerProvider);
     expect(await controller.historyRecordCount(), 0);
     await insertHistory('recent', now);
-    expect(await controller.historyRecordCount(), 4);
+    await db.update(
+      'notification_event',
+      {
+        'owner_user_id': _HistoryTokens.current.userId,
+        'owner_device_id': _HistoryTokens.current.deviceId,
+      },
+      where: 'id = ?',
+      whereArgs: ['recent'],
+    );
+    expect(await controller.historyRecordCount(), 1);
     expect(refreshes, 0);
     await controller.clearHistory();
     expect(await controller.historyRecordCount(), 0);
@@ -298,14 +385,19 @@ void main() {
             .selected,
         isTrue,
       );
-      await tester.ensureVisible(find.text('Clear local history'));
-      await tester.tap(find.text('Clear local history'));
+      await tester.ensureVisible(find.text('Clear received notifications'));
+      await tester.tap(find.text('Clear received notifications'));
       await tester.pumpAndSettle();
       expect(facade.clears, 0);
       await tester.tap(find.text('Clear', skipOffstage: false));
       await tester.pumpAndSettle();
       expect(facade.clears, 1);
-      expect(find.text('Local history clear completed.'), findsOneWidget);
+      expect(
+        find.text(
+          'Received notifications for this account and device were cleared.',
+        ),
+        findsOneWidget,
+      );
     },
   );
 }
@@ -328,4 +420,7 @@ class _HistoryFacade implements LocalHistoryFacade {
 
   @override
   Future<void> sweep() async {}
+
+  @override
+  Future<void> resetForDevice() async {}
 }

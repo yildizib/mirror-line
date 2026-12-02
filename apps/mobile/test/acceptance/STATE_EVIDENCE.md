@@ -476,7 +476,7 @@ and complements the state-specific fixture evidence above.
 | MS09 | Reached | Confirmed sign-out and replacement of private routes. |
 | SS01–SS02 | Partial | Source Settings opens read-only Main information and permission visibility; other unavailable destinations and the full permission flow remain open. |
 | SS03 | Partial | Source Settings opens battery and auto-start guidance; native device behavior and physical acceptance remain open. |
-| SS04 | Partial | Source Settings opens the shared local history route with local database file size; physical acceptance remains open. |
+| SS04 | Partial | Source Settings opens the shared history route; the count, retention and clear action apply only to received notifications owned by the current account/device, while database size measures the whole local database. Physical acceptance remains open. |
 | SS05 | Reached | Persisted language choice and Back. |
 | SS06–SS07 | Partial | Release information and passive report; complete approved states remain open. |
 | SS08 | Fixture only | Removal-warning presentation; production removal is unavailable. |
@@ -591,13 +591,16 @@ including EN/TR failures, confirmation/cancellation, persisted rereads,
 read-only retries, late completion and Back.
 The full approved storage-summary presentation remains unestablished.
 
-The Main history summary follow-up displays a point-in-time count of local
-records covered by the existing clear action. A single aggregate database
-query counts the four clearable tables without loading payloads or keys;
-the count is not byte usage or a unique-event count. The DAO/facade/controller
-tests in [`local_history_test.dart`](../features/settings/local_history_test.dart)
-verify zero/populated counts, retention and clear effects and preservation
-of security state. The route refreshes the count on entry and after mutations,
+The Main history summary now counts only received notifications owned by the
+current account and device, without loading payloads or keys. Its clear and
+retention actions have the same scope; other accounts and older records without
+an owner remain untouched. The per-account/device retention policy defaults to
+30 days and cannot be changed for another account. The
+[`account_scoped_history_regression_test.dart`](../features/settings/account_scoped_history_regression_test.dart)
+tests cover A-to-B-to-A isolation, missing sessions and transactional rollback.
+The [`local_history_test.dart`](../features/settings/local_history_test.dart)
+tests retain the explicit full-device reset and legacy-history behavior. The
+route refreshes the count on entry and after mutations,
 with explicit read-only summary refresh and retry. Retention and count
 failures are independently presented; pending/failed counts hide stale
 numbers, and obsolete responses cannot replace a newer summary or visit.
@@ -612,14 +615,15 @@ post-clear reread. Physical-device storage-size acceptance remains open.
 
 ### SS04 Source history follow-up
 
-Source Settings opens the same local history route. The Source production-shell
+Source Settings opens the same scoped history route. The Source production-shell
 journey in [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart)
 covers EN/TR navigation, failed read and read-only retry, cancellation, confirmed
-clear, refreshed count and Back using a fake facade. The shared DAO test in
-[`local_history_test.dart`](../features/settings/local_history_test.dart) checks
-that clearing history preserves pairing, identity, key, mailbox, replay, queue
-and relay records. The shared storage-size route coverage is described above;
-physical-device acceptance remains open.
+clear, refreshed count and Back using a fake facade. The account-scope
+regression test linked above checks that a scoped clear preserves other
+accounts and legacy records. [`local_history_test.dart`](../features/settings/local_history_test.dart)
+checks that explicit full-device reset clears history and policies without
+discarding identity in that database step. The shared storage-size route
+coverage is described above; physical-device acceptance remains open.
 
 ### SS03 Source reliability follow-up
 

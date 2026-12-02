@@ -1120,6 +1120,129 @@ class SyncPersistenceDao {
     });
   }
 
+  /// History settings apply only to notifications owned by this account/device.
+  Future<int> scopedHistoryDays(String userId, String deviceId) async {
+    _identity(userId, deviceId);
+    final rows = await (await _db).query(
+      'scoped_history_policy',
+      columns: ['retention_days'],
+      where: 'user_id = ? AND device_id = ?',
+      whereArgs: [userId, deviceId],
+    );
+    return rows.isEmpty ? 30 : rows.single['retention_days']! as int;
+  }
+
+  Future<int> scopedHistoryRecordCount(String userId, String deviceId) async {
+    _identity(userId, deviceId);
+    final rows = await (await _db).rawQuery(
+      'SELECT COUNT(*) AS total FROM notification_event WHERE owner_user_id = ? AND owner_device_id = ?',
+      [userId, deviceId],
+    );
+    return rows.single['total']! as int;
+  }
+
+  Future<int> applyScopedHistoryPolicy(
+    String userId,
+    String deviceId,
+    LocalHistoryRetention policy, {
+    Future<void> Function()? beforeCommit,
+  }) async {
+    _identity(userId, deviceId);
+    return _admit(
+      () async => (await _db).transaction((txn) async {
+        if (beforeCommit != null) await beforeCommit();
+        await txn.insert('scoped_history_policy', {
+          'user_id': userId,
+          'device_id': deviceId,
+          'retention_days': policy.days,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        final removed = await _deleteScopedHistory(
+          txn,
+          userId,
+          deviceId,
+          days: policy.days,
+        );
+        if (beforeCommit != null) await beforeCommit();
+        return removed;
+      }),
+    );
+  }
+
+  Future<int> clearScopedHistory(
+    String userId,
+    String deviceId, {
+    Future<void> Function()? beforeCommit,
+  }) async {
+    _identity(userId, deviceId);
+    return _admit(
+      () async => (await _db).transaction((txn) async {
+        if (beforeCommit != null) await beforeCommit();
+        final removed = await _deleteScopedHistory(txn, userId, deviceId);
+        if (beforeCommit != null) await beforeCommit();
+        return removed;
+      }),
+    );
+  }
+
+  Future<int> cleanupScopedHistory(
+    String userId,
+    String deviceId, {
+    Future<void> Function()? beforeCommit,
+  }) async {
+    _identity(userId, deviceId);
+    return _admit(
+      () async => (await _db).transaction((txn) async {
+        if (beforeCommit != null) await beforeCommit();
+        final rows = await txn.query(
+          'scoped_history_policy',
+          columns: ['retention_days'],
+          where: 'user_id = ? AND device_id = ?',
+          whereArgs: [userId, deviceId],
+        );
+        final days = rows.isEmpty ? 30 : rows.single['retention_days']! as int;
+        final removed = await _deleteScopedHistory(
+          txn,
+          userId,
+          deviceId,
+          days: days,
+        );
+        if (beforeCommit != null) await beforeCommit();
+        return removed;
+      }),
+    );
+  }
+
+  Future<int> _deleteScopedHistory(
+    Transaction txn,
+    String userId,
+    String deviceId, {
+    int? days,
+  }) => txn.delete(
+    'notification_event',
+    where:
+        'owner_user_id = ? AND owner_device_id = ?${days == null ? '' : ' AND timestamp <= ?'}',
+    whereArgs: [
+      userId,
+      deviceId,
+      if (days != null)
+        _clock().subtract(Duration(days: days)).millisecondsSinceEpoch,
+    ],
+  );
+
+  /// Explicit full-device reset: clears all history and both policy stores.
+  Future<int> resetAllDeviceHistory() async {
+    return _admit(
+      () async => (await _db).transaction((txn) async {
+        final removed = await _deleteHistory(txn);
+        await txn.delete('scoped_history_policy');
+        await txn.update('local_history_policy', {
+          'retention_days': 30,
+        }, where: 'id = 1');
+        return removed;
+      }),
+    );
+  }
+
   /// Counts the records cleared by local history without loading their contents.
   Future<int> historyRecordCount() async {
     final rows = await (await _db).rawQuery('''

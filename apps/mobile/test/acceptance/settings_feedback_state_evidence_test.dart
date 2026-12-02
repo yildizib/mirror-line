@@ -134,17 +134,17 @@ void main() {
     expect(find.text('Local storage: 42 MB'), findsOneWidget);
     await tap(tester, '90 days');
     expect(days, 90);
-    await tap(tester, 'Clear local history');
-    expect(find.text('Clear local history?'), findsOneWidget);
+    await tap(tester, 'Clear received notifications');
+    expect(find.text('Clear received notifications?'), findsOneWidget);
     expect(
       find.text(
-        'Activity history on this phone will be deleted. Pairing and security history are kept.',
+        'Only received app notifications for this account and device will be deleted. Earlier local records, other accounts’ history and pairing are kept.',
       ),
       findsOneWidget,
     );
     await tap(tester, 'Cancel');
     expect(clears, 0);
-    await tap(tester, 'Clear local history');
+    await tap(tester, 'Clear received notifications');
     await tap(tester, 'Clear');
     expect(clears, 1);
   });

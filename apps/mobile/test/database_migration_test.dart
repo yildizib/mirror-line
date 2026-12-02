@@ -84,11 +84,53 @@ void main() {
         'title',
         'text',
         'timestamp',
+        'owner_user_id',
+        'owner_device_id',
       ]),
     );
 
     await db.close();
   });
+
+  test(
+    'version eleven upgrade preserves owned and ownerless history',
+    () async {
+      final db = await databaseFactory.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: 11,
+          singleInstance: false,
+          onCreate: AppDatabase.instance.createTables,
+        ),
+      );
+      addTearDown(db.close);
+      for (final owner in [false, true]) {
+        await db.insert('notification_event', {
+          'id': owner ? 'owned' : 'legacy',
+          'native_id': '',
+          'package_name': '',
+          'app_name': '',
+          'title': '',
+          'text': '',
+          'encrypted': '',
+          'timestamp': 1,
+          'created_at': 1,
+          'owner_user_id': owner ? 'user' : null,
+          'owner_device_id': owner ? 'device' : null,
+        });
+      }
+      await db.update('local_history_policy', {
+        'retention_days': 7,
+      }, where: 'id = 1');
+      await AppDatabase.instance.upgradeTables(db, 11, 12);
+      expect(await db.query('notification_event'), hasLength(2));
+      expect(
+        (await db.query('local_history_policy')).single['retention_days'],
+        7,
+      );
+      expect(await db.query('scoped_history_policy'), isEmpty);
+    },
+  );
 
   test('version nine upgrade adds isolated synthetic relay metadata', () async {
     final db = await databaseFactory.openDatabase(
