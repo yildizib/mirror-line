@@ -24,10 +24,8 @@ final localPairingIdentityProvider = FutureProvider.family
       return identity?.isReadyForQr == true ? identity : null;
     });
 
-/// UI Service for PairingScreen (issue #39's F5): orchestrates the
-/// facade calls the accept/send flows each chain together. UI-only
-/// concerns (SnackBar text, pairingErrorText, mounted checks, navigation)
-/// stay in the screen. Pure extraction, no behavior change.
+/// Orchestrates the retained legacy LAN pairing operations.
+/// The legacy integration tests exercise these facade boundaries.
 class PairingController {
   final Ref _ref;
 

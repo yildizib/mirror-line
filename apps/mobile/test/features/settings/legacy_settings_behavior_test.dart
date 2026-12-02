@@ -8,9 +8,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
-import 'package:mirrorline/features/pairing/domain/local_pairing_identity.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
-import 'package:mirrorline/features/pairing/ui/widgets/qr_display.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mirrorline/features/pairing/ui_service/pairing_controller.dart';
 import 'package:mirrorline/features/settings/facade/diagnostics_facade.dart';
 import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart';
@@ -87,7 +86,6 @@ void main() {
           syncFacadeProvider.overrideWith((_) => sync),
           syncConnectingProvider.overrideWithValue(connecting),
           connectionStatusProvider.overrideWith((_) => status),
-          localPairingIdentityProvider.overrideWith((_, _) async => _identity),
           if (diagnosticRecords != null)
             diagnosticsFacadeProvider.overrideWith(
               (ref) => _DiagnosticRecords(ref, diagnosticRecords),
@@ -328,7 +326,7 @@ void main() {
     final pairing = find.widgetWithText(FilledButton, l.settingsPairDevice);
     expect(pairing, findsOneWidget);
     expect(tester.widget<FilledButton>(pairing).onPressed, isNull);
-    expect(find.byType(QrDisplay), findsNothing);
+    expect(find.byType(QrImageView), findsNothing);
     expect(find.text(l.settingsNotPairedHint), findsNothing);
     expect(find.text(l.settingsChangeRole), findsNothing);
     expect(find.text(l.settingsNoPairedDevices), findsOneWidget);
@@ -350,7 +348,7 @@ void main() {
       expect(calls, 1);
       expect(find.byType(SettingsScreen), findsOneWidget);
       expect(find.text(l.settingsChangeRole), findsNothing);
-      expect(find.byType(QrDisplay), findsNothing);
+      expect(find.byType(QrImageView), findsNothing);
     },
   );
 
@@ -413,22 +411,13 @@ class _DiagnosticRecords extends DiagnosticsFacade {
   }
 }
 
-final _identity = LocalPairingIdentity(
-  id: 'local',
-  deviceName: 'Local phone',
-  role: 'main',
-  publicKey: 'local-public',
-  ip: '192.168.1.3',
-  port: 45678,
-  keyBase64: base64Encode(List<int>.filled(32, 8)),
-);
 final _peer = Peer(
   id: 'remote',
   deviceName: 'Remote phone',
   role: 'main',
   ip: '192.168.1.9',
   port: 45678,
-  key: _identity.keyBase64,
+  key: base64Encode(List<int>.filled(32, 8)),
   publicKey: 'remote-public-key-that-is-long-enough-for-tooltip',
   createdAt: DateTime.utc(2026),
 );
