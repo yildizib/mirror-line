@@ -404,7 +404,16 @@ void main() {
       expect(server.envelope, isNull);
       expect(await sourceDao.pendingEnvelopes('outbox'), hasLength(1));
       server.sourceRevoked = false;
+      server.losePostResponse = true;
       await sourceController.retry();
+      expect(server.envelope, isNotNull);
+      expect(server.accepted, hasLength(1));
+      expect(await sourceDao.pendingEnvelopes('outbox'), hasLength(1));
+      expect(sourceConsent.hasHeld, isTrue);
+      await sourceController.retry();
+      expect(server.postBodies, hasLength(2));
+      expect(server.postBodies[1], server.postBodies[0]);
+      expect(server.accepted, hasLength(1));
       expect(server.envelope, isNotNull);
       expect(server.envelope!['messageId'], held.single.messageId);
       addTearDown(sync.waitForQueueIdle);
@@ -413,9 +422,21 @@ void main() {
       final checker = mainUi.read(
         foregroundNotificationCheckControllerProvider,
       );
+      server.loseAckBefore = true;
+      await checker.check();
+      expect(checker.failed, isTrue);
+      expect(server.acknowledged, 0);
+      expect(server.envelope, isNotNull);
+      expect(
+        await NotificationEventDao.forDatabase(mainDb).getAll(
+          scope: const NotificationHistoryScope(userId: _user, deviceId: _main),
+        ),
+        hasLength(1),
+      );
       await checker.check();
       expect(checker.failed, isFalse);
-      expect(checker.received, 1);
+      expect(checker.received, 0);
+      expect(server.acknowledged, 1);
       expect(
         mainUi.read(notificationFacadeProvider).single.title,
         'private title',
@@ -425,7 +446,7 @@ void main() {
       );
       expect(history.single.title, 'private title');
       expect(history.single.text, 'private body');
-      expect(server.acks, 1);
+      expect(server.acks, 2);
       expect(
         (await receiver.receive(foregroundCurrent: () async => true)).received,
         0,
@@ -436,6 +457,104 @@ void main() {
         ),
         hasLength(1),
       );
+      // A processed ACK whose response is lost leaves no server payload.
+      await sender.sendCaptured({
+        'id': 'ack-lost',
+        'packageName': 'example.app',
+        'appName': 'Example',
+        'title': 'second title',
+        'text': 'second body',
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      }, expectedGeneration: sourceConsent.generation);
+      server.loseAckAfter = true;
+      await checker.check();
+      expect(checker.failed, isTrue);
+      expect(server.envelope, isNull);
+      expect(server.acknowledged, 2);
+      await checker.check();
+      expect(checker.failed, isFalse);
+      expect(checker.received, 0);
+      expect(
+        await NotificationEventDao.forDatabase(mainDb).getAll(
+          scope: const NotificationHistoryScope(userId: _user, deviceId: _main),
+        ),
+        hasLength(2),
+      );
+
+      // A lost POST response is uncertain and cannot be retracted by stop.
+      for (final withdraw in [true, false]) {
+        server.losePostResponse = true;
+        await expectLater(
+          sender.sendCaptured({
+            'id': 'uncertain-$withdraw',
+            'packageName': 'example.app',
+            'appName': 'Example',
+            'title': 'uncertain',
+            'text': 'body',
+            'timestamp': DateTime.now().millisecondsSinceEpoch,
+          }, expectedGeneration: sourceConsent.generation),
+          throwsA(
+            isA<NotificationRelayFailure>().having(
+              (e) => e.kind,
+              'kind',
+              NotificationRelayFailureKind.held,
+            ),
+          ),
+        );
+        final posts = server.postBodies.length;
+        expect(server.envelope, isNotNull);
+        if (withdraw) {
+          sourceConsent.stop();
+        } else {
+          tokenStores[_source]!.value = null;
+        }
+        expect(await sender.flushHeld(), 0);
+        expect(server.postBodies, hasLength(posts));
+        expect(server.envelope, isNotNull);
+        tokenStores[_source]!.value = const AccountTokenSet(
+          accessToken: _source,
+          refreshToken: 'refresh',
+          userId: _user,
+          deviceId: _source,
+        );
+        await checker.check();
+        expect(checker.failed, isFalse);
+        sourceController.stop();
+        expect(await sourceController.start('example.app'), isTrue);
+      }
+      // Stop during retry's live role check prevents the pending POST.
+      server.offline = true;
+      await expectLater(
+        sender.sendCaptured({
+          'id': 'cancel-before-post',
+          'packageName': 'example.app',
+          'appName': 'Example',
+          'title': 'private',
+          'text': 'body',
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        }, expectedGeneration: sourceConsent.generation),
+        throwsA(
+          isA<NotificationRelayFailure>().having(
+            (e) => e.kind,
+            'kind',
+            NotificationRelayFailureKind.held,
+          ),
+        ),
+      );
+      server.offline = false;
+      server.deviceGate = Completer<void>();
+      server.deviceStarted = Completer<void>();
+      final postsBeforeCancel = server.postBodies.length;
+      final retry = sender.flushHeld();
+      await server.deviceStarted!.future;
+      sourceConsent.stop();
+      server.deviceGate!.complete();
+      expect(await retry, 0);
+      expect(server.postBodies, hasLength(postsBeforeCancel));
+      server.deviceGate = null;
+      server.deviceStarted = null;
+      sourceController.stop();
+
       // Stop or account change while pre-store validation is in flight must
       // prevent admission, even when the network then disappears.
       sourceController.stop();
@@ -608,6 +727,14 @@ class _Server implements AccountHttpTransport {
   String state = 'created';
   Map<String, Object?>? envelope;
   int acks = 0;
+  int acknowledged = 0;
+  bool losePostResponse = false;
+  bool loseAckBefore = false;
+  bool loseAckAfter = false;
+  final accepted = <String, Map<String, Object?>>{};
+  final postBodies = <String>[];
+  final receipts = <String, Map<String, Object?>>{};
+  final acknowledgedIds = <String>{};
   bool offline = false;
   bool sourceRevoked = false;
   Completer<void>? deviceGate;
@@ -659,32 +786,75 @@ class _Server implements AccountHttpTransport {
     final id = auth?.replaceFirst('Bearer ', '');
     if (id != _main && id != _source) throw StateError('invalid bearer');
     if (request.path.startsWith('/v1/mailbox/envelopes')) {
-      final now = DateTime.now().toUtc();
-      final receipt = {
-        'envelopeId': '00000000-0000-4000-8000-000000000014',
-        'acceptedAt': now.toIso8601String(),
-        'expiresAt': now.add(const Duration(days: 7)).toIso8601String(),
-      };
       if (request.path.endsWith('/ack')) {
         if (id != _main) throw StateError('wrong recipient');
+        final receiptId = request.path.split('/').reversed.skip(1).first;
+        final currentId = envelope == null
+            ? null
+            : receipts[envelope!['messageId']]!['envelopeId'];
+        if (receiptId != currentId && !acknowledgedIds.contains(receiptId)) {
+          return const AccountHttpResponse(
+            statusCode: 403,
+            body: {'code': 'AUTH_FORBIDDEN'},
+          );
+        }
         acks++;
-        envelope = null;
+        if (loseAckBefore) {
+          loseAckBefore = false;
+          throw StateError('ACK not delivered');
+        }
+        if (envelope != null) {
+          envelope = null;
+          acknowledgedIds.add(receiptId);
+          acknowledged++;
+        }
+        if (loseAckAfter) {
+          loseAckAfter = false;
+          throw StateError('ACK response lost');
+        }
         return const AccountHttpResponse(statusCode: 200);
       }
       if (request.method == 'POST') {
         if (id != _source) throw StateError('wrong sender');
-        envelope = request.body;
+        final body = Map<String, Object?>.from(request.body!);
+        final messageId = body['messageId']! as String;
+        final encoded = jsonEncode(body);
+        postBodies.add(encoded);
+        final prior = accepted[messageId];
+        if (prior != null && jsonEncode(prior) != encoded) {
+          return const AccountHttpResponse(
+            statusCode: 409,
+            body: {'code': 'ENVELOPE_REPLAYED'},
+          );
+        }
+        if (prior == null) {
+          final now = DateTime.now().toUtc();
+          accepted[messageId] = body;
+          envelope = body;
+          receipts[messageId] = {
+            'envelopeId':
+                '00000000-0000-4000-8000-${accepted.length.toString().padLeft(12, '0')}',
+            'acceptedAt': now.toIso8601String(),
+            'expiresAt': now.add(const Duration(days: 7)).toIso8601String(),
+          };
+        }
+        if (losePostResponse) {
+          losePostResponse = false;
+          throw StateError('POST response lost');
+        }
         return AccountHttpResponse(
           statusCode: 200,
-          body: {...receipt, 'idempotent': false},
+          body: {...receipts[messageId]!, 'idempotent': prior != null},
         );
       }
       if (id != _main) throw StateError('wrong recipient');
+      final current = envelope;
       return AccountHttpResponse(
         statusCode: 200,
         body: {
           'envelopes': [
-            if (envelope != null) {...receipt, 'envelope': envelope},
+            if (current != null)
+              {...receipts[current['messageId']]!, 'envelope': current},
           ],
           'nextCursor': null,
         },

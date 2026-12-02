@@ -228,8 +228,8 @@ class _ForegroundNotificationRelayRouteState
               child: RecoveryNotice(
                 message: approvedText(
                   context,
-                  'Bir bildirim bu cihazda şifreli olarak bekliyor. Bağlantı sağlandığında bu ekran açıkken yeniden dene.',
-                  'A notification is waiting encrypted on this device. Retry when connected while this screen is open.',
+                  'Gönderim tamamlanmadı veya doğrulanamadı. Bildirim bu cihazda şifreli bekliyor; bağlantı sağlandığında bu ekran açıkken yeniden dene.',
+                  'Sending has not completed or could not be confirmed. The notification is waiting encrypted on this device; retry when connected while this screen is open.',
                 ),
                 action: approvedText(context, 'Yeniden dene', 'Retry'),
                 onAction: _busy ? null : _retry,
