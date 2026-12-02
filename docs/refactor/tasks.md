@@ -272,6 +272,11 @@ or the notification lease as call/SMS authorization.
   boundary. Missing, false or throwing hooks leave the row unsent. Evidence:
   `apps/mobile/test/features/sync/encrypted_relay_facade_test.dart`. This
   hook is not a real consent source, session-generation check or TTL policy.
+- [x] Add an unwired captured Source purpose lease and single-observation
+  Service guard for purpose, target Main, captured generation, expiry and first
+  message ID. Evidence: captured-lease and observation-guard tests. This is
+  not yet an enqueue/flush adapter: exact row ownership, transaction fencing,
+  targeted retry and old-row retention remain open.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -437,6 +442,11 @@ or the notification lease as call/SMS authorization.
   97.590%, SMS DTO 100% and relay facade 92.568%. Formatting, fatal-info
   Dart/Flutter analysis, debug APK and graph update passed. Production Source
   grant enforcement, Main policy and physical parity remain open.
+- [x] Verify the unwired captured Source lease guard: 1,539 mobile tests
+  passed, zero skipped, aggregate coverage 90.104%; changed consent Service
+  95.798% and new guard 100%. Formatting, fatal-info Dart/Flutter analysis,
+  debug APK and graph update passed. End-to-end outbox admission and physical
+  proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

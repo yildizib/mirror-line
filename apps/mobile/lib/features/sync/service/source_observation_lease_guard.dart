@@ -1,0 +1,55 @@
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
+import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
+
+/// Unwired, in-memory guard for one observation's captured Source lease.
+/// The caller must derive [notAfter] from the exact validated DTO and provide
+/// the returned message ID on retries. This guard is not durable consent.
+final class SourceObservationLeaseGuard {
+  SourceObservationLeaseGuard({
+    required this.consent,
+    required this.lease,
+    required this.notAfter,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  final SourcePurposeConsentService consent;
+  final CapturedSourcePurposeLease lease;
+  final DateTime notAfter;
+  final DateTime Function() _clock;
+  String? _boundMessageId;
+
+  Future<bool> authorize({
+    required String messageType,
+    required String peerDeviceId,
+    String? messageId,
+  }) async {
+    final expectedType = switch (lease.purpose) {
+      SourcePurpose.callObservation => RelayCallObservation.messageType,
+      SourcePurpose.smsObservation => RelaySmsIncomingPayload.messageType,
+      _ => null,
+    };
+    if (expectedType == null ||
+        messageType != expectedType ||
+        peerDeviceId != lease.main ||
+        !notAfter.isAfter(_clock()) ||
+        (messageId != null && messageId.isEmpty) ||
+        (_boundMessageId != null && messageId != _boundMessageId)) {
+      return false;
+    }
+    final current = await consent.capturedCurrent(
+      lease,
+      purpose: lease.purpose,
+      user: lease.user,
+      source: lease.source,
+      main: peerDeviceId,
+    );
+    if (!current ||
+        !notAfter.isAfter(_clock()) ||
+        (_boundMessageId != null && messageId != _boundMessageId)) {
+      return false;
+    }
+    if (messageId != null) _boundMessageId ??= messageId;
+    return true;
+  }
+}

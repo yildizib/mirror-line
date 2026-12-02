@@ -33,6 +33,25 @@ class PurposeScope {
 typedef PurposeScopeResolver =
     Future<PurposeScope?> Function(SourcePurpose purpose);
 
+/// Captured foreground grant. It exposes routing identity but never the
+/// session fingerprint; only its originating service can validate it.
+final class CapturedSourcePurposeLease {
+  CapturedSourcePurposeLease._(
+    this._owner,
+    this.purpose,
+    this.user,
+    this.source,
+    this.main,
+    this.generation,
+  );
+  final SourcePurposeConsentService _owner;
+  final SourcePurpose purpose;
+  final String user;
+  final String source;
+  final String main;
+  final int generation;
+}
+
 final sourcePurposeConsentServiceProvider =
     Provider<SourcePurposeConsentService>((ref) {
       final service = SourcePurposeConsentService((purpose) async {
@@ -107,6 +126,45 @@ class SourcePurposeConsentService {
   Stream<void> get changes => _changes.stream;
   bool granted(SourcePurpose purpose) => _leases.containsKey(purpose);
   int? leaseGeneration(SourcePurpose purpose) => _leaseGenerations[purpose];
+
+  CapturedSourcePurposeLease? capture(SourcePurpose purpose) {
+    if (_disposed || !_foreground) return null;
+    final scope = _leases[purpose];
+    final generation = _leaseGenerations[purpose];
+    if (scope == null || generation == null) return null;
+    return CapturedSourcePurposeLease._(
+      this,
+      purpose,
+      scope.user,
+      scope.source,
+      scope.main,
+      generation,
+    );
+  }
+
+  /// Check the exact captured grant and routing target, including after any
+  /// asynchronous resolver work. A later regrant never revives an old lease.
+  Future<bool> capturedCurrent(
+    CapturedSourcePurposeLease lease, {
+    required SourcePurpose purpose,
+    required String user,
+    required String source,
+    required String main,
+  }) async {
+    if (!identical(lease._owner, this) ||
+        lease.purpose != purpose ||
+        lease.user != user ||
+        lease.source != source ||
+        lease.main != main ||
+        user.isEmpty ||
+        source.isEmpty ||
+        main.isEmpty ||
+        source == main) {
+      return false;
+    }
+    return current(purpose, leaseGeneration: lease.generation);
+  }
+
   void foreground(bool value) {
     _foreground = value;
     if (!value) withdrawAll();

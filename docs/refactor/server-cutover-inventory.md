@@ -68,6 +68,12 @@ hooks do not themselves supply real consent, session generation or freshness.
 A purpose-specific coordinator must bind the current session
 generation, role, target, trusted peer, separate consent and capability, with
 bounded freshness at both admission and every send/retry attempt.
+An unwired captured-lease and single-message guard now fence purpose, target,
+expiry and the specific captured grant. They are not an enqueue/flush adapter:
+targeted outbox lookup, transaction-time admission fencing and trustworthy
+in-memory message-to-lease registration remain required. A new guard must not
+be manufactured for an old row after regrant. Queued-row retention is not yet
+bounded by this guard; already server-accepted envelopes are not recalled.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
