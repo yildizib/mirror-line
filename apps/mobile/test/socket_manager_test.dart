@@ -26,7 +26,7 @@ void main() {
       onDisconnected: () {},
     );
 
-    await server.startServer(45901, key);
+    await server.startServer(0, key);
 
     final client = SocketManager(
       onMessage: (_) {},
@@ -34,7 +34,7 @@ void main() {
       onDisconnected: () {},
     );
 
-    final ok = await client.connect('127.0.0.1', 45901, key);
+    final ok = await client.connect('127.0.0.1', server.boundPort!, key);
     expect(ok, isTrue);
     expect(client.isPairingMode, isTrue);
 
@@ -108,8 +108,8 @@ void main() {
       onConnected: () {},
       onDisconnected: () {},
     );
-    // Port 45902 has no listener -> connect must fail and return false.
-    final ok = await manager.connect('127.0.0.1', 45902, key);
+    // Port zero cannot be a listening TCP endpoint.
+    final ok = await manager.connect('127.0.0.1', 0, key);
     expect(ok, isFalse);
     expect(manager.isConnected, isFalse);
     await manager.disconnect();
@@ -125,14 +125,14 @@ void main() {
       onConnected: () {},
       onDisconnected: () {},
     );
-    await server.startServer(45903, key);
+    await server.startServer(0, key);
 
     final client = SocketManager(
       onMessage: (_) {},
       onConnected: () => completer.complete(),
       onDisconnected: () {},
     );
-    await client.connect('127.0.0.1', 45903, key);
+    await client.connect('127.0.0.1', server.boundPort!, key);
     await completer.future.timeout(const Duration(seconds: 5));
 
     // Client sends ping; server should auto-answer pong (internal),
@@ -153,14 +153,14 @@ void main() {
       onConnected: () {},
       onDisconnected: () {},
     );
-    await server.startServer(45904, key);
+    await server.startServer(0, key);
 
     final c1 = SocketManager(
       onMessage: (_) {},
       onConnected: () {},
       onDisconnected: () {},
     );
-    expect(await c1.connect('127.0.0.1', 45904, key), isTrue);
+    expect(await c1.connect('127.0.0.1', server.boundPort!, key), isTrue);
     await c1.disconnect();
     await Future<void>.delayed(const Duration(milliseconds: 200));
 
@@ -169,7 +169,7 @@ void main() {
       onConnected: () {},
       onDisconnected: () {},
     );
-    expect(await c2.connect('127.0.0.1', 45904, key), isTrue);
+    expect(await c2.connect('127.0.0.1', server.boundPort!, key), isTrue);
 
     await c2.disconnect();
     await server.disconnect();
@@ -209,14 +209,14 @@ void main() {
           );
         },
       );
-      await server.startServer(45909, key);
+      await server.startServer(0, key);
 
       final c1 = SocketManager(
         onMessage: (_) {},
         onConnected: () {},
         onDisconnected: () {},
       );
-      expect(await c1.connect('127.0.0.1', 45909, key), isTrue);
+      expect(await c1.connect('127.0.0.1', server.boundPort!, key), isTrue);
       await firstAccepted.future.timeout(const Duration(seconds: 5));
 
       final c2 = SocketManager(
@@ -224,7 +224,7 @@ void main() {
         onConnected: () {},
         onDisconnected: () {},
       );
-      expect(await c2.connect('127.0.0.1', 45909, key), isTrue);
+      expect(await c2.connect('127.0.0.1', server.boundPort!, key), isTrue);
       await secondAccepted.future.timeout(const Duration(seconds: 5));
       expect(callbacks, hasLength(2));
 
@@ -253,17 +253,17 @@ void main() {
       onConnected: serverConnected.complete,
       logger: logger,
     );
-    await server.startServer(45910, key);
+    await server.startServer(0, key);
 
     final client = SocketManager(onMessage: (_) {}, logger: logger);
-    expect(await client.connect('127.0.0.1', 45910, key), isTrue);
+    expect(await client.connect('127.0.0.1', server.boundPort!, key), isTrue);
     await serverConnected.future.timeout(const Duration(seconds: 5));
 
     final logs = output.lines.join('\n');
     expect(
       logs,
       contains(
-        'Outgoing socket: target=127.0.0.1:45910, '
+        'Outgoing socket: target=127.0.0.1:${server.boundPort}, '
         'transport=qr-bootstrap',
       ),
     );
@@ -282,10 +282,13 @@ void main() {
       onDisconnected: () {},
     );
 
-    await manager.startServer(45906, key);
+    await manager.startServer(0, key);
     expect(manager.isServerMode, isTrue);
 
-    expect(await manager.connect('127.0.0.1', 45906, key), isFalse);
+    expect(
+      await manager.connect('127.0.0.1', manager.boundPort!, key),
+      isFalse,
+    );
     expect(manager.isServerMode, isTrue);
 
     await manager.disconnect();
@@ -301,7 +304,7 @@ void main() {
         onConnected: () {},
         onDisconnected: () {},
       );
-      await server.startServer(45907, key);
+      await server.startServer(0, key);
 
       final client = SocketManager(
         onMessage: (_) {},
@@ -309,7 +312,10 @@ void main() {
         onDisconnected: () {},
       )..requireAuthIdentity();
 
-      expect(await client.connect('127.0.0.1', 45907, key), isFalse);
+      expect(
+        await client.connect('127.0.0.1', server.boundPort!, key),
+        isFalse,
+      );
       expect(client.isConnected, isFalse);
       expect(client.isPairingMode, isFalse);
 
@@ -328,14 +334,14 @@ void main() {
         if (!disconnected.isCompleted) disconnected.complete();
       },
     )..requireAuthIdentity();
-    await server.startServer(45908, key);
+    await server.startServer(0, key);
 
     final client = SocketManager(
       onMessage: (_) {},
       onConnected: () {},
       onDisconnected: () {},
     );
-    await client.connect('127.0.0.1', 45908, key);
+    await client.connect('127.0.0.1', server.boundPort!, key);
     await disconnected.future.timeout(const Duration(seconds: 5));
 
     expect(server.isConnected, isFalse);
@@ -370,7 +376,7 @@ void main() {
         peerPublicKeyBase64: clientPub,
         localKeyPair: serverKeyPair,
       );
-      await server.startServer(45905, key);
+      await server.startServer(0, key);
 
       final clientConnected = Completer<void>();
       final client = SocketManager(
@@ -383,7 +389,7 @@ void main() {
         localKeyPair: clientKeyPair,
       );
 
-      final ok = await client.connect('127.0.0.1', 45905, key);
+      final ok = await client.connect('127.0.0.1', server.boundPort!, key);
       expect(ok, isTrue);
 
       // Both sides must independently confirm the connection -- the server
