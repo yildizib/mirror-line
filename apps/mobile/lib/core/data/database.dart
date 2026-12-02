@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 12;
+  static const int schemaVersion = 13;
 
   AppDatabase._internal();
 
@@ -129,6 +129,9 @@ class AppDatabase {
     if (oldVersion < 12 && newVersion >= 12) {
       await _createScopedHistoryPolicy(db);
     }
+    if (oldVersion < 13 && newVersion >= 13) {
+      await _createRelayObservationTables(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -206,6 +209,25 @@ class AppDatabase {
     await _createSyncPersistenceTables(db, includeDispatchClaim: version >= 9);
     if (version >= 10) await _createTestRelayTables(db);
     if (version >= 12) await _createScopedHistoryPolicy(db);
+    if (version >= 13) await _createRelayObservationTables(db);
+  }
+
+  Future<void> _createRelayObservationTables(Database db) async {
+    for (final table in ['relay_call_observation', 'relay_sms_observation']) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS $table (
+          owner_user_id TEXT NOT NULL,
+          owner_device_id TEXT NOT NULL,
+          sender_user_id TEXT NOT NULL,
+          sender_device_id TEXT NOT NULL,
+          message_id TEXT NOT NULL,
+          encrypted_payload TEXT NOT NULL,
+          observed_at INTEGER NOT NULL,
+          PRIMARY KEY (owner_user_id, owner_device_id, sender_user_id,
+                       sender_device_id, message_id)
+        )
+      ''');
+    }
   }
 
   Future<void> _createScopedHistoryPolicy(Database db) async {

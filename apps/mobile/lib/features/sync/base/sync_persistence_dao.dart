@@ -897,6 +897,109 @@ class SyncPersistenceDao {
     );
   }
 
+  /// Unwired projection primitive: callers must authenticate, authorize, and
+  /// validate product data before invoking it. It never sends a mailbox ACK.
+  Future<ReplayDisposition> completeRelayObservation(
+    RelayEnvelopeRecord row, {
+    required String encryptedPayload,
+    required int observedAt,
+    required Future<void> Function() beforeCommit,
+  }) async {
+    _identity(row.senderUserId, row.senderDeviceId);
+    _identity(row.recipientUserId, row.recipientDeviceId);
+    _bytes(row.digest, 32, 'digest');
+    final table = switch (row.messageType) {
+      'mirrorline.call.incoming.v1' => 'relay_call_observation',
+      'mirrorline.sms.incoming.v1' => 'relay_sms_observation',
+      _ => throw ArgumentError('Unsupported observation type.'),
+    };
+    if (row.direction != 'inbox' ||
+        row.senderUserId != row.recipientUserId ||
+        row.senderDeviceId == row.recipientDeviceId ||
+        !_uuid.hasMatch(row.messageId) ||
+        observedAt < 0 ||
+        observedAt > 8640000000000000 ||
+        !LocalStorageCrypto.isEncrypted(encryptedPayload)) {
+      throw ArgumentError('Invalid observation.');
+    }
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        final args = [row.senderUserId, row.senderDeviceId, row.messageId];
+        const where =
+            'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+        final tombstones = await txn.query(
+          'replay_tombstone',
+          where: where,
+          whereArgs: args,
+        );
+        if (tombstones.isNotEmpty) {
+          await beforeCommit();
+          final saved = tombstones.single;
+          return listEquals(saved['digest'] as Uint8List, row.digest) &&
+                  saved['dispatched_to_device_id'] == row.recipientDeviceId
+              ? ReplayDisposition.idempotent
+              : ReplayDisposition.conflict;
+        }
+        final records = await txn.query(
+          'relay_envelope',
+          where: where,
+          whereArgs: args,
+        );
+        if (records.length != 1) return ReplayDisposition.conflict;
+        final saved = records.single;
+        if (saved['direction'] != 'inbox' ||
+            saved['message_type'] != row.messageType ||
+            saved['recipient_user_id'] != row.recipientUserId ||
+            saved['recipient_device_id'] != row.recipientDeviceId ||
+            saved['dispatch_claimed_at'] != null ||
+            saved['acked_at'] != null ||
+            saved['expires_at'] == null ||
+            (saved['expires_at'] as int) <= _clock().millisecondsSinceEpoch ||
+            !listEquals(saved['digest'] as Uint8List, row.digest)) {
+          return ReplayDisposition.conflict;
+        }
+        await beforeCommit();
+        await txn.insert(table, {
+          'owner_user_id': row.recipientUserId,
+          'owner_device_id': row.recipientDeviceId,
+          'sender_user_id': row.senderUserId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'encrypted_payload': encryptedPayload,
+          'observed_at': observedAt,
+        }, conflictAlgorithm: ConflictAlgorithm.abort);
+        await beforeCommit();
+        await txn.insert('replay_tombstone', {
+          'sender_user_id': row.senderUserId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'digest': row.digest,
+          'accepted_at': saved['replay_recorded_at'],
+          'dispatched_to_device_id': row.recipientDeviceId,
+        }, conflictAlgorithm: ConflictAlgorithm.abort);
+        await txn.delete('relay_envelope', where: where, whereArgs: args);
+        await beforeCommit();
+        return ReplayDisposition.accepted;
+      }),
+    );
+  }
+
+  /// Returns encrypted projections only for the exact account/device scope.
+  Future<List<Map<String, Object?>>> relayObservations({
+    required String userId,
+    required String deviceId,
+    required bool calls,
+  }) async {
+    _identity(userId, deviceId);
+    return (await _db).query(
+      calls ? 'relay_call_observation' : 'relay_sms_observation',
+      where: 'owner_user_id = ? AND owner_device_id = ?',
+      whereArgs: [userId, deviceId],
+      orderBy: 'observed_at DESC, message_id DESC',
+    );
+  }
+
   /// Fence an external dispatch before invoking a non-transactional handler.
   /// An interrupted claim stays recoverable as an uncertain outcome and must
   /// never be executed automatically a second time.

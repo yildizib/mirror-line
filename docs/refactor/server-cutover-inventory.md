@@ -46,13 +46,26 @@ transaction, with session checks around commit; the mailbox ACK follows commit.
 Generic `EncryptedRelayFacade.pullNext` instead durably claims an external
 dispatch and records uncertain outcomes, and is not an atomic history insert.
 
-A future call/SMS observation store needs an explicit design before wiring:
-owner account and recipient device must scope every read, write and deletion;
-authenticated sender device and message identity must prevent cross-Source and
-cross-account collisions; encrypted observation data and replay completion
-must commit atomically before ACK. Distinguish event updates from new events,
-and retain existing legacy history and identity without implicit migration or
-reset. A separate owner-scoped store versus a compatible schema extension and
-the required scoped history UI integration remain decisions, not implemented
-behavior. Real purpose-specific consent, current session/trust, capability and
-freshness must be enforced before such a transaction is reached.
+A v13 foundation now creates separate, initially empty call and SMS relay
+observation tables without moving or altering legacy history. An unwired DAO
+primitive scopes reads by owner account/device and commits the encrypted
+projection and replay tombstone together. It has no mailbox ACK or product
+dispatch. Schema upgrade and scoped/rollback tests cover the storage boundary.
+The DAO checks the local encrypted-value format marker, which is not proof of
+cryptographic validity; a future trusted caller must actually encrypt and
+validate product data before admission.
+
+Outbound call/SMS wiring cannot use generic `EncryptedRelayFacade.enqueue` and
+`flushOutbox` as product authorization: the store guard is optional, flush does
+not recheck a call/SMS purpose, and a row can have no expiry before server
+receipt. A purpose-specific coordinator must bind the current session
+generation, role, target, trusted peer, separate consent and capability, with
+bounded freshness at both admission and every send/retry attempt.
+
+Before inbound observation wiring, scoped deletion, bounded history reads,
+retention, reset and account-transition behavior still need integration.
+Event updates must be distinguished from new events. A trusted facade must
+decrypt and validate product data, encrypt local fields, and check current
+purpose-specific consent, session, role, trust, capability and freshness before
+the DAO transaction; ACK follows only an accepted or idempotent commit.
+Legacy history and identity stay intact without implicit migration or reset.

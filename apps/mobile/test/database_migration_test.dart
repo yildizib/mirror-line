@@ -339,6 +339,8 @@ void main() {
       expect(callColumns, contains('contact_name'));
       final smsColumns = await _columnNames(db, 'sms_message');
       expect(smsColumns, contains('contact_name'));
+      expect(await db.query('relay_call_observation'), isEmpty);
+      expect(await db.query('relay_sms_observation'), isEmpty);
 
       final knownNetworkColumns = await _columnNames(db, 'known_network');
       expect(
@@ -347,6 +349,50 @@ void main() {
       );
 
       await db.close();
+    },
+  );
+
+  test(
+    'version seven upgrades directly to current without changing history',
+    () async {
+      final db = await databaseFactory.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: 7,
+          singleInstance: false,
+          onCreate: _createVersion7Schema,
+        ),
+      );
+      addTearDown(db.close);
+      await db.insert('call_event', {
+        'id': 'legacy',
+        'direction': 'incoming',
+        'number': 'old',
+        'timestamp': 1,
+        'encrypted': '',
+        'status': 'ringing',
+        'created_at': 1,
+      });
+      await db.insert('sms_message', {
+        'id': 'legacy',
+        'thread_id': '',
+        'address': 'old',
+        'body': 'old',
+        'encrypted': '',
+        'direction': 'incoming',
+        'status': 'received',
+        'timestamp': 1,
+        'created_at': 1,
+      });
+      await AppDatabase.instance.upgradeTables(
+        db,
+        7,
+        AppDatabase.schemaVersion,
+      );
+      expect((await db.query('call_event')).single['number'], 'old');
+      expect((await db.query('sms_message')).single['body'], 'old');
+      expect(await db.query('relay_call_observation'), isEmpty);
+      expect(await db.query('relay_sms_observation'), isEmpty);
     },
   );
 
