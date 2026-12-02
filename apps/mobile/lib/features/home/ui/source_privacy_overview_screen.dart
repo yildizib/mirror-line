@@ -39,6 +39,11 @@ class SourcePrivacyOverviewScreen extends StatelessWidget {
         ),
       ApprovedRow(
         title: approvedText(context, 'Seçili uygulamalar', 'Selected apps'),
+        description: approvedText(
+          context,
+          'Uygulama seçimleri yansıtma için bu telefona kaydedilir. Ayrı ön plan aktarımı prototipinde bir uygulama seçip Başlat’a basman gerekir.',
+          'App choices are saved on this phone for mirroring. The separate foreground relay prototype requires choosing one app and pressing Start.',
+        ),
         icon: Icons.apps,
         action: approvedText(context, 'Uygulamaları seç', 'Choose apps'),
         onAction: onApps,

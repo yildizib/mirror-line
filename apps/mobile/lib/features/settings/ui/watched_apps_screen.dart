@@ -90,6 +90,16 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
       appBar: AppBar(title: Text(l.watchedAppsTitle)),
       body: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Text(
+              approvedText(
+                context,
+                'Uygulama seçimleri yansıtma için bu telefona kaydedilir. Ayrı ön plan aktarımı prototipinde bir uygulama seçip Başlat’a basman gerekir.',
+                'App choices are saved on this phone for mirroring. The separate foreground relay prototype requires choosing one app and pressing Start.',
+              ),
+            ),
+          ),
           if (!_loading && _status == WatchedAppsLoadStatus.loaded)
             Padding(
               padding: const EdgeInsets.all(16),
