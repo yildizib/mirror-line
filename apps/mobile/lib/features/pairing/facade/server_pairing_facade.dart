@@ -237,6 +237,25 @@ class ServerPairingFacade {
     return value;
   });
 
+  Future<ServerPairingResult<PairingEligibility>> eligibility() =>
+      _auth((accessToken, _, _) async {
+        final body = await gateway.eligibility(accessToken);
+        _allowFields(body, {'capacity', 'eligible'});
+        _requireFields(body, {'capacity', 'eligible'});
+        final rawCapacity = body['capacity'];
+        if (rawCapacity is! Map) _malformed();
+        final fields = _objectMap(rawCapacity);
+        _allowFields(fields, {'current', 'max'});
+        _requireFields(fields, {'current', 'max'});
+        final capacity = PairingCapacity(
+          current: _integer(fields, 'current'),
+          maximum: _integer(fields, 'max'),
+        );
+        final eligible = body['eligible'];
+        if (!capacity.isValid || eligible is! bool) _malformed();
+        return PairingEligibility(capacity: capacity, eligible: eligible);
+      });
+
   Future<ServerPairingResult<List<PairingDeviceSummary>>> devices() => _auth(
     (accessToken, _, _) async => (await gateway.devices(
       accessToken,

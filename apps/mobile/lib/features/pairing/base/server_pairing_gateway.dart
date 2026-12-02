@@ -41,6 +41,7 @@ abstract interface class ServerPairingGateway {
     String pairingId,
     String idempotencyKey,
   );
+  Future<Map<String, Object?>> eligibility(String accessToken);
   Future<List<Map<String, Object?>>> devices(String accessToken);
   Future<void> unpair(
     String accessToken,
@@ -145,6 +146,10 @@ class HttpServerPairingGateway implements ServerPairingGateway {
       idempotencyKey: idempotencyKey,
     );
   }
+
+  @override
+  Future<Map<String, Object?>> eligibility(String accessToken) =>
+      _map('GET', '/v1/pairings/eligibility', accessToken);
 
   @override
   Future<List<Map<String, Object?>>> devices(String accessToken) async {

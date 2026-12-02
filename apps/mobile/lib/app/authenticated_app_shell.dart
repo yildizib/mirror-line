@@ -241,11 +241,14 @@ class _MainPairingRoute extends ConsumerWidget {
                       builder: (_) => const AccountDevicesRoute(),
                     ),
                   ),
-                  onManageDevices: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const AccountDevicesRoute(),
-                    ),
-                  ),
+                  onManageDevices: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const AccountDevicesRoute(),
+                      ),
+                    );
+                    if (context.mounted) await presenter.loadEligibility();
+                  },
                 ),
         );
   }

@@ -40,6 +40,11 @@ data class PairingCapacity(
     val max: Int,
 )
 
+data class PairingEligibility(
+    val capacity: PairingCapacity,
+    val eligible: Boolean,
+)
+
 data class PairingTranscript(
     val protocolVersion: Int,
     val pairingId: UUID,
@@ -74,6 +79,16 @@ class PairingFacade(
     private val mapper: ObjectMapper,
     private val properties: MirrorLineProperties,
 ) {
+    @Transactional(noRollbackFor = [ApiException::class])
+    fun eligibility(principal: AuthenticatedPrincipal): PairingEligibility {
+        val main =
+            pairs.device(principal.userId, principal.deviceId, activeOnly = true)
+                ?: throw ApiException(HttpStatus.FORBIDDEN, "DEVICE_REVOKED", "Device is unavailable.")
+        if (main.role != "MAIN") deny("PAIRING_STATE_INVALID", main)
+        val current = pairs.activeSourceCount(main.userId)
+        return PairingEligibility(PairingCapacity(current, 5), current < 5)
+    }
+
     @Transactional(noRollbackFor = [ApiException::class])
     fun create(
         principal: AuthenticatedPrincipal,

@@ -114,6 +114,8 @@ void main() {
             );
             addTearDown(presenter.dispose);
             if (isMain) {
+              await presenter.loadEligibility();
+              presenter.showIntroduction();
               await presenter.create();
               await presenter.refresh();
             } else {
@@ -277,6 +279,8 @@ void main() {
           );
           addTearDown(presenter.dispose);
           if (isMain) {
+            await presenter.loadEligibility();
+            presenter.showIntroduction();
             await presenter.create();
           } else {
             await presenter.redeemManual('ABCDEFGHJK');
@@ -338,6 +342,8 @@ void main() {
           clock: () => now,
         );
         addTearDown(presenter.dispose);
+        await presenter.loadEligibility();
+        presenter.showIntroduction();
         await presenter.create();
         expect(presenter.transferCode, 'ABCDEFGHJK');
         expect(
@@ -378,6 +384,8 @@ void main() {
         expect(presenter.invalidCode, isTrue);
         expect(gateway.manualCodes, isEmpty);
         gateway.error = null;
+        await presenter.loadEligibility();
+        presenter.showIntroduction();
         await presenter.create();
         gateway.error = 'NETWORK_ERROR';
         expect(await presenter.cancel(), isFalse);
@@ -405,6 +413,24 @@ void main() {
         expect(request.headers['Authorization'], 'Bearer token');
       },
     );
+    test('eligibility uses authenticated account endpoint', () async {
+      final transport = _Transport([
+        {
+          'capacity': {'current': 2, 'max': 5},
+          'eligible': true,
+        },
+      ]);
+      final result = await HttpServerPairingGateway(
+        transport,
+      ).eligibility('token');
+      expect(result['eligible'], isTrue);
+      final request = transport.requests.single;
+      expect(request.method, 'GET');
+      expect(request.path, '/v1/pairings/eligibility');
+      expect(request.headers['Authorization'], 'Bearer token');
+      expect(request.headers.containsKey('Idempotency-Key'), isFalse);
+    });
+
     test('uses exact endpoints, bodies, and idempotency headers', () async {
       final transport = _Transport([
         _transaction(),
@@ -853,7 +879,7 @@ void main() {
           _transaction(role: 'SOURCE'),
           _transaction(code: null),
           _transaction(code: 'INVALID'),
-          _transaction(capacity: {'current': 0, 'max': 4}),
+          _transaction(capacity: {'current': 0, 'max': 0}),
           _transaction(state: 'unknown'),
           _transaction(comparison: 'unexpected'),
           _transaction(capacity: {'current': 'zero', 'max': 5}),
@@ -1215,6 +1241,11 @@ void main() {
       final capacityController = ServerPairingController(
         _facade(gateway, _Tokens()),
       );
+      gateway.eligibilityResponse = {
+        'capacity': {'current': 5, 'max': 5},
+        'eligible': false,
+      };
+      await capacityController.loadEligibility();
       await capacityController.loadDevices();
       expect(capacityController.state.availableCapacity, 0);
       expect(
@@ -1355,7 +1386,68 @@ void main() {
       },
     );
 
-    test('device capacity counts only active paired sources', () async {
+    test('eligibility validates responses and discards stale checks', () async {
+      final first = Completer<Map<String, Object?>>();
+      final gateway = _Gateway()..eligibilityHandler = () => first.future;
+      final controller = ServerPairingController(_facade(gateway, _Tokens()));
+      final old = controller.loadEligibility();
+      expect(controller.state.checking, isTrue);
+      gateway.eligibilityHandler = null;
+      gateway.eligibilityResponse = {
+        'capacity': {'current': 5, 'max': 5},
+        'eligible': false,
+      };
+      await controller.loadEligibility();
+      first.complete({
+        'capacity': {'current': 0, 'max': 5},
+        'eligible': true,
+      });
+      expect(
+        _failureCode(await old),
+        ServerPairingFailureCode.staleTransaction,
+      );
+      expect(controller.state.eligibility!.eligible, isFalse);
+      expect(controller.state.capacity!.current, 5);
+      gateway.eligibilityResponse = {
+        'capacity': {'current': -1, 'max': 5},
+        'eligible': true,
+      };
+      expect(
+        _failureCode(await controller.loadEligibility()),
+        ServerPairingFailureCode.malformedResponse,
+      );
+      expect(controller.state.eligibility, isNull);
+      expect(controller.state.capacity, isNull);
+    });
+
+    test('server limits can change and over-capacity is full', () async {
+      final gateway = _Gateway()
+        ..createResponse = _transaction(capacity: {'current': 3, 'max': 4})
+        ..eligibilityResponse = {
+          'capacity': {'current': 6, 'max': 4},
+          'eligible': false,
+        };
+      final facade = _facade(gateway, _Tokens());
+      final transaction = _success(await facade.createMain());
+      expect(transaction.capacity.maximum, 4);
+      expect(transaction.capacity.available, 1);
+      final controller = ServerPairingController(facade);
+      await controller.loadEligibility();
+      expect(controller.state.capacity!.current, 6);
+      expect(controller.state.capacity!.maximum, 4);
+      expect(controller.state.availableCapacity, 0);
+      expect(controller.state.phase, ServerPairingUiPhase.capacityLimited);
+      gateway.eligibilityResponse = {
+        'capacity': {'current': 0, 'max': 0},
+        'eligible': false,
+      };
+      expect(
+        _failureCode(await controller.loadEligibility()),
+        ServerPairingFailureCode.malformedResponse,
+      );
+    });
+
+    test('device list preserves authoritative capacity', () async {
       final gateway = _Gateway()
         ..deviceRows = [
           _device(deviceId: _sourceId, status: 'ACTIVE'),
@@ -1365,8 +1457,13 @@ void main() {
           _device(deviceId: _mainId, role: 'MAIN'),
         ];
       final controller = ServerPairingController(_facade(gateway, _Tokens()));
+      gateway.eligibilityResponse = {
+        'capacity': {'current': 3, 'max': 5},
+        'eligible': true,
+      };
+      await controller.loadEligibility();
       await controller.loadDevices();
-      expect(controller.state.availableCapacity, 4);
+      expect(controller.state.availableCapacity, 2);
     });
   });
 
@@ -1670,6 +1767,18 @@ class _MemoryStorage implements SecureKeyValueStore {
 }
 
 class _Gateway implements ServerPairingGateway {
+  Map<String, Object?> eligibilityResponse = {
+    'capacity': {'current': 0, 'max': 5},
+    'eligible': true,
+  };
+  Future<Map<String, Object?>> Function()? eligibilityHandler;
+
+  @override
+  Future<Map<String, Object?>> eligibility(String accessToken) async {
+    _fail();
+    return eligibilityHandler?.call() ?? eligibilityResponse;
+  }
+
   int confirmations = 0;
   final manualCodes = <String>[];
   String? error;

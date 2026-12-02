@@ -33,6 +33,7 @@ import 'package:mirrorline/features/pairing/facade/source_enrollment_pairing_com
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
 import 'package:mirrorline/features/pairing/ui_service/pairing_flow_presenter.dart';
 import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
+import 'package:mirrorline/features/pairing/ui/pairing_flow_screens.dart';
 import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
@@ -370,6 +371,32 @@ class _DelayedFailingVault extends DeviceKeyVault {
 }
 
 class _PairingGateway implements ServerPairingGateway {
+  Completer<Map<String, Object?>>? pendingEligibility;
+  int createCalls = 0;
+  int current = 0;
+
+  @override
+  Future<Map<String, Object?>> eligibility(String accessToken) async {
+    final pending = pendingEligibility;
+    if (pending != null) return pending.future;
+    return {
+      'capacity': {'current': current, 'max': 5},
+      'eligible': current < 5,
+    };
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> devices(String accessToken) async => [];
+
+  @override
+  Future<Map<String, Object?>> create(
+    String accessToken,
+    String idempotencyKey,
+  ) async {
+    createCalls++;
+    throw const ServerPairingApiException('NETWORK');
+  }
+
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -2049,6 +2076,76 @@ void main() {
     expect(find.byTooltip('Add Source Phone'), findsOneWidget);
   });
 
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets(
+      'Home enters eligibility, failure and retry (${locale.languageCode})',
+      (tester) async {
+        final gateway = _PairingGateway()..pendingEligibility = Completer();
+        final pairing = PairingFlowPresenter(
+          isMain: true,
+          controller: ServerPairingController(
+            ServerPairingFacade(
+              gateway: gateway,
+              tokenStore: _Store()
+                ..value = const AccountTokenSet(
+                  accessToken: 'a',
+                  refreshToken: 'r',
+                  userId: 'u',
+                  deviceId: 'd',
+                ),
+              signer: _PairingSigner(),
+            ),
+          ),
+        );
+        addTearDown(pairing.dispose);
+        await show(
+          tester,
+          const {
+            'tokens': {
+              'accessToken': 'a',
+              'refreshToken': 'r',
+              'userId': 'u',
+              'deviceId': 'd',
+            },
+          },
+          mainPairingPresenter: pairing,
+          locale: locale,
+        );
+        await openSignIn(tester);
+        await tester.enterText(find.byType(TextField).first, 'a@b.c');
+        await tester.enterText(find.byType(TextField).last, 'password');
+        await tester.tap(find.byType(FilledButton));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        final tr = locale.languageCode == 'tr';
+        await tester.tap(
+          find.byTooltip(tr ? 'Kaynak Telefon ekle' : 'Add Source Phone'),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(PairingEligibilityScreen), findsOneWidget);
+        expect(pairing.eligibilityChecking, isTrue);
+        expect(gateway.createCalls, 0);
+        gateway.pendingEligibility!.completeError(
+          const ServerPairingApiException('NETWORK'),
+        );
+        gateway.pendingEligibility = null;
+        await tester.pump();
+        expect(find.text(tr ? 'Tekrar dene' : 'Try again'), findsOneWidget);
+        expect(gateway.createCalls, 0);
+        await tester.tap(find.text(tr ? 'Tekrar dene' : 'Try again'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(SourceListScreen), findsOneWidget);
+        expect(
+          find.text(tr ? '0 / 5 Kaynak Telefon' : '0 / 5 Source Phones'),
+          findsOneWidget,
+        );
+        expect(gateway.createCalls, 0);
+      },
+    );
+  }
+
   testWidgets('Main completion opens read-only devices and returns Home', (
     tester,
   ) async {
@@ -2109,10 +2206,20 @@ void main() {
         device('ok', 'Family'),
       ];
       final gateway = _Gateway(response, devicesResponse: devices);
-      final pairing = presenter(
-        main: true,
-        state: const ServerPairingUiState(
-          phase: ServerPairingUiPhase.capacityLimited,
+      final pairing = PairingFlowPresenter(
+        isMain: true,
+        controller: ServerPairingController(
+          ServerPairingFacade(
+            gateway: _PairingGateway()..current = 5,
+            tokenStore: _Store()
+              ..value = const AccountTokenSet(
+                accessToken: 'a',
+                refreshToken: 'r',
+                userId: 'u',
+                deviceId: 'd',
+              ),
+            signer: _PairingSigner(),
+          ),
         ),
       );
       addTearDown(pairing.dispose);
@@ -2135,6 +2242,9 @@ void main() {
         await tester.tap(find.byTooltip('Add Source Phone'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+        expect(find.byType(SourceListScreen), findsOneWidget);
+        expect(pairing.state.capacity?.current, 5);
         await tester.tap(find.text('Manage devices'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));

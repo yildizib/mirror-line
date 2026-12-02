@@ -23,6 +23,7 @@ class ServerPairingUiState {
     this.devices = const [],
     this.failure,
     this.capacity,
+    this.eligibility,
     this.phase = ServerPairingUiPhase.idle,
     this.generation = 0,
     this.unpairDeviceId,
@@ -32,6 +33,7 @@ class ServerPairingUiState {
   final List<PairingDeviceSummary> devices;
   final ServerPairingFailure? failure;
   final PairingCapacity? capacity;
+  final PairingEligibility? eligibility;
   final ServerPairingUiPhase phase;
   final int generation;
   final String? unpairDeviceId;
@@ -179,6 +181,38 @@ class ServerPairingController {
     );
   }
 
+  Future<ServerPairingResult<PairingEligibility>> loadEligibility() async {
+    final generation = state.generation + 1;
+    state = ServerPairingUiState(
+      transaction: state.transaction,
+      devices: state.devices,
+      phase: ServerPairingUiPhase.checking,
+      generation: generation,
+    );
+    final result = await _facade.eligibility();
+    if (!_isCurrent(generation, null)) {
+      return const ServerPairingFailureResult(
+        ServerPairingFailure(ServerPairingFailureCode.staleTransaction),
+      );
+    }
+    switch (result) {
+      case ServerPairingSuccess<PairingEligibility>(value: final eligibility):
+        state = ServerPairingUiState(
+          transaction: state.transaction,
+          devices: state.devices,
+          eligibility: eligibility,
+          capacity: eligibility.capacity,
+          phase: _phaseFor(state.transaction, eligibility.capacity),
+          generation: generation,
+        );
+      case ServerPairingFailureResult<PairingEligibility>(
+        failure: final failure,
+      ):
+        _setFailure(failure, generation);
+    }
+    return result;
+  }
+
   Future<ServerPairingResult<List<PairingDeviceSummary>>> loadDevices() async {
     final generation = _beginOperation(state.transaction);
     _setChecking(generation);
@@ -191,8 +225,9 @@ class ServerPairingController {
         state = ServerPairingUiState(
           transaction: state.transaction,
           devices: devices,
-          capacity: _capacityFor(devices),
-          phase: _phaseFor(state.transaction, _capacityFor(devices)),
+          capacity: state.capacity,
+          eligibility: state.eligibility,
+          phase: _phaseFor(state.transaction, state.capacity),
           generation: generation,
         );
       case ServerPairingFailureResult<List<PairingDeviceSummary>>(
@@ -208,6 +243,7 @@ class ServerPairingController {
       transaction: state.transaction,
       devices: state.devices,
       capacity: state.capacity,
+      eligibility: state.eligibility,
       phase: ServerPairingUiPhase.reauthenticationRequired,
       generation: state.generation,
       unpairDeviceId: deviceId,
@@ -222,6 +258,7 @@ class ServerPairingController {
       transaction: state.transaction,
       devices: state.devices,
       capacity: state.capacity,
+      eligibility: state.eligibility,
       phase: ServerPairingUiPhase.unpairing,
       generation: generation,
       unpairDeviceId: deviceId,
@@ -236,11 +273,6 @@ class ServerPairingController {
           devices: state.devices
               .where((device) => device.deviceId != deviceId)
               .toList(growable: false),
-          capacity: _capacityFor(
-            state.devices
-                .where((device) => device.deviceId != deviceId)
-                .toList(growable: false),
-          ),
           generation: generation,
         );
       },
@@ -273,6 +305,7 @@ class ServerPairingController {
     state = ServerPairingUiState(
       devices: state.devices,
       capacity: state.capacity,
+      eligibility: state.eligibility,
       phase: ServerPairingUiPhase.checking,
       generation: generation,
     );
@@ -285,6 +318,7 @@ class ServerPairingController {
       transaction: transaction,
       devices: state.devices,
       capacity: state.capacity,
+      eligibility: state.eligibility,
       phase: ServerPairingUiPhase.checking,
       generation: generation,
       unpairDeviceId: state.unpairDeviceId,
@@ -351,6 +385,7 @@ class ServerPairingController {
       transaction: state.transaction,
       devices: state.devices,
       capacity: state.capacity,
+      eligibility: state.eligibility,
       phase: ServerPairingUiPhase.checking,
       generation: generation,
       unpairDeviceId: state.unpairDeviceId,
@@ -362,6 +397,7 @@ class ServerPairingController {
       transaction: state.transaction,
       devices: state.devices,
       capacity: state.capacity,
+      eligibility: state.eligibility,
       failure: failure,
       phase: switch (failure.code) {
         ServerPairingFailureCode.alreadyPaired =>
@@ -379,15 +415,6 @@ class ServerPairingController {
       },
       generation: generation,
     );
-  }
-
-  PairingCapacity _capacityFor(List<PairingDeviceSummary> devices) {
-    final activeSources = devices.where(
-      (device) =>
-          device.role == ServerPairingRole.source &&
-          device.status == ServerPairingDeviceStatus.active,
-    );
-    return PairingCapacity(current: activeSources.length, maximum: 5);
   }
 
   ServerPairingUiPhase _phaseFor(

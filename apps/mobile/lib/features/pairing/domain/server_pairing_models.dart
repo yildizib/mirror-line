@@ -99,7 +99,14 @@ class PairingCapacity {
   int get available => (maximum - current).clamp(0, maximum).toInt();
   bool get isAvailable => available > 0;
 
-  bool get isValid => current >= 0 && maximum == 5 && current <= maximum;
+  bool get isValid => current >= 0 && maximum > 0;
+}
+
+class PairingEligibility {
+  const PairingEligibility({required this.capacity, required this.eligible});
+
+  final PairingCapacity capacity;
+  final bool eligible;
 }
 
 class PairingTransferPayload {
