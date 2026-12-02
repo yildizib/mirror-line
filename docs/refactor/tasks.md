@@ -225,31 +225,36 @@ Tracked as [#256](https://github.com/yildizib/mirror-line/issues/256),
 separate from #195's broader screen acceptance. #198 cannot treat an OS grant
 or the notification lease as call/SMS authorization.
 
-- [ ] Define and approve distinct, explicit Source-side consent purposes for
+- [x] Define distinct, explicit Source-side consent purposes for
   call observation, SMS observation and remote SMS/reject commands before
   wiring those purposes to production relay. OS permission, pairing, Source
   role and notification relay consent are separate facts and do not grant
   product consent. Command purposes must not be implied by observation consent.
-- [ ] Add an explicit grant and withdrawal entry to the production Source
+  Evidence: merged #256 / PR #257; four independent default-off purposes.
+- [x] Add an explicit grant and withdrawal entry to the production Source
   settings flow. `apps/mobile/lib/app/primary_app_shell.dart` already opens
   `features/permissions/ui/role_permissions_route.dart` from Source Status and
   Role Settings; use that established entry with a dedicated UI-service over a
   Service-owned consent policy, rather than treating permission actions as the
   grant. Show each purpose and its unavailable state truthfully in EN/TR.
-- [ ] Keep grants scoped to purpose, account, Source device, trusted Main and
+  Evidence: #257 route and UI-service tests.
+- [x] Keep grants scoped to purpose, account, Source device, trusted Main and
   a revocable generation. Start fail-closed; user withdrawal or changed session,
   role, device, trust or relevant capability invalidates in-flight work. Define
   the approved foreground/background and restart lifetime before persistence or
   automatic resumption; an in-memory foreground-only lease is the conservative
   initial option, not an approved background policy. Do not reuse the existing
-  notification-specific lease. User withdrawal blocks subsequent retry and
-  dispatch; already accepted server envelopes cannot be recalled implicitly.
+  notification-specific lease. Evidence: #257 foreground-only lease and
+  lifecycle tests. This local Source lease is not remote consent evidence for
+  Main.
 - [ ] Service orchestration must revalidate current purpose consent, role,
   trusted peer, account and relevant OS capability at enqueue, retry and just
   before an external action. Facades receive typed guarded capabilities and
   retain crypto, durable claim/replay and ACK responsibilities; UI-service does
   not access a platform bridge. Test grant/withdrawal, unavailable permissions,
   session/role/trust changes, late completions and separate purpose isolation.
+  User withdrawal must block subsequent retry and dispatch; already accepted
+  server envelopes cannot be recalled implicitly.
 
 ### B4. Durable outbound delivery
 
@@ -397,8 +402,12 @@ or the notification lease as call/SMS authorization.
 - [x] Verify the unwired observation processor: 1,514 mobile tests passed,
   zero skipped, aggregate coverage 89.966%; changed encrypted relay facade
   91.795%. Formatting, fatal-info Dart/Flutter analysis, debug APK and graph
-  update passed. This does
-  not certify production consent, cursor, UI history or physical parity.
+  update passed. This does not certify production consent, cursor, UI history
+  or physical parity.
+- [x] Verify merged #256 consent base with the #198 branch: 1,524 mobile
+  tests passed, zero skipped, aggregate coverage 90.031%; formatting,
+  fatal-info Dart/Flutter analysis, debug APK and graph update passed.
+  Production receiver consent, cursor and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
