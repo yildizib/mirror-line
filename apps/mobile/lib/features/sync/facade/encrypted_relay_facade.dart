@@ -578,6 +578,79 @@ class EncryptedRelayFacade {
     return envelope.messageId;
   }
 
+  /// Flushes only the specified observation under a caller-owned lease guard.
+  /// A successful server response is recorded even if consent changes after
+  /// acceptance; a lost response retains the original row for exact retry.
+  Future<bool> flushObservation({
+    required String messageId,
+    required String messageType,
+    required String peerDeviceId,
+    required CallSmsAuthorization authorize,
+  }) async {
+    Future<void> check() async {
+      await _checkSession();
+      await _requireCallSmsAuthorization(
+        authorize,
+        messageType: messageType,
+        peerDeviceId: peerDeviceId,
+        messageId: messageId,
+      );
+      await _checkSession();
+      await _requireCallSmsAuthorization(
+        authorize,
+        messageType: messageType,
+        peerDeviceId: peerDeviceId,
+        messageId: messageId,
+      );
+    }
+
+    await check();
+    final row = await _dao.pendingObservation(
+      userId: _mailbox.userId,
+      deviceId: _mailbox.deviceId,
+      peerDeviceId: peerDeviceId,
+      messageId: messageId,
+      messageType: messageType,
+    );
+    if (row == null) return false;
+    final local = await _keys.synchronize();
+    final peer = await _keys.trustedPeerKey(peerDeviceId);
+    if (local.recoveryRequired ||
+        local.activeKeyVersion != row.senderKeyVersion ||
+        peer.keyVersion != row.recipientKeyVersion) {
+      throw const RelayMailboxException('KEY_VERSION_INVALID');
+    }
+    Future<void> checkExactRow() async {
+      await check();
+      final current = await _dao.pendingObservation(
+        userId: _mailbox.userId,
+        deviceId: _mailbox.deviceId,
+        peerDeviceId: peerDeviceId,
+        messageId: messageId,
+        messageType: messageType,
+      );
+      if (current == null ||
+          base64Encode(current.digest) != base64Encode(row.digest) ||
+          current.acceptedAt?.millisecondsSinceEpoch !=
+              row.acceptedAt?.millisecondsSinceEpoch ||
+          current.expiresAt?.millisecondsSinceEpoch !=
+              row.expiresAt?.millisecondsSinceEpoch ||
+          _signed(current).encode() != _signed(row).encode()) {
+        throw const RelayMailboxException('ENVELOPE_STATE_INVALID');
+      }
+      await check();
+    }
+
+    await checkExactRow();
+    await _mailbox.send(_signed(row), beforeRequest: checkExactRow);
+    await _dao.acknowledgeEnvelope(
+      row.senderUserId,
+      row.senderDeviceId,
+      row.messageId,
+    );
+    return true;
+  }
+
   /// A transport retry uses the exact durable envelope, not a new message ID.
   Future<int> flushOutbox({
     Map<String, CallSmsAuthorization> callSmsAuthorizations = const {},

@@ -622,6 +622,43 @@ class SyncPersistenceDao {
     return rows.map(_envelope).toList();
   }
 
+  /// Exact owner, target and type lookup for an observation outbox row.
+  Future<RelayEnvelopeRecord?> pendingObservation({
+    required String userId,
+    required String deviceId,
+    required String peerDeviceId,
+    required String messageId,
+    required String messageType,
+  }) async {
+    _identity(userId, deviceId);
+    _identity(userId, peerDeviceId);
+    if (!_uuid.hasMatch(messageId) ||
+        (messageType != 'mirrorline.call.incoming.v1' &&
+            messageType != 'mirrorline.sms.incoming.v1')) {
+      throw ArgumentError('Invalid observation identity or type.');
+    }
+    final rows = await (await _db).query(
+      'relay_envelope',
+      where:
+          'direction = ? AND sender_user_id = ? AND sender_device_id = ? '
+          'AND recipient_user_id = ? AND recipient_device_id = ? '
+          'AND message_id = ? AND message_type = ? AND acked_at IS NULL '
+          'AND dispatch_claimed_at IS NULL AND (expires_at IS NULL OR expires_at > ?)',
+      whereArgs: [
+        'outbox',
+        userId,
+        deviceId,
+        userId,
+        peerDeviceId,
+        messageId,
+        messageType,
+        _clock().millisecondsSinceEpoch,
+      ],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _envelope(rows.single);
+  }
+
   Future<String?> testCursor(
     String userId,
     String deviceId,

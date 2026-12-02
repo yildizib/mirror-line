@@ -277,6 +277,13 @@ or the notification lease as call/SMS authorization.
   message ID. Evidence: captured-lease and observation-guard tests. This is
   not yet an enqueue/flush adapter: exact row ownership, transaction fencing,
   targeted retry and old-row retention remain open.
+- [x] Add an unwired exact-row observation outbox lookup and targeted facade
+  flush for call/SMS incoming types. Match owner, peer, type and message ID;
+  recheck pending row and digest after key work and immediately before POST.
+  Evidence: real SQLite/two-client key and simulated mailbox tests in
+  `encrypted_relay_facade_test.dart`, including lost response and purge race.
+  The trusted Service registry, transaction admission fence and retention
+  policy remain open; no native product path calls this method.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -447,6 +454,10 @@ or the notification lease as call/SMS authorization.
   95.798% and new guard 100%. Formatting, fatal-info Dart/Flutter analysis,
   debug APK and graph update passed. End-to-end outbox admission and physical
   proof remain open.
+- [x] Verify exact-row observation flush: 1,539 mobile tests passed, zero
+  skipped, aggregate coverage 90.120%; changed sync DAO 91.730% and relay
+  facade 93.082%. Formatting, fatal-info Dart/Flutter analysis, debug APK
+  and graph update passed. The Service adapter and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

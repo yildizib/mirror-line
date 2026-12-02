@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -287,6 +288,164 @@ void main() {
     expect(jsonEncode(transport.envelope), acceptedWire);
     expect(productSends, 2);
     expect(await productDao.pendingEnvelopes('outbox'), isEmpty);
+    transport.onSend = null;
+
+    final exactDao = await dao();
+    final exactRelay = relay(_sender, senderGateway, exactDao);
+    Future<bool> anyGuard({
+      required String messageType,
+      required String peerDeviceId,
+      String? messageId,
+    }) async => true;
+    final callId = await exactRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('call'),
+      authorizeCallSms: anyGuard,
+    );
+    final smsId = await exactRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.sms.incoming.v1',
+      plaintext: utf8.encode('sms'),
+      authorizeCallSms: anyGuard,
+    );
+    await exactRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'unrelated.v1',
+      plaintext: utf8.encode('other'),
+    );
+    const other = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    expect(
+      () => (exactRelay as dynamic).flushObservation(
+        messageId: callId,
+        messageType: 'mirrorline.call.incoming.v1',
+        peerDeviceId: _recipient,
+      ),
+      throwsA(isA<NoSuchMethodError>()),
+    );
+    await expectLater(
+      exactDao.pendingObservation(
+        userId: _user,
+        deviceId: _sender,
+        peerDeviceId: _recipient,
+        messageId: callId,
+        messageType: 'mirrorline.sms.outgoing.v1',
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      await exactDao.pendingObservation(
+        userId: other,
+        deviceId: _sender,
+        peerDeviceId: _recipient,
+        messageId: callId,
+        messageType: 'mirrorline.call.incoming.v1',
+      ),
+      isNull,
+    );
+    expect(
+      await exactDao.pendingObservation(
+        userId: _user,
+        deviceId: _sender,
+        peerDeviceId: other,
+        messageId: callId,
+        messageType: 'mirrorline.call.incoming.v1',
+      ),
+      isNull,
+    );
+    expect(
+      await exactDao.pendingObservation(
+        userId: _user,
+        deviceId: _sender,
+        peerDeviceId: _recipient,
+        messageId: callId,
+        messageType: 'mirrorline.sms.incoming.v1',
+      ),
+      isNull,
+    );
+    expect(
+      await exactRelay.flushObservation(
+        messageId: callId,
+        messageType: 'mirrorline.sms.incoming.v1',
+        peerDeviceId: _recipient,
+        authorize: anyGuard,
+      ),
+      isFalse,
+    );
+    var exactSends = 0;
+    transport.onSend = () => exactSends++;
+    await expectLater(
+      exactRelay.flushObservation(
+        messageId: callId,
+        messageType: 'mirrorline.call.incoming.v1',
+        peerDeviceId: _recipient,
+        authorize: deny,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    var exactChecks = 0;
+    await expectLater(
+      exactRelay.flushObservation(
+        messageId: callId,
+        messageType: 'mirrorline.call.incoming.v1',
+        peerDeviceId: _recipient,
+        authorize:
+            ({required messageType, required peerDeviceId, messageId}) async =>
+                ++exactChecks < 5,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(exactSends, 0);
+    transport.loseSend = true;
+    await expectLater(
+      exactRelay.flushObservation(
+        messageId: callId,
+        messageType: 'mirrorline.call.incoming.v1',
+        peerDeviceId: _recipient,
+        authorize: anyGuard,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final wire = jsonEncode(transport.envelope);
+    expect(
+      await exactRelay.flushObservation(
+        messageId: callId,
+        messageType: 'mirrorline.call.incoming.v1',
+        peerDeviceId: _recipient,
+        authorize: anyGuard,
+      ),
+      isTrue,
+    );
+    expect(jsonEncode(transport.envelope), wire);
+    expect(exactSends, 2);
+    final remaining = await exactDao.pendingEnvelopes('outbox');
+    expect(remaining.map((e) => e.messageId), contains(smsId));
+    expect(remaining, hasLength(2));
+    final purgedId = await exactRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('purged'),
+      authorizeCallSms: anyGuard,
+    );
+    final keyStarted = Completer<void>();
+    final releaseKey = Completer<void>();
+    senderGateway.beforeKeys = () async {
+      if (!keyStarted.isCompleted) keyStarted.complete();
+      await releaseKey.future;
+    };
+    final sendsBeforePurge = exactSends;
+    final inFlight = exactRelay.flushObservation(
+      messageId: purgedId,
+      messageType: 'mirrorline.call.incoming.v1',
+      peerDeviceId: _recipient,
+      authorize: anyGuard,
+    );
+    await keyStarted.future;
+    await exactDao.acknowledgeEnvelope(_user, _sender, purgedId);
+    releaseKey.complete();
+    await expectLater(inFlight, throwsA(isA<RelayMailboxException>()));
+    senderGateway.beforeKeys = null;
+    expect(exactSends, sendsBeforePurge);
     transport.onSend = null;
     transport.envelope = null;
   });
@@ -1379,10 +1538,12 @@ class _Keys implements KeyLifecycleGateway {
   final String id;
   final Map<String, Map<String, Object?>> directory;
   bool offline = false;
+  Future<void> Function()? beforeKeys;
   @override
   Future<Map<String, Object?>> keys(String token) => peerKeys(token, id);
   @override
   Future<Map<String, Object?>> peerKeys(String token, String deviceId) async {
+    await beforeKeys?.call();
     if (offline) throw const KeyLifecycleException('NETWORK_UNAVAILABLE');
     return directory[deviceId]!;
   }
