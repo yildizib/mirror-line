@@ -1,3 +1,4 @@
+import 'package:qr_flutter/qr_flutter.dart';
 import 'dart:async';
 
 import 'package:cryptography/cryptography.dart';
@@ -517,6 +518,7 @@ class _PairingGateway implements ServerPairingGateway {
   Completer<Map<String, Object?>>? pendingEligibility;
   int createCalls = 0;
   int current = 0;
+  bool createSucceeds = false;
 
   @override
   Future<Map<String, Object?>> eligibility(String accessToken) async {
@@ -537,6 +539,22 @@ class _PairingGateway implements ServerPairingGateway {
     String idempotencyKey,
   ) async {
     createCalls++;
+    if (createSucceeds) {
+      return {
+        'pairingId': '00000000-0000-4000-8000-000000000013',
+        'localRole': 'MAIN',
+        'state': 'created',
+        'protocolVersion': 1,
+        'expiresAt': DateTime.now()
+            .toUtc()
+            .add(const Duration(minutes: 5))
+            .toIso8601String(),
+        'capacity': {'current': current, 'max': 5},
+        'code': 'ABCDEFGHJK',
+        'transcript': null,
+        'comparisonValue': null,
+      };
+    }
     throw const ServerPairingApiException('NETWORK');
   }
 
@@ -2334,9 +2352,86 @@ void main() {
     );
   }
 
+  testWidgets('Settings pairing creates server code and QR', (tester) async {
+    final gateway = _PairingGateway()..createSucceeds = true;
+    final pairing = PairingFlowPresenter(
+      isMain: true,
+      controller: ServerPairingController(
+        ServerPairingFacade(
+          gateway: gateway,
+          tokenStore: _Store()
+            ..value = const AccountTokenSet(
+              accessToken: 'a',
+              refreshToken: 'r',
+              userId: '00000000-0000-4000-8000-000000000010',
+              deviceId: '00000000-0000-4000-8000-000000000011',
+            ),
+          signer: _PairingSigner(),
+        ),
+      ),
+    );
+    addTearDown(pairing.dispose);
+    await show(tester, const {
+      'tokens': {
+        'accessToken': 'a',
+        'refreshToken': 'r',
+        'userId': 'u',
+        'deviceId': 'd',
+      },
+    }, mainPairingPresenter: pairing);
+    await openSignIn(tester);
+    final l10n = AppLocalizations.of(tester.element(find.byType(SignInScreen)));
+    await tester.enterText(find.byType(TextField).first, 'a@b.c');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.widgetWithText(FilledButton, l10n.authSignIn));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text(l10n.navSettings));
+    await tester.pump();
+    final pairButton = find.widgetWithText(
+      FilledButton,
+      l10n.settingsPairDevice,
+    );
+    await tester.scrollUntilVisible(
+      pairButton,
+      400,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(pairButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SourceListScreen), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SourceListScreen),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(PairingIntroductionScreen), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PairingIntroductionScreen),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final codeScreen = tester.widget<MainPairingCodeScreen>(
+      find.byType(MainPairingCodeScreen),
+    );
+    expect(codeScreen.code, 'ABCDEFGHJK');
+    expect(codeScreen.payload, contains('ABCDEFGHJK'));
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(gateway.createCalls, 1);
+  });
+
   for (final locale in [const Locale('en'), const Locale('tr')]) {
     testWidgets(
-      'full capacity opens limit and rechecks after management ${locale.languageCode}',
+      'Settings pairing opens capacity and rechecks after management ${locale.languageCode}',
       (tester) async {
         final tr = locale.languageCode == 'tr';
         final gateway = _PairingGateway()..current = 5;
@@ -2379,9 +2474,18 @@ void main() {
         await tester.tap(find.widgetWithText(FilledButton, l10n.authSignIn));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
-        await tester.tap(
-          find.byTooltip(tr ? 'Kaynak Telefon ekle' : 'Add Source Phone'),
+        await tester.tap(find.text(l10n.navSettings));
+        await tester.pump();
+        final pairButton = find.widgetWithText(
+          FilledButton,
+          l10n.settingsPairDevice,
         );
+        await tester.scrollUntilVisible(
+          pairButton,
+          400,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(pairButton);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pump();
