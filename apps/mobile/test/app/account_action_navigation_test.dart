@@ -29,6 +29,8 @@ class _Links implements IncomingUriSource {
 }
 
 class _Account implements AccountController {
+  @override
+  Stream<int> get accountTransitions => const Stream.empty();
   final changes = StreamController<AccountUiState>.broadcast();
   var calls = 0;
   var resetCalls = 0;
