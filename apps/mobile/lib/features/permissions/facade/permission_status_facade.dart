@@ -20,6 +20,8 @@ abstract interface class PermissionStatusGateway {
   Future<void> requestNotifications();
   Future<void> requestCalls();
   Future<void> requestSms();
+  Future<void> requestSourceNotifications();
+  Future<void> requestContacts();
   Future<bool> openSettings();
   Future<bool> openNotificationAccessSettings();
 }
@@ -81,6 +83,14 @@ class SystemPermissionStatusGateway implements PermissionStatusGateway {
 
   @override
   Future<void> requestSms() => _requestSource(platform.Permission.sms);
+
+  @override
+  Future<void> requestSourceNotifications() =>
+      _requestSource(platform.Permission.notification);
+
+  @override
+  Future<void> requestContacts() =>
+      _requestSource(platform.Permission.contacts);
 
   Future<void> _requestSource(platform.Permission permission) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
@@ -162,6 +172,24 @@ class PermissionStatusFacade {
   Future<bool> requestSms() async {
     try {
       await gateway.requestSms();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestSourceNotifications() async {
+    try {
+      await gateway.requestSourceNotifications();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestContacts() async {
+    try {
+      await gateway.requestContacts();
       return true;
     } catch (_) {
       return false;

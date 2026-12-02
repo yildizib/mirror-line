@@ -79,6 +79,12 @@ class _MainPermissionGateway implements PermissionStatusGateway {
   }
 
   @override
+  Future<void> requestSourceNotifications() async {}
+
+  @override
+  Future<void> requestContacts() async {}
+
+  @override
   Future<void> requestCalls() async {}
 
   @override
@@ -110,6 +116,10 @@ class _SourcePermissionGateway implements PermissionStatusGateway {
   int sms = 0;
   bool throwRequests = false;
   int notificationSettings = 0;
+  int serviceRequests = 0;
+  int contactRequests = 0;
+  PermissionState serviceResult = PermissionState.denied;
+  PermissionState contactResult = PermissionState.denied;
   bool settingsResult = true;
   final checked = <PermissionKind>[];
   @override
@@ -133,6 +143,20 @@ class _SourcePermissionGateway implements PermissionStatusGateway {
   }
 
   @override
+  Future<void> requestSourceNotifications() async {
+    serviceRequests++;
+    if (throwRequests) throw StateError('request failed');
+    states[PermissionKind.notifications] = serviceResult;
+  }
+
+  @override
+  Future<void> requestContacts() async {
+    contactRequests++;
+    if (throwRequests) throw StateError('request failed');
+    states[PermissionKind.contacts] = contactResult;
+  }
+
+  @override
   Future<void> requestNotifications() async =>
       throw StateError('Unexpected notification request');
   @override
@@ -142,6 +166,33 @@ class _SourcePermissionGateway implements PermissionStatusGateway {
     notificationSettings++;
     return settingsResult;
   }
+}
+
+class _SourceSettings implements SettingsController {
+  int batteryRequests = 0;
+  int autoStartRequests = 0;
+  SettingsActionResult batteryResult = SettingsActionResult.failed;
+  SettingsActionResult autoStartResult = SettingsActionResult.failed;
+  @override
+  Future<SettingsActionResult> requestIgnoreBatteryOptimizations() async {
+    batteryRequests++;
+    return batteryResult;
+  }
+
+  @override
+  Future<SettingsActionResult> openAppInfoSettings() async {
+    batteryRequests++;
+    return batteryResult;
+  }
+
+  @override
+  Future<SettingsActionResult> openAutoStartSettings() async {
+    autoStartRequests++;
+    return autoStartResult;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _SourceHistory implements LocalHistoryFacade {
@@ -607,6 +658,8 @@ void main() {
     DeviceEnrollmentFacade? enrollmentFacade,
     _MainPermissionGateway? mainPermissions,
     _SourcePermissionGateway? sourcePermissions,
+    _SourceSettings? sourceSettings,
+    Future<ReliabilityStatus> Function()? loadReliability,
     PairingFlowPresenter? sourcePairingPresenter,
     PairingFlowPresenter? mainPairingPresenter,
     Future<ServerPairingFacade?> Function()? pairingComposition,
@@ -624,11 +677,15 @@ void main() {
     ProviderScope(
       overrides: [
         reliabilityStatusProvider.overrideWith(
-          (ref) async => const ReliabilityStatus(
-            battery: PermissionState.unknown,
-            autoStartAvailable: false,
-            androidSupported: true,
-          ),
+          (ref) =>
+              loadReliability?.call() ??
+              Future.value(
+                const ReliabilityStatus(
+                  battery: PermissionState.unknown,
+                  autoStartAvailable: false,
+                  androidSupported: true,
+                ),
+              ),
         ),
         if (loadMainName != null)
           sourceMainNameProvider.overrideWith((ref) => loadMainName()),
@@ -661,6 +718,8 @@ void main() {
           keyLifecycleControllerProvider.overrideWith(
             (_) async => lifecycleController,
           ),
+        if (sourceSettings != null)
+          settingsControllerProvider.overrideWithValue(sourceSettings),
         if (sourcePermissions != null)
           permissionStatusFacadeProvider.overrideWithValue(
             PermissionStatusFacade(sourcePermissions),
@@ -2974,11 +3033,14 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
     await tester.pumpAndSettle();
     expect(find.text('Set up Source features'), findsOneWidget);
-    for (var step = 0; step < 4; step++) {
+    for (var step = 0; step < 8; step++) {
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
     }
+    await tester.ensureVisible(find.text('Done'));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
     expect(find.text('Some features need setup'), findsOneWidget);
     expect(find.text('Source protection is active'), findsNothing);
     expect(find.text('Home'), findsNothing);
@@ -3016,13 +3078,23 @@ void main() {
           final vaultStorage = _KeyStore();
           final permission = _SourcePermissionGateway();
           permission.throwRequests = mode == 'failure';
+          final settings = _SourceSettings();
+          var battery = mode == 'unknown'
+              ? PermissionState.unknown
+              : PermissionState.denied;
           if (mode == 'unknown') {
             permission.states[PermissionKind.calls] = PermissionState.unknown;
             permission.states[PermissionKind.sms] = PermissionState.unknown;
+            permission.states[PermissionKind.notifications] =
+                PermissionState.unknown;
+            permission.states[PermissionKind.contacts] =
+                PermissionState.unknown;
           }
           if (mode == 'grant') {
             permission.callResult = PermissionState.granted;
             permission.smsResult = PermissionState.granted;
+            permission.serviceResult = PermissionState.granted;
+            permission.contactResult = PermissionState.granted;
           }
           final pairing = presenter(
             main: false,
@@ -3036,6 +3108,12 @@ void main() {
             locale: locale,
             sessionFacade: session,
             sourcePermissions: permission,
+            sourceSettings: settings,
+            loadReliability: () async => ReliabilityStatus(
+              battery: battery,
+              autoStartAvailable: true,
+              androidSupported: true,
+            ),
             sourcePairingPresenter: pairing,
             sourceRoleActivator: activator,
             enrollmentFacade: DeviceEnrollmentFacade(
@@ -3203,6 +3281,145 @@ void main() {
           }
           await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
           await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              tr ? 'Çalışma durumu bildirimi' : 'Service status notification',
+            ),
+            findsOneWidget,
+          );
+          expect(permission.serviceRequests, 0);
+          if (!skip) {
+            await tester.ensureVisible(find.text(tr ? 'İzin ver' : 'Allow'));
+            await tester.tap(find.text(tr ? 'İzin ver' : 'Allow'));
+            await tester.pumpAndSettle();
+            expect(permission.serviceRequests, 1);
+            if (mode == 'failure') {
+              expect(
+                find.text(
+                  tr
+                      ? 'İşlem tamamlanamadı. Tekrar dene.'
+                      : 'The action could not be completed. Try again.',
+                ),
+                findsOneWidget,
+              );
+            }
+          }
+          await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(tr ? 'Kişi adları' : 'Contact names'),
+            findsOneWidget,
+          );
+          expect(permission.contactRequests, 0);
+          if (mode == 'skip') {
+            await tester.ensureVisible(find.text(tr ? 'Atla' : 'Skip'));
+            await tester.tap(find.text(tr ? 'Atla' : 'Skip'));
+          } else {
+            if (!skip) {
+              await tester.ensureVisible(find.text(tr ? 'İzin ver' : 'Allow'));
+              await tester.tap(find.text(tr ? 'İzin ver' : 'Allow'));
+              await tester.pumpAndSettle();
+              expect(permission.contactRequests, 1);
+              if (mode == 'failure') {
+                expect(
+                  find.text(
+                    tr
+                        ? 'İşlem tamamlanamadı. Tekrar dene.'
+                        : 'The action could not be completed. Try again.',
+                  ),
+                  findsOneWidget,
+                );
+              }
+            }
+            await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
+            await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          }
+          await tester.pumpAndSettle();
+          expect(
+            find.text(tr ? 'Pil optimizasyonu' : 'Battery optimization'),
+            findsOneWidget,
+          );
+          expect(settings.batteryRequests, 0);
+          if (!skip) {
+            await tester.ensureVisible(
+              find.text(tr ? 'Ayarları aç' : 'Open Settings'),
+            );
+            await tester.tap(find.text(tr ? 'Ayarları aç' : 'Open Settings'));
+            await tester.pumpAndSettle();
+            expect(settings.batteryRequests, 1);
+            expect(
+              find.text(
+                tr
+                    ? 'İşlem tamamlanamadı. Tekrar dene.'
+                    : 'The action could not be completed. Try again.',
+              ),
+              findsOneWidget,
+            );
+            battery = PermissionState.granted;
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.resumed,
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.text(
+                tr
+                    ? 'Pil optimizasyonu devre dışı'
+                    : 'Battery optimization is off',
+              ),
+              findsOneWidget,
+            );
+          }
+          await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(tr ? 'Otomatik başlatma' : 'Auto-start'),
+            findsOneWidget,
+          );
+          expect(settings.autoStartRequests, 0);
+          expect(
+            find.text(
+              tr
+                  ? 'Otomatik başlatma durumu doğrulanamaz'
+                  : 'Auto-start status cannot be verified',
+            ),
+            findsOneWidget,
+          );
+          if (!skip) {
+            await tester.ensureVisible(
+              find.text(tr ? 'Ayarları aç' : 'Open Settings'),
+            );
+            await tester.tap(find.text(tr ? 'Ayarları aç' : 'Open Settings'));
+            await tester.pumpAndSettle();
+            expect(settings.autoStartRequests, 1);
+            expect(
+              find.text(
+                tr
+                    ? 'İşlem tamamlanamadı. Tekrar dene.'
+                    : 'The action could not be completed. Try again.',
+              ),
+              findsOneWidget,
+            );
+          }
+          await tester.ensureVisible(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(tr ? 'Özellik özeti' : 'Feature summary'),
+            findsOneWidget,
+          );
+          expect(
+            find.text(
+              tr
+                  ? 'Otomatik başlatma durumu doğrulanamaz'
+                  : 'Auto-start status cannot be verified',
+            ),
+            findsOneWidget,
+          );
+          await tester.ensureVisible(find.text(tr ? 'Tamam' : 'Done'));
+          await tester.tap(find.text(tr ? 'Tamam' : 'Done'));
           await tester.pumpAndSettle();
           expect(
             find.text(

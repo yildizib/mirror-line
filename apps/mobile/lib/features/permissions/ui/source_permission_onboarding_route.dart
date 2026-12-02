@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
+import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 /// Fresh Source setup. Permission results never imply forwarding is active.
@@ -21,11 +22,17 @@ class _SourcePermissionOnboardingRouteState
     SourceCapability.calls,
     SourceCapability.sms,
     SourceCapability.apps,
+    SourceCapability.service,
+    SourceCapability.contacts,
+    SourceCapability.battery,
+    SourceCapability.autoStart,
   ];
   int _step = -1;
   bool _busy = false;
   bool _actionFailed = false;
   bool _resumePending = false;
+  bool _contactsSkipped = false;
+  bool _returnToSummary = false;
   int _generation = 0;
 
   @override
@@ -48,6 +55,7 @@ class _SourcePermissionOnboardingRouteState
       _resumePending = true;
     } else {
       ref.invalidate(permissionStatusProvider(false));
+      ref.invalidate(reliabilityStatusProvider);
     }
   }
 
@@ -76,26 +84,46 @@ class _SourcePermissionOnboardingRouteState
     });
     try {
       final actions = ref.read(permissionActionsProvider);
-      if (!checkOnly && settings) {
-        final opened = capability == SourceCapability.apps
+      var completed = true;
+      if (!checkOnly && capability == SourceCapability.battery) {
+        final current = ref
+            .read(reliabilityStatusProvider)
+            .valueOrNull
+            ?.battery;
+        final controller = ref.read(settingsControllerProvider);
+        final result = current == PermissionState.denied
+            ? await controller.requestIgnoreBatteryOptimizations()
+            : await controller.openAppInfoSettings();
+        completed =
+            result != PlatformActionResult.failed &&
+            result != PlatformActionResult.unavailable;
+      } else if (!checkOnly && capability == SourceCapability.autoStart) {
+        final result = await ref
+            .read(settingsControllerProvider)
+            .openAutoStartSettings();
+        completed = result == PlatformActionResult.opened;
+      } else if (!checkOnly && settings) {
+        completed = capability == SourceCapability.apps
             ? await actions.openNotificationAccessSettings()
             : await actions.openSettings();
-        if (!opened && mounted && generation == _generation) {
-          setState(() => _actionFailed = true);
-        }
       } else if (!checkOnly && capability == SourceCapability.calls) {
-        final completed = await actions.requestCalls();
-        if (!completed && mounted && generation == _generation) {
-          setState(() => _actionFailed = true);
-        }
+        completed = await actions.requestCalls();
       } else if (!checkOnly && capability == SourceCapability.sms) {
-        final completed = await actions.requestSms();
-        if (!completed && mounted && generation == _generation) {
-          setState(() => _actionFailed = true);
-        }
+        completed = await actions.requestSms();
+      } else if (!checkOnly && capability == SourceCapability.service) {
+        completed = await actions.requestSourceNotifications();
+      } else if (!checkOnly && capability == SourceCapability.contacts) {
+        setState(() => _contactsSkipped = false);
+        completed = await actions.requestContacts();
+      }
+      if (!completed && mounted && generation == _generation) {
+        setState(() => _actionFailed = true);
       }
       if (mounted && generation == _generation) {
         final _ = await ref.refresh(permissionStatusProvider(false).future);
+        if (mounted && generation == _generation) {
+          ref.invalidate(reliabilityStatusProvider);
+        }
       }
     } catch (_) {
       if (mounted && generation == _generation) {
@@ -107,6 +135,7 @@ class _SourcePermissionOnboardingRouteState
         if (_resumePending) {
           _resumePending = false;
           ref.invalidate(permissionStatusProvider(false));
+          ref.invalidate(reliabilityStatusProvider);
         }
       }
     }
@@ -114,11 +143,16 @@ class _SourcePermissionOnboardingRouteState
 
   void _next() {
     if (_busy) return;
-    if (_step == _steps.length - 1) {
+    if (_step == _steps.length) {
       widget.onCompleted();
     } else {
       setState(() {
-        _step++;
+        if (_returnToSummary) {
+          _step = _steps.length;
+          _returnToSummary = false;
+        } else {
+          _step++;
+        }
         _actionFailed = false;
       });
     }
@@ -127,7 +161,12 @@ class _SourcePermissionOnboardingRouteState
   void _back() {
     if (_busy || _step < 0) return;
     setState(() {
-      _step--;
+      if (_returnToSummary) {
+        _step = _steps.length;
+        _returnToSummary = false;
+      } else {
+        _step--;
+      }
       _actionFailed = false;
     });
   }
@@ -137,20 +176,72 @@ class _SourcePermissionOnboardingRouteState
     final result = ref.watch(permissionStatusProvider(false));
     final loading = result.isLoading;
     final values = result.valueOrNull;
+    final reliability = ref.watch(reliabilityStatusProvider);
+    final reliabilityValue = reliability.valueOrNull;
+    final reliabilityLoading = reliability.isLoading;
     final states = {
       SourceCapability.calls: _state(values?[PermissionKind.calls], loading),
       SourceCapability.sms: _state(values?[PermissionKind.sms], loading),
       SourceCapability.apps: _state(values?[PermissionKind.appAccess], loading),
+      SourceCapability.service: _state(
+        values?[PermissionKind.notifications],
+        loading,
+      ),
+      SourceCapability.contacts:
+          _contactsSkipped &&
+              values?[PermissionKind.contacts] != PermissionState.granted &&
+              !loading
+          ? PermissionPresentation.skipped
+          : _state(values?[PermissionKind.contacts], loading),
+      SourceCapability.battery: _state(
+        reliabilityValue?.battery,
+        reliabilityLoading,
+      ),
+      SourceCapability.autoStart: reliabilityLoading
+          ? PermissionPresentation.checking
+          : reliabilityValue == null
+          ? PermissionPresentation.unknown
+          : !reliabilityValue.androidSupported ||
+                !reliabilityValue.autoStartAvailable
+          ? PermissionPresentation.unavailable
+          : PermissionPresentation.recommended,
     };
-    final screen = _step < 0
+    final tr = Localizations.localeOf(context).languageCode == 'tr';
+    final batteryLabel = reliabilityLoading
+        ? null
+        : switch (reliabilityValue?.battery) {
+            PermissionState.granted =>
+              tr
+                  ? 'Pil optimizasyonu devre dışı'
+                  : 'Battery optimization is off',
+            PermissionState.denied || PermissionState.permanentlyDenied =>
+              tr ? 'Pil optimizasyonu etkin' : 'Battery optimization is on',
+            _ => null,
+          };
+    final autoStartLabel = reliabilityLoading
+        ? null
+        : reliabilityValue?.androidSupported == true
+        ? (tr
+              ? 'Otomatik başlatma durumu doğrulanamaz'
+              : 'Auto-start status cannot be verified')
+        : null;
+    final labels = <SourceCapability, String>{};
+    if (batteryLabel != null) labels[SourceCapability.battery] = batteryLabel;
+    if (autoStartLabel != null) {
+      labels[SourceCapability.autoStart] = autoStartLabel;
+    }
+    final summary = _step == _steps.length;
+    final screen = _step < 0 || summary
         ? SourcePermissionOverviewScreen(
             states: states,
-            availableCapabilities: _steps.toSet(),
+            statusLabels: labels,
+            summary: summary,
             permissionOnly: true,
             busy: _busy,
             onCapability: (capability) {
               if (_busy) return;
               setState(() {
+                _returnToSummary = summary;
                 _step = _steps.indexOf(capability);
                 _actionFailed = false;
               });
@@ -160,18 +251,40 @@ class _SourcePermissionOnboardingRouteState
         : SourceCapabilityPermissionScreen(
             capability: _steps[_step],
             state: states[_steps[_step]]!,
+            statusLabel: labels[_steps[_step]],
+            unavailableMessage:
+                _steps[_step] == SourceCapability.autoStart &&
+                    reliabilityValue?.androidSupported == true
+                ? approvedText(
+                    context,
+                    'Bu cihaz için ayar ekranı bilinmiyor.',
+                    'No known settings screen for this device.',
+                  )
+                : null,
             permissionOnly: true,
             busy: _busy,
             actionFailed: _actionFailed,
-            guidance: approvedText(
-              context,
-              'İzin verilmesi, aktarımın etkin olduğunu göstermez.',
-              'A granted permission does not mean forwarding is active.',
-            ),
+            guidance: _steps[_step] == SourceCapability.autoStart
+                ? approvedText(
+                    context,
+                    'Üretici ayarları varsa kontrol et; durum doğrulanamaz.',
+                    'If available, check manufacturer settings; the status cannot be verified.',
+                  )
+                : approvedText(
+                    context,
+                    'İzin verilmesi, aktarımın etkin olduğunu göstermez.',
+                    'A granted permission does not mean forwarding is active.',
+                  ),
             onRequest: () => _act(_steps[_step], settings: false),
             onCheck: () =>
                 _act(_steps[_step], settings: false, checkOnly: true),
             onSettings: () => _act(_steps[_step], settings: true),
+            onSkip: _steps[_step] == SourceCapability.contacts
+                ? () {
+                    setState(() => _contactsSkipped = true);
+                    _next();
+                  }
+                : null,
             onContinue: _next,
           );
     return PopScope(
