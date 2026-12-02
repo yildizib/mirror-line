@@ -7,6 +7,7 @@ import io.github.yildizib.mirrorline.server.identity.AuthenticatedPrincipal
 import io.github.yildizib.mirrorline.server.identity.IdentityApiIntegrationTest
 import io.github.yildizib.mirrorline.server.shared.protocolv1.CanonicalJson
 import io.github.yildizib.mirrorline.server.shared.protocolv1.ProtocolCrypto
+import io.github.yildizib.mirrorline.server.shared.protocolv1.SignedEnvelope
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
@@ -65,6 +66,122 @@ class PairingApiIntegrationTest {
 
     @Autowired
     lateinit var mail: IdentityApiIntegrationTest.RecordingMailGateway
+
+    @Test
+    fun `enrolled peers pair and relay an opaque notification through the mailbox`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        val outsider = mainAccount()
+        val unsigned =
+            SignedEnvelope(
+                protocolVersion = 1,
+                senderUserId = source.userId.toString(),
+                senderDeviceId = source.deviceId.toString(),
+                recipientUserId = main.userId.toString(),
+                recipientDeviceId = main.deviceId.toString(),
+                senderKeyVersion = 1,
+                recipientKeyVersion = 1,
+                messageId = UUID.randomUUID().toString(),
+                messageType = "notification.event",
+                createdAt = System.currentTimeMillis(),
+                nonce = Base64.getEncoder().encodeToString(ByteArray(12) { it.toByte() }),
+                ciphertext = Base64.getEncoder().encodeToString(ByteArray(48) { (it * 3).toByte() }),
+                signature = "",
+            )
+
+        fun sign(envelope: SignedEnvelope): SignedEnvelope =
+            ProtocolCrypto.signEnvelope(
+                envelope,
+                source.keys.private.encoded
+                    .takeLast(32)
+                    .toByteArray(),
+            )
+        val signed = sign(unsigned)
+
+        fun submit(
+            actor: Device,
+            envelope: SignedEnvelope,
+        ) = mockMvc.post("/v1/mailbox/envelopes") {
+            bearer(actor.token)
+            contentType = MediaType.APPLICATION_JSON
+            content = envelope.encode()
+        }
+        submit(source, signed).andExpect { status { isForbidden() } }
+        val pairing = prepare(main, source, "relay-chain")
+        confirm(main, pairing.id, true, "relay-chain-main")
+        assertThat(confirm(source, pairing.id, true, "relay-chain-source")["state"].asText()).isEqualTo("completed")
+        assertThat(pairingCount(pairing.id)).isEqualTo(1)
+        submit(outsider, signed).andExpect { status { isForbidden() } }
+        val accepted =
+            read(
+                submit(source, signed)
+                    .andExpect { status { isOk() } }
+                    .andReturn()
+                    .response.contentAsString,
+            )
+        val envelopeId = accepted["envelopeId"].asText()
+        assertThat(accepted["idempotent"].asBoolean()).isFalse()
+        val replay =
+            read(
+                submit(source, signed)
+                    .andExpect { status { isOk() } }
+                    .andReturn()
+                    .response.contentAsString,
+            )
+        assertThat(replay["envelopeId"].asText()).isEqualTo(envelopeId)
+        assertThat(replay["idempotent"].asBoolean()).isTrue()
+        val changed = sign(unsigned.copy(ciphertext = Base64.getEncoder().encodeToString(ByteArray(48) { 7 })))
+        submit(source, changed).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("ENVELOPE_REPLAYED") }
+        }
+        listOf(source, outsider).forEach { device ->
+            val page =
+                read(
+                    mockMvc
+                        .get("/v1/mailbox/envelopes") { bearer(device.token) }
+                        .andExpect { status { isOk() } }
+                        .andReturn()
+                        .response.contentAsString,
+                )
+            assertThat(page["envelopes"].size()).isZero()
+            mockMvc
+                .post("/v1/mailbox/envelopes/$envelopeId/ack") { bearer(device.token) }
+                .andExpect { status { isForbidden() } }
+        }
+        val page =
+            read(
+                mockMvc
+                    .get("/v1/mailbox/envelopes") { bearer(main.token) }
+                    .andExpect { status { isOk() } }
+                    .andReturn()
+                    .response.contentAsString,
+            )
+        assertThat(page["envelopes"].size()).isEqualTo(1)
+        assertThat(SignedEnvelope.decode(page["envelopes"][0]["envelope"].toString())).isEqualTo(signed)
+        repeat(2) {
+            mockMvc
+                .post("/v1/mailbox/envelopes/$envelopeId/ack") { bearer(main.token) }
+                .andExpect { status { isNoContent() } }
+        }
+        val afterAck =
+            read(
+                mockMvc
+                    .get("/v1/mailbox/envelopes") { bearer(main.token) }
+                    .andExpect { status { isOk() } }
+                    .andReturn()
+                    .response.contentAsString,
+            )
+        assertThat(afterAck["envelopes"].size()).isZero()
+        assertThat(
+            read(
+                submit(source, signed)
+                    .andExpect { status { isOk() } }
+                    .andReturn()
+                    .response.contentAsString,
+            )["idempotent"].asBoolean(),
+        ).isTrue()
+    }
 
     @Test
     fun `eligibility counts only active sources in the authenticated account`() {
