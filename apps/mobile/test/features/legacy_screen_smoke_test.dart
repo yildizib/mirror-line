@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/home/ui/home_screen.dart';
 import 'package:mirrorline/features/notifications/ui_service/foreground_notification_check_controller.dart';
-import 'package:mirrorline/features/pairing/ui/role_selection_screen.dart';
 import 'package:mirrorline/features/settings/ui/settings_screen.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 
@@ -39,18 +38,6 @@ void main() {
       ),
     );
   }
-
-  testWidgets(
-    'role choice presents Main and Source responsibilities in both locales',
-    (tester) async {
-      for (final locale in ['en', 'tr']) {
-        await show(tester, const RoleSelectionScreen(), locale: locale);
-        expect(find.byType(Card), findsNWidgets(2));
-        expect(find.byType(InkWell), findsNWidgets(2));
-        expect(tester.takeException(), isNull);
-      }
-    },
-  );
 
   testWidgets('legacy settings handles no paired device without hiding reset', (
     tester,

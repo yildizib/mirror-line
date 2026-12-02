@@ -8,12 +8,8 @@ final roleSelectionControllerProvider = Provider<RoleSelectionController>((
   return RoleSelectionController(ref);
 });
 
-/// UI Service for RoleSelectionScreen (issue #39's F6): wraps the two
-/// facade calls _selectRole() chains together. There's no
-/// createPeerAndConnect() method to move -- the equivalent logic was
-/// always inline in _selectRole(); this extracts just that facade-
-/// orchestration part, leaving the battery-exemption dialog and
-/// navigation in the screen.
+/// Activates a local role through the peer and sync facades.
+/// Source enrollment uses this after server pairing completes.
 class RoleSelectionController {
   final Ref _ref;
 
