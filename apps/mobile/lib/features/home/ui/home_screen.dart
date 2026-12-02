@@ -252,7 +252,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             child: IndexedStack(
               index: _selectedIndex,
               children: [
-                const HomeFeedScreen(),
+                HomeFeedScreen(
+                  onOpenNotificationCheck: () =>
+                      setState(() => _selectedIndex = 3),
+                ),
                 const CallsScreen(),
                 const SmsScreen(),
                 const NotificationsScreen(),

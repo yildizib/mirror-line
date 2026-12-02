@@ -4,9 +4,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/home/ui/home_screen.dart';
+import 'package:mirrorline/features/notifications/ui_service/foreground_notification_check_controller.dart';
 import 'package:mirrorline/features/pairing/ui/role_selection_screen.dart';
 import 'package:mirrorline/features/settings/ui/settings_screen.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
+
+class _CheckSpy extends ForegroundNotificationCheckController {
+  _CheckSpy(super.ref);
+  int checks = 0;
+  @override
+  Future<void> check() async {
+    checks++;
+  }
+}
 
 void main() {
   Future<void> show(
@@ -77,4 +87,49 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  for (final locale in ['en', 'tr']) {
+    testWidgets(
+      'Home opens existing notification check without receiving ($locale)',
+      (tester) async {
+        late _CheckSpy checker;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              foregroundNotificationCheckControllerProvider.overrideWith(
+                (ref) => checker = _CheckSpy(ref),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildMirrorLineTheme(Brightness.light),
+              locale: Locale(locale),
+              supportedLocales: const [Locale('en'), Locale('tr')],
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              home: const HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        final entry = locale == 'tr'
+            ? 'Bildirimlerde yeni etkinlikleri kontrol et'
+            : 'Check for new activity in Notifications';
+        await tester.tap(find.text(entry));
+        await tester.pump();
+        final nav = tester.widget<NavigationBar>(find.byType(NavigationBar));
+        expect(nav.selectedIndex, 3);
+        expect(
+          find.text(
+            locale == 'tr'
+                ? 'Yeni etkinlikleri kontrol et'
+                : 'Check for new activity',
+          ),
+          findsOneWidget,
+        );
+        expect(checker.checks, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }
