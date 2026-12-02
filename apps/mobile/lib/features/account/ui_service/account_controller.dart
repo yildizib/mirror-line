@@ -158,6 +158,14 @@ class AccountController {
   Future<AccountResult<void>> verifyEmail(String token) =>
       _runVoid(() => _facade.verifyEmail(token));
 
+  Future<AccountResult<EmailVerificationStatus>> verificationStatus(
+    AccountCredentials credentials,
+  ) => _run(() => _facade.verificationStatus(credentials));
+
+  Future<AccountResult<EmailVerificationResend>> resendVerification(
+    AccountCredentials credentials,
+  ) => _run(() => _facade.resendVerification(credentials));
+
   Future<AccountResult<AccountTokenSet>> enroll(
     DeviceEnrollmentRequest request,
   ) async {

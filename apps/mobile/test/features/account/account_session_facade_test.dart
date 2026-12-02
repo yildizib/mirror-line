@@ -13,6 +13,101 @@ import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 
 void main() {
   test(
+    'verification operations forward credentials and parse typed responses',
+    () async {
+      final gateway = _FakeGateway();
+      final facade = AccountSessionFacade(
+        gateway: gateway,
+        tokenStore: _MemoryTokenStore(),
+      );
+      const credentials = AccountCredentials(
+        email: 'person@example.com',
+        password: 'password',
+      );
+      final status =
+          (await facade.verificationStatus(credentials)
+                  as AccountSuccess<EmailVerificationStatus>)
+              .value;
+      expect(
+        [status.verified, status.expired, status.retryAfterSeconds],
+        [false, true, 12],
+      );
+      expect(gateway.verificationRequest, {
+        'email': credentials.email,
+        'password': credentials.password,
+      });
+      final resend =
+          (await facade.resendVerification(credentials)
+                  as AccountSuccess<EmailVerificationResend>)
+              .value;
+      expect([resend.sent, resend.retryAfterSeconds], [true, 60]);
+      expect(gateway.resendRequest, gateway.verificationRequest);
+    },
+  );
+
+  test(
+    'verification rejects malformed responses and maps controller errors',
+    () async {
+      final gateway = _FakeGateway();
+      final controller = AccountController(
+        AccountSessionFacade(gateway: gateway, tokenStore: _MemoryTokenStore()),
+      );
+      const credentials = AccountCredentials(
+        email: 'person@example.com',
+        password: 'password',
+      );
+      for (final malformed in <Map<String, Object?>>[
+        {'verified': 'false', 'expired': false, 'retryAfterSeconds': 1},
+        {'verified': false, 'expired': false, 'retryAfterSeconds': -1},
+        {'verified': false, 'expired': false},
+      ]) {
+        gateway.verificationResponse = malformed;
+        final result = await controller.verificationStatus(credentials);
+        expect(
+          (result as AccountFailureResult<EmailVerificationStatus>)
+              .failure
+              .code,
+          AccountFailureCode.malformedResponse,
+        );
+        expect(
+          controller.state.failure?.code,
+          AccountFailureCode.malformedResponse,
+        );
+        expect(controller.state.isWorking, isFalse);
+      }
+      gateway.resendResponse = {'sent': true, 'retryAfterSeconds': -1};
+      final malformedResend = await controller.resendVerification(credentials);
+      expect(
+        (malformedResend as AccountFailureResult<EmailVerificationResend>)
+            .failure
+            .code,
+        AccountFailureCode.malformedResponse,
+      );
+      gateway.verificationError = const AccountApiException(
+        'AUTH_INVALID_CREDENTIALS',
+      );
+      final denied = await controller.verificationStatus(credentials);
+      expect(
+        (denied as AccountFailureResult<EmailVerificationStatus>).failure.code,
+        AccountFailureCode.invalidCredentials,
+      );
+      expect(
+        controller.state.failure?.code,
+        AccountFailureCode.invalidCredentials,
+      );
+      gateway.verificationError = null;
+      gateway.verificationResponse = {
+        'verified': true,
+        'expired': false,
+        'retryAfterSeconds': 0,
+      };
+      await controller.verificationStatus(credentials);
+      expect(controller.state.failure, isNull);
+      controller.dispose();
+    },
+  );
+
+  test(
     'registered devices project safe names and allowlisted values',
     () async {
       Map<String, Object?> device(
@@ -1055,6 +1150,33 @@ class _MemorySecureStore implements SecureKeyValueStore {
 }
 
 class _FakeGateway implements AccountApiGateway {
+  Map<String, Object?> verificationResponse = {
+    'verified': false,
+    'expired': true,
+    'retryAfterSeconds': 12,
+  };
+  Map<String, Object?> resendResponse = {'sent': true, 'retryAfterSeconds': 60};
+  Map<String, Object?>? verificationRequest;
+  Map<String, Object?>? resendRequest;
+  AccountApiException? verificationError;
+
+  @override
+  Future<Map<String, Object?>> verificationStatus(
+    Map<String, Object?> request,
+  ) async {
+    verificationRequest = request;
+    if (verificationError != null) throw verificationError!;
+    return verificationResponse;
+  }
+
+  @override
+  Future<Map<String, Object?>> resendVerification(
+    Map<String, Object?> request,
+  ) async {
+    resendRequest = request;
+    return resendResponse;
+  }
+
   Map<String, Object?> registerResponse = const {'userId': 'server-user'};
   Map<String, Object?> refreshResponse = const {
     'accessToken': 'access-token',

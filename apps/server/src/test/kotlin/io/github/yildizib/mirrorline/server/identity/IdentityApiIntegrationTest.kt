@@ -29,6 +29,9 @@ import java.security.Signature
 import java.time.OffsetDateTime
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @SpringBootTest(classes = [MirrorLineServerApplication::class])
 @AutoConfigureMockMvc
@@ -71,6 +74,94 @@ class IdentityApiIntegrationTest {
         assertThat(
             jdbcTemplate.queryForObject("SELECT octet_length(token_hash) FROM account_action_tokens LIMIT 1", Int::class.java),
         ).isEqualTo(32)
+    }
+
+    @Test
+    fun `verification status and resend require credentials and rotate tokens`() {
+        val email = uniqueEmail()
+        register(email).andExpect { status { isAccepted() } }
+        val original = mail.verificationFor(email)
+
+        fun request(
+            path: String,
+            address: String = email,
+            password: String = "A-valid-password-123",
+        ) = mockMvc.post("/v1/auth/$path") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"email":"$address","password":"$password"}"""
+        }
+        request("verification-status").andExpect {
+            status { isOk() }
+            jsonPath("$.verified") { value(false) }
+            jsonPath("$.expired") { value(false) }
+        }
+        val wrong = request("verification-status", password = "Wrong-password-123").andReturn().response
+        val missing = request("verification-status", address = uniqueEmail()).andReturn().response
+        assertThat(wrong.status).isEqualTo(401)
+        assertThat(missing.status).isEqualTo(401)
+        assertThat(objectMapper.readTree(wrong.contentAsString).get("code"))
+            .isEqualTo(objectMapper.readTree(missing.contentAsString).get("code"))
+        request("resend-verification").andExpect { jsonPath("$.sent") { value(false) } }
+        jdbcTemplate.update(
+            """UPDATE account_action_tokens SET created_at = CURRENT_TIMESTAMP - INTERVAL '2 days',
+               expires_at = CURRENT_TIMESTAMP - INTERVAL '1 day' WHERE token_hash = ?""",
+            AccountFacade.hash(original),
+        )
+        request("verification-status").andExpect { jsonPath("$.expired") { value(true) } }
+        request("resend-verification").andExpect {
+            status { isOk() }
+            jsonPath("$.sent") { value(true) }
+            jsonPath("$.retryAfterSeconds") { value(60) }
+        }
+        val replacement = mail.verificationFor(email)
+        assertThat(replacement).isNotEqualTo(original)
+        verify(original).andExpect { status { isBadRequest() } }
+        request("resend-verification").andExpect { jsonPath("$.sent") { value(false) } }
+        verify(replacement).andExpect { status { isNoContent() } }
+        request("verification-status").andExpect {
+            jsonPath("$.verified") { value(true) }
+            jsonPath("$.expired") { value(false) }
+            jsonPath("$.retryAfterSeconds") { value(0) }
+        }
+        request("resend-verification").andExpect { jsonPath("$.sent") { value(false) } }
+    }
+
+    @Test
+    fun `concurrent resends issue one token and invalidate an unexpired previous token`() {
+        val email = uniqueEmail()
+        register(email).andExpect { status { isAccepted() } }
+        val original = mail.verificationFor(email)
+        jdbcTemplate.update(
+            "UPDATE account_action_tokens SET created_at = CURRENT_TIMESTAMP - INTERVAL '2 minutes' WHERE token_hash = ?",
+            AccountFacade.hash(original),
+        )
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val results =
+                (1..2).map {
+                    pool.submit<Boolean> {
+                        check(start.await(10, TimeUnit.SECONDS))
+                        val response =
+                            mockMvc
+                                .post("/v1/auth/resend-verification") {
+                                    contentType = MediaType.APPLICATION_JSON
+                                    content = """{"email":"$email","password":"A-valid-password-123"}"""
+                                }.andReturn()
+                                .response
+                        check(response.status == 200)
+                        objectMapper.readTree(response.contentAsString).get("sent").asBoolean()
+                    }
+                }
+            start.countDown()
+            assertThat(results.map { it.get(30, TimeUnit.SECONDS) }).containsExactlyInAnyOrder(true, false)
+        } finally {
+            pool.shutdownNow()
+        }
+        val replacement = mail.verificationFor(email)
+        assertThat(replacement).isNotEqualTo(original)
+        verify(original).andExpect { status { isBadRequest() } }
+        verify(replacement).andExpect { status { isNoContent() } }
     }
 
     @Test

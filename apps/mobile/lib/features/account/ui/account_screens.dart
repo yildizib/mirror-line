@@ -66,6 +66,7 @@ class SignInScreen extends StatefulWidget {
     required this.onForgotPassword,
     required this.onCreateAccount,
     this.onEnterVerificationCode,
+    this.onOpenVerification,
     this.onBack,
     super.key,
   });
@@ -75,6 +76,7 @@ class SignInScreen extends StatefulWidget {
   final VoidCallback onForgotPassword;
   final VoidCallback onCreateAccount;
   final VoidCallback? onEnterVerificationCode;
+  final void Function(String, String)? onOpenVerification;
   final VoidCallback? onBack;
 
   @override
@@ -151,6 +153,12 @@ class _SignInScreenState extends State<SignInScreen> {
         if (widget.viewModel.state == AccountRequestState.failed &&
             widget.viewModel.verificationRequired) ...[
           InlineMessage(message: l10n.authVerificationRequired),
+          if (widget.onOpenVerification != null)
+            TextButton(
+              onPressed: () =>
+                  widget.onOpenVerification!(_email.text, _password.text),
+              child: Text(l10n.verifyTitle),
+            ),
           TextButton(
             onPressed: widget.onEnterVerificationCode,
             child: Text(l10n.accountActionCode),
@@ -385,6 +393,7 @@ enum VerificationState {
   expired,
   verified,
   resendFailed,
+  checkFailed,
 }
 
 class VerifyEmailScreen extends StatelessWidget {
@@ -393,8 +402,10 @@ class VerifyEmailScreen extends StatelessWidget {
     required this.state,
     required this.onCheckAgain,
     required this.onResend,
-    required this.onChangeEmail,
     required this.onSignOut,
+    this.onChangeEmail,
+    this.onEnterCode,
+    this.exitLabel,
     this.cooldownSeconds = 0,
     super.key,
   });
@@ -403,8 +414,10 @@ class VerifyEmailScreen extends StatelessWidget {
   final VerificationState state;
   final VoidCallback onCheckAgain;
   final VoidCallback onResend;
-  final VoidCallback onChangeEmail;
+  final VoidCallback? onChangeEmail;
+  final VoidCallback? onEnterCode;
   final VoidCallback onSignOut;
+  final String? exitLabel;
   final int cooldownSeconds;
 
   @override
@@ -418,11 +431,12 @@ class VerifyEmailScreen extends StatelessWidget {
         onCheckAgain: onCheckAgain,
         onResend: onResend,
         onChangeEmail: onChangeEmail,
+        onEnterCode: onEnterCode,
       ),
       const SizedBox(height: 12),
       TextButton(
         onPressed: onSignOut,
-        child: Text(AppLocalizations.of(context).actionSignOut),
+        child: Text(exitLabel ?? AppLocalizations.of(context).actionSignOut),
       ),
     ],
   );
@@ -435,7 +449,8 @@ class VerificationPanel extends StatelessWidget {
     required this.cooldownSeconds,
     required this.onCheckAgain,
     required this.onResend,
-    required this.onChangeEmail,
+    this.onChangeEmail,
+    this.onEnterCode,
     super.key,
   });
   final String email;
@@ -443,12 +458,14 @@ class VerificationPanel extends StatelessWidget {
   final int cooldownSeconds;
   final VoidCallback onCheckAgain;
   final VoidCallback onResend;
-  final VoidCallback onChangeEmail;
+  final VoidCallback? onChangeEmail;
+  final VoidCallback? onEnterCode;
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final waiting = state == VerificationState.checking;
-    final resendDisabled = waiting || state == VerificationState.cooldown;
+    final resendDisabled =
+        waiting || cooldownSeconds > 0 || state == VerificationState.verified;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -472,9 +489,15 @@ class VerificationPanel extends StatelessWidget {
           const SizedBox(height: 16),
           InlineMessage(message: l10n.verifyResendFailed),
         ],
+        if (state == VerificationState.checkFailed) ...[
+          const SizedBox(height: 16),
+          InlineMessage(message: l10n.verifyCheckFailed),
+        ],
         const SizedBox(height: 24),
         FilledButton(
-          onPressed: waiting ? null : onCheckAgain,
+          onPressed: waiting || state == VerificationState.verified
+              ? null
+              : onCheckAgain,
           child: _ActionLabel(
             loading: waiting,
             label: l10n.verifyCheckAgain,
@@ -486,15 +509,21 @@ class VerificationPanel extends StatelessWidget {
           onPressed: resendDisabled ? null : onResend,
           child: Text(l10n.verifyResend),
         ),
-        if (state == VerificationState.cooldown)
+        if (cooldownSeconds > 0)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(l10n.verifyCooldown(cooldownSeconds)),
           ),
-        TextButton(
-          onPressed: onChangeEmail,
-          child: Text(l10n.verifyChangeEmail),
-        ),
+        if (onChangeEmail != null)
+          TextButton(
+            onPressed: onChangeEmail,
+            child: Text(l10n.verifyChangeEmail),
+          ),
+        if (onEnterCode != null)
+          TextButton(
+            onPressed: onEnterCode,
+            child: Text(l10n.accountActionCode),
+          ),
       ],
     );
   }

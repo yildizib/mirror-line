@@ -38,6 +38,17 @@ class _Account implements AccountController {
   }
 
   @override
+  Future<AccountResult<EmailVerificationStatus>> verificationStatus(
+    AccountCredentials credentials,
+  ) async => const AccountSuccess(
+    EmailVerificationStatus(
+      verified: false,
+      expired: false,
+      retryAfterSeconds: 60,
+    ),
+  );
+
+  @override
   Future<AccountResult<LoginOutcome>> login(
     AccountCredentials credentials, {
     String? deviceId,
@@ -503,9 +514,9 @@ void main() {
           const AccountSuccess(AccountRegistration('private-returned-user-id')),
         );
         await tester.pumpAndSettle();
-        expect(find.text(l.authRegistrationAccepted), findsOneWidget);
+        expect(find.byType(VerifyEmailScreen), findsOneWidget);
+        expect(find.text(l.verifyBody('person@example.test')), findsOneWidget);
         expect(find.textContaining('private-returned-user-id'), findsNothing);
-        expect(find.byType(VerifyEmailScreen), findsNothing);
         await _tap(tester, find.widgetWithText(TextButton, l.authSignIn));
         await tester.pumpAndSettle();
         expect(find.byType(SignInScreen), findsOneWidget);

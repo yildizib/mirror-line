@@ -10,6 +10,8 @@ class AccountApiException implements Exception {
 abstract interface class AccountApiGateway {
   Future<Map<String, Object?>> register(Map<String, Object?> request);
   Future<void> verifyEmail(String token);
+  Future<Map<String, Object?>> verificationStatus(Map<String, Object?> request);
+  Future<Map<String, Object?>> resendVerification(Map<String, Object?> request);
   Future<Map<String, Object?>> login(Map<String, Object?> request);
   Future<void> requestPasswordReset(String email);
   Future<void> resetPassword(String token, String password);
@@ -64,6 +66,16 @@ class HttpAccountApiGateway implements AccountApiGateway, TermsDocumentGateway {
   @override
   Future<void> verifyEmail(String token) =>
       _empty('POST', '/v1/auth/verify-email', body: {'token': token});
+
+  @override
+  Future<Map<String, Object?>> verificationStatus(
+    Map<String, Object?> request,
+  ) => _map('POST', '/v1/auth/verification-status', body: request);
+
+  @override
+  Future<Map<String, Object?>> resendVerification(
+    Map<String, Object?> request,
+  ) => _map('POST', '/v1/auth/resend-verification', body: request);
 
   @override
   Future<Map<String, Object?>> login(Map<String, Object?> request) =>

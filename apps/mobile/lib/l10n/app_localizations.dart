@@ -1556,6 +1556,12 @@ abstract class AppLocalizations {
   /// **'Doğrulama e-postası yeniden gönderilemedi. Tekrar dene.'**
   String get verifyResendFailed;
 
+  /// No description provided for @verifyCheckFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Doğrulama kontrol edilemedi. Tekrar dene veya giriş yap.'**
+  String get verifyCheckFailed;
+
   /// No description provided for @resetTitle.
   ///
   /// In tr, this message translates to:

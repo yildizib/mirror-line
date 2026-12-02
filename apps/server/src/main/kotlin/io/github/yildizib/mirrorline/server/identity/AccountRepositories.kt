@@ -52,6 +52,21 @@ class AccountRepository(
                 email,
             ).firstOrNull()
 
+    fun findByEmailForUpdate(email: String): AccountRecord? =
+        jdbcTemplate
+            .query(
+                """
+                SELECT user_id, email_normalized, password_hash, email_verified_at, status::text
+                FROM users WHERE email_normalized = ? FOR UPDATE
+                """.trimIndent(),
+                accountMapper,
+                email,
+            ).firstOrNull()
+
+    fun lockById(userId: UUID) {
+        jdbcTemplate.queryForObject("SELECT user_id FROM users WHERE user_id = ? FOR UPDATE", UUID::class.java, userId)
+    }
+
     fun markEmailVerified(userId: UUID) {
         jdbcTemplate.update(
             "UPDATE users SET email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP) WHERE user_id = ?",
@@ -84,6 +99,31 @@ class AccountRepository(
 class AccountActionTokenRepository(
     private val jdbcTemplate: JdbcTemplate,
 ) {
+    fun latestVerificationToken(userId: UUID): Pair<OffsetDateTime, OffsetDateTime>? =
+        jdbcTemplate
+            .query(
+                """
+                SELECT created_at, expires_at FROM account_action_tokens
+                WHERE user_id = ? AND kind = 'EMAIL_VERIFICATION'
+                ORDER BY created_at DESC LIMIT 1
+                """.trimIndent(),
+                RowMapper { result, _ ->
+                    result.getObject("created_at", OffsetDateTime::class.java) to
+                        result.getObject("expires_at", OffsetDateTime::class.java)
+                },
+                userId,
+            ).firstOrNull()
+
+    fun invalidateVerificationTokens(userId: UUID) {
+        jdbcTemplate.update(
+            """
+            UPDATE account_action_tokens SET consumed_at = CURRENT_TIMESTAMP
+            WHERE user_id = ? AND kind = 'EMAIL_VERIFICATION' AND consumed_at IS NULL
+            """.trimIndent(),
+            userId,
+        )
+    }
+
     fun create(
         userId: UUID,
         kind: String,

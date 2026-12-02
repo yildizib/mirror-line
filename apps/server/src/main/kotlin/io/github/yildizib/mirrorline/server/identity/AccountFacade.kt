@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.Base64
@@ -31,6 +32,17 @@ data class EnrollmentGrant(
 data class LoginResult(
     val tokens: TokenPair? = null,
     val enrollment: EnrollmentGrant? = null,
+)
+
+data class VerificationStatus(
+    val verified: Boolean,
+    val expired: Boolean,
+    val retryAfterSeconds: Long,
+)
+
+data class VerificationResend(
+    val sent: Boolean,
+    val retryAfterSeconds: Long,
 )
 
 @Service
@@ -67,12 +79,67 @@ class AccountFacade(
 
     @Transactional
     fun verifyEmail(rawToken: String) {
+        val tokenHash = hash(rawToken)
+        val candidate = actions.findActive("EMAIL_VERIFICATION", tokenHash) ?: actionFailure("EMAIL_VERIFIED")
+        accounts.lockById(candidate.userId)
         val token =
-            actions.consume("EMAIL_VERIFICATION", hash(rawToken))
+            actions.consume("EMAIL_VERIFICATION", tokenHash)
                 ?: actionFailure("EMAIL_VERIFIED")
         accounts.markEmailVerified(token.userId)
         audit.append("EMAIL_VERIFIED", "SUCCESS", token.userId, correlationId = CorrelationIds.current())
     }
+
+    @Transactional
+    fun verificationStatus(
+        email: String,
+        password: String,
+    ): VerificationStatus {
+        val account = verifiedCredentials(email, password)
+        val latest = actions.latestVerificationToken(account.userId)
+        val now = now()
+        return VerificationStatus(
+            verified = account.verifiedAt != null,
+            expired = account.verifiedAt == null && latest != null && !latest.second.isAfter(now),
+            retryAfterSeconds = if (account.verifiedAt != null) 0 else latest?.let { retrySeconds(it.first, now) } ?: 0,
+        )
+    }
+
+    @Transactional
+    fun resendVerification(
+        email: String,
+        password: String,
+    ): VerificationResend {
+        val account = verifiedCredentials(email, password, lock = true)
+        if (account.verifiedAt != null) return VerificationResend(false, 0)
+        val retry = actions.latestVerificationToken(account.userId)?.let { retrySeconds(it.first, now()) } ?: 0
+        if (retry > 0) return VerificationResend(false, retry)
+        actions.invalidateVerificationTokens(account.userId)
+        issueMailToken(account.userId, account.email, "EMAIL_VERIFICATION", 24.0)
+        return VerificationResend(true, 60)
+    }
+
+    private fun verifiedCredentials(
+        email: String,
+        password: String,
+        lock: Boolean = false,
+    ): AccountRecord {
+        val normalized = normalizeEmail(email)
+        val account = if (lock) accounts.findByEmailForUpdate(normalized) else accounts.findByEmail(normalized)
+        val passwordMatches = passwordEncoder.matches(password, account?.passwordHash ?: DUMMY_PASSWORD_HASH)
+        if (account == null || account.status != "ACTIVE" || !passwordMatches) {
+            failureAudit.append("LOGIN", "FAILURE", correlationId = CorrelationIds.current(), failureCode = "AUTH_INVALID_CREDENTIALS")
+            throw ApiException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS", "Invalid credentials.")
+        }
+        return account
+    }
+
+    private fun retrySeconds(
+        createdAt: OffsetDateTime,
+        now: OffsetDateTime,
+    ): Long =
+        Duration.between(now, createdAt.plusSeconds(60)).let { remaining ->
+            if (remaining.isNegative || remaining.isZero) 0 else remaining.seconds + if (remaining.nano > 0) 1 else 0
+        }
 
     @Transactional
     fun login(

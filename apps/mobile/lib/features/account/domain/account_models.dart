@@ -33,6 +33,28 @@ class AccountRegistration {
   final String userId;
 }
 
+class EmailVerificationStatus {
+  const EmailVerificationStatus({
+    required this.verified,
+    required this.expired,
+    required this.retryAfterSeconds,
+  });
+
+  final bool verified;
+  final bool expired;
+  final int retryAfterSeconds;
+}
+
+class EmailVerificationResend {
+  const EmailVerificationResend({
+    required this.sent,
+    required this.retryAfterSeconds,
+  });
+
+  final bool sent;
+  final int retryAfterSeconds;
+}
+
 class DeviceEnrollmentChallenge {
   const DeviceEnrollmentChallenge({
     required this.enrollmentToken,

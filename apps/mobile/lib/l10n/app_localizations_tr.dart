@@ -822,6 +822,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Doğrulama e-postası yeniden gönderilemedi. Tekrar dene.';
 
   @override
+  String get verifyCheckFailed =>
+      'Doğrulama kontrol edilemedi. Tekrar dene veya giriş yap.';
+
+  @override
   String get resetTitle => 'Parolanı sıfırla';
 
   @override

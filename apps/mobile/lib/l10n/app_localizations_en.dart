@@ -821,6 +821,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Verification email couldn’t be resent. Try again.';
 
   @override
+  String get verifyCheckFailed =>
+      'Couldn’t check verification. Try again or sign in.';
+
+  @override
   String get resetTitle => 'Reset your password';
 
   @override

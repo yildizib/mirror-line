@@ -438,8 +438,9 @@ and complements the state-specific fixture evidence above.
 |---|---|---|
 | A01 | Fixture only | Startup layout is rendered in isolation; a real local-session loading journey is absent from the app root. |
 | A02 | Reached | Actual signed-out Welcome at startup and after confirmed exit. |
-| A03–A04 | Reached | Sign-in and registration request journeys; accepted registration does not establish verification. |
-| A05–A06 | Fixture only | Verification and registration-email-change presentations; no corresponding production journey established. |
+| A03–A04 | Reached | Sign-in and registration request journeys, including accepted registration. |
+| A05 | Partial | Registration opens verification for the entered email; [production route test](../../../../apps/mobile/test/app/primary_app_shell_test.dart) covers expired, resend, cooldown and verified states without signing in. Physical-device evidence remains open. |
+| A06 | Fixture only | Registration-email-change presentation has no production journey; the unsupported change-email control is hidden. |
 | A07 | Reached | Forgot-password request from sign-in, with neutral acceptance. |
 | A08 | Partial | Neutral confirmation shown inline on A07, rather than a separate screen. |
 | A09–A10 | Fixture only | New-password and update-banner presentations. Production completion/banner journeys remain open. |
@@ -740,6 +741,4 @@ confirmation-code action. Cancelling retains the prompt; successful manual
 verification clears it and returns to sign-in without automatic authentication
 or popping the root route. Other forbidden responses stay generic.
 
-This is partial A03 evidence. A05 status and resend presentations remain
-fixture-only; email delivery, the complete A05 states, and physical-device
-accessibility and acceptance remain open.
+This is partial A03 evidence. A05 is reachable after registration and from the unverified sign-in prompt. Email delivery, complete state coverage, and physical-device accessibility and acceptance remain open.

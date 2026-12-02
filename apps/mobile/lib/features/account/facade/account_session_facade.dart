@@ -45,6 +45,41 @@ class AccountSessionFacade {
   Future<AccountResult<void>> verifyEmail(String token) =>
       _guard(_AccountOperation.verification, () => gateway.verifyEmail(token));
 
+  Future<AccountResult<EmailVerificationStatus>> verificationStatus(
+    AccountCredentials credentials,
+  ) => _guard(_AccountOperation.verification, () async {
+    final body = await gateway.verificationStatus({
+      'email': credentials.email,
+      'password': credentials.password,
+    });
+    final verified = body['verified'];
+    final expired = body['expired'];
+    final retry = body['retryAfterSeconds'];
+    if (verified is! bool || expired is! bool || retry is! int || retry < 0) {
+      throw const AccountApiException('MALFORMED_RESPONSE');
+    }
+    return EmailVerificationStatus(
+      verified: verified,
+      expired: expired,
+      retryAfterSeconds: retry,
+    );
+  });
+
+  Future<AccountResult<EmailVerificationResend>> resendVerification(
+    AccountCredentials credentials,
+  ) => _guard(_AccountOperation.verification, () async {
+    final body = await gateway.resendVerification({
+      'email': credentials.email,
+      'password': credentials.password,
+    });
+    final sent = body['sent'];
+    final retry = body['retryAfterSeconds'];
+    if (sent is! bool || retry is! int || retry < 0) {
+      throw const AccountApiException('MALFORMED_RESPONSE');
+    }
+    return EmailVerificationResend(sent: sent, retryAfterSeconds: retry);
+  });
+
   Future<AccountResult<LoginOutcome>> login(
     AccountCredentials credentials, {
     String? deviceId,

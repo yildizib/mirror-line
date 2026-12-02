@@ -196,6 +196,11 @@ class _LoginFailureGateway extends _Gateway {
     return pending.future;
   }
 
+  @override
+  Future<Map<String, Object?>> verificationStatus(
+    Map<String, Object?> request,
+  ) async => {'verified': false, 'expired': true, 'retryAfterSeconds': 0};
+
   void fail() =>
       pending.completeError(AccountApiException(code, statusCode: 403));
 
@@ -263,6 +268,56 @@ class _Gateway implements AccountApiGateway {
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _VerificationGateway extends _Gateway {
+  _VerificationGateway() : super(const {});
+  final requests = <Map<String, Object?>>[];
+  bool verified = false;
+  bool expired = true;
+  int cooldown = 0;
+  int statusFailures = 0;
+  int resendFailures = 0;
+  String? verifiedToken;
+
+  @override
+  Future<void> verifyEmail(String token) async {
+    verifiedToken = token;
+  }
+
+  @override
+  Future<Map<String, Object?>> register(Map<String, Object?> request) async {
+    requests.add(request);
+    return {'userId': 'new-user'};
+  }
+
+  @override
+  Future<Map<String, Object?>> verificationStatus(
+    Map<String, Object?> request,
+  ) async {
+    requests.add(request);
+    if (statusFailures > 0) {
+      statusFailures--;
+      throw const AccountApiException('UNAVAILABLE');
+    }
+    return {
+      'verified': verified,
+      'expired': !verified && expired,
+      'retryAfterSeconds': cooldown,
+    };
+  }
+
+  @override
+  Future<Map<String, Object?>> resendVerification(
+    Map<String, Object?> request,
+  ) async {
+    requests.add(request);
+    if (resendFailures > 0) {
+      resendFailures--;
+      throw const AccountApiException('UNAVAILABLE');
+    }
+    return {'sent': true, 'retryAfterSeconds': 60};
+  }
 }
 
 class _KeyStore implements SecureKeyValueStore {
@@ -527,6 +582,158 @@ void main() {
       ),
     ),
   );
+
+  Future<AppLocalizations> openVerificationFromRegistration(
+    WidgetTester tester,
+    _VerificationGateway gateway,
+    Locale locale,
+  ) async {
+    await show(tester, const {}, gateway: gateway, locale: locale);
+    await tester.pumpAndSettle();
+    final l = AppLocalizations.of(tester.element(find.byType(WelcomeScreen)));
+    await tester.tap(find.widgetWithText(OutlinedButton, l.authCreateAccount));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'person@example.com');
+    await tester.enterText(find.byType(TextField).at(1), 'Password123!');
+    await tester.enterText(find.byType(TextField).at(2), 'Password123!');
+    await tester.ensureVisible(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(CheckboxListTile));
+    final submit = find.widgetWithText(FilledButton, l.authCreateAccount);
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    return l;
+  }
+
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets(
+      'verification pending cooldown and retry ${locale.languageCode}',
+      (tester) async {
+        final gateway = _VerificationGateway()
+          ..expired = false
+          ..cooldown = 19
+          ..statusFailures = 1
+          ..resendFailures = 1;
+        final l = await openVerificationFromRegistration(
+          tester,
+          gateway,
+          locale,
+        );
+        expect(find.text(l.verifyCheckFailed), findsOneWidget);
+        await tester.tap(find.text(l.verifyCheckAgain));
+        await tester.pump();
+        expect(find.text(l.verifyCheckFailed), findsNothing);
+        expect(find.text(l.verifyExpired), findsNothing);
+        expect(find.text(l.verifyCooldown(19)), findsOneWidget);
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                find.widgetWithText(OutlinedButton, l.verifyResend),
+              )
+              .onPressed,
+          isNull,
+        );
+        gateway.cooldown = 0;
+        await tester.tap(find.text(l.verifyCheckAgain));
+        await tester.pump();
+        await tester.tap(find.text(l.verifyResend));
+        await tester.pump();
+        expect(find.text(l.verifyResendFailed), findsOneWidget);
+        await tester.tap(find.text(l.verifyResend));
+        await tester.pump();
+        expect(find.text(l.verifySent), findsOneWidget);
+        expect(gateway.requests.last, {
+          'email': 'person@example.com',
+          'password': 'Password123!',
+        });
+      },
+    );
+
+    testWidgets(
+      'verification manual code and cancellation ${locale.languageCode}',
+      (tester) async {
+        final gateway = _VerificationGateway();
+        final l = await openVerificationFromRegistration(
+          tester,
+          gateway,
+          locale,
+        );
+        await tester.ensureVisible(find.text(l.accountActionCode));
+        await tester.tap(find.text(l.accountActionCode));
+        await tester.pumpAndSettle();
+        expect(find.byType(AccountActionScreen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(VerifyEmailScreen), findsOneWidget);
+        await tester.tap(find.text(l.accountActionCode));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'verification-code');
+        await tester.tap(
+          find.widgetWithText(FilledButton, l.accountActionConfirmVerify),
+        );
+        await tester.pumpAndSettle();
+        expect(gateway.verifiedToken, 'verification-code');
+        await tester.tap(find.widgetWithText(FilledButton, l.accountActionOk));
+        await tester.pumpAndSettle();
+        expect(find.text(l.verifySuccess), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('registration opens verification and remains signed out', (
+    tester,
+  ) async {
+    final gateway = _VerificationGateway();
+    final store = _Store();
+    await show(tester, const {}, gateway: gateway, store: store);
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(WelcomeScreen)),
+    );
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, l10n.authCreateAccount),
+    );
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'person@example.com');
+    await tester.enterText(fields.at(1), 'Password123!');
+    await tester.enterText(fields.at(2), 'Password123!');
+    await tester.ensureVisible(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(CheckboxListTile));
+    final submit = find.widgetWithText(FilledButton, l10n.authCreateAccount);
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.byType(VerifyEmailScreen), findsOneWidget);
+    expect(find.text(l10n.verifyBody('person@example.com')), findsOneWidget);
+    expect(find.text(l10n.verifyExpired), findsOneWidget);
+    expect(find.text(l10n.verifyChangeEmail), findsNothing);
+    expect(gateway.requests.last, {
+      'email': 'person@example.com',
+      'password': 'Password123!',
+    });
+    await tester.tap(find.text(l10n.verifyResend));
+    await tester.pump();
+    expect(find.text(l10n.verifySent), findsOneWidget);
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, l10n.verifyResend),
+          )
+          .onPressed,
+      isNull,
+    );
+    gateway.verified = true;
+    await tester.tap(find.text(l10n.verifyCheckAgain));
+    await tester.pump();
+    expect(find.text(l10n.verifySuccess), findsOneWidget);
+    expect(store.value, isNull);
+    await tester.tap(find.text(l10n.authSignIn));
+    await tester.pumpAndSettle();
+    expect(find.byType(VerifyEmailScreen), findsNothing);
+    expect(store.value, isNull);
+  });
 
   DeviceEnrollmentChallenge challenge() => const DeviceEnrollmentChallenge(
     enrollmentToken: 'enrollment-token',
@@ -2591,6 +2798,39 @@ void main() {
       expect(find.text('Sign in'), findsWidgets);
     },
   );
+  testWidgets('unverified sign-in opens status and returns to retained form', (
+    tester,
+  ) async {
+    final gateway = _LoginFailureGateway('AUTH_FORBIDDEN');
+    final store = _Store();
+    await show(tester, const {}, gateway: gateway, store: store);
+    await openSignIn(tester);
+    final l = AppLocalizations.of(tester.element(find.byType(SignInScreen)));
+    await tester.enterText(find.byType(TextField).first, 'person@example.test');
+    await tester.enterText(find.byType(TextField).last, 'Password123!');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    gateway.fail();
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, l.verifyTitle));
+    await tester.pumpAndSettle();
+    expect(find.byType(VerifyEmailScreen), findsOneWidget);
+    expect(find.text(l.verifyBody('person@example.test')), findsOneWidget);
+    expect(find.text(l.verifyExpired), findsOneWidget);
+    expect(find.text(l.verifyResend), findsOneWidget);
+    await tester.tap(find.text(l.authSignIn));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      'person@example.test',
+    );
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      'Password123!',
+    );
+    expect(store.value, isNull);
+  });
+
   for (final locale in [const Locale('en'), const Locale('tr')]) {
     testWidgets(
       'verification required production sign-in ${locale.languageCode}',
