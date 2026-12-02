@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart'
     show SecretBoxAuthenticationError;
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
 import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
@@ -40,6 +42,10 @@ typedef CallSmsAuthorization =
 bool _requiresCallSmsAuthorization(String messageType) =>
     messageType.startsWith('mirrorline.call.') ||
     messageType.startsWith('mirrorline.sms.');
+
+bool _isObservationType(String messageType) =>
+    messageType == RelayCallObservation.messageType ||
+    messageType == RelaySmsIncomingPayload.messageType;
 
 Future<void> _requireCallSmsAuthorization(
   CallSmsAuthorization? authorize, {
@@ -78,6 +84,32 @@ class EncryptedRelayFacade {
   final SyncPersistenceDao _dao;
   final Future<bool> Function() _sessionCurrent;
   final DateTime Function() _clock;
+
+  /// Scans one mailbox page without claiming, decrypting or acknowledging it.
+  /// Returned metadata is not verified or authorized for product processing.
+  /// The caller owns the continuation and must recheck its policy each time.
+  Future<RelayMailboxPage> scanObservationPage({
+    String? cursor,
+    required Future<void> Function() beforeRequest,
+  }) async {
+    Future<void> check() async {
+      await _checkSession();
+      await beforeRequest();
+      await _checkSession();
+    }
+
+    await check();
+    final page = await _mailbox.pull(cursor: cursor, beforeRequest: check);
+    await check();
+    return RelayMailboxPage(
+      List.unmodifiable(
+        page.envelopes.where(
+          (message) => _isObservationType(message.envelope.messageType),
+        ),
+      ),
+      page.nextCursor,
+    );
+  }
 
   Future<void> _checkTest(Future<bool> Function() consentCurrent) async {
     await _checkSession();
@@ -516,6 +548,7 @@ class EncryptedRelayFacade {
     var rejected = 0;
     for (final message in page.envelopes) {
       if (message.envelope.messageType == syntheticTestMessageType ||
+          _requiresCallSmsAuthorization(message.envelope.messageType) ||
           message.envelope.messageType ==
               RelayNotificationPayload.messageType) {
         continue;

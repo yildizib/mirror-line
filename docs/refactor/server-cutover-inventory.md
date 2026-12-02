@@ -71,9 +71,14 @@ bounded freshness at both admission and every send/retry attempt.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
-Typed observation pull/ACK is not implemented. A future pull must avoid the
-generic callback bypass, keep unrelated mailbox messages unclaimed, and avoid
-starvation across mixed pages; no production consent source is bound here.
+Typed observation processing and ACK are not implemented. Generic `pullNext`
+skips all `mirrorline.call.*` and `mirrorline.sms.*` types before claim,
+dispatch or ACK, including unknown future versions. An unwired,
+single-page scan returns unverified observation envelopes and its continuation;
+its caller must advance the cursor through mixed pages. A simulated HTTP test
+checks a full unrelated page followed by observations without mutation. A
+future authenticated pull must implement guarded decrypt/commit/ACK, durable
+continuation and mixed-page recovery; no production consent source is bound.
 Event updates must be distinguished from new events. A trusted facade must
 decrypt and validate product data, encrypt local fields, and check current
 purpose-specific consent, session, role, trust, capability and freshness before

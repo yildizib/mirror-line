@@ -292,6 +292,11 @@ or the notification lease as call/SMS authorization.
   transaction; guard before and after encryption and in the transaction.
   Real encrypt/decrypt and withdrawal rollback test passes. This is not a
   typed mailbox pull or ACK, and the caller still must validate and authorize.
+- [x] Keep all call/SMS product types out of generic inbound claim/dispatch/ACK.
+  Add an unwired, non-mutating single-page observation scanner with caller
+  continuation through a mixed 50-message mailbox page. Returned metadata is
+  unverified; signed processing, durable cursor and ACK remain open. Evidence:
+  `apps/mobile/test/features/sync/observation_mailbox_scan_test.dart`.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -378,6 +383,10 @@ or the notification lease as call/SMS authorization.
   zero skipped, aggregate coverage 89.936%; changed sync DAO 91.322%.
   Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
   passed. Typed pull, ACK and production consent remain open.
+- [x] Verify generic bypass guard and mixed-page scan: 1,514 mobile tests
+  passed, zero skipped, aggregate coverage 89.945%; changed encrypted relay
+  facade 90.805%. Formatting, fatal-info Dart/Flutter analysis, debug APK and
+  graph update passed. This scan is not product delivery or physical proof.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
