@@ -449,7 +449,7 @@ and complements the state-specific fixture evidence above.
 | R01–R02 | Reached | Role selection and confirmation in the enrollment journey. |
 | R03–R07 | Fixture only | Approved replacement and ready presentations are not established in production navigation. |
 | R08 | Reached | Device-registration presentation exercised during enrollment. |
-| P01–P02 | Fixture only | Approved capacity and eligibility screens; corresponding production routes remain unestablished. |
+| P01–P02 | Partial | Main production pairing route checks eligibility and displays received capacity and active Sources. EN/TR Home-to-eligibility navigation: `test/app/primary_app_shell_test.dart` (Home enters eligibility, failure and retry); component state coverage: `test/features/pairing/ui/main_pairing_eligibility_route_test.dart`. Real-device verification remains outstanding. |
 | P03–P07 | Partial | Related pairing presentations reached; not every approved variant established. |
 | P08 | Fixture only | Approved invalid/expired presentation not established in the production route. |
 | P09–P13 | Partial | Related comparison, review, result, and existing-pair presentations; complete role/state evidence remains open. |

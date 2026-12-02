@@ -122,16 +122,19 @@ class PairingRepository(
     fun device(
         userId: UUID,
         deviceId: UUID,
+        activeOnly: Boolean = false,
     ): PairingDevice? =
         jdbc
             .query(
                 """SELECT d.user_id,d.device_id,d.role::text,d.active_key_version,k.signing_public_key,k.encryption_public_key
         FROM devices d JOIN device_key_versions k ON k.user_id=d.user_id AND k.device_id=d.device_id
           AND k.key_version=d.active_key_version AND k.status='ACTIVE'
-        WHERE d.user_id=? AND d.device_id=? AND d.status IN ('ACTIVE','PENDING')""",
+        WHERE d.user_id=? AND d.device_id=? AND d.status IN ('ACTIVE','PENDING')
+          AND (NOT ? OR d.status='ACTIVE')""",
                 deviceMapper,
                 userId,
                 deviceId,
+                activeOnly,
             ).firstOrNull()
 
     fun create(

@@ -90,6 +90,8 @@ void main() {
       ]) {
         await expectLater(check, throwsA(isA<KeyLifecycleException>()));
       }
+      await mainPresenter.loadEligibility();
+      mainPresenter.showIntroduction();
       await mainPresenter.create();
       await sourcePresenter.redeemManual(mainPresenter.transferCode!);
       await mainPresenter.refresh();
@@ -236,6 +238,20 @@ class _Server implements AccountHttpTransport {
           'rotations': [],
         },
       );
+    }
+    if (request.method == 'GET' &&
+        request.path == '/v1/pairings/eligibility' &&
+        id == _main) {
+      return const AccountHttpResponse(
+        statusCode: 200,
+        body: {
+          'capacity': {'current': 0, 'max': 5},
+          'eligible': true,
+        },
+      );
+    }
+    if (request.method == 'GET' && request.path == '/v1/devices') {
+      return const AccountHttpResponse(statusCode: 200, body: []);
     }
     if (request.path == '/v1/pairings' && id == _main) {
       return AccountHttpResponse(

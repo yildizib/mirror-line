@@ -103,6 +103,23 @@ class _ApprovedPairingFlowState extends State<ApprovedPairingFlow> {
       }
 
       final screen = switch (presenter.destination) {
+        PairingDestination.eligibility => PairingEligibilityScreen(
+          phase: presenter.eligibilityChecking
+              ? PairingPhase.checking
+              : PairingPhase.failed,
+          onRetry: presenter.loadEligibility,
+        ),
+        PairingDestination.sources => SourceListScreen(
+          current: presenter.state.capacity!.current,
+          maximum: presenter.state.capacity!.maximum,
+          phase:
+              presenter.canAddSource || !presenter.state.capacity!.isAvailable
+              ? PairingPhase.active
+              : PairingPhase.unavailable,
+          sourceNames: presenter.sourceNames,
+          onAdd: presenter.showIntroduction,
+          onManage: widget.onManageDevices,
+        ),
         PairingDestination.introduction => PairingIntroductionScreen(
           onContinue: presenter.create,
         ),

@@ -67,6 +67,64 @@ class PairingApiIntegrationTest {
     lateinit var mail: IdentityApiIntegrationTest.RecordingMailGateway
 
     @Test
+    fun `eligibility counts only active sources in the authenticated account`() {
+        val main = mainAccount()
+        val other = mainAccount()
+        val pending = sourceFor(main.email)
+        val otherSource = sourceFor(other.email)
+        jdbc.update("UPDATE devices SET status='ACTIVE' WHERE user_id=? AND device_id=?", otherSource.userId, otherSource.deviceId)
+        mockMvc.get("/v1/pairings/eligibility") { bearer(main.token) }.andExpect {
+            status { isOk() }
+            jsonPath("$.capacity.current") { value(0) }
+            jsonPath("$.capacity.max") { value(5) }
+            jsonPath("$.eligible") { value(true) }
+        }
+        val sources = listOf(pending) + List(4) { sourceFor(main.email) }
+        sources.forEach { source ->
+            jdbc.update("UPDATE devices SET status='ACTIVE' WHERE user_id=? AND device_id=?", source.userId, source.deviceId)
+        }
+        mockMvc.get("/v1/pairings/eligibility") { bearer(main.token) }.andExpect {
+            status { isOk() }
+            jsonPath("$.capacity.current") { value(5) }
+            jsonPath("$.capacity.max") { value(5) }
+            jsonPath("$.eligible") { value(false) }
+        }
+        mockMvc
+            .post("/v1/pairings") {
+                bearer(main.token)
+                header("Idempotency-Key", "capacity-full-eligibility")
+            }.andExpect {
+                status { isConflict() }
+                jsonPath("$.code") { value("DEVICE_LIMIT_REACHED") }
+            }
+    }
+
+    @Test
+    fun `eligibility denies missing credentials source and inactive device`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        mockMvc.get("/v1/pairings/eligibility").andExpect { status { isUnauthorized() } }
+        mockMvc.get("/v1/pairings/eligibility") { bearer(source.token) }.andExpect {
+            status { isForbidden() }
+            jsonPath("$.code") { value("DEVICE_REVOKED") }
+        }
+        jdbc.update("UPDATE devices SET status='ACTIVE' WHERE user_id=? AND device_id=?", source.userId, source.deviceId)
+        mockMvc.get("/v1/pairings/eligibility") { bearer(source.token) }.andExpect {
+            status { isForbidden() }
+            jsonPath("$.code") { value("PAIRING_STATE_INVALID") }
+        }
+        jdbc.update(
+            "UPDATE devices SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND device_id=?",
+            main.userId,
+            main.deviceId,
+        )
+        mockMvc.get("/v1/pairings/eligibility") { bearer(main.token) }.andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("AUTH_SESSION_EXPIRED") }
+        }
+    }
+
+    @Test
     fun `create requires main active bearer idempotency and returns a replay safe code`() {
         val main = mainAccount()
         val correlation = UUID.randomUUID()

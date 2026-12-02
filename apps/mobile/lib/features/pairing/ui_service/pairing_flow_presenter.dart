@@ -6,6 +6,8 @@ import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
 import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller.dart';
 
 enum PairingDestination {
+  eligibility,
+  sources,
   introduction,
   manual,
   code,
@@ -39,6 +41,9 @@ class PairingFlowPresenter extends ChangeNotifier {
   bool _confirmed = false;
   bool _confirmationUncertain = false;
   int _ticks = 0;
+  bool _checkingEligibility = false;
+  bool _eligibilityFailed = false;
+  bool _showIntroduction = false;
   ServerPairingUiState get state => _controller.state;
   bool get canRetryCurrent =>
       _confirmationUncertain ||
@@ -48,6 +53,9 @@ class PairingFlowPresenter extends ChangeNotifier {
 
   void start() {
     if (_timer != null || _disposed) return;
+    if (isMain && state.transaction == null) {
+      unawaited(loadEligibility());
+    }
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_disposed) return;
       notifyListeners();
@@ -99,7 +107,64 @@ class PairingFlowPresenter extends ChangeNotifier {
     _ => false,
   };
 
+  Future<void> loadEligibility() async {
+    if (busy ||
+        _disposed ||
+        _checkingEligibility ||
+        !isMain ||
+        state.transaction != null) {
+      return;
+    }
+    _checkingEligibility = true;
+    _eligibilityFailed = false;
+    _showIntroduction = false;
+    notifyListeners();
+    try {
+      final eligibility = await _controller.loadEligibility();
+      if (eligibility is! ServerPairingSuccess<PairingEligibility>) {
+        _eligibilityFailed = true;
+        return;
+      }
+      if (_disposed) return;
+      final devices = await _controller.loadDevices();
+      if (devices is! ServerPairingSuccess<List<PairingDeviceSummary>>) {
+        _eligibilityFailed = true;
+      }
+    } finally {
+      _checkingEligibility = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  List<String> get sourceNames => state.devices
+      .where(
+        (device) =>
+            device.role == ServerPairingRole.source &&
+            device.status == ServerPairingDeviceStatus.active,
+      )
+      .map((device) => device.displayName)
+      .toList();
+
+  bool get canAddSource =>
+      state.eligibility?.eligible == true &&
+      state.capacity?.isAvailable == true &&
+      !_eligibilityFailed;
+
+  void showIntroduction() {
+    if (!canAddSource || _checkingEligibility) return;
+    _showIntroduction = true;
+    notifyListeners();
+  }
+
   PairingDestination get destination {
+    if (isMain && state.transaction == null && !_showIntroduction) {
+      if (_checkingEligibility ||
+          _eligibilityFailed ||
+          state.eligibility == null) {
+        return PairingDestination.eligibility;
+      }
+      return PairingDestination.sources;
+    }
     if (busy && !isMain && state.transaction == null) {
       return PairingDestination.manual;
     }
@@ -132,7 +197,14 @@ class PairingFlowPresenter extends ChangeNotifier {
     return isMain ? PairingDestination.introduction : PairingDestination.manual;
   }
 
+  bool get eligibilityChecking => _checkingEligibility;
+
   Future<void> create() => _run(() async {
+    if (isMain &&
+        state.transaction == null &&
+        (!_showIntroduction || !canAddSource)) {
+      return;
+    }
     if (_confirmationUncertain && !await _recoverUncertain()) return;
     final previous = state.transaction;
     if (previous != null && !previous.state.isTerminal && !expired) {

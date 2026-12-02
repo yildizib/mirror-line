@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:logger/logger.dart';
 
 typedef OnReconnect = Future<bool> Function(String ip, int port);

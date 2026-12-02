@@ -38,6 +38,11 @@ data class PairingConfirmationRequest(
 class PairingController(
     private val facade: PairingFacade,
 ) {
+    @GetMapping("/eligibility")
+    fun eligibility(
+        @AuthenticationPrincipal principal: AuthenticatedPrincipal,
+    ): PairingEligibility = facade.eligibility(principal)
+
     @PostMapping
     fun create(
         @AuthenticationPrincipal principal: AuthenticatedPrincipal,
