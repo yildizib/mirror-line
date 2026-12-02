@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
@@ -739,6 +742,157 @@ class SyncPersistenceDao {
           'status': 'uncertain',
           'updated_at': _clock().millisecondsSinceEpoch,
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }),
+    );
+  }
+
+  /// Deletes only locally held prototype ciphertext. The caller must stop and
+  /// await sends first; this cannot retract envelopes accepted by the server.
+  Future<int> discardNotificationOutbox({
+    required String userId,
+    required String deviceId,
+    Set<String>? messageIds,
+  }) async {
+    _identity(userId, deviceId);
+    if (messageIds != null && messageIds.any((id) => !_uuid.hasMatch(id))) {
+      throw ArgumentError('Invalid message id.');
+    }
+    if (messageIds != null && messageIds.isEmpty) return 0;
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        final rows = await txn.query(
+          'relay_envelope',
+          columns: ['message_id'],
+          where:
+              "direction = 'outbox' AND sender_user_id = ? AND sender_device_id = ? AND message_type = ?",
+          whereArgs: [userId, deviceId, 'mirrorline.notification.v1'],
+        );
+        var removed = 0;
+        for (final row in rows) {
+          final id = row['message_id']! as String;
+          if (messageIds != null && !messageIds.contains(id)) continue;
+          removed += await txn.delete(
+            'relay_envelope',
+            where:
+                "direction = 'outbox' AND sender_user_id = ? AND sender_device_id = ? AND message_type = ? AND message_id = ?",
+            whereArgs: [userId, deviceId, 'mirrorline.notification.v1', id],
+          );
+        }
+        return removed;
+      }),
+    );
+  }
+
+  /// Commits a verified notification and replay completion in one transaction.
+  /// The event fields must already be encrypted with the local database key.
+  Future<ReplayDisposition> completeNotificationInbox(
+    RelayEnvelopeRecord row,
+    Map<String, Object?> encryptedValues, {
+    Future<void> Function()? beforeCommit,
+  }) async {
+    _identity(row.senderUserId, row.senderDeviceId);
+    _identity(row.recipientUserId, row.recipientDeviceId);
+    _bytes(row.digest, 32, 'digest');
+    if (row.direction != 'inbox' ||
+        row.messageType != 'mirrorline.notification.v1' ||
+        row.senderUserId != row.recipientUserId ||
+        !_uuid.hasMatch(row.messageId)) {
+      throw ArgumentError('Invalid notification envelope.');
+    }
+    const fields = {
+      'id',
+      'native_id',
+      'package_name',
+      'app_name',
+      'title',
+      'text',
+      'encrypted',
+      'timestamp',
+      'created_at',
+    };
+    if (encryptedValues.length != fields.length ||
+        encryptedValues.keys.any((key) => !fields.contains(key)) ||
+        encryptedValues['id'] is! String ||
+        encryptedValues['encrypted'] != '' ||
+        encryptedValues['timestamp'] is! int ||
+        encryptedValues['created_at'] is! int) {
+      throw ArgumentError('Invalid notification values.');
+    }
+    for (final field in [
+      'native_id',
+      'package_name',
+      'app_name',
+      'title',
+      'text',
+    ]) {
+      final value = encryptedValues[field];
+      if (value is! String ||
+          (value.isNotEmpty && !LocalStorageCrypto.isEncrypted(value))) {
+        throw ArgumentError('Notification field must be encrypted.');
+      }
+    }
+    final digest = sha256.convert(
+      utf8.encode(
+        '${row.senderUserId}|${row.senderDeviceId}|${row.messageId}|${row.recipientDeviceId}',
+      ),
+    );
+    final eventId = 'relay:$digest';
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        final args = [row.senderUserId, row.senderDeviceId, row.messageId];
+        const where =
+            'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+        final tombstones = await txn.query(
+          'replay_tombstone',
+          where: where,
+          whereArgs: args,
+        );
+        if (tombstones.isNotEmpty) {
+          final tombstone = tombstones.single;
+          return listEquals(tombstone['digest'] as Uint8List, row.digest) &&
+                  tombstone['dispatched_to_device_id'] == row.recipientDeviceId
+              ? ReplayDisposition.idempotent
+              : ReplayDisposition.conflict;
+        }
+        final records = await txn.query(
+          'relay_envelope',
+          where: where,
+          whereArgs: args,
+        );
+        if (records.length != 1) return ReplayDisposition.conflict;
+        final saved = records.single;
+        if (saved['direction'] != 'inbox' ||
+            saved['message_type'] != row.messageType ||
+            saved['recipient_user_id'] != row.recipientUserId ||
+            saved['recipient_device_id'] != row.recipientDeviceId ||
+            saved['dispatch_claimed_at'] != null ||
+            saved['acked_at'] != null ||
+            saved['expires_at'] == null ||
+            (saved['expires_at'] as int) <= _clock().millisecondsSinceEpoch ||
+            !listEquals(saved['digest'] as Uint8List, row.digest)) {
+          return ReplayDisposition.conflict;
+        }
+        if (beforeCommit != null) await beforeCommit();
+        await txn.insert('notification_event', {
+          ...encryptedValues,
+          'id': eventId,
+          'owner_user_id': row.recipientUserId,
+          'owner_device_id': row.recipientDeviceId,
+        }, conflictAlgorithm: ConflictAlgorithm.abort);
+        if (beforeCommit != null) await beforeCommit();
+        await txn.insert('replay_tombstone', {
+          'sender_user_id': row.senderUserId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'digest': row.digest,
+          'accepted_at': saved['replay_recorded_at'],
+          'dispatched_to_device_id': row.recipientDeviceId,
+        }, conflictAlgorithm: ConflictAlgorithm.abort);
+        await txn.delete('relay_envelope', where: where, whereArgs: args);
+        if (beforeCommit != null) await beforeCommit();
+        return ReplayDisposition.accepted;
       }),
     );
   }

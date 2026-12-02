@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
 import 'package:logger/logger.dart';
 import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
@@ -47,18 +49,64 @@ class NotificationFacade extends StateNotifier<List<NotificationEvent>> {
   // -----------------------------------------------------------------------
 
   int _loadGeneration = 0;
+  bool _sessionSuspended = false;
+
+  Future<AccountTokenSet?> _tokens() async {
+    try {
+      return await _ref.read(accountSessionFacadeProvider).tokenStore.read();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  NotificationHistoryScope? _scope(AccountTokenSet? tokens) => tokens == null
+      ? null
+      : NotificationHistoryScope(
+          userId: tokens.userId,
+          deviceId: tokens.deviceId,
+        );
+
+  bool _sameSession(AccountTokenSet? a, AccountTokenSet? b) =>
+      a?.userId == b?.userId &&
+      a?.deviceId == b?.deviceId &&
+      a?.accessToken == b?.accessToken &&
+      a?.refreshToken == b?.refreshToken;
+
+  /// Clear visible account data synchronously before a session transition.
+  void clearSessionView() {
+    _sessionSuspended = true;
+    _loadGeneration++;
+    state = [];
+  }
 
   Future<void> load() async {
+    if (_sessionSuspended) return;
     final generation = ++_loadGeneration;
-    final events = await _dao.getAll();
-    if (mounted && generation == _loadGeneration) state = events;
+    final tokens = await _tokens();
+    final events = await _dao.getAll(scope: _scope(tokens));
+    final current = await _tokens();
+    if (mounted &&
+        !_sessionSuspended &&
+        generation == _loadGeneration &&
+        _sameSession(tokens, current)) {
+      state = events;
+    }
   }
 
   Future<List<NotificationEvent>> loadRecent({
     required int limit,
     DateTime? since,
   }) async {
-    return _dao.getRecent(limit: limit, since: since);
+    if (_sessionSuspended) return [];
+    final tokens = await _tokens();
+    final events = await _dao.getRecent(
+      limit: limit,
+      since: since,
+      scope: _scope(tokens),
+    );
+    return !_sessionSuspended && _sameSession(tokens, await _tokens())
+        ? events
+        : [];
   }
 
   Future<List<NotificationEvent>> loadOlder({
@@ -66,11 +114,28 @@ class NotificationFacade extends StateNotifier<List<NotificationEvent>> {
     required int offset,
     DateTime? before,
   }) async {
-    return _dao.getOlder(limit: limit, offset: offset, before: before);
+    if (_sessionSuspended) return [];
+    final tokens = await _tokens();
+    final events = await _dao.getOlder(
+      limit: limit,
+      offset: offset,
+      before: before,
+      scope: _scope(tokens),
+    );
+    return !_sessionSuspended && _sameSession(tokens, await _tokens())
+        ? events
+        : [];
   }
 
   Future<void> add(NotificationEvent event) async {
+    if (_sessionSuspended) return;
+    final tokens = await _tokens();
     await _dao.insert(event);
+    if (!mounted ||
+        _sessionSuspended ||
+        !_sameSession(tokens, await _tokens())) {
+      return;
+    }
     final exists = state.any((e) => e.id == event.id);
     state = exists
         ? state.map((e) => e.id == event.id ? event : e).toList()
@@ -87,7 +152,9 @@ class NotificationFacade extends StateNotifier<List<NotificationEvent>> {
         break;
       }
     }
-    await _dao.deleteByNativeId(packageName, nativeId);
+    final tokens = await _tokens();
+    await _dao.deleteByNativeId(packageName, nativeId, scope: _scope(tokens));
+    if (_sessionSuspended || !_sameSession(tokens, await _tokens())) return;
     state = state.where((e) => !matches(e)).toList();
     if (target != null) {
       try {
@@ -104,9 +171,11 @@ class NotificationFacade extends StateNotifier<List<NotificationEvent>> {
   /// Permanently deletes every event in [ids] (used by multi-select clear).
   Future<void> removeMany(Iterable<String> ids) async {
     final idSet = ids.toSet();
+    final tokens = await _tokens();
     for (final id in idSet) {
-      await _dao.delete(id);
+      await _dao.delete(id, scope: _scope(tokens));
     }
+    if (_sessionSuspended || !_sameSession(tokens, await _tokens())) return;
     state = state.where((e) => !idSet.contains(e.id)).toList();
   }
 
@@ -151,12 +220,19 @@ class NotificationFacade extends StateNotifier<List<NotificationEvent>> {
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
+    Future<void> Function(Map<dynamic, dynamic>)? encryptedRelay,
   }) async {
     final packageName = (data['packageName'] as String?) ?? 'unknown';
     if (packageName == 'io.github.yildizib.mirrorline') return;
     // Read live, not captured at construction -- the watched set can
     // change any time via the Watched Apps screen.
     if (!_ref.read(watchedAppsProvider.notifier).isWatched(packageName)) {
+      return;
+    }
+    // The foreground relay stores the event on Main. Do not create an
+    // ownerless Source copy or attribute a delayed capture to a new session.
+    if (encryptedRelay != null) {
+      await encryptedRelay(data);
       return;
     }
 

@@ -29,8 +29,8 @@ void main() {
         ),
       );
       addTearDown(db.close);
-      expect(AppDatabase.schemaVersion, 10);
-      expect(await db.getVersion(), 10);
+      expect(AppDatabase.schemaVersion, 11);
+      expect(await db.getVersion(), 11);
       expect(
         await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'peer'",

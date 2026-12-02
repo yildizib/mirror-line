@@ -30,6 +30,8 @@ import 'package:mirrorline/features/sync/base/force_connect_strategy.dart';
 import 'package:mirrorline/features/sync/base/peer_discovery_coordinator.dart';
 import 'package:mirrorline/features/sync/base/reconnect_scheduler.dart';
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
+import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
+import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
 import 'package:mirrorline/features/pairing/facade/pairing_facade.dart';
 import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
@@ -1341,7 +1343,13 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
         _handleNetworkChangedEvent(data);
         return;
       }
-      if (!isSource) return;
+      final consent = _ref.read(foregroundNotificationConsentProvider);
+      final foregroundRelay =
+          type == 'onNotification' &&
+          consent.active &&
+          consent.selectedPackage == data['packageName'];
+      final relayGeneration = foregroundRelay ? consent.generation : null;
+      if (!isSource && !foregroundRelay) return;
       final now = DateTime.now();
       final id = const Uuid().v4();
 
@@ -1354,9 +1362,39 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
             .read(smsFacadeProvider.notifier)
             .handleNativeEvent(data, id: id, now: now);
       } else if (type == 'onNotification') {
-        await _ref
-            .read(notificationFacadeProvider.notifier)
-            .handleNativeEvent(data, id: id, now: now);
+        final selected = foregroundRelay;
+        try {
+          await _ref
+              .read(notificationFacadeProvider.notifier)
+              .handleNativeEvent(
+                data,
+                id: id,
+                now: now,
+                encryptedRelay: selected
+                    ? (event) async {
+                        if (consent.generation != relayGeneration) {
+                          throw StateError('Notification relay unavailable');
+                        }
+                        final coordinator = await _ref.read(
+                          notificationRelayCoordinatorProvider.future,
+                        );
+                        if (coordinator == null ||
+                            consent.generation != relayGeneration) {
+                          throw StateError('Notification relay unavailable');
+                        }
+                        await coordinator.sendCaptured(
+                          event,
+                          expectedGeneration: relayGeneration!,
+                        );
+                      }
+                    : null,
+              );
+        } catch (_) {
+          if (selected && consent.generation == relayGeneration) {
+            consent.reportFailure();
+          }
+          // The prototype never falls back to legacy after selecting relay.
+        }
       } else if (type == 'onNotificationRemoved') {
         await _ref
             .read(notificationFacadeProvider.notifier)

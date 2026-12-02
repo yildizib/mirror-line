@@ -8,6 +8,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logger/logger.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
+import 'package:mirrorline/features/settings/facade/watched_apps_facade.dart';
+import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
+import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/features/pairing/base/peer_dao.dart';
@@ -23,6 +29,49 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _DelayedNotificationFacade extends NotificationFacade {
+  _DelayedNotificationFacade(Ref ref)
+    : super(
+        ref: ref,
+        logger: Logger(),
+        sendOrQueue: (_, _) async => true,
+        notify:
+            ({required id, required title, required body, payload}) async {},
+      );
+  Completer<void>? gate;
+  Completer<void>? entered;
+  @override
+  Future<void> handleNativeEvent(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+    Future<void> Function(Map<dynamic, dynamic>)? encryptedRelay,
+  }) async {
+    if (entered != null && !entered!.isCompleted) entered!.complete();
+    await gate?.future;
+    await super.handleNativeEvent(
+      data,
+      id: id,
+      now: now,
+      encryptedRelay: encryptedRelay,
+    );
+  }
+}
+
+class _CapturedCoordinator implements NotificationRelayCoordinator {
+  int calls = 0;
+  @override
+  Future<void> sendCaptured(
+    Map<dynamic, dynamic> native, {
+    required int expectedGeneration,
+  }) async {
+    calls++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _TemporaryPathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -108,6 +157,89 @@ void main() {
       await temporaryRoot.delete(recursive: true);
     }
   });
+
+  test(
+    'native notification cannot cross stopped and restarted consent during delayed dispatch or provider',
+    () async {
+      container.dispose();
+      SharedPreferences.setMockInitialValues({
+        'watched_packages_migrated': true,
+        'watched_packages': <String>['example.app'],
+      });
+      final providerGate = Completer<NotificationRelayCoordinator?>();
+      final providerStarted = Completer<void>();
+      late _DelayedNotificationFacade notifications;
+      final coordinator = _CapturedCoordinator();
+      container = ProviderContainer(
+        overrides: [
+          notificationFacadeProvider.overrideWith(
+            (ref) => notifications = _DelayedNotificationFacade(ref),
+          ),
+          notificationRelayCoordinatorProvider.overrideWith((ref) {
+            if (!providerStarted.isCompleted) providerStarted.complete();
+            return providerGate.future;
+          }),
+        ],
+      );
+      facade = container.read(syncFacadeProvider.notifier);
+      await _settleFacadeStartup();
+      await container.read(watchedAppsProvider.notifier).load();
+      final consent = container.read(foregroundNotificationConsentProvider);
+      void start() => consent.start(
+        packageName: 'example.app',
+        userId: 'u',
+        deviceId: 's',
+        peerId: 'm',
+        sessionCurrent: () async => true,
+      );
+      Future<void> emit() async {
+        final response = Completer<ByteData?>();
+        const codec = StandardMethodCodec();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              'io.github.yildizib.mirrorline/telephony',
+              codec.encodeMethodCall(
+                MethodCall('onNotification', {
+                  'packageName': 'example.app',
+                  'id': 'n',
+                  'appName': 'a',
+                  'title': 'private',
+                  'text': 'private',
+                  'timestamp': DateTime.now().millisecondsSinceEpoch,
+                }),
+              ),
+              response.complete,
+            );
+        await response.future;
+      }
+
+      start();
+      notifications =
+          container.read(notificationFacadeProvider.notifier)
+              as _DelayedNotificationFacade;
+      notifications.entered = Completer<void>();
+      notifications.gate = Completer<void>();
+      await emit();
+      await notifications.entered!.future;
+      consent.stop();
+      start();
+      notifications.gate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(providerStarted.isCompleted, isFalse);
+      expect(coordinator.calls, 0);
+      notifications.entered = Completer<void>();
+      notifications.gate = null;
+      await emit();
+      await notifications.entered!.future;
+      await providerStarted.future;
+      consent.stop();
+      start();
+      providerGate.complete(coordinator);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(coordinator.calls, 0);
+      expect(consent.failed, isFalse);
+    },
+  );
 
   test(
     'startup without a session stops machinery and leaves connection offline',
