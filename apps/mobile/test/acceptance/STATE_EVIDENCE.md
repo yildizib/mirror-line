@@ -260,11 +260,10 @@ These journeys establish reachability of the supported existing routes only.
 The MS02 Main notification preferences route has partial automated evidence for
 local preference changes and device permission visibility. Source connection
 removal and other unsupported Settings destinations remain unavailable. Source
-permission visibility does not establish the full approved SS02 permission flow
-or forwarding operation. Physical visual and accessibility acceptance remains
-open.
+permission actions do not establish forwarding or physical Android behavior.
+Physical visual and accessibility acceptance remains open.
 
-### Registered-device metadata (#159)
+### Registered-device metadata (#159; historical snapshot before #244)
 
 | ID | Verified partial production evidence | Suite |
 |---|---|---|
@@ -275,7 +274,7 @@ Shared list and detail assertions cover English and Turkish, 320-pixel display
 width and 200% text scale, and accessible per-device action semantics.
 Registration metadata does not establish pairing capacity, connection or
 feature health, last activity, forwarding, or removal authorization. Full
-M09/M10/M11 acceptance and physical device evidence remain open.
+At this earlier checkpoint M09/M10/M11 acceptance and physical device evidence remained open. The later #244 Source removal evidence is recorded below.
 
 ### Persistent language preferences (#161)
 
@@ -461,8 +460,8 @@ and complements the state-specific fixture evidence above.
 | SP01–SP04 | Partial | Fresh Source activation opens the overview, call, SMS and notification-listener steps. Production-shell EN/TR tests cover denial, continuation without requests, listener Settings return and preserved pairing/session. Permissions alone do not establish forwarding. Physical-device acceptance remains open. |
 | SP05–SP09 | Partial | Fresh Source setup reaches service notification, optional contacts, battery, auto-start guidance and summary before Source Status. EN/TR production-shell tests cover grant, denial, skip, request and Settings failures, unknown states, battery refresh, truthful unverified auto-start, and preserved session/pairing. Physical Android/iOS and complete state/accessibility acceptance remain open; permission status does not establish forwarding. |
 | M01–M08 | Partial | Existing Main destinations are reachable; approved screen/state correspondence and complete production parity remain open. |
-| M09–M10 | Partial | Registered-device list and read-only metadata detail are reachable; approved capacity, health and removal behavior not established. |
-| M11 | Fixture only | Approved removal-confirmation presentation; no production removal action in the metadata detail. |
+| M09–M10 | Partial | Main Source list and detail are reachable; removal is available for an eligible Source. Live feature health and physical-device acceptance remain open. |
+| M11 | Partial | The production Source removal route presents a warning and password confirmation, handles failure and success, and uses the protected server action. Physical-device acceptance remains open. |
 | S01–S03 | Partial | Source status reads Android notification-listener access and routes denied access to the matching Settings screen. Granted access does not claim forwarding; unknown and unavailable access offer no action. EN/TR widget tests cover those states, failed settings launch and refresh on return. Physical Android/iOS and complete approved state evidence remain open. |
 | S04 | Partial | Source Settings reaches a privacy overview with localized sharing explanations and a link to selected apps. Unsupported sharing and content-privacy controls are not presented as active. Physical acceptance and complete approved behavior remain open. |
 | S06 | Fixture only | Content privacy remains unimplemented; the fixture does not establish a production hide-preview control. |
@@ -474,7 +473,8 @@ and complements the state-specific fixture evidence above.
 | MS06 | Reached | Persisted language choice and Back. |
 | MS07–MS08 | Partial | Release information and passive diagnostics; complete approved update/diagnostic states remain open. |
 | MS09 | Reached | Confirmed sign-out and replacement of private routes. |
-| SS01–SS02 | Partial | Source Settings opens read-only Main information and permission visibility; other unavailable destinations and the full permission flow remain open. |
+| SS01 | Partial | Source Settings opens read-only Main information; remaining unsupported destinations and physical acceptance remain open. |
+| SS02 | Partial | Source Settings opens role permissions; EN/TR production-shell tests request phone permission, open listener settings and refresh on resume while retaining the session. Physical OS and full state acceptance remain open. |
 | SS03 | Partial | Source Settings opens battery and auto-start guidance; native device behavior and physical acceptance remain open. |
 | SS04 | Partial | Source Settings opens the shared history route; the count, retention and clear action apply only to received notifications owned by the current account/device, while database size measures the whole local database. Physical acceptance remains open. |
 | SS05 | Reached | Persisted language choice and Back. |
@@ -793,3 +793,23 @@ verification clears it and returns to sign-in without automatic authentication
 or popping the root route. Other forbidden responses stay generic.
 
 This is partial A03 evidence. A05 is reachable after registration and from the unverified sign-in prompt. Email delivery, complete state coverage, and physical-device accessibility and acceptance remain open.
+
+### Main Source removal (#244)
+
+The production Main Source list and detail route provides removal warning, password
+confirmation, failure and success in English and Turkish.
+[`main_source_devices_route_test.dart`](../app/main_source_devices_route_test.dart)
+uses a controller substitute;
+[`source_removal_boundary_test.dart`](../features/account/source_removal_boundary_test.dart)
+exercises the mobile account boundary. The protected server action has separate
+server integration coverage. This does not establish live feature health or
+physical-device acceptance.
+
+### Source Settings permission actions (SS02)
+
+[`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) enters the
+production Source Settings route in English and Turkish, requests the phone
+permission, opens notification-listener settings through a gateway substitute,
+and refreshes the displayed status on a simulated app resume. It verifies the
+account session is retained and the mocked Source remains active. This is not
+physical Android permission or pairing-persistence evidence.
