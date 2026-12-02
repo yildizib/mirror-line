@@ -555,6 +555,47 @@ class IdentityApiIntegrationTest {
     }
 
     @Test
+    fun `source removal password attempts are durably limited per account`() {
+        val email = verifiedAccount()
+        val main = enroll(loginForEnrollment(email), "MAIN")
+        val source = enroll(loginForEnrollment(email), "SOURCE")
+        repeat(5) {
+            mockMvc
+                .delete("/v1/devices/${source["deviceId"].asText()}") {
+                    header("Authorization", "Bearer ${main["accessToken"].asText()}")
+                    header("Idempotency-Key", "limited-$it")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"password":"incorrect"}"""
+                }.andExpect { status { isForbidden() } }
+        }
+        mockMvc
+            .delete("/v1/devices/${source["deviceId"].asText()}") {
+                header("Authorization", "Bearer ${main["accessToken"].asText()}")
+                header("Idempotency-Key", "limited-correct")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
+            }.andExpect { status { isForbidden() } }
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT status::text FROM devices WHERE device_id=?",
+                String::class.java,
+                UUID.fromString(source["deviceId"].asText()),
+            ),
+        ).isEqualTo("PENDING")
+        jdbcTemplate.update(
+            "UPDATE device_removal_attempts SET window_started_at=CURRENT_TIMESTAMP - INTERVAL '6 minutes' WHERE user_id=?",
+            UUID.fromString(main["userId"].asText()),
+        )
+        mockMvc
+            .delete("/v1/devices/${source["deviceId"].asText()}") {
+                header("Authorization", "Bearer ${main["accessToken"].asText()}")
+                header("Idempotency-Key", "limited-correct")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
+            }.andExpect { status { isNoContent() } }
+    }
+
+    @Test
     fun `unpaired Sources are pending and cannot obtain normal product sessions`() {
         val email = verifiedAccount()
         val main = enroll(loginForEnrollment(email), "MAIN")
@@ -580,19 +621,39 @@ class IdentityApiIntegrationTest {
             .delete("/v1/devices/${source["deviceId"].asText()}") {
                 header("Authorization", "Bearer ${otherMain["accessToken"].asText()}")
                 header("Idempotency-Key", "cross-account-revoke")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
             }.andExpect {
                 status { isNotFound() }
                 jsonPath("$.code") { value("DEVICE_NOT_FOUND") }
             }
+        listOf<String?>(null, "wrong-password").forEach { password ->
+            mockMvc
+                .delete("/v1/devices/${source["deviceId"].asText()}") {
+                    header("Authorization", "Bearer ${main["accessToken"].asText()}")
+                    header("Idempotency-Key", "main-revoke-source")
+                    if (password != null) {
+                        contentType = MediaType.APPLICATION_JSON
+                        content = """{"password":"$password"}"""
+                    }
+                }.andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.code") { value("AUTH_FORBIDDEN") }
+                }
+        }
         mockMvc
             .delete("/v1/devices/${source["deviceId"].asText()}") {
                 header("Authorization", "Bearer ${main["accessToken"].asText()}")
                 header("Idempotency-Key", "main-revoke-source")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
             }.andExpect { status { isNoContent() } }
         mockMvc
             .delete("/v1/devices/${source["deviceId"].asText()}") {
                 header("Authorization", "Bearer ${main["accessToken"].asText()}")
                 header("Idempotency-Key", "main-revoke-source")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
             }.andExpect { status { isNoContent() } }
         mockMvc
             .get("/v1/devices") {
@@ -605,6 +666,8 @@ class IdentityApiIntegrationTest {
             .delete("/v1/devices/${main["deviceId"].asText()}") {
                 header("Authorization", "Bearer ${main["accessToken"].asText()}")
                 header("Idempotency-Key", "main-revoke-source")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
             }.andExpect {
                 status { isConflict() }
                 jsonPath("$.code") { value("PAIRING_STATE_INVALID") }

@@ -49,6 +49,7 @@ class DeviceFacade(
     private val audit: SecurityAuditPersistenceRepository,
     private val failureAudit: FailureSecurityAuditService,
     private val push: PushWakeRepository,
+    private val removalPasswordVerifier: DeviceRemovalPasswordVerifier,
 ) {
     @Transactional
     fun enroll(input: DeviceEnrollment): DeviceEnrollmentResult {
@@ -121,6 +122,7 @@ class DeviceFacade(
         principalDeviceId: UUID,
         deviceId: UUID,
         idempotencyKey: String,
+        password: String?,
     ) {
         val principalRole =
             devices.activeRole(userId, principalDeviceId)
@@ -132,6 +134,9 @@ class DeviceFacade(
                 throw ApiException(HttpStatus.CONFLICT, "PAIRING_STATE_INVALID", "The request conflicts with an earlier request.")
             }
             return
+        }
+        if (principalDeviceId != deviceId && principalRole == "MAIN" && !removalPasswordVerifier.verify(userId, password)) {
+            throw ApiException(HttpStatus.FORBIDDEN, "AUTH_FORBIDDEN", "The request is not permitted.")
         }
         val targetRole =
             devices.manageableRole(userId, deviceId)

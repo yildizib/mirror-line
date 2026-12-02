@@ -566,12 +566,14 @@ class ReauthenticationScreen extends StatefulWidget {
     required this.onCancel,
     this.processing = false,
     this.failed = false,
+    this.failureMessage,
     super.key,
   });
   final ValueChanged<String> onSubmit;
   final VoidCallback onCancel;
   final bool processing;
   final bool failed;
+  final String? failureMessage;
 
   @override
   State<ReauthenticationScreen> createState() => _ReauthenticationScreenState();
@@ -599,11 +601,12 @@ class _ReauthenticationScreenState extends State<ReauthenticationScreen> {
         enabled: !widget.processing,
         label: approvedText(context, 'Parola', 'Password'),
         errorText: widget.failed
-            ? approvedText(
-                context,
-                'Parola doğrulanamadı.',
-                'Couldn’t confirm your password.',
-              )
+            ? widget.failureMessage ??
+                  approvedText(
+                    context,
+                    'Parola doğrulanamadı.',
+                    'Couldn’t confirm your password.',
+                  )
             : null,
         onChanged: (_) => setState(() {}),
       ),

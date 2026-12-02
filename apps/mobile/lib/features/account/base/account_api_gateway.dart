@@ -47,13 +47,23 @@ abstract interface class AccountApiGateway {
   Future<void> revokeDevice(String accessToken, String deviceId);
 }
 
+abstract interface class SourceRemovalGateway {
+  Future<void> removeSource(
+    String accessToken,
+    String deviceId, {
+    required String password,
+    required String idempotencyKey,
+  });
+}
+
 abstract interface class TermsDocumentGateway {
   Future<Map<String, Object?>> currentTerms(String locale);
 }
 
 /// HTTP adapter kept behind [AccountApiGateway] so the facade remains
 /// deterministic and can be tested without network or platform dependencies.
-class HttpAccountApiGateway implements AccountApiGateway, TermsDocumentGateway {
+class HttpAccountApiGateway
+    implements AccountApiGateway, TermsDocumentGateway, SourceRemovalGateway {
   HttpAccountApiGateway(this._transport);
 
   final AccountHttpTransport _transport;
@@ -176,6 +186,22 @@ class HttpAccountApiGateway implements AccountApiGateway, TermsDocumentGateway {
   Future<void> revokeDevice(String accessToken, String deviceId) =>
       _empty('DELETE', '/v1/devices/$deviceId', accessToken: accessToken);
 
+  @override
+  Future<void> removeSource(
+    String accessToken,
+    String deviceId, {
+    required String password,
+    required String idempotencyKey,
+  }) async {
+    await _send(
+      'DELETE',
+      '/v1/devices/${Uri.encodeComponent(deviceId)}',
+      accessToken: accessToken,
+      body: {'password': password},
+      idempotencyKey: idempotencyKey,
+    );
+  }
+
   Future<Map<String, Object?>> _map(
     String method,
     String path, {
@@ -222,6 +248,7 @@ class HttpAccountApiGateway implements AccountApiGateway, TermsDocumentGateway {
     String path, {
     String? accessToken,
     Map<String, Object?>? body,
+    String? idempotencyKey,
   }) async {
     try {
       final response = await _transport.send(
@@ -231,6 +258,7 @@ class HttpAccountApiGateway implements AccountApiGateway, TermsDocumentGateway {
           headers: {
             'content-type': 'application/json',
             if (accessToken != null) 'authorization': 'Bearer $accessToken',
+            'Idempotency-Key': ?idempotencyKey,
           },
           body: body,
         ),
