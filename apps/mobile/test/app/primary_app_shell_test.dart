@@ -2646,7 +2646,8 @@ void main() {
     await tester.tap(find.text('Review missing features'));
     await tester.pumpAndSettle();
     expect(find.text('Call monitoring'), findsOneWidget);
-    expect(find.text('SMS viewing and replies'), findsOneWidget);
+    expect(find.text('SMS viewing and replies'), findsNothing);
+    expect(find.text('Service status notification'), findsOneWidget);
     expect(find.text('Open Settings'), findsWidgets);
   });
 
@@ -2973,8 +2974,13 @@ void main() {
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(checks, 2);
-    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Permission status unknown'), findsWidgets);
+    expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Source protection is active'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(checks, 3);
+    expect(find.text('Permission status unknown'), findsWidgets);
   });
   testWidgets('enrollment result opens role selection', (tester) async {
     await show(tester, {

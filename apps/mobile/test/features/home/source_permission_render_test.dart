@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
-import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 void main() {
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
@@ -41,22 +40,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final labels = tester
-          .widgetList<FeatureStatusLabel>(find.byType(FeatureStatusLabel))
-          .map((label) => label.status)
-          .toList();
-      expect(
-        labels.where((status) => status == ApprovedStatus.disabled).length,
-        platform == TargetPlatform.android ? 2 : 0,
-      );
-      expect(labels, contains(ApprovedStatus.unavailable));
-      expect(labels, isNot(contains(ApprovedStatus.active)));
       expect(find.text('Source protection is active'), findsNothing);
-      expect(find.text('Unavailable'), findsWidgets);
+      expect(find.text('Forwarding status unknown.'), findsOneWidget);
       if (platform == TargetPlatform.android) {
-        expect(find.text('Disabled'), findsWidgets);
+        expect(find.text('Permission denied'), findsOneWidget);
+        expect(find.text('Needs Settings'), findsOneWidget);
+        expect(find.text('Permission granted'), findsOneWidget);
+        expect(find.text('Permission status unknown'), findsNWidgets(2));
+        expect(find.text('Some features need setup'), findsOneWidget);
       } else {
-        expect(find.text('Disabled'), findsNothing);
+        expect(find.text('Unavailable'), findsNWidgets(5));
+        expect(find.text('Some statuses are unknown'), findsOneWidget);
+        expect(find.text('Some features need setup'), findsNothing);
       }
       debugDefaultTargetPlatformOverride = null;
     });

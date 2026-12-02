@@ -746,6 +746,15 @@ suite exercises these routes and actions in EN/TR, while
 checks Android and unsupported platform mappings. Physical Android/iOS behavior,
 actual event forwarding and complete S01–S03 acceptance remain open.
 
+The production route now distinguishes permission facts from forwarding and
+connection status. [`source_status_truth_route_test.dart`](source_status_truth_route_test.dart)
+checks EN/TR mixed granted/unknown/unavailable facts, a registered Main with
+unknown connection, one and several actionable denials, listener Settings
+failure and retry, and refresh after resume. These tests use injected platform
+facts and do not establish physical Settings behavior or delivery. Verified
+forwarding, active/disconnected connection states and device acceptance remain
+open.
+
 ### S07 Source forwarding pause: cancelled
 
 Product cancelled Source forwarding pause. S07 and the paused variants of S01

@@ -4,7 +4,6 @@ import 'package:mirrorline/features/home/ui/source_screens.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
 import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
-import 'package:mirrorline/features/settings/ui/settings_action_feedback.dart';
 import 'package:mirrorline/features/settings/ui/secure_storage_recovery.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
@@ -31,6 +30,9 @@ class SourceStatusRoute extends ConsumerStatefulWidget {
 class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
     with WidgetsBindingObserver {
   bool _attention = false;
+  bool _actionBusy = false;
+  int _actionGeneration = 0;
+  SourceCapability? _failedAction;
 
   @override
   void initState() {
@@ -40,6 +42,7 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
 
   @override
   void dispose() {
+    _actionGeneration++;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -54,55 +57,114 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
 
   @override
   Widget build(BuildContext context) {
-    final permissionResult = ref.watch(sourcePermissionStatusProvider);
-    final permissions = permissionResult.valueOrNull;
-    final mainName = ref.watch(sourceMainNameProvider).valueOrNull;
-    ApprovedStatus status(SourcePermission permission) =>
-        switch (permissions?[permission]) {
-          PermissionState.denied ||
-          PermissionState.permanentlyDenied => ApprovedStatus.disabled,
-          // Permission alone does not establish that forwarding is active.
-          PermissionState.granted ||
-          PermissionState.unavailable ||
-          PermissionState.unknown ||
-          null => ApprovedStatus.unavailable,
-        };
+    final facts = ref.watch(sourceStatusFactsProvider);
+    final mainResult = ref.watch(sourceMainNameProvider);
+    final mainName = mainResult.isLoading || mainResult.hasError
+        ? null
+        : mainResult.valueOrNull;
+    final permissionFacts = {
+      SourceCapability.calls: facts.permission(SourcePermission.calls),
+      SourceCapability.sms: facts.permission(SourcePermission.sms),
+      SourceCapability.apps: facts.permission(SourcePermission.apps),
+      SourceCapability.service: facts.permission(SourcePermission.service),
+      SourceCapability.contacts: facts.permission(SourcePermission.contacts),
+    };
     final features = {
-      SourceCapability.calls: status(SourcePermission.calls),
-      SourceCapability.sms: status(SourcePermission.sms),
-      SourceCapability.apps: status(SourcePermission.apps),
-      SourceCapability.service: status(SourcePermission.service),
-      SourceCapability.contacts: status(SourcePermission.contacts),
+      for (final entry in permissionFacts.entries)
+        entry.key: switch (entry.value) {
+          SourcePermissionFact.denied ||
+          SourcePermissionFact.permanentlyDenied => ApprovedStatus.disabled,
+          _ => ApprovedStatus.unavailable,
+        },
     };
     if (_attention) {
       return SourceAttentionScreen(
         features: features,
+        permissionFacts: permissionFacts,
         notificationAccessGranted:
-            permissions?[SourcePermission.apps] == PermissionState.granted,
+            permissionFacts[SourceCapability.apps] ==
+            SourcePermissionFact.granted,
+        failedAction: _failedAction,
+        busy: _actionBusy,
         onResolve: (capability) async {
-          final result = capability == SourceCapability.apps
-              ? await ref.read(sourceNotificationAccessActionProvider)()
-              : await ref
-                    .read(settingsControllerProvider)
-                    .openAppInfoSettings();
-          if (context.mounted) showSettingsActionFeedback(context, result);
+          if (_actionBusy) return;
+          final generation = ++_actionGeneration;
+          setState(() {
+            _actionBusy = true;
+            _failedAction = null;
+          });
+          SettingsActionResult result;
+          try {
+            result = capability == SourceCapability.apps
+                ? await ref.read(sourceNotificationAccessActionProvider)()
+                : await ref
+                      .read(settingsControllerProvider)
+                      .openAppInfoSettings();
+          } catch (_) {
+            result = SettingsActionResult.failed;
+          }
+          if (!mounted || !_attention || generation != _actionGeneration) {
+            return;
+          }
+          setState(() {
+            _actionBusy = false;
+            if (result == SettingsActionResult.failed ||
+                result == SettingsActionResult.unavailable ||
+                result == SettingsActionResult.denied) {
+              _failedAction = capability;
+            }
+          });
         },
-        onBack: () => setState(() => _attention = false),
+        onBack: () => setState(() {
+          _actionGeneration++;
+          _attention = false;
+          _actionBusy = false;
+          _failedAction = null;
+        }),
       );
     }
     return SourceStatusScreen(
       recovery: const SecureStorageRecovery(),
       state: SourceProtection.needsAttention,
+      neutralStatus: !facts.hasActionableDenial,
       features: features,
+      permissionFacts: permissionFacts,
       notificationAccessGranted:
-          permissions?[SourcePermission.apps] == PermissionState.granted,
+          permissionFacts[SourceCapability.apps] ==
+          SourcePermissionFact.granted,
+      mainStatus: mainResult.isLoading
+          ? approvedText(
+              context,
+              'Ana Telefon bilgisi kontrol ediliyor…',
+              'Checking Main information…',
+            )
+          : mainName == null
+          ? approvedText(
+              context,
+              'Ana Telefon bilgisi ve bağlantı durumu bilinmiyor.',
+              'Main information and connection status are unknown.',
+            )
+          : approvedText(
+              context,
+              'Ana Telefon kayıtlı; bağlantı durumu bilinmiyor.',
+              'Main registered; connection status unknown.',
+            ),
+      onRetryMain:
+          !mainResult.isLoading && (mainResult.hasError || mainName == null)
+          ? () => ref.invalidate(sourceMainNameProvider)
+          : null,
       mainName: mainName,
       onPairing: widget.onPairing,
       onRelayTest: widget.onRelayTest,
       onPermissions: widget.onPermissions,
       onSignOut: widget.onSignOut,
       onSettings: widget.onSettings,
-      onRetry: permissionResult.hasError
+      onRetry:
+          permissionFacts.values.any(
+            (fact) =>
+                fact == SourcePermissionFact.unknown ||
+                fact == SourcePermissionFact.readFailure,
+          )
           ? () => ref.invalidate(sourcePermissionStatusProvider)
           : null,
       onAttention: () => setState(() => _attention = true),

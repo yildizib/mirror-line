@@ -18,6 +18,59 @@ final sourcePermissionStatusProvider =
       (ref) => ref.read(sourcePermissionsFacadeProvider).check(),
     );
 
+enum SourcePermissionFact {
+  checking,
+  granted,
+  denied,
+  permanentlyDenied,
+  unknown,
+  unavailable,
+  readFailure,
+}
+
+class SourceStatusFacts {
+  const SourceStatusFacts(this._permissions);
+
+  final Map<SourcePermission, SourcePermissionFact> _permissions;
+
+  SourcePermissionFact permission(SourcePermission permission) =>
+      _permissions[permission] ?? SourcePermissionFact.unknown;
+
+  bool get hasActionableDenial => _permissions.values.any(
+    (fact) =>
+        fact == SourcePermissionFact.denied ||
+        fact == SourcePermissionFact.permanentlyDenied,
+  );
+}
+
+final sourceStatusFactsProvider = Provider.autoDispose<SourceStatusFacts>((
+  ref,
+) {
+  final result = ref.watch(sourcePermissionStatusProvider);
+  // A refresh or failure must not expose the previous account's stale facts.
+  if (result.isLoading || result.hasError) {
+    final fact = result.isLoading
+        ? SourcePermissionFact.checking
+        : SourcePermissionFact.readFailure;
+    return SourceStatusFacts({
+      for (final p in SourcePermission.values) p: fact,
+    });
+  }
+  final permissions =
+      result.value ?? const <SourcePermission, PermissionState>{};
+  return SourceStatusFacts({
+    for (final p in SourcePermission.values)
+      p: switch (permissions[p]) {
+        PermissionState.granted => SourcePermissionFact.granted,
+        PermissionState.denied => SourcePermissionFact.denied,
+        PermissionState.permanentlyDenied =>
+          SourcePermissionFact.permanentlyDenied,
+        PermissionState.unavailable => SourcePermissionFact.unavailable,
+        PermissionState.unknown || null => SourcePermissionFact.unknown,
+      },
+  });
+});
+
 final sourceNotificationAccessActionProvider =
     Provider<Future<SettingsActionResult> Function()>((ref) {
       return () async {

@@ -1,15 +1,77 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
+import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 void main() {
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('attention stays truthful during refresh in $locale', (
+      tester,
+    ) async {
+      Completer<Map<SourcePermission, PermissionState>>? pending;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sourcePermissionStatusProvider.overrideWith(
+              (ref) async => pending == null
+                  ? _permissions(PermissionState.denied)
+                  : pending.future,
+            ),
+            sourceMainNameProvider.overrideWith((ref) async => null),
+          ],
+          child: MaterialApp(
+            theme: buildMirrorLineTheme(Brightness.light),
+            locale: locale,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const SourceStatusRoute(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openAttention(tester, locale);
+      pending = Completer<Map<SourcePermission, PermissionState>>();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      final tr = locale.languageCode == 'tr';
+      expect(
+        find.text(tr ? 'İzinler kontrol ediliyor…' : 'Checking permissions…'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          tr
+              ? 'Şu anda bilinen eksik izin yok.'
+              : 'No known denied permissions right now.',
+        ),
+        findsNothing,
+      );
+      pending.complete(_permissions(PermissionState.granted));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(tr ? 'İzin durumu' : 'Permission status'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          tr
+              ? 'Şu anda bilinen eksik izin yok.'
+              : 'No known denied permissions right now.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(tr ? 'Ayarları aç' : 'Open Settings'), findsNothing);
+    });
+
     testWidgets('denied listener action and failure feedback in $locale', (
       tester,
     ) async {
@@ -21,8 +83,10 @@ void main() {
       await _openAttention(tester, locale);
       final row = _appsRow(tester, locale);
       expect(
-        (row.status! as FeatureStatusLabel).status,
-        ApprovedStatus.disabled,
+        find.text(
+          locale.languageCode == 'tr' ? 'İzin verilmedi' : 'Permission denied',
+        ),
+        findsOneWidget,
       );
       expect(
         row.description,
@@ -43,8 +107,8 @@ void main() {
       expect(
         find.text(
           locale.languageCode == 'tr'
-              ? 'İşlem tamamlanamadı. Tekrar deneyin.'
-              : 'Could not complete the action. Try again.',
+              ? 'Ayarlar açılamadı. Tekrar dene.'
+              : 'Could not open Settings. Try again.',
         ),
         findsOneWidget,
       );
@@ -75,10 +139,11 @@ void main() {
           ),
           sourceMainNameProvider.overrideWith((ref) async => null),
         ],
-        child: const MaterialApp(
+        child: MaterialApp(
+          theme: buildMirrorLineTheme(Brightness.light),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: SourceStatusRoute(),
+          home: const SourceStatusRoute(),
         ),
       ),
     );
@@ -95,17 +160,27 @@ void main() {
   });
 
   for (final state in [PermissionState.unknown, PermissionState.unavailable]) {
-    testWidgets('$state has no listener settings action', (tester) async {
+    testWidgets('$state remains neutral with no broken settings action', (
+      tester,
+    ) async {
       await _pumpRoute(tester, const Locale('en'), state, () async {
         fail('Unknown or unavailable access must not open settings');
       });
-      await _openAttention(tester, const Locale('en'));
-      final row = _appsRow(tester, const Locale('en'));
+      expect(find.text('Some statuses are unknown'), findsOneWidget);
+      expect(find.text('Some features need setup'), findsNothing);
+      expect(find.text('Review missing features'), findsNothing);
       expect(
-        (row.status! as FeatureStatusLabel).status,
-        ApprovedStatus.unavailable,
+        find.text(
+          state == PermissionState.unknown
+              ? 'Permission status unknown'
+              : 'Unavailable',
+        ),
+        findsOneWidget,
       );
-      expect(row.action, isNull);
+      expect(find.text('Forwarding status unknown.'), findsOneWidget);
+      if (state == PermissionState.unknown) {
+        expect(find.text('Retry'), findsOneWidget);
+      }
     });
   }
 
@@ -122,16 +197,13 @@ void main() {
     );
     final row = _appsRow(tester, const Locale('en'));
     expect(
-      (row.status! as FeatureStatusLabel).status,
-      ApprovedStatus.unavailable,
-    );
-    expect(
       row.description,
       'Notification access granted; forwarding status unknown.',
     );
+    expect(find.text('Permission granted'), findsNWidgets(5));
     expect(find.text('Source protection is active'), findsNothing);
-    await _openAttention(tester, const Locale('en'));
-    expect(_appsRow(tester, const Locale('en')).action, isNull);
+    expect(find.text('Review missing features'), findsNothing);
+    expect(find.text('Forwarding status unknown.'), findsOneWidget);
   });
 
   testWidgets('iOS unavailable access has no settings action', (tester) async {
@@ -145,8 +217,8 @@ void main() {
         fail('iOS must not open listener settings');
       },
     );
-    await _openAttention(tester, const Locale('en'));
-    expect(_appsRow(tester, const Locale('en')).action, isNull);
+    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('Review missing features'), findsNothing);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -170,11 +242,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      (_appsRow(tester, const Locale('en')).status! as FeatureStatusLabel)
-          .status,
-      ApprovedStatus.disabled,
-    );
+    expect(find.text('Permission denied'), findsOneWidget);
     state = PermissionState.granted;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
@@ -209,6 +277,7 @@ Future<void> _pumpRoute(
         sourceNotificationAccessActionProvider.overrideWithValue(open),
       ],
       child: MaterialApp(
+        theme: buildMirrorLineTheme(Brightness.light),
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
