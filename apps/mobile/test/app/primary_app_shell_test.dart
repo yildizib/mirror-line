@@ -1,3 +1,5 @@
+import 'package:mirrorline/features/account/ui_service/source_self_unpair_controller.dart';
+import 'package:mirrorline/features/pairing/ui/source_self_unpair_route.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'dart:async';
 
@@ -319,6 +321,44 @@ class _Store implements AccountTokenStore {
   Future<AccountTokenSet?> read() async => value;
   @override
   Future<void> write(AccountTokenSet value) async => this.value = value;
+}
+
+class _UnpairSession extends AccountSessionFacade {
+  _UnpairSession(AccountApiGateway gateway, AccountTokenStore store)
+    : super(gateway: gateway, tokenStore: store);
+  int removals = 0;
+  @override
+  Future<SourceSelfUnpairOutcome> removeCurrentSource(
+    String password,
+    String key,
+  ) async {
+    removals++;
+    await tokenStore.clear();
+    return SourceSelfUnpairOutcome.success;
+  }
+}
+
+class _RevokedSession extends AccountSessionFacade {
+  _RevokedSession(AccountApiGateway gateway, AccountTokenStore store)
+    : super(gateway: gateway, tokenStore: store);
+  AccountFailureCode failure = AccountFailureCode.network;
+  int recoveries = 0;
+  @override
+  Future<AccountResult<LoginOutcome>> login(
+    AccountCredentials credentials, {
+    String? deviceId,
+  }) async => AccountFailureResult(AccountFailure(failure));
+  @override
+  Future<AccountResult<LoginOutcome>> loginForRevokedDeviceEnrollment(
+    AccountCredentials credentials,
+  ) async {
+    recoveries++;
+    return const AccountSuccess(
+      EnrollmentRequiredLogin(
+        DeviceEnrollmentChallenge(enrollmentToken: 't', challenge: 'c'),
+      ),
+    );
+  }
 }
 
 class _LoginFailureGateway extends _Gateway {
@@ -1296,6 +1336,172 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);
     });
+    testWidgets(
+      'verified revoked Source offers explicit enrollment ${locale.languageCode}',
+      (tester) async {
+        final tr = locale.languageCode == 'tr';
+        final session = _RevokedSession(_Gateway(const {}), _Store());
+        await show(tester, const {}, sessionFacade: session, locale: locale);
+        await openSignIn(tester);
+        await tester.enterText(find.byType(TextField).first, 'a@b.c');
+        await tester.enterText(find.byType(TextField).last, 'password');
+        final signIn = find.widgetWithText(
+          FilledButton,
+          tr ? 'Giriş yap' : 'Sign in',
+        );
+        await tester.tap(signIn);
+        await tester.pumpAndSettle();
+        final recover = find.text(
+          tr ? 'Bu telefonu yeniden kaydet' : 'Enroll this phone again',
+        );
+        expect(recover, findsNothing);
+        expect(session.recoveries, 0);
+        session.failure = AccountFailureCode.deviceRevoked;
+        await tester.tap(signIn);
+        await tester.pumpAndSettle();
+        expect(recover, findsOneWidget);
+        expect(session.recoveries, 0);
+        await tester.tap(recover);
+        await tester.pumpAndSettle();
+        expect(session.recoveries, 1);
+        expect(find.byType(ChooseRoleScreen), findsOneWidget);
+      },
+    );
+    testWidgets(
+      'Source Status removal success preserves result ${locale.languageCode}',
+      (tester) async {
+        final tr = locale.languageCode == 'tr';
+        final response = <String, Object?>{
+          'tokens': {
+            'accessToken': 'a',
+            'refreshToken': 'r',
+            'userId': 'u',
+            'deviceId': 'd',
+          },
+        };
+        final gateway = _Gateway(
+          response,
+          devicesResponse: const [
+            {
+              'deviceId': 'd',
+              'role': 'SOURCE',
+              'status': 'ACTIVE',
+              'displayName': 'Source',
+              'createdAt': '2026-01-01T00:00:00Z',
+            },
+          ],
+        );
+        final store = _Store();
+        final session = _UnpairSession(gateway, store);
+        await show(
+          tester,
+          response,
+          sessionFacade: session,
+          locale: locale,
+          loadMainName: () async => 'My Main',
+        );
+        await loginForRelay(tester);
+        await tester.pumpAndSettle();
+        final view = find.text(tr ? 'Bağlantıyı gör' : 'View connection');
+        await tester.ensureVisible(view);
+        await tester.tap(view);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text(tr ? 'Bağlantıyı kaldır' : 'Remove connection'),
+        );
+        await tester.pumpAndSettle();
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(SourceSelfUnpairRoute)),
+          listen: false,
+        );
+        expect(scope.exists(sourceSelfUnpairControllerProvider), isTrue);
+        await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), 'password');
+        await tester.pump();
+        await tester.tap(
+          find.text(tr ? 'Bağlantıyı kaldır' : 'Remove connection'),
+        );
+        await tester.pumpAndSettle();
+        expect(session.removals, 1);
+        expect(store.value, isNull);
+        expect(
+          find.text(tr ? 'Bağlantı kaldırıldı' : 'Connection removed'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(tr ? 'Oturum değişti' : 'Session changed'),
+          findsNothing,
+        );
+        await tester.tap(find.text(tr ? 'Oturum aç' : 'Sign in'));
+        await tester.pumpAndSettle();
+        expect(find.byType(PrimaryAppShell), findsOneWidget);
+        expect(find.byType(SourceSelfUnpairRoute), findsNothing);
+        expect(scope.exists(sourceSelfUnpairControllerProvider), isFalse);
+      },
+    );
+    testWidgets(
+      'Already paired Source opens removal warning ${locale.languageCode}',
+      (tester) async {
+        final tr = locale.languageCode == 'tr';
+        final pairing = presenter(
+          main: false,
+          state: const ServerPairingUiState(
+            phase: ServerPairingUiPhase.alreadyPaired,
+          ),
+        );
+        addTearDown(pairing.dispose);
+        final gateway = _Gateway(
+          const {
+            'tokens': {
+              'accessToken': 'a',
+              'refreshToken': 'r',
+              'userId': 'u',
+              'deviceId': 'd',
+            },
+          },
+          devicesResponse: const [
+            {
+              'deviceId': 'd',
+              'role': 'SOURCE',
+              'status': 'ACTIVE',
+              'displayName': 'Source',
+              'createdAt': '2026-01-01T00:00:00Z',
+            },
+          ],
+        );
+        await show(
+          tester,
+          gateway.response,
+          gateway: gateway,
+          locale: locale,
+          sourcePairingPresenter: pairing,
+        );
+        await loginForRelay(tester);
+        await tester.tap(
+          find.text(tr ? 'Eşleştirmeye devam et' : 'Resume pairing'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(AlreadyPairedScreen), findsOneWidget);
+        await tester.tap(
+          find.text(
+            tr ? 'Mevcut bağlantıyı kaldır' : 'Remove current connection',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            tr
+                ? 'Ana Telefon bağlantısını kaldır'
+                : 'Remove Main Phone connection',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(tr ? 'Vazgeç' : 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlreadyPairedScreen), findsOneWidget);
+      },
+    );
     testWidgets('Source Main information states ${locale.languageCode}', (
       tester,
     ) async {
@@ -1352,6 +1558,10 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.text(tr ? 'Bağlantıyı kaldır' : 'Remove connection'),
+        findsNothing,
+      );
       ProviderScope.containerOf(
         tester.element(
           find.text(
@@ -1371,6 +1581,10 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.text(tr ? 'Bağlantıyı kaldır' : 'Remove connection'),
+        findsNothing,
+      );
       await tester.tap(find.text(tr ? 'Yeniden dene' : 'Try again'));
       await tester.pumpAndSettle();
       expect(find.text('My Main'), findsOneWidget);
@@ -1380,6 +1594,21 @@ void main() {
         ),
         findsOneWidget,
       );
+      await tester.tap(
+        find.text(tr ? 'Bağlantıyı kaldır' : 'Remove connection'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          tr
+              ? 'Ana Telefon bağlantısını kaldır'
+              : 'Remove Main Phone connection',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(tr ? 'Vazgeç' : 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('My Main'), findsOneWidget);
       await tester.tap(find.text(tr ? 'Geri' : 'Back'));
       await tester.pumpAndSettle();
       expect(find.byType(RoleSettingsScreen), findsOneWidget);

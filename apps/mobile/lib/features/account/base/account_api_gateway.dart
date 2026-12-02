@@ -56,6 +56,15 @@ abstract interface class SourceRemovalGateway {
   });
 }
 
+abstract interface class SourceSelfUnpairGateway {
+  Future<void> removeCurrentSource(
+    String accessToken,
+    String deviceId, {
+    required String password,
+    required String idempotencyKey,
+  });
+}
+
 abstract interface class TermsDocumentGateway {
   Future<Map<String, Object?>> currentTerms(String locale);
 }
@@ -63,7 +72,11 @@ abstract interface class TermsDocumentGateway {
 /// HTTP adapter kept behind [AccountApiGateway] so the facade remains
 /// deterministic and can be tested without network or platform dependencies.
 class HttpAccountApiGateway
-    implements AccountApiGateway, TermsDocumentGateway, SourceRemovalGateway {
+    implements
+        AccountApiGateway,
+        TermsDocumentGateway,
+        SourceRemovalGateway,
+        SourceSelfUnpairGateway {
   HttpAccountApiGateway(this._transport);
 
   final AccountHttpTransport _transport;
@@ -200,6 +213,25 @@ class HttpAccountApiGateway
       body: {'password': password},
       idempotencyKey: idempotencyKey,
     );
+  }
+
+  @override
+  Future<void> removeCurrentSource(
+    String accessToken,
+    String deviceId, {
+    required String password,
+    required String idempotencyKey,
+  }) async {
+    final response = await _send(
+      'DELETE',
+      '/v1/devices/${Uri.encodeComponent(deviceId)}',
+      accessToken: accessToken,
+      body: {'password': password},
+      idempotencyKey: idempotencyKey,
+    );
+    if (response.statusCode != 204) {
+      throw const AccountApiException('MALFORMED_RESPONSE');
+    }
   }
 
   Future<Map<String, Object?>> _map(

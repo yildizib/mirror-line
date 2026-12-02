@@ -4,6 +4,15 @@ import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_device_association_store.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 
+enum SourceSelfUnpairOutcome {
+  success,
+  denied,
+  uncertain,
+  unavailable,
+  cleanup,
+  superseded,
+}
+
 class AccountSessionFacade {
   AccountSessionFacade({
     required this.gateway,
@@ -17,6 +26,8 @@ class AccountSessionFacade {
   final AccountDeviceAssociationStore? associationStore;
   final DateTime Function() _clock;
   final Expando<_SourceSelection> _sourceSelections = Expando();
+  _ConfirmedSelfUnpair? _confirmedSelfUnpair;
+  _RevokedAssociationEvidence? _revokedAssociation;
   int _authEpoch = 0;
   int _tokenGeneration = 0;
   Future<void> _tokenQueue = Future.value();
@@ -103,6 +114,7 @@ class AccountSessionFacade {
     String? deviceId,
   }) {
     final epoch = ++_authEpoch;
+    _revokedAssociation = null;
     return _guard(_AccountOperation.login, () async {
       final email = credentials.email.trim().toLowerCase();
       final store = associationStore;
@@ -112,11 +124,23 @@ class AccountSessionFacade {
       }
       final matched = association?.email == email ? association : null;
       final requestedDevice = deviceId ?? matched?.deviceId;
-      final body = await gateway.login({
-        'email': credentials.email,
-        'password': credentials.password,
-        'deviceId': ?requestedDevice,
-      });
+      final Map<String, Object?> body;
+      try {
+        body = await gateway.login({
+          'email': credentials.email,
+          'password': credentials.password,
+          'deviceId': ?requestedDevice,
+        });
+      } on AccountApiException catch (error) {
+        if (epoch == _authEpoch &&
+            deviceId == null &&
+            matched != null &&
+            error.code == 'DEVICE_REVOKED' &&
+            error.statusCode == 403) {
+          _revokedAssociation = _RevokedAssociationEvidence(matched, epoch);
+        }
+        rethrow;
+      }
       if (epoch != _authEpoch) {
         throw const AccountApiException('AUTH_SESSION_EXPIRED');
       }
@@ -154,6 +178,54 @@ class AccountSessionFacade {
         );
       }
       throw const AccountApiException('MALFORMED_RESPONSE');
+    });
+  }
+
+  /// User-directed re-enrollment after password-authenticated login confirmed
+  /// the stored device is revoked. Existing identity and keys remain intact.
+  Future<AccountResult<LoginOutcome>> loginForRevokedDeviceEnrollment(
+    AccountCredentials credentials,
+  ) async {
+    final evidence = _revokedAssociation;
+    final email = credentials.email.trim().toLowerCase();
+    if (evidence == null ||
+        evidence.epoch != _authEpoch ||
+        evidence.association.email != email) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.unavailable),
+      );
+    }
+    final epoch = ++_authEpoch;
+    _revokedAssociation = null;
+    return _guard(_AccountOperation.login, () async {
+      final current = await associationStore?.read();
+      if (epoch != _authEpoch ||
+          current == null ||
+          current.email != evidence.association.email ||
+          current.userId != evidence.association.userId ||
+          current.deviceId != evidence.association.deviceId) {
+        throw const AccountApiException('AUTH_SESSION_EXPIRED');
+      }
+      final body = await gateway.login({
+        'email': credentials.email,
+        'password': credentials.password,
+      });
+      if (epoch != _authEpoch) {
+        throw const AccountApiException('AUTH_SESSION_EXPIRED');
+      }
+      final enrollment = body['enrollment'];
+      if (enrollment is! Map || body['tokens'] != null) {
+        throw const AccountApiException('MALFORMED_RESPONSE');
+      }
+      final value = Map<String, Object?>.from(enrollment);
+      final token = _requiredString(value, 'enrollmentToken');
+      final challenge = _requiredString(value, 'enrollmentChallenge');
+      _pendingEnrollmentToken = token;
+      _pendingEnrollmentEmail = email;
+      _pendingEnrollmentEpoch = epoch;
+      return EnrollmentRequiredLogin(
+        DeviceEnrollmentChallenge(enrollmentToken: token, challenge: challenge),
+      );
     });
   }
 
@@ -690,6 +762,110 @@ class AccountSessionFacade {
     });
   }
 
+  /// Remove only the current active Source; never infer success from 401.
+  Future<SourceSelfUnpairOutcome> removeCurrentSource(
+    String password,
+    String idempotencyKey,
+  ) async {
+    final endpoint = gateway;
+    if (_confirmedSelfUnpair != null) return SourceSelfUnpairOutcome.cleanup;
+    if (password.isEmpty ||
+        idempotencyKey.isEmpty ||
+        endpoint is! SourceSelfUnpairGateway) {
+      return SourceSelfUnpairOutcome.unavailable;
+    }
+    final epoch = _authEpoch;
+    final snapshot = await _safeSnapshot();
+    final saved = snapshot?.tokens;
+    if (snapshot == null || saved == null || epoch != _authEpoch) {
+      return SourceSelfUnpairOutcome.unavailable;
+    }
+    try {
+      final devices = await gateway.devices(saved.accessToken);
+      final matches = devices.where((d) => d['deviceId'] == saved.deviceId);
+      final current = await _readSnapshot();
+      if (epoch != _authEpoch ||
+          current.generation != snapshot.generation ||
+          !_sameTokens(current.tokens, saved)) {
+        return SourceSelfUnpairOutcome.superseded;
+      }
+      if (matches.length != 1 ||
+          matches.single['role'] != 'SOURCE' ||
+          matches.single['status'] != 'ACTIVE') {
+        return SourceSelfUnpairOutcome.unavailable;
+      }
+      await (endpoint as SourceSelfUnpairGateway).removeCurrentSource(
+        saved.accessToken,
+        saved.deviceId,
+        password: password,
+        idempotencyKey: idempotencyKey,
+      );
+    } on AccountApiException catch (error) {
+      if (epoch != _authEpoch) return SourceSelfUnpairOutcome.superseded;
+      if (error.code == 'AUTH_FORBIDDEN' && error.statusCode == 403) {
+        return SourceSelfUnpairOutcome.denied;
+      }
+      return SourceSelfUnpairOutcome.uncertain;
+    } catch (_) {
+      return epoch == _authEpoch
+          ? SourceSelfUnpairOutcome.uncertain
+          : SourceSelfUnpairOutcome.superseded;
+    }
+    _confirmedSelfUnpair = _ConfirmedSelfUnpair(
+      saved.userId,
+      saved.deviceId,
+      epoch,
+    );
+    return finishConfirmedSelfUnpairCleanup();
+  }
+
+  /// Retry only local cleanup for an already confirmed server revocation.
+  Future<SourceSelfUnpairOutcome> finishConfirmedSelfUnpairCleanup() async {
+    final confirmed = _confirmedSelfUnpair;
+    if (confirmed == null) return SourceSelfUnpairOutcome.unavailable;
+    final epoch = confirmed.epoch;
+    try {
+      final outcome = await _withTokenLock(() async {
+        final current = await tokenStore.read();
+        if (epoch != _authEpoch ||
+            current?.userId != confirmed.userId ||
+            current?.deviceId != confirmed.deviceId) {
+          return SourceSelfUnpairOutcome.superseded;
+        }
+        final association = await associationStore?.read();
+        if (epoch != _authEpoch) {
+          return SourceSelfUnpairOutcome.superseded;
+        }
+        final matching =
+            association != null &&
+            association.userId == confirmed.userId &&
+            association.deviceId == confirmed.deviceId;
+        if (matching) await associationStore!.clear();
+        if (epoch != _authEpoch) {
+          return SourceSelfUnpairOutcome.superseded;
+        }
+        try {
+          await tokenStore.clear();
+        } catch (_) {
+          if (matching && epoch == _authEpoch) {
+            await associationStore!.write(association);
+          }
+          rethrow;
+        }
+        _tokenGeneration++;
+        if (epoch != _authEpoch) return SourceSelfUnpairOutcome.superseded;
+        return SourceSelfUnpairOutcome.success;
+      });
+      if (outcome != SourceSelfUnpairOutcome.cleanup &&
+          identical(_confirmedSelfUnpair, confirmed)) {
+        _confirmedSelfUnpair = null;
+      }
+      return outcome;
+    } catch (_) {
+      return SourceSelfUnpairOutcome.cleanup;
+    }
+  }
+
   Future<bool> isCurrentDevice(String deviceId) async =>
       (await _readSnapshot()).tokens?.deviceId == deviceId;
 
@@ -1117,5 +1293,17 @@ class _SourceSelection {
   const _SourceSelection(this.id, this.tokens, this.epoch);
   final String id;
   final AccountTokenSet tokens;
+  final int epoch;
+}
+
+class _ConfirmedSelfUnpair {
+  const _ConfirmedSelfUnpair(this.userId, this.deviceId, this.epoch);
+  final String userId, deviceId;
+  final int epoch;
+}
+
+class _RevokedAssociationEvidence {
+  const _RevokedAssociationEvidence(this.association, this.epoch);
+  final AccountDeviceAssociation association;
   final int epoch;
 }

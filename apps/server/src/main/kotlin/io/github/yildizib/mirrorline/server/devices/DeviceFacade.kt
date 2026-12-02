@@ -135,7 +135,10 @@ class DeviceFacade(
             }
             return
         }
-        if (principalDeviceId != deviceId && principalRole == "MAIN" && !removalPasswordVerifier.verify(userId, password)) {
+        val passwordRequired =
+            (principalRole == "MAIN" && principalDeviceId != deviceId) ||
+                (principalRole == "SOURCE" && principalDeviceId == deviceId)
+        if (passwordRequired && !removalPasswordVerifier.verify(userId, password)) {
             throw ApiException(HttpStatus.FORBIDDEN, "AUTH_FORBIDDEN", "The request is not permitted.")
         }
         val targetRole =

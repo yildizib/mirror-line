@@ -14,6 +14,7 @@ class SourceStatusRoute extends ConsumerStatefulWidget {
     this.onPermissions,
     this.onSignOut,
     this.onSettings,
+    this.onRemoveConnection,
     super.key,
   });
 
@@ -22,6 +23,7 @@ class SourceStatusRoute extends ConsumerStatefulWidget {
   final VoidCallback? onPermissions;
   final VoidCallback? onSignOut;
   final VoidCallback? onSettings;
+  final VoidCallback? onRemoveConnection;
 
   @override
   ConsumerState<SourceStatusRoute> createState() => _SourceStatusRouteState();
@@ -172,7 +174,9 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
           ? null
           : () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => const SourceMainInformationRoute(),
+                builder: (_) => SourceMainInformationRoute(
+                  onRemoveConnection: widget.onRemoveConnection,
+                ),
               ),
             ),
     );
@@ -182,7 +186,9 @@ class _SourceStatusRouteState extends ConsumerState<SourceStatusRoute>
 /// Read-only account information; an ACTIVE account device does not prove a
 /// live connection.
 class SourceMainInformationRoute extends ConsumerWidget {
-  const SourceMainInformationRoute({super.key});
+  const SourceMainInformationRoute({this.onRemoveConnection, super.key});
+
+  final VoidCallback? onRemoveConnection;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -232,6 +238,16 @@ class SourceMainInformationRoute extends ConsumerWidget {
             ),
           ),
         ],
+        if (onRemoveConnection != null &&
+            !result.isLoading &&
+            !result.hasError &&
+            result.valueOrNull != null)
+          TextButton(
+            onPressed: onRemoveConnection,
+            child: Text(
+              approvedText(context, 'Bağlantıyı kaldır', 'Remove connection'),
+            ),
+          ),
       ],
     );
   }

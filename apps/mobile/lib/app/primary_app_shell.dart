@@ -13,6 +13,7 @@ import 'package:mirrorline/features/account/ui/terms_document_screen.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
 import 'package:mirrorline/features/account/ui_service/device_enrollment_controller.dart';
 import 'package:mirrorline/app/authenticated_app_shell.dart';
+import 'package:mirrorline/features/pairing/ui/source_self_unpair_route.dart';
 import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
@@ -64,6 +65,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   var _request = AccountRequestState.idle;
   bool _unavailableFailure = false;
   bool _verificationRequired = false;
+  bool _deviceRevoked = false;
   bool _accountRouteOpen = false;
   String? _updatedSignInEmail;
   int _signInEmailRevision = 0;
@@ -96,6 +98,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       _request = AccountRequestState.idle;
       _unavailableFailure = false;
       _verificationRequired = false;
+      _deviceRevoked = false;
       _route = _AccountRoute.signIn;
     });
   }
@@ -122,7 +125,12 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     }
   }
 
-  Future<void> _login(String email, String password, int visit) async {
+  Future<void> _login(
+    String email,
+    String password,
+    int visit, {
+    bool reenroll = false,
+  }) async {
     if (!mounted ||
         visit != _routeVisit ||
         _route != _AccountRoute.signIn ||
@@ -135,11 +143,14 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       _request = AccountRequestState.submitting;
       _unavailableFailure = false;
       _verificationRequired = false;
+      _deviceRevoked = false;
     });
     try {
-      final result = await ref
-          .read(accountControllerProvider)
-          .login(AccountCredentials(email: email, password: password));
+      final controller = ref.read(accountControllerProvider);
+      final credentials = AccountCredentials(email: email, password: password);
+      final result = reenroll
+          ? await controller.loginForRevokedDeviceEnrollment(credentials)
+          : await controller.login(credentials);
       if (!mounted ||
           visit != _routeVisit ||
           ModalRoute.of(context)?.isCurrent == false) {
@@ -186,6 +197,8 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
                 : AccountRequestState.failed;
             _verificationRequired =
                 failure.code == AccountFailureCode.emailVerificationRequired;
+            _deviceRevoked =
+                !reenroll && failure.code == AccountFailureCode.deviceRevoked;
             _unavailableFailure =
                 failure.code != AccountFailureCode.invalidCredentials &&
                 !_verificationRequired;
@@ -280,6 +293,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       _request = AccountRequestState.idle;
       _unavailableFailure = false;
       _verificationRequired = false;
+      _deviceRevoked = false;
       _route = _AccountRoute.welcome;
     });
   }
@@ -291,7 +305,10 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       state: _request,
       unavailableFailure: _unavailableFailure,
       verificationRequired: _verificationRequired,
+      deviceRevoked: _deviceRevoked,
     ),
+    onReenroll: (email, password) =>
+        _login(email, password, visit, reenroll: true),
     onSubmit: (email, password) => _login(email, password, visit),
     onOpenVerification: (email, password) => _openAccountRoute(
       _CreateAccountRoute(
@@ -346,6 +363,19 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     ),
     onBack: () => _showWelcome(visit),
   );
+
+  void _openSourceUnpair() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => SourceSelfUnpairRoute(
+          onSignIn: () => Navigator.of(routeContext).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const PrimaryAppShell()),
+            (_) => false,
+          ),
+        ),
+      ),
+    );
+  }
 
   void _selectRole(PhoneRole role) => setState(() {
     _role = role;
@@ -478,6 +508,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
         ),
       ),
       _AccountRoute.sourcePairing => _SourceEnrollmentPairingRoute(
+        onRemoveConnection: _openSourceUnpair,
         onExit: () => setState(
           () => _route = _returningSource
               ? _AccountRoute.sourceStatus
@@ -519,6 +550,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
         ],
       ),
       _AccountRoute.sourceStatus => SourceStatusRoute(
+        onRemoveConnection: _openSourceUnpair,
         onSignOut: () => openSignOut(context, SettingsRole.source),
         onSettings: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -543,7 +575,9 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
                   case SettingsDestination.mainInformation:
                     Navigator.of(settingsContext).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const SourceMainInformationRoute(),
+                        builder: (_) => SourceMainInformationRoute(
+                          onRemoveConnection: _openSourceUnpair,
+                        ),
                       ),
                     );
                   case SettingsDestination.selectedApps:
@@ -679,11 +713,13 @@ enum _AccountRoute {
 
 class _SourceEnrollmentPairingRoute extends ConsumerWidget {
   const _SourceEnrollmentPairingRoute({
+    required this.onRemoveConnection,
     required this.onExit,
     required this.onCompleted,
   });
 
   final VoidCallback onExit;
+  final VoidCallback onRemoveConnection;
   final Future<void> Function() onCompleted;
 
   @override
@@ -702,6 +738,7 @@ class _SourceEnrollmentPairingRoute extends ConsumerWidget {
           ? _unavailable(context, ref)
           : ApprovedPairingFlow(
               presenter: value,
+              onRemoveConnection: onRemoveConnection,
               onExit: onExit,
               onCompleted: () {
                 // The parent owns typed activation state and handles all
