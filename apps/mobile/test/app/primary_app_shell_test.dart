@@ -7,8 +7,9 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/app/main_source_devices_route.dart';
 import 'package:mirrorline/app/authenticated_app_shell.dart'
-    show AccountDevicesRoute, KeyLifecycleRoute, MainPairingRoute;
+    show KeyLifecycleRoute, MainPairingRoute;
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
@@ -2501,7 +2502,7 @@ void main() {
         await tester.tap(find.text(tr ? 'Cihazları yönet' : 'Manage devices'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
-        expect(find.byType(AccountDevicesRoute), findsOneWidget);
+        expect(find.byType(MainSourceDevicesRoute), findsOneWidget);
         gateway.current = 4;
         await tester.binding.handlePopRoute();
         await tester.pump();
@@ -2550,7 +2551,7 @@ void main() {
   });
 
   testWidgets(
-    'capacity devices are read-only, sanitized, and not reused after logout',
+    'registered devices are read-only, sanitized, and not reused after logout',
     (tester) async {
       final response = <String, Object?>{
         'tokens': {
@@ -2606,16 +2607,10 @@ void main() {
       }
 
       Future<void> openDevices() async {
-        await tester.tap(find.byTooltip('Add Source Phone'));
+        await tester.tap(find.byTooltip('Security'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
-        await tester.pump();
-        expect(find.byType(SourceListScreen), findsOneWidget);
-        expect(pairing.state.capacity?.current, 5);
-        await tester.tap(find.text('View device limit'));
-        await tester.pump();
-        expect(find.byType(PairingLimitScreen), findsOneWidget);
-        await tester.tap(find.text('Manage devices'));
+        await tester.tap(find.text('Registered devices'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
       }
@@ -2642,8 +2637,6 @@ void main() {
       await tester.tap(find.text('Back'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.binding.handlePopRoute();
-      await tester.pump();
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));

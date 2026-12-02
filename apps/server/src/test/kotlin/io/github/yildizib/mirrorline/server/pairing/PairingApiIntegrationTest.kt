@@ -1000,6 +1000,27 @@ class PairingApiIntegrationTest {
     }
 
     @Test
+    fun `source removal retains completed pairing history`() {
+        val main = mainAccount()
+        val source = sourceFor(main.email)
+        val pairing = prepare(main, source, "remove-history")
+        confirm(main, pairing.id, true, "remove-history-main")
+        confirm(source, pairing.id, true, "remove-history-source")
+        mockMvc
+            .delete("/v1/devices/${source.deviceId}") {
+                bearer(main.token)
+                header("Idempotency-Key", "remove-history")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
+            }.andExpect { status { isNoContent() } }
+        assertThat(pairingCount(pairing.id)).isEqualTo(1)
+        assertThat(pairs.get(UUID.fromString(pairing.id))!!.state).isEqualTo("COMPLETED")
+        mockMvc
+            .get("/v1/devices") { bearer(source.token) }
+            .andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
     fun `revoked Main or pending Source cannot complete a pairing`() {
         val main = mainAccount()
         val source = sourceFor(main.email)
@@ -1030,6 +1051,8 @@ class PairingApiIntegrationTest {
             .delete("/v1/devices/${pendingSource.deviceId}") {
                 bearer(secondMain.token)
                 header("Idempotency-Key", "revoke-pending-source")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
             }.andExpect { status { isNoContent() } }
         mockMvc
             .post("/v1/pairings/${sourceRevoked.id}/comparison-confirmations") {
@@ -1113,6 +1136,8 @@ class PairingApiIntegrationTest {
                             .delete("/v1/devices/${source.deviceId}") {
                                 bearer(main.token)
                                 header("Idempotency-Key", "revoke-race")
+                                contentType = MediaType.APPLICATION_JSON
+                                content = """{"password":"A-valid-password-123"}"""
                             }.andReturn()
                             .response.status
                     },

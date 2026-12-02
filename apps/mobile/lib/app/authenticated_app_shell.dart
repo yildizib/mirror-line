@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
+import 'package:mirrorline/app/main_source_devices_route.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui/key_lifecycle_screen.dart';
@@ -244,7 +245,7 @@ class MainPairingRoute extends ConsumerWidget {
                   onManageDevices: () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => const AccountDevicesRoute(),
+                        builder: (_) => const MainSourceDevicesRoute(),
                       ),
                     );
                     if (context.mounted) await presenter.loadEligibility();
@@ -404,6 +405,16 @@ class SecurityHubScreen extends StatelessWidget {
         onPressed: () => Navigator.of(
           context,
         ).push(MaterialPageRoute(builder: (_) => const AccountDevicesRoute())),
+      ),
+      ApprovedAction(
+        label: approvedText(
+          context,
+          'Kaynak Telefonları yönet',
+          'Manage Source Phones',
+        ),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const MainSourceDevicesRoute()),
+        ),
       ),
       ApprovedAction(
         label: approvedText(context, 'Güvenlik etkinliği', 'Security activity'),

@@ -16,6 +16,7 @@ class AccountSessionFacade {
   final AccountTokenStore tokenStore;
   final AccountDeviceAssociationStore? associationStore;
   final DateTime Function() _clock;
+  final Expando<_SourceSelection> _sourceSelections = Expando();
   int _authEpoch = 0;
   int _tokenGeneration = 0;
   Future<void> _tokenQueue = Future.value();
@@ -505,7 +506,7 @@ class AccountSessionFacade {
         return List<RegisteredDeviceView>.unmodifiable(
           bodies.map((body) {
             final id = _requiredString(body, 'deviceId');
-            return RegisteredDeviceView(
+            final view = RegisteredDeviceView(
               displayName: _deviceDisplayName(
                 body['displayName'],
                 sensitiveIdentifiers,
@@ -525,6 +526,8 @@ class AccountSessionFacade {
               createdAt: _date(body, 'createdAt'),
               isCurrentDevice: id == saved.deviceId,
             );
+            _sourceSelections[view] = _SourceSelection(id, saved, epoch);
+            return view;
           }),
         );
       },
@@ -624,6 +627,67 @@ class AccountSessionFacade {
       }
     }
     return result;
+  }
+
+  /// Removes only an active Source selected from this account's device list.
+  Future<AccountResult<void>> removeSelectedSource(
+    RegisteredDeviceView view,
+    String password,
+    String idempotencyKey,
+  ) async {
+    final selection = _sourceSelections[view];
+    final endpoint = gateway;
+    if (selection == null ||
+        password.isEmpty ||
+        idempotencyKey.isEmpty ||
+        endpoint is! SourceRemovalGateway ||
+        view.isCurrentDevice ||
+        view.role != RegisteredDeviceRole.source ||
+        view.status != RegisteredDeviceStatus.active) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.validation),
+      );
+    }
+    final snapshot = await _safeSnapshot();
+    if (snapshot == null ||
+        selection.epoch != _authEpoch ||
+        !_sameTokens(snapshot.tokens, selection.tokens)) {
+      return const AccountFailureResult(
+        AccountFailure(AccountFailureCode.unavailable),
+      );
+    }
+    return _authorizedSnapshot(_AccountOperation.device, snapshot, (
+      token,
+    ) async {
+      final devices = await gateway.devices(token);
+      final current = await _readSnapshot();
+      if (selection.epoch != _authEpoch ||
+          current.generation != snapshot.generation ||
+          !_sameTokens(current.tokens, selection.tokens)) {
+        throw const AccountApiException('ACCOUNT_CHANGED');
+      }
+      final mains = devices.where(
+        (d) =>
+            d['deviceId'] == selection.tokens.deviceId &&
+            d['role'] == 'MAIN' &&
+            d['status'] == 'ACTIVE',
+      );
+      final sources = devices.where(
+        (d) =>
+            d['deviceId'] == selection.id &&
+            d['role'] == 'SOURCE' &&
+            d['status'] == 'ACTIVE',
+      );
+      if (mains.length != 1 || sources.length != 1) {
+        throw const AccountApiException('AUTH_FORBIDDEN');
+      }
+      await (endpoint as SourceRemovalGateway).removeSource(
+        token,
+        selection.id,
+        password: password,
+        idempotencyKey: idempotencyKey,
+      );
+    });
   }
 
   Future<bool> isCurrentDevice(String deviceId) async =>
@@ -1047,4 +1111,11 @@ enum _AccountOperation {
   logout,
   session,
   device,
+}
+
+class _SourceSelection {
+  const _SourceSelection(this.id, this.tokens, this.epoch);
+  final String id;
+  final AccountTokenSet tokens;
+  final int epoch;
 }

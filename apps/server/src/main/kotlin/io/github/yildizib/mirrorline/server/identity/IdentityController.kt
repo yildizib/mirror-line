@@ -62,6 +62,10 @@ data class ChangeRegistrationEmailRequest(
     @field:Email @field:NotBlank @field:Size(max = 320) val newEmail: String,
 )
 
+data class DeviceRemovalRequest(
+    @field:Size(max = 256) val password: String? = null,
+)
+
 data class RefreshRequest(
     @field:NotBlank @field:Size(max = 512) val refreshToken: String,
 )
@@ -258,8 +262,9 @@ class IdentityController(
         @AuthenticationPrincipal principal: AuthenticatedPrincipal,
         @PathVariable deviceId: UUID,
         @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 128) idempotencyKey: String,
+        @Valid @RequestBody(required = false) request: DeviceRemovalRequest?,
     ): ResponseEntity<Void> {
-        devices.revoke(principal.userId, principal.deviceId, deviceId, idempotencyKey)
+        devices.revoke(principal.userId, principal.deviceId, deviceId, idempotencyKey, request?.password)
         return ResponseEntity.noContent().build()
     }
 
