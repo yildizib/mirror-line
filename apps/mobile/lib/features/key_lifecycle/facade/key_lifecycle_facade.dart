@@ -260,7 +260,29 @@ class KeyLifecycleFacade {
       final record = await _record();
       final pin = _map(_map(record['peerPins'])[peerDeviceId]);
       final evidence = _map((record['comparedPeers'] as Map?)?[peerDeviceId]);
-      if (pin['comparisonFingerprint'] != evidence['keyFingerprint']) {
+      final fingerprint = evidence['keyFingerprint'];
+      final comparedVersion = evidence['keyVersion'];
+      if (record['recoveryRequired'] != false ||
+          fingerprint is! String ||
+          fingerprint.isEmpty ||
+          comparedVersion is! int ||
+          comparedVersion < 1 ||
+          pin['comparisonFingerprint'] != fingerprint) {
+        throw const KeyLifecycleException('KEY_RECOVERY_REQUIRED');
+      }
+      final compared = _map(_map(pin['keys'])[comparedVersion.toString()]);
+      if (compared.isEmpty ||
+          ProtocolCrypto.pairingKeyFingerprint(
+                KeyRotationCrypto.decode(
+                  compared['signingPublicKey'] as String,
+                  32,
+                ),
+                KeyRotationCrypto.decode(
+                  compared['encryptionPublicKey'] as String,
+                  32,
+                ),
+              ) !=
+              fingerprint) {
         throw const KeyLifecycleException('KEY_RECOVERY_REQUIRED');
       }
       if (pin['blocked'] == true) {

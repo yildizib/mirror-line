@@ -17,6 +17,7 @@ import 'package:mirrorline/features/settings/ui_service/foreground_notification_
 import 'package:mirrorline/features/sync/base/relay_mailbox_gateway.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
+import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart';
 import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
 import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -353,12 +354,14 @@ void main() {
       );
       addTearDown(sourceSub.close);
       addTearDown(mainSub.close);
-      expect(
-        await sourceUi
-            .read(foregroundNotificationRelayControllerProvider)
-            .start('example.app'),
-        isTrue,
+      final sourceController = sourceUi.read(
+        foregroundNotificationRelayControllerProvider,
       );
+      server.offline = true;
+      expect(await sourceController.start('example.app'), isFalse);
+      server.offline = false;
+      expect(await sourceController.start('example.app'), isTrue);
+      server.offline = true;
       // Deliver a synthetic OS callback through the production channel handler.
       final sync = sourceUi.read(syncFacadeProvider.notifier);
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -383,14 +386,27 @@ void main() {
       await response.future;
       // The native bridge acknowledges the callback before its async work ends.
       final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (server.envelope == null && DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      expect(server.envelope, isNotNull);
-      while ((await sourceDao.pendingEnvelopes('outbox')).isNotEmpty &&
+      while (!(await sender.hasRetryableHeld()) &&
           DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
+      final held = await sourceDao.pendingEnvelopes('outbox');
+      expect(held, hasLength(1));
+      expect(server.envelope, isNull);
+      expect(
+        utf8.decode(held.single.ciphertext, allowMalformed: true),
+        isNot(contains('private title')),
+      );
+      expect(sourceConsent.hasHeld, isTrue);
+      server.offline = false;
+      server.sourceRevoked = true;
+      await sourceController.retry();
+      expect(server.envelope, isNull);
+      expect(await sourceDao.pendingEnvelopes('outbox'), hasLength(1));
+      server.sourceRevoked = false;
+      await sourceController.retry();
+      expect(server.envelope, isNotNull);
+      expect(server.envelope!['messageId'], held.single.messageId);
       addTearDown(sync.waitForQueueIdle);
       expect(jsonEncode(server.envelope), isNot(contains('private title')));
       expect(await sourceDao.pendingEnvelopes('outbox'), isEmpty);
@@ -420,6 +436,87 @@ void main() {
         ),
         hasLength(1),
       );
+      // Stop or account change while pre-store validation is in flight must
+      // prevent admission, even when the network then disappears.
+      sourceController.stop();
+      for (final withdraw in [true, false]) {
+        expect(await sourceController.start('example.app'), isTrue);
+        server.deviceGate = Completer<void>();
+        server.deviceStarted = Completer<void>();
+        final pending = sender.sendCaptured({
+          'id': 'race',
+          'packageName': 'example.app',
+          'appName': 'Example',
+          'title': 'race secret',
+          'text': 'body',
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        }, expectedGeneration: sourceConsent.generation);
+        await server.deviceStarted!.future;
+        if (withdraw) {
+          sourceConsent.stop();
+        } else {
+          tokenStores[_source]!.value = null;
+        }
+        server.offline = true;
+        server.deviceGate!.complete();
+        await expectLater(pending, throwsA(isA<NotificationRelayFailure>()));
+        expect(await sourceDao.pendingEnvelopes('outbox'), isEmpty);
+        server.deviceGate = null;
+        server.deviceStarted = null;
+        server.offline = false;
+        tokenStores[_source]!.value = const AccountTokenSet(
+          accessToken: _source,
+          refreshToken: 'refresh',
+          userId: _user,
+          deviceId: _source,
+        );
+        sourceController.stop();
+      }
+      // Provider reconstruction purges held prototype rows: consent is not
+      // persisted and cannot silently resume after process reconstruction.
+      expect(await sourceController.start('example.app'), isTrue);
+      server.offline = true;
+      await expectLater(
+        sender.sendCaptured({
+          'id': 'held',
+          'packageName': 'example.app',
+          'appName': 'Example',
+          'title': 'held secret',
+          'text': 'body',
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        }, expectedGeneration: sourceConsent.generation),
+        throwsA(
+          isA<NotificationRelayFailure>().having(
+            (e) => e.kind,
+            'kind',
+            NotificationRelayFailureKind.held,
+          ),
+        ),
+      );
+      expect(await sourceDao.pendingEnvelopes('outbox'), hasLength(1));
+      final restarted = ProviderContainer(
+        overrides: [
+          accountSessionFacadeProvider.overrideWithValue(
+            AccountSessionFacade(
+              gateway: HttpAccountApiGateway(server),
+              tokenStore: tokenStores[_source]!,
+            ),
+          ),
+          keyLifecycleFacadeProvider.overrideWith(
+            (ref) async => restartedSource,
+          ),
+          encryptedRelayFacadeProvider.overrideWith(
+            (ref) async => relay(_source, restartedSource, sourceDao),
+          ),
+          encryptedRelayDaoProvider.overrideWithValue(sourceDao),
+        ],
+      );
+      addTearDown(restarted.dispose);
+      expect(
+        await restarted.read(notificationRelayCoordinatorProvider.future),
+        isNotNull,
+      );
+      expect(await sourceDao.pendingEnvelopes('outbox'), isEmpty);
     },
   );
 }
@@ -511,6 +608,10 @@ class _Server implements AccountHttpTransport {
   String state = 'created';
   Map<String, Object?>? envelope;
   int acks = 0;
+  bool offline = false;
+  bool sourceRevoked = false;
+  Completer<void>? deviceGate;
+  Completer<void>? deviceStarted;
 
   static Future<_Server> create(Map<String, DeviceKeyVault> vaults) async {
     final keys = <String, Map<String, Object?>>{};
@@ -548,6 +649,11 @@ class _Server implements AccountHttpTransport {
 
   @override
   Future<AccountHttpResponse> send(AccountHttpRequest request) async {
+    if (request.path == '/v1/devices' && deviceGate != null) {
+      deviceStarted!.complete();
+      await deviceGate!.future;
+    }
+    if (offline) throw StateError('offline');
     final auth =
         request.headers['Authorization'] ?? request.headers['authorization'];
     final id = auth?.replaceFirst('Bearer ', '');
@@ -626,7 +732,7 @@ class _Server implements AccountHttpTransport {
       );
     }
     if (request.method == 'GET' && request.path == '/v1/devices') {
-      return const AccountHttpResponse(
+      return AccountHttpResponse(
         statusCode: 200,
         body: [
           {
@@ -639,7 +745,7 @@ class _Server implements AccountHttpTransport {
           {
             'deviceId': _source,
             'role': 'SOURCE',
-            'status': 'ACTIVE',
+            'status': sourceRevoked ? 'REVOKED' : 'ACTIVE',
             'displayName': 'Source',
             'createdAt': '2026-01-01T00:00:00Z',
           },

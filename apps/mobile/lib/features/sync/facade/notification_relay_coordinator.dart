@@ -89,8 +89,12 @@ class NotificationRelayCoordinator {
   final AccountTokenSet tokens;
   final bool Function(String packageName) watched;
   final _guards = <String, Future<bool> Function()>{};
+  final _onlineGuards = <String, Future<bool> Function()>{};
   Future<void> _serial = Future.value();
   bool _disposed = false;
+  NotificationRelayScope? _validatedScope;
+  String? _validatedPackage;
+  int? _validatedBeforeLease;
 
   Future<bool> _sessionCurrent() async {
     final current = await account.tokenStore.read();
@@ -102,13 +106,37 @@ class NotificationRelayCoordinator {
         current.refreshToken == tokens.refreshToken;
   }
 
+  /// Start must be validated online before the explicit consent lease begins.
   Future<NotificationRelayScope?> scopeFor(String packageName) async {
+    _validatedScope = null;
+    _validatedPackage = null;
+    _validatedBeforeLease = null;
+    try {
+      final scope = await _resolveScope(packageName);
+      if (scope != null) {
+        _validatedScope = scope;
+        _validatedPackage = packageName;
+        _validatedBeforeLease = consent.generation;
+      }
+      return scope;
+    } on _ScopeOffline {
+      return null;
+    }
+  }
+
+  Future<NotificationRelayScope?> _resolveScope(String packageName) async {
     if (packageName.isEmpty ||
         !watched(packageName) ||
         !await _sessionCurrent()) {
       return null;
     }
     final result = await account.listDevices();
+    if (result is AccountFailureResult<List<AccountDevice>>) {
+      if (result.failure.code == AccountFailureCode.network) {
+        throw const _ScopeOffline();
+      }
+      return null;
+    }
     if (result is! AccountSuccess<List<AccountDevice>>) return null;
     final local = result.value.where(
       (d) =>
@@ -122,6 +150,9 @@ class NotificationRelayCoordinator {
     if (local.length != 1 || mains.length != 1) return null;
     try {
       await keys.trustedPeerKey(mains.single.deviceId);
+    } on KeyLifecycleException catch (error) {
+      if (error.code == 'NETWORK_UNAVAILABLE') throw const _ScopeOffline();
+      return null;
     } catch (_) {
       return null;
     }
@@ -147,8 +178,23 @@ class NotificationRelayCoordinator {
       final payload = RelayNotificationPayload.fromNative(native);
       payload.validateAt(DateTime.now());
       final action = _serial.then((_) async {
-        final scope = await scopeFor(payload.packageName);
-        if (scope == null) throw StateError('Notification relay unavailable');
+        final scope = _validatedScope;
+        if (scope == null ||
+            _validatedPackage != payload.packageName ||
+            _validatedBeforeLease == null ||
+            generation != _validatedBeforeLease! + 1) {
+          throw StateError('Notification relay unavailable');
+        }
+        var offline = false;
+        try {
+          final current = await _resolveScope(payload.packageName);
+          if (current == null || current.peerId != scope.peerId) {
+            _validatedScope = null;
+            throw StateError('Notification relay unavailable');
+          }
+        } on _ScopeOffline {
+          offline = true;
+        }
         Future<bool> guard() async =>
             watched(payload.packageName) &&
             await consent.consentCurrent(
@@ -173,7 +219,15 @@ class NotificationRelayCoordinator {
         );
         queued = true;
         _guards[id] = guard;
-        await relay.flushForegroundNotifications(guards: Map.of(_guards));
+        _onlineGuards[id] = () async {
+          if (!await guard()) return false;
+          final current = await _resolveScope(payload.packageName);
+          return current != null &&
+              current.peerId == scope.peerId &&
+              await guard();
+        };
+        if (offline) throw const _ScopeOffline();
+        await relay.flushForegroundNotifications(guards: Map.of(_onlineGuards));
       });
       _serial = action.then<void>((_) {}, onError: (_) {});
       await action;
@@ -202,7 +256,7 @@ class NotificationRelayCoordinator {
 
   Future<int> flushHeld() async {
     final action = _serial.then(
-      (_) => relay.flushForegroundNotifications(guards: Map.of(_guards)),
+      (_) => relay.flushForegroundNotifications(guards: Map.of(_onlineGuards)),
     );
     _serial = action.then<void>((_) {}, onError: (_) {});
     return action;
@@ -288,6 +342,10 @@ class NotificationRelayCoordinator {
   Future<void> discardHeld() async {
     await _serial;
     _guards.clear();
+    _onlineGuards.clear();
+    _validatedScope = null;
+    _validatedPackage = null;
+    _validatedBeforeLease = null;
     await dao.discardNotificationOutbox(
       userId: tokens.userId,
       deviceId: tokens.deviceId,
@@ -299,4 +357,8 @@ class NotificationRelayCoordinator {
     consent.stop();
     unawaited(discardHeld());
   }
+}
+
+class _ScopeOffline implements Exception {
+  const _ScopeOffline();
 }
