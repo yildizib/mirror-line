@@ -61,12 +61,27 @@ class _DelayedNotificationFacade extends NotificationFacade {
 
 class _CapturedCoordinator implements NotificationRelayCoordinator {
   int calls = 0;
+  NotificationRelayFailureKind? failure;
+  bool held = false;
+  bool inspectionThrows = false;
+  Completer<bool>? inspectionGate;
+  Completer<void>? inspectionStarted;
   @override
   Future<void> sendCaptured(
     Map<dynamic, dynamic> native, {
     required int expectedGeneration,
   }) async {
     calls++;
+    if (failure != null) throw NotificationRelayFailure(failure!);
+  }
+
+  @override
+  Future<bool> hasRetryableHeld() async {
+    if (inspectionStarted != null && !inspectionStarted!.isCompleted) {
+      inspectionStarted!.complete();
+    }
+    if (inspectionThrows) throw StateError('inspection failed');
+    return inspectionGate?.future ?? held;
   }
 
   @override
@@ -157,6 +172,122 @@ void main() {
       await temporaryRoot.delete(recursive: true);
     }
   });
+
+  test(
+    'native relay reports queue boundary and fences stale inspections',
+    () async {
+      container.dispose();
+      SharedPreferences.setMockInitialValues({
+        'watched_packages_migrated': true,
+        'watched_packages': <String>['example.app'],
+      });
+      final coordinator = _CapturedCoordinator();
+      container = ProviderContainer(
+        overrides: [
+          notificationRelayCoordinatorProvider.overrideWith(
+            (ref) async => coordinator,
+          ),
+        ],
+      );
+      facade = container.read(syncFacadeProvider.notifier);
+      await _settleFacadeStartup();
+      await container.read(watchedAppsProvider.notifier).load();
+      final consent = container.read(foregroundNotificationConsentProvider);
+      void start() => consent.start(
+        packageName: 'example.app',
+        userId: 'u',
+        deviceId: 's',
+        peerId: 'm',
+        sessionCurrent: () async => true,
+      );
+      Future<void> emit() async {
+        final response = Completer<ByteData?>();
+        const codec = StandardMethodCodec();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              'io.github.yildizib.mirrorline/telephony',
+              codec.encodeMethodCall(
+                MethodCall('onNotification', {
+                  'packageName': 'example.app',
+                  'id': 'n',
+                  'appName': 'a',
+                  'title': 'private',
+                  'text': 'private',
+                  'timestamp': DateTime.now().millisecondsSinceEpoch,
+                }),
+              ),
+              response.complete,
+            );
+        await response.future;
+      }
+
+      Future<void> waitFor(bool Function() condition) async {
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (!condition() && DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(condition(), isTrue);
+      }
+
+      start();
+      coordinator.failure = NotificationRelayFailureKind.notQueued;
+      await emit();
+      await waitFor(() => consent.notQueued);
+      expect(consent.hasHeld, isFalse);
+      coordinator.failure = NotificationRelayFailureKind.held;
+      coordinator.held = true;
+      await emit();
+      await waitFor(() => consent.hasHeld);
+      expect(consent.notQueued, isTrue);
+      coordinator.failure = null;
+      coordinator.inspectionThrows = true;
+      await emit();
+      await waitFor(() => consent.inspectionFailed);
+      expect(consent.hasHeld, isFalse);
+      coordinator.inspectionThrows = false;
+      coordinator.held = false;
+      await emit();
+      await waitFor(() => !consent.inspectionFailed);
+      expect(consent.notQueued, isTrue);
+      coordinator.failure = NotificationRelayFailureKind.held;
+      coordinator.inspectionThrows = true;
+      await emit();
+      await waitFor(() => consent.inspectionFailed);
+      expect(consent.hasHeld, isFalse);
+      coordinator.failure = null;
+      coordinator.inspectionThrows = false;
+      await emit();
+      await waitFor(() => !consent.inspectionFailed);
+      coordinator.failure = NotificationRelayFailureKind.held;
+      coordinator.inspectionStarted = Completer<void>();
+      coordinator.inspectionGate = Completer<bool>();
+      await emit();
+      await coordinator.inspectionStarted!.future;
+      consent.stop();
+      start();
+      coordinator.inspectionGate!.complete(true);
+      // Drain the inspection continuation and bridge catch before asserting.
+      await Future<void>(() {});
+      expect(consent.failed, isFalse);
+      coordinator.inspectionStarted = Completer<void>();
+      coordinator.inspectionGate = Completer<bool>();
+      await emit();
+      await coordinator.inspectionStarted!.future;
+      consent.stop();
+      start();
+      coordinator.inspectionGate!.completeError(StateError('late failure'));
+      await Future<void>(() {});
+      expect(consent.failed, isFalse);
+      coordinator.inspectionGate = null;
+      coordinator.held = true;
+      await emit();
+      await waitFor(() => consent.hasHeld);
+      coordinator.failure = NotificationRelayFailureKind.notQueued;
+      await emit();
+      await waitFor(() => consent.notQueued);
+      expect(consent.hasHeld, isTrue);
+    },
+  );
 
   test(
     'native notification cannot cross stopped and restarted consent during delayed dispatch or provider',

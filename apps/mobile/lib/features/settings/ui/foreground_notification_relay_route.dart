@@ -200,12 +200,28 @@ class _ForegroundNotificationRelayRouteState
                       ),
               ),
           ],
-          if (consent.failed)
+          if (consent.notQueued)
             RecoveryNotice(
               message: approvedText(
                 context,
-                'Ön plan aktarımı tamamlanamadı.',
-                'Foreground relay could not be completed.',
+                'Bu bildirim hazırlanamadı ve yeniden denemek için kaydedilmedi. Bağlantıyı ve eşleştirmeyi kontrol edip yeni bir bildirim bekle.',
+                'This notification could not be prepared. It was not saved for retry. Check your connection and pairing, then wait for a new notification.',
+              ),
+            ),
+          if (consent.heldUnknown)
+            RecoveryNotice(
+              message: approvedText(
+                context,
+                'Bekleyen bildirimlerin durumu kontrol edilemedi. Aktarımı durdurmak gönderilmemiş verileri siler.',
+                'Could not check the status of waiting notifications. Stopping the relay discards unsent data.',
+              ),
+            ),
+          if (consent.hasHeld)
+            RecoveryNotice(
+              message: approvedText(
+                context,
+                'Bir bildirim gönderilmeyi bekliyor. Bu ekran açıkken yeniden dene.',
+                'A notification is waiting to send. Retry while this screen is open.',
               ),
               action: approvedText(context, 'Yeniden dene', 'Retry'),
               onAction: _busy ? null : _retry,

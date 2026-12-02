@@ -15,11 +15,16 @@ class ForegroundNotificationConsentController extends ChangeNotifier {
   Future<bool> Function()? _sessionCurrent;
   int _generation = 0;
   bool _disposed = false;
-  bool _failed = false;
+  bool _notQueued = false;
+  bool _hasHeld = false;
+  bool _inspectionFailed = false;
 
   int get generation => _generation;
   bool get active => _packageName != null;
-  bool get failed => _failed;
+  bool get failed => _notQueued || _hasHeld || _inspectionFailed;
+  bool get notQueued => _notQueued;
+  bool get hasHeld => _hasHeld;
+  bool get inspectionFailed => _inspectionFailed;
   String? get selectedPackage => _packageName;
 
   /// Call only after the user selected one app and explicitly pressed Start,
@@ -36,7 +41,9 @@ class ForegroundNotificationConsentController extends ChangeNotifier {
       return;
     }
     _generation++;
-    _failed = false;
+    _notQueued = false;
+    _hasHeld = false;
+    _inspectionFailed = false;
     _packageName = packageName;
     _userId = userId;
     _deviceId = deviceId;
@@ -76,15 +83,25 @@ class ForegroundNotificationConsentController extends ChangeNotifier {
     }
   }
 
-  void clearFailure() {
-    if (_disposed || !_failed) return;
-    _failed = false;
+  void reportNotQueued() {
+    if (_disposed || !active) return;
+    _notQueued = true;
     notifyListeners();
   }
 
-  void reportFailure() {
+  void setHeld(bool value) {
+    if (_disposed || !active || (_hasHeld == value && !_inspectionFailed)) {
+      return;
+    }
+    _hasHeld = value;
+    _inspectionFailed = false;
+    notifyListeners();
+  }
+
+  void reportInspectionFailure() {
     if (_disposed || !active) return;
-    _failed = true;
+    _hasHeld = false;
+    _inspectionFailed = true;
     notifyListeners();
   }
 
@@ -93,7 +110,9 @@ class ForegroundNotificationConsentController extends ChangeNotifier {
     final wasActive = active;
     _packageName = _userId = _deviceId = _peerId = null;
     _sessionCurrent = null;
-    _failed = false;
+    _notQueued = false;
+    _hasHeld = false;
+    _inspectionFailed = false;
     if (notify && wasActive && !_disposed) notifyListeners();
   }
 

@@ -1,6 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart'
+    show RelayEnvelopeRecord;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
@@ -99,6 +104,8 @@ class _Keys implements KeyLifecycleFacade {
 class _Relay implements EncryptedRelayFacade {
   int enqueues = 0;
   int sends = 0;
+  bool failEnqueue = false;
+  bool failFlush = false;
   Map<String, Future<bool> Function()>? lastGuards;
   final List<String?> cursors = [];
   String? senderToCheck;
@@ -112,6 +119,7 @@ class _Relay implements EncryptedRelayFacade {
     Future<void> Function()? beforeStore,
   }) async {
     await beforeStore!();
+    if (failEnqueue) throw StateError('store failed');
     enqueues++;
     return 'message';
   }
@@ -120,6 +128,7 @@ class _Relay implements EncryptedRelayFacade {
   Future<int> flushForegroundNotifications({
     required Map<String, Future<bool> Function()> guards,
   }) async {
+    if (failFlush) throw StateError('send failed');
     lastGuards = guards;
     if (guards['message'] != null && await guards['message']!()) {
       sends++;
@@ -169,7 +178,152 @@ class _Dao implements SyncPersistenceDao {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _StoredRelay implements EncryptedRelayFacade {
+  _StoredRelay(this.dao, this.user, this.device, this.peer);
+  final SyncPersistenceDao dao;
+  final String user, device, peer;
+  final ids = <String>[
+    '33333333-3333-4333-8333-333333333333',
+    '44444444-4444-4444-8444-444444444444',
+  ];
+  int index = 0;
+
+  @override
+  Future<String> enqueue({
+    required String peerDeviceId,
+    required String messageType,
+    required List<int> plaintext,
+    Future<void> Function()? beforeStore,
+  }) async {
+    await beforeStore!();
+    final id = ids[index++];
+    await dao.storeEnvelope(
+      RelayEnvelopeRecord(
+        direction: 'outbox',
+        messageId: id,
+        protocolVersion: 1,
+        messageType: messageType,
+        senderUserId: user,
+        senderDeviceId: device,
+        recipientUserId: user,
+        recipientDeviceId: peer,
+        senderKeyVersion: 1,
+        recipientKeyVersion: 1,
+        nonce: Uint8List(12),
+        ciphertext: Uint8List(16),
+        signature: Uint8List(64),
+        digest: Uint8List(32),
+        createdAt: DateTime.now(),
+      ),
+    );
+    return id;
+  }
+
+  @override
+  Future<int> flushForegroundNotifications({
+    required Map<String, Future<bool> Function()> guards,
+  }) async => throw StateError('offline');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  test('retry eligibility follows durable rows and current lease', () async {
+    sqfliteFfiInit();
+    final db = await databaseFactoryFfi.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        version: AppDatabase.schemaVersion,
+        onConfigure: AppDatabase.instance.configureDatabase,
+        onCreate: AppDatabase.instance.createTables,
+      ),
+    );
+    addTearDown(db.close);
+    // Key lifecycle is faked here; exercise real outbox and replay storage.
+    await db.execute('PRAGMA foreign_keys = OFF');
+    const user = '11111111-1111-4111-8111-111111111111';
+    const source = '22222222-2222-4222-8222-222222222222';
+    const main = '55555555-5555-4555-8555-555555555555';
+    const scopeTokens = AccountTokenSet(
+      accessToken: 'a',
+      refreshToken: 'r',
+      userId: user,
+      deviceId: source,
+    );
+    final store = _Tokens()..current = scopeTokens;
+    final account = _Account(store)
+      ..currentDevices = [
+        AccountDevice(
+          deviceId: source,
+          role: 'SOURCE',
+          status: 'ACTIVE',
+          displayName: '',
+          createdAt: DateTime.utc(2026),
+        ),
+        AccountDevice(
+          deviceId: main,
+          role: 'MAIN',
+          status: 'ACTIVE',
+          displayName: '',
+          createdAt: DateTime.utc(2026),
+        ),
+      ];
+    final dao = SyncPersistenceDao.forDatabase(db);
+    await dao.saveServerIdentity(user, source);
+    final relay = _StoredRelay(dao, user, source, main);
+    final consent = ForegroundNotificationConsentController();
+    addTearDown(consent.dispose);
+    final coordinator = NotificationRelayCoordinator(
+      account: account,
+      keys: _Keys(),
+      relay: relay,
+      dao: dao,
+      consent: consent,
+      tokens: scopeTokens,
+      watched: (_) => true,
+    );
+    final scope = (await coordinator.scopeFor('example.app'))!;
+    consent.start(
+      packageName: 'example.app',
+      userId: user,
+      deviceId: source,
+      peerId: main,
+      sessionCurrent: scope.sessionCurrent,
+    );
+    final event = {
+      'id': 'native',
+      'packageName': 'example.app',
+      'appName': 'App',
+      'title': 'title',
+      'text': 'body',
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+    };
+    expect(await coordinator.hasRetryableHeld(), isFalse);
+    for (var i = 0; i < 2; i++) {
+      await expectLater(
+        coordinator.sendCaptured(event, expectedGeneration: consent.generation),
+        throwsA(isA<NotificationRelayFailure>()),
+      );
+    }
+    expect(await coordinator.hasRetryableHeld(), isTrue);
+    await dao.acknowledgeEnvelope(user, source, relay.ids.first);
+    final pending = await dao.pendingEnvelopes(
+      'outbox',
+      userId: user,
+      deviceId: source,
+    );
+    expect(pending.map((row) => row.messageId), [relay.ids.last]);
+    expect(await coordinator.hasRetryableHeld(), isTrue);
+    store.current = null;
+    expect(await coordinator.hasRetryableHeld(), isFalse);
+    store.current = scopeTokens;
+    expect(await coordinator.hasRetryableHeld(), isTrue);
+    consent.stop();
+    expect(await coordinator.hasRetryableHeld(), isFalse);
+    await dao.acknowledgeEnvelope(user, source, relay.ids.last);
+    expect(await coordinator.hasRetryableHeld(), isFalse);
+  });
   test(
     'requires selected package, active trusted Main and current consent generation',
     () async {
@@ -206,7 +360,13 @@ void main() {
       watched = true;
       await expectLater(
         coordinator.sendCaptured(event, expectedGeneration: consent.generation),
-        throwsStateError,
+        throwsA(
+          isA<NotificationRelayFailure>().having(
+            (e) => e.kind,
+            'kind',
+            NotificationRelayFailureKind.notQueued,
+          ),
+        ),
       );
       expect(relay.enqueues, 0);
       final scope = (await coordinator.scopeFor('example.app'))!;
@@ -218,6 +378,31 @@ void main() {
         sessionCurrent: scope.sessionCurrent,
       );
       start();
+      relay.failEnqueue = true;
+      await expectLater(
+        coordinator.sendCaptured(event, expectedGeneration: consent.generation),
+        throwsA(
+          isA<NotificationRelayFailure>().having(
+            (e) => e.kind,
+            'kind',
+            NotificationRelayFailureKind.notQueued,
+          ),
+        ),
+      );
+      relay.failEnqueue = false;
+      relay.failFlush = true;
+      await expectLater(
+        coordinator.sendCaptured(event, expectedGeneration: consent.generation),
+        throwsA(
+          isA<NotificationRelayFailure>().having(
+            (e) => e.kind,
+            'kind',
+            NotificationRelayFailureKind.held,
+          ),
+        ),
+      );
+      relay.failFlush = false;
+      relay.enqueues = 0;
       await coordinator.sendCaptured(
         event,
         expectedGeneration: consent.generation,
@@ -231,7 +416,7 @@ void main() {
       // A native event delayed before coordinator resolution stays bound to A.
       await expectLater(
         coordinator.sendCaptured(event, expectedGeneration: oldGeneration),
-        throwsStateError,
+        throwsA(isA<NotificationRelayFailure>()),
       );
       expect(relay.enqueues, 1);
       // An event delayed inside account/provider work also cannot cross leases.
@@ -246,7 +431,7 @@ void main() {
       consent.stop();
       start();
       blocked.complete();
-      await expectLater(pending, throwsStateError);
+      await expectLater(pending, throwsA(isA<NotificationRelayFailure>()));
       account.block = null;
       expect(relay.enqueues, 1);
       expect(relay.sends, 1);

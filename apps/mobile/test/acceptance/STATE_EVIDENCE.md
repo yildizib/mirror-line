@@ -763,6 +763,17 @@ facts and do not establish physical Settings behavior or delivery. Verified
 forwarding, active/disconnected connection states and device acceptance remain
 open.
 
+### Foreground relay retry truth (#196)
+
+[`foreground_relay_retry_truth_test.dart`](foreground_relay_retry_truth_test.dart)
+exercises the production route in English and Turkish with simulated coordinator
+outcomes. A pre-enqueue failure says the notification was not saved and offers
+no Retry; a held event offers Retry, and zero or partial progress retains that
+action without claiming delivery. Stop clears the simulated lease and held
+state. These tests do not prove encryption bytes, server acknowledgement or
+physical delivery; independent-network, replay/ACK and complete product parity
+remain open on #196.
+
 ### S07 Source forwarding pause: cancelled
 
 Product cancelled Source forwarding pause. S07 and the paused variants of S01

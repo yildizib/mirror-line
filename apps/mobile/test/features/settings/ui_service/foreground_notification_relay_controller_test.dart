@@ -12,6 +12,18 @@ class _Coordinator implements NotificationRelayCoordinator {
   int failures = 0;
   int sends = 0;
   bool sendFails = false;
+  bool held = true;
+  int inspections = 0;
+  Completer<bool>? pendingInspection;
+  @override
+  Future<bool> hasRetryableHeld() async {
+    inspections++;
+    if (inspections == 2 && pendingInspection != null) {
+      return pendingInspection!.future;
+    }
+    return held;
+  }
+
   Completer<int>? pendingSend;
   @override
   Future<int> flushHeld() async {
@@ -150,7 +162,8 @@ void main() {
       );
       expect(await first, isTrue);
       final consent = container.read(foregroundNotificationConsentProvider);
-      consent.reportFailure();
+      consent.reportNotQueued();
+      consent.setHeld(true);
       await controller.retry();
       expect(controller.failed, isTrue);
       expect(controller.busy, isFalse);
@@ -159,9 +172,12 @@ void main() {
       expect(controller.failed, isTrue);
       coordinator.sendFails = false;
       coordinator.sends = 1;
+      coordinator.held = false;
       await controller.retry();
-      expect(controller.failed, isFalse);
-      consent.reportFailure();
+      expect(controller.hasHeld, isFalse);
+      expect(controller.notQueued, isTrue);
+      coordinator.held = true;
+      consent.setHeld(true);
       coordinator.pendingSend = Completer<int>();
       final pending = controller.retry();
       await Future<void>.delayed(Duration.zero);
@@ -173,4 +189,47 @@ void main() {
       expect(controller.busy, isFalse);
     },
   );
+  test('late inspection failure cannot affect a restarted lease', () async {
+    final coordinator = _Coordinator()..pendingInspection = Completer<bool>();
+    final container = ProviderContainer(
+      overrides: [
+        selectedPackagesProvider.overrideWith((ref) => {'app'}),
+        notificationRelayCoordinatorProvider.overrideWith(
+          (ref) async => coordinator,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(
+      foregroundNotificationRelayControllerProvider,
+      (_, _) {},
+    );
+    addTearDown(sub.close);
+    final controller = container.read(
+      foregroundNotificationRelayControllerProvider,
+    );
+    final first = controller.start('app');
+    await Future<void>.delayed(Duration.zero);
+    coordinator.pending.complete(
+      NotificationRelayScope(
+        userId: 'user',
+        deviceId: 'source',
+        peerId: 'main',
+        sessionCurrent: () async => true,
+      ),
+    );
+    expect(await first, isTrue);
+    final consent = container.read(foregroundNotificationConsentProvider);
+    consent.setHeld(true);
+    final retry = controller.retry();
+    await Future<void>.delayed(Duration.zero);
+    expect(coordinator.inspections, 2);
+    controller.stop();
+    expect(await controller.start('app'), isTrue);
+    coordinator.pendingInspection!.completeError(StateError('late failure'));
+    await retry;
+    expect(controller.active, isTrue);
+    expect(consent.inspectionFailed, isFalse);
+    expect(controller.heldUnknown, isFalse);
+  });
 }
