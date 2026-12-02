@@ -15,6 +15,7 @@ import 'package:mirrorline/features/sync/base/legacy_lan/legacy_lan_transport_ad
 import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/peer_discovery.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart';
+import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/subnet_scanner.dart';
 import 'package:mirrorline/core/security/crypto_manager.dart';
 import 'package:mirrorline/core/security/key_store.dart';
@@ -24,14 +25,14 @@ import 'package:mirrorline/core/services/notification_service.dart';
 import 'package:mirrorline/features/sync/base/outbox/queue_service.dart';
 import 'package:mirrorline/core/telephony/telephony_channel.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
-import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
+import 'package:mirrorline/features/sync/facade/connection_status_facade.dart';
+import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
+import 'package:mirrorline/features/sync/facade/verified_product_event.dart';
+import 'package:mirrorline/features/sync/facade/legacy_queue_failure_event.dart';
 import 'package:mirrorline/features/sync/base/connection_endpoint_guard.dart';
 import 'package:mirrorline/features/sync/base/force_connect_strategy.dart';
 import 'package:mirrorline/features/sync/base/peer_discovery_coordinator.dart';
 import 'package:mirrorline/features/sync/base/reconnect_scheduler.dart';
-import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
-import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
-import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
 import 'package:mirrorline/features/pairing/facade/legacy_pairing_dispatch.dart';
 import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
@@ -320,15 +321,28 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
       getExpectedPeerId: () => _peer?.id,
     );
     _messageRouter = MessageRouter(
-      onCall: (type, payload, message, receivedAt) => _ref
-          .read(callFacadeProvider.notifier)
-          .handleIncomingMessage(type, payload, message, receivedAt),
-      onSms: (type, payload, message, receivedAt) => _ref
-          .read(smsFacadeProvider.notifier)
-          .handleIncomingMessage(type, payload, message, receivedAt),
-      onNotification: (type, payload, message, receivedAt) => _ref
-          .read(notificationFacadeProvider.notifier)
-          .handleIncomingMessage(type, payload, message, receivedAt),
+      onCall: (type, payload, message, receivedAt) => _dispatchVerifiedProduct(
+        VerifiedProductKind.call,
+        type,
+        payload,
+        message,
+        receivedAt,
+      ),
+      onSms: (type, payload, message, receivedAt) => _dispatchVerifiedProduct(
+        VerifiedProductKind.sms,
+        type,
+        payload,
+        message,
+        receivedAt,
+      ),
+      onNotification: (type, payload, message, receivedAt) =>
+          _dispatchVerifiedProduct(
+            VerifiedProductKind.notification,
+            type,
+            payload,
+            message,
+            receivedAt,
+          ),
       onPairingRequest: (payload, {liveRemoteAddress}) => _ref
           .read(legacyPairingDispatchProvider)
           .request(payload, liveRemoteAddress: liveRemoteAddress),
@@ -341,11 +355,31 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     _init();
   }
 
+  Future<void> _dispatchVerifiedProduct(
+    VerifiedProductKind kind,
+    String type,
+    Map<String, dynamic> payload,
+    MirrorMessage message,
+    DateTime receivedAt,
+  ) => _ref.read(verifiedProductEventDispatcherProvider)(
+    VerifiedProductEvent(
+      kind: kind,
+      type: type,
+      payload: payload,
+      messageId: message.id,
+      encryptedPayload: message.payload,
+      receivedAt: receivedAt,
+    ),
+  );
+
   bool get isSource => _peer?.role == 'source';
   bool get isConnecting => _connecting;
 
   /// Exposed so PairingFacade can reply on the live connection.
-  SocketManager? get socketManager => _socketManager;
+  PairingSocket? get pairingSocket => _socketManager;
+
+  @visibleForTesting
+  SocketManager? get socketManagerForTesting => _socketManager;
 
   void _init() async {
     WidgetsBinding.instance.addObserver(this);
@@ -1237,13 +1271,23 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
       localIp: localIp,
       peerId: peer.id,
       peerPort: peer.port,
-      connectWithProgress: _connectWithProgress,
-      lookupKnownNetworkIp: _lookupKnownNetworkIp,
-      scanSubnetsWithProgress: _scanSubnetsWithProgress,
+      connectWithProgress: (ip, port, {required label, connectTimeout}) =>
+          _connectWithProgress(
+            ip,
+            port,
+            statusNotifier,
+            label: label,
+            connectTimeout: connectTimeout,
+          ),
+      lookupKnownNetworkIp: (peerId) =>
+          _lookupKnownNetworkIp(statusNotifier, peerId),
+      scanSubnetsWithProgress: (ips, port) =>
+          _scanSubnetsWithProgress(ips, port, statusNotifier),
+      logDiscovery: statusNotifier.logDiscovery,
       recordDiscoveredAddress: _recordDiscoveredAddress,
     );
 
-    await strategy.execute(statusNotifier, () => state, () => _connecting);
+    await strategy.execute(() => state, () => _connecting);
   }
 
   /// Looks up the known-network cached IP for this subnet.
@@ -1349,94 +1393,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
         _handleNetworkChangedEvent(data);
         return;
       }
-      final consent = _ref.read(foregroundNotificationConsentProvider);
-      final foregroundRelay =
-          type == 'onNotification' &&
-          consent.active &&
-          consent.selectedPackage == data['packageName'];
-      final relayGeneration = foregroundRelay ? consent.generation : null;
-      if (!isSource && !foregroundRelay) return;
-      final now = DateTime.now();
-      final id = const Uuid().v4();
-
-      if (type == 'onCall') {
-        await _ref
-            .read(callFacadeProvider.notifier)
-            .handleNativeEvent(data, id: id, now: now);
-      } else if (type == 'onSms') {
-        await _ref
-            .read(smsFacadeProvider.notifier)
-            .handleNativeEvent(data, id: id, now: now);
-      } else if (type == 'onNotification') {
-        final selected = foregroundRelay;
-        NotificationRelayCoordinator? relayCoordinator;
-        try {
-          await _ref
-              .read(notificationFacadeProvider.notifier)
-              .handleNativeEvent(
-                data,
-                id: id,
-                now: now,
-                encryptedRelay: selected
-                    ? (event) async {
-                        if (consent.generation != relayGeneration) {
-                          throw StateError('Notification relay unavailable');
-                        }
-                        final coordinator = await _ref.read(
-                          notificationRelayCoordinatorProvider.future,
-                        );
-                        relayCoordinator = coordinator;
-                        if (coordinator == null ||
-                            consent.generation != relayGeneration) {
-                          throw StateError('Notification relay unavailable');
-                        }
-                        await coordinator.sendCaptured(
-                          event,
-                          expectedGeneration: relayGeneration!,
-                        );
-                      }
-                    : null,
-              );
-          if (selected &&
-              consent.generation == relayGeneration &&
-              (consent.hasHeld || consent.inspectionFailed) &&
-              relayCoordinator != null) {
-            try {
-              final held = await relayCoordinator!.hasRetryableHeld();
-              if (consent.generation == relayGeneration) consent.setHeld(held);
-            } catch (_) {
-              if (consent.generation == relayGeneration) {
-                consent.reportInspectionFailure();
-              }
-            }
-          }
-        } catch (error) {
-          if (selected && consent.generation == relayGeneration) {
-            if (error is NotificationRelayFailure &&
-                error.kind == NotificationRelayFailureKind.held &&
-                relayCoordinator != null) {
-              try {
-                final held = await relayCoordinator!.hasRetryableHeld();
-                if (consent.generation == relayGeneration) {
-                  consent.setHeld(held);
-                }
-              } catch (_) {
-                // A failed read cannot establish that retry is available.
-                if (consent.generation == relayGeneration) {
-                  consent.reportInspectionFailure();
-                }
-              }
-            } else {
-              consent.reportNotQueued();
-            }
-          }
-          // The prototype never falls back to legacy after selecting relay.
-        }
-      } else if (type == 'onNotificationRemoved') {
-        await _ref
-            .read(notificationFacadeProvider.notifier)
-            .handleNativeRemoval(data);
-      }
+      await _ref.read(nativeProductEventDispatcherProvider)(type, data);
     });
   }
 
@@ -1642,19 +1599,17 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     final entryId = decodedPayload?['id'] as String?;
     if (entryId == null) return;
 
-    switch (item.type) {
-      case MessageTypes.smsIncoming:
-      case MessageTypes.smsOutgoing:
-      case MessageTypes.smsStatus:
-        await _ref
-            .read(smsFacadeProvider.notifier)
-            .updateStatus(entryId, 'failed');
-        break;
-      case MessageTypes.callIncoming:
-        await _ref
-            .read(callFacadeProvider.notifier)
-            .updateStatus(entryId, 'failed');
-        break;
+    final kind = switch (item.type) {
+      MessageTypes.smsIncoming ||
+      MessageTypes.smsOutgoing ||
+      MessageTypes.smsStatus => LegacyQueueFailureKind.sms,
+      MessageTypes.callIncoming => LegacyQueueFailureKind.call,
+      _ => null,
+    };
+    if (kind != null) {
+      await _ref.read(legacyQueueFailureDispatcherProvider)(
+        LegacyQueueFailureEvent(kind: kind, entryId: entryId),
+      );
     }
   }
 

@@ -18,6 +18,7 @@ import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
 import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
+import 'package:mirrorline/features/settings/service/legacy_settings_service.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/features/settings/facade/local_storage_facade.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
@@ -41,12 +42,21 @@ class _Account implements AccountController {
 }
 
 class _ResetSync extends StateNotifier<bool> implements SyncFacade {
-  _ResetSync(this.operations) : super(false);
+  _ResetSync(this.operations, {this.failAt}) : super(false);
   final List<String> operations;
+  final String? failAt;
   @override
-  Future<void> stopAll() async => operations.add('stop');
+  Future<void> stopAll() async {
+    operations.add('stop');
+    if (failAt == 'stop') throw StateError('stop failed');
+  }
+
   @override
-  Future<void> clearQueue() async => operations.add('queue');
+  Future<void> clearQueue() async {
+    operations.add('queue');
+    if (failAt == 'queue') throw StateError('queue failed');
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -980,6 +990,24 @@ void main() {
       );
     });
   }
+  for (final failedStep in ['stop', 'queue']) {
+    test('device reset stops on $failedStep failure', () async {
+      final operations = <String>[];
+      final container = ProviderContainer(
+        overrides: [
+          syncFacadeProvider.overrideWith(
+            (ref) => _ResetSync(operations, failAt: failedStep),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await expectLater(
+        container.read(settingsControllerProvider).resetDevice(),
+        throwsStateError,
+      );
+      expect(operations, failedStep == 'stop' ? ['stop'] : ['stop', 'queue']);
+    });
+  }
   test(
     'device reset stops and clears queue before transactional history reset',
     () async {
@@ -1021,9 +1049,8 @@ void main() {
             (ref) => _ResetNotifications(operations),
           ),
           peerFacadeProvider.overrideWith((ref) => _ResetPeer(operations)),
-          settingsControllerProvider.overrideWith(
-            (ref) =>
-                SettingsController(ref, identity: _ResetIdentity(operations)),
+          settingsResetIdentityProvider.overrideWithValue(
+            _ResetIdentity(operations),
           ),
         ],
       );

@@ -3,7 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
+import 'package:mirrorline/features/sync/facade/connection_status_facade.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

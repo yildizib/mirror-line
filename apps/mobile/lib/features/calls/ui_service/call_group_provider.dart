@@ -10,8 +10,6 @@ import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
 export 'package:mirrorline/features/calls/facade/call_facade.dart'
     show CallFacade, callFacadeProvider, callEventMapProvider;
-export 'package:mirrorline/features/sync/facade/sync_facade.dart'
-    show syncFacadeProvider;
 
 /// All calls from the same number (or the same unknown-number placeholder
 /// when no number was resolved), grouped so the calls list can show one

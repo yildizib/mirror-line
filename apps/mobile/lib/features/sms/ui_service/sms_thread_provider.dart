@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/sms/domain/sms_message.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
-import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
 import 'package:mirrorline/shared/pagination/grouped_paginated_notifier.dart';
@@ -9,12 +8,6 @@ import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
 export 'package:mirrorline/features/sms/facade/sms_facade.dart'
     show SmsFacade, smsFacadeProvider;
-export 'package:mirrorline/features/sync/facade/sync_facade.dart'
-    show syncFacadeProvider;
-
-final smsConnectionStatusProvider = Provider<bool>(
-  (ref) => ref.watch(syncFacadeProvider),
-);
 
 /// Every message exchanged with a single address, grouped so the SMS
 /// screen can read as a normal conversation list instead of one flat,

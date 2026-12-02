@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/pairing/facade/pairing_facade.dart';
-import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart';
+import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart';
 
 /// Dispatches the legacy LAN handshake events owned by [PairingFacade].
 ///
@@ -33,7 +33,7 @@ class LegacyPairingDispatch {
 
   final LegacyPairingRequestHandler onRequest;
   final void Function(Map<String, dynamic>) onAck;
-  final void Function(SocketManager) onDisconnected;
+  final void Function(PairingSocket) onDisconnected;
 
   Future<void> request(
     Map<String, dynamic> payload, {
@@ -42,5 +42,5 @@ class LegacyPairingDispatch {
 
   void acknowledge(Map<String, dynamic> payload) => onAck(payload);
 
-  void disconnected(SocketManager socket) => onDisconnected(socket);
+  void disconnected(PairingSocket socket) => onDisconnected(socket);
 }

@@ -6,18 +6,11 @@ import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
-import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
 export 'package:mirrorline/features/notifications/facade/notification_facade.dart'
     show notificationFacadeProvider;
 export 'package:mirrorline/features/settings/facade/settings_gateways.dart';
-export 'package:mirrorline/features/sync/facade/sync_facade.dart'
-    show syncFacadeProvider;
-
-final homeConnectionStatusProvider = Provider<bool>(
-  (ref) => ref.watch(syncFacadeProvider),
-);
 
 /// One entry in the unified Home Feed -- wraps a call, SMS or mirrored
 /// notification event so the feed can merge and sort all three by

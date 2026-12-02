@@ -1,6 +1,8 @@
+import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/features/settings/facade/watched_apps_facade.dart';
+import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
+import 'package:mirrorline/features/settings/service/foreground_relay_service.dart';
 import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
 import 'package:mirrorline/features/settings/ui_service/foreground_notification_relay_controller.dart';
 import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
@@ -26,8 +28,40 @@ class _Coordinator implements NotificationRelayCoordinator {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FailedSelection implements SelectedPackagesActionsService {
+  @override
+  Future<void> load() async => throw StateError('load failed');
+
+  @override
+  Future<bool> setSelected(String packageName, bool selected) async => false;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'selection load and save failures pass through the service boundary',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          selectedPackagesActionsServiceProvider.overrideWithValue(
+            _FailedSelection(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await expectLater(
+        container.read(selectedPackagesReadyProvider.future),
+        throwsStateError,
+      );
+      expect(
+        await container
+            .read(settingsControllerProvider)
+            .setPackageSelected('app', true),
+        isFalse,
+      );
+    },
+  );
 
   test('persisted selection never grants foreground relay consent', () async {
     SharedPreferences.setMockInitialValues({
@@ -44,27 +78,21 @@ void main() {
     );
 
     final first = createContainer();
-    await first.read(watchedAppsProvider.notifier).load();
-    expect(
-      await first
-          .read(watchedAppsProvider.notifier)
-          .setWatched('app.one', true),
-      isTrue,
-    );
-    expect(
-      await first
-          .read(watchedAppsProvider.notifier)
-          .setWatched('app.two', true),
-      isTrue,
-    );
+    await first.read(selectedPackagesReadyProvider.future);
+    final settings = first.read(settingsControllerProvider);
+    final results = await Future.wait([
+      settings.setPackageSelected('app.one', true),
+      settings.setPackageSelected('app.two', true),
+    ]);
+    expect(results, [true, true]);
     expect(first.read(foregroundNotificationConsentProvider).active, isFalse);
     expect(coordinator.scopeReads, 0);
     first.dispose();
 
     final second = createContainer();
     addTearDown(second.dispose);
-    await second.read(watchedAppsProvider.notifier).load();
-    expect(second.read(watchedAppsProvider), {'app.one', 'app.two'});
+    await second.read(selectedPackagesReadyProvider.future);
+    expect(second.read(selectedPackagesProvider), {'app.one', 'app.two'});
     final consent = second.read(foregroundNotificationConsentProvider);
     expect(consent.active, isFalse);
     expect(coordinator.scopeReads, 0);

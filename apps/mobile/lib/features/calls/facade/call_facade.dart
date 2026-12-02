@@ -303,6 +303,24 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
   // Incoming peer messages (either device)
   // -----------------------------------------------------------------------
 
+  Future<void> handleVerifiedEvent(
+    String type,
+    Map<String, dynamic> payload,
+    String messageId,
+    String encryptedPayload,
+    DateTime receivedAt,
+  ) => handleIncomingMessage(
+    type,
+    payload,
+    MirrorMessage(
+      type: type,
+      id: messageId,
+      payload: encryptedPayload,
+      timestamp: receivedAt.millisecondsSinceEpoch,
+    ),
+    receivedAt,
+  );
+
   Future<void> handleIncomingMessage(
     String type,
     Map<String, dynamic> payload,

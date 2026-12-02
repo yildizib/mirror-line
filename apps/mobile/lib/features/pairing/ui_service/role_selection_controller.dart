@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/sync/facade/sync_facade.dart';
-import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
+import 'package:mirrorline/features/pairing/service/legacy_pairing_service.dart';
 
 final roleSelectionControllerProvider = Provider<RoleSelectionController>((
   ref,
@@ -16,7 +15,6 @@ class RoleSelectionController {
   RoleSelectionController(this._ref);
 
   Future<void> selectRole(String role) async {
-    await _ref.read(peerFacadeProvider.notifier).createPeer(role);
-    await _ref.read(syncFacadeProvider.notifier).refresh();
+    await _ref.read(legacyPairingServiceProvider).selectRole(role);
   }
 }

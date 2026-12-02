@@ -9,6 +9,7 @@ import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/peer_discovery.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart';
+import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart';
 import 'package:mirrorline/core/security/crypto_manager.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/core/security/security_constants.dart';
@@ -153,7 +154,7 @@ class PairingFacade extends StateNotifier<PairingState> {
   final Future<bool> Function(SocketManager, String, int, SecretKey)
   _connectHandshakeSocket;
   final PairingHandshakeSocketFactory _createHandshakeSocket;
-  final SocketManager? Function() _currentPairingSocket;
+  final PairingSocket? Function() _currentPairingSocket;
 
   /// Temporary socket used by the *scanner* side during handshake.
   SocketManager? _handshakeSocket;
@@ -174,7 +175,7 @@ class PairingFacade extends StateNotifier<PairingState> {
   /// paired while the scanner never actually completed its own side --
   /// same reasoning as SocketManager's authOk/authAck two-step commit.
   Completer<bool>? _pairAckCompleter;
-  SocketManager? _pairAckSocket;
+  PairingSocket? _pairAckSocket;
 
   /// Stashed scanner info on the *scanned* side (set by handleIncomingRequest).
   Map<String, dynamic>? _pendingScannerInfo;
@@ -195,7 +196,7 @@ class PairingFacade extends StateNotifier<PairingState> {
     Future<bool> Function(SocketManager, String, int, SecretKey)?
     connectHandshakeSocket,
     PairingHandshakeSocketFactory? createHandshakeSocket,
-    SocketManager? Function()? currentPairingSocket,
+    PairingSocket? Function()? currentPairingSocket,
   }) : _ref = ref,
        _logger = logger ?? Logger(),
        _getLocalAddresses =
@@ -212,7 +213,7 @@ class PairingFacade extends StateNotifier<PairingState> {
                .connect,
        _currentPairingSocket =
            currentPairingSocket ??
-           (() => ref.read(syncFacadeProvider.notifier).socketManager),
+           (() => ref.read(syncFacadeProvider.notifier).pairingSocket),
        _createHandshakeSocket =
            createHandshakeSocket ??
            (legacyHandshakeAdapter ?? const LegacyPairingHandshakeAdapter())
@@ -730,7 +731,7 @@ class PairingFacade extends StateNotifier<PairingState> {
   /// cleanly recover from, since this device's permanent socket would then
   /// demand real challenge-response auth the scanner isn't set up to do.
   Future<void> acceptRequest({
-    required SocketManager socketManager,
+    required PairingSocket socketManager,
     required Map<String, dynamic> scannerInfo,
     required String myIp,
   }) async {
@@ -910,7 +911,7 @@ class PairingFacade extends StateNotifier<PairingState> {
     }
   }
 
-  void handleSocketDisconnected(SocketManager socketManager) {
+  void handleSocketDisconnected(PairingSocket socketManager) {
     final completer = _pairAckCompleter;
     if (!identical(_pairAckSocket, socketManager) ||
         completer == null ||
@@ -922,7 +923,7 @@ class PairingFacade extends StateNotifier<PairingState> {
   }
 
   /// Called by the UI when the *scanned* device user rejects the request.
-  Future<void> rejectRequest({required SocketManager socketManager}) async {
+  Future<void> rejectRequest({required PairingSocket socketManager}) async {
     final requestGeneration = _incomingRequestGeneration;
     final pendingRequest = _pendingScannerInfo;
     var rejected = false;

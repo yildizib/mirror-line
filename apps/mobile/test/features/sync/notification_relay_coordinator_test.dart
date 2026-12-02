@@ -14,7 +14,7 @@ import 'package:mirrorline/features/account/facade/account_session_facade.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
 import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_facade.dart';
-import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
+import 'package:mirrorline/features/sync/service/foreground_notification_consent_service.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
 import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';

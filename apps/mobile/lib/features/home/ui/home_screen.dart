@@ -6,8 +6,7 @@ import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/calls/ui/calls_screen.dart';
 import 'package:mirrorline/features/sync/ui/widgets/connection_banner.dart';
 import 'package:mirrorline/features/home/ui/home_feed_screen.dart';
-import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart'
-    show homeConnectionStatusProvider;
+import 'package:mirrorline/features/home/ui_service/home_connection_status_provider.dart';
 import 'package:mirrorline/features/notifications/ui_service/notification_group_provider.dart';
 import 'package:mirrorline/features/notifications/ui/notification_group_detail_screen.dart';
 import 'package:mirrorline/features/notifications/ui/notifications_screen.dart';

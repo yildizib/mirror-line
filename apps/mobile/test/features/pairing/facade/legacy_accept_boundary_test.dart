@@ -2,17 +2,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/pairing/facade/pairing_facade.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart';
+import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart';
 
 class _Pairing extends PairingFacade {
   _Pairing(super.ref, SocketManager? Function() socket)
     : super(currentPairingSocket: socket);
-  SocketManager? received;
+  PairingSocket? received;
   String? ip;
   Map<String, dynamic>? scanner;
   bool fail = false;
   @override
   Future<void> acceptRequest({
-    required SocketManager socketManager,
+    required PairingSocket socketManager,
     required Map<String, dynamic> scannerInfo,
     required String myIp,
   }) async {

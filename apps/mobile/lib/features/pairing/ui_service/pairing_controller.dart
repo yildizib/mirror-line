@@ -1,27 +1,30 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-export 'package:mirrorline/features/pairing/facade/pairing_facade.dart'
-    show PairingFacade, PairingState, pairingErrorText, pairingFacadeProvider;
-export 'package:mirrorline/features/pairing/facade/peer_facade.dart'
-    show PeerFacade, pairedPeersProvider, peerFacadeProvider;
-export 'package:mirrorline/features/sync/facade/sync_facade.dart'
-    show SyncFacade, syncFacadeProvider;
-import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
-import 'package:mirrorline/features/pairing/facade/pairing_facade.dart';
-import 'package:mirrorline/features/pairing/domain/local_pairing_identity.dart';
-import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
+import 'package:mirrorline/features/pairing/service/legacy_pairing_service.dart';
 
 final pairingControllerProvider = Provider<PairingController>((ref) {
   return PairingController(ref);
 });
 
+class LocalPairingIdentityView {
+  const LocalPairingIdentityView({
+    required this.qrData,
+    required this.verificationCode,
+  });
+  final String qrData;
+  final String verificationCode;
+}
+
 final localPairingIdentityProvider = FutureProvider.family
-    .autoDispose<LocalPairingIdentity?, String>((ref, localIp) async {
-      ref.watch(peerFacadeProvider);
-      final identity = await ref
-          .read(peerFacadeProvider.notifier)
-          .getLocalPairingIdentity(ip: localIp);
-      return identity?.isReadyForQr == true ? identity : null;
+    .autoDispose<LocalPairingIdentityView?, String>((ref, localIp) async {
+      final identity = await ref.watch(
+        legacyPairingIdentityProvider(localIp).future,
+      );
+      if (identity == null) return null;
+      return LocalPairingIdentityView(
+        qrData: identity.qrData,
+        verificationCode: identity.verificationCode,
+      );
     });
 
 /// Orchestrates the retained legacy LAN pairing operations.
@@ -36,13 +39,7 @@ class PairingController {
   /// with the facade's post-accept errorCode to know whether pairing
   /// actually succeeded.
   Future<bool> acceptPairingRequest() async {
-    final status = _ref.read(connectionStatusProvider);
-    final accepted = await _ref
-        .read(pairingFacadeProvider.notifier)
-        .acceptCurrentRequest(myIp: status.localIp ?? '');
-    if (!accepted) return false;
-    await _ref.read(syncFacadeProvider.notifier).refresh();
-    return true;
+    return _ref.read(legacyPairingServiceProvider).accept();
   }
 
   Future<void> sendPairingRequest({
@@ -55,8 +52,8 @@ class PairingController {
     required String myIp,
   }) async {
     await _ref
-        .read(pairingFacadeProvider.notifier)
-        .sendRequest(
+        .read(legacyPairingServiceProvider)
+        .send(
           scannedId: scannedId,
           scannedIp: scannedIp,
           scannedPort: scannedPort,
@@ -65,6 +62,5 @@ class PairingController {
           scannedPublicKey: scannedPublicKey,
           myIp: myIp,
         );
-    await _ref.read(syncFacadeProvider.notifier).refresh();
   }
 }

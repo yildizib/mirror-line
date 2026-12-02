@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/pairing/ui_service/pairing_controller.dart';
+import 'package:mirrorline/features/pairing/facade/pairing_facade.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 
 class _Pairing extends PairingFacade {

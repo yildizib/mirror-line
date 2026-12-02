@@ -1,3 +1,4 @@
+import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -18,12 +19,13 @@ typedef SocketStreamListener =
       void Function() onDone,
     );
 
-class SocketManager implements TransportAdapter {
+class SocketManager implements TransportAdapter, PairingSocket {
   final Logger _logger;
   final void Function(MirrorMessage) onMessage;
   final void Function()? onConnected;
   final void Function()? onDisconnected;
   final SocketStreamListener _socketStreamListener;
+  final DateTime Function() _sendClock;
 
   /// When this device is the *server*, this callback is invoked with the
   /// incoming socket's remote address so the caller can decide whether to
@@ -83,6 +85,7 @@ class SocketManager implements TransportAdapter {
     this.onDisconnected,
     this.onAcceptConnection,
     SocketStreamListener? socketStreamListener,
+    DateTime Function()? sendClock,
     Logger? logger,
   }) : _socketStreamListener =
            socketStreamListener ??
@@ -92,6 +95,7 @@ class SocketManager implements TransportAdapter {
              onDone: onDone,
              cancelOnError: true,
            )),
+       _sendClock = sendClock ?? DateTime.now,
        _logger = logger ?? Logger();
 
   @override
@@ -501,7 +505,7 @@ class SocketManager implements TransportAdapter {
 
     try {
       final id = const Uuid().v4();
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final timestamp = _sendClock().millisecondsSinceEpoch;
       final sequence = _isControlMessage(type) ? null : ++_nextSequence;
       final metadata = CryptoManager.canonicalMessageMetadata(
         version: SecurityConstants.protocolVersion,

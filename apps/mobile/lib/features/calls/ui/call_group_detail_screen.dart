@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
 import 'package:mirrorline/core/theme/theme.dart';
-import 'package:mirrorline/features/calls/ui_service/call_group_provider.dart';
+import 'package:mirrorline/features/calls/ui_service/call_group_provider.dart'
+    show CallGroup, callGroupsProvider;
+import 'package:mirrorline/features/calls/ui_service/call_actions_controller.dart';
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart';
 
 /// Shows every individual call in a [CallGroup], each with its own
@@ -82,7 +84,7 @@ class CallGroupDetailScreen extends ConsumerWidget {
       deletedMessage: l.callsDeleted,
       onDeleteSelected: (context, selected) async {
         await ref
-            .read(callFacadeProvider.notifier)
+            .read(callActionsProvider)
             .removeMany(selected.map((e) => e.id));
       },
     );

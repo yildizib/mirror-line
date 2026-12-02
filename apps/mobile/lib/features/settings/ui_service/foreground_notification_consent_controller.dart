@@ -1,125 +1,69 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/sync/service/foreground_notification_consent_service.dart'
+    as service;
 
-/// In-memory consent for exactly one foreground relay session.
 final foregroundNotificationConsentProvider =
-    ChangeNotifierProvider<ForegroundNotificationConsentController>(
-      (ref) => ForegroundNotificationConsentController(),
-    );
+    ChangeNotifierProvider<ForegroundNotificationConsentController>((ref) {
+      return ForegroundNotificationConsentController._(
+        ref.read(service.foregroundNotificationConsentProvider),
+      );
+    });
 
+/// UI-service view and actions for one foreground consent session.
 class ForegroundNotificationConsentController extends ChangeNotifier {
-  String? _packageName;
-  String? _userId;
-  String? _deviceId;
-  String? _peerId;
-  Future<bool> Function()? _sessionCurrent;
-  int _generation = 0;
-  bool _disposed = false;
-  bool _notQueued = false;
-  bool _hasHeld = false;
-  bool _inspectionFailed = false;
-
-  int get generation => _generation;
-  bool get active => _packageName != null;
-  bool get failed => _notQueued || _hasHeld || _inspectionFailed;
-  bool get notQueued => _notQueued;
-  bool get hasHeld => _hasHeld;
-  bool get inspectionFailed => _inspectionFailed;
-  String? get selectedPackage => _packageName;
-
-  /// Call only after the user selected one app and explicitly pressed Start,
-  /// and after the coordinator validated the authenticated, compared peer.
+  ForegroundNotificationConsentController()
+    : _ownsInner = true,
+      _inner = service.ForegroundNotificationConsentController() {
+    _inner.addListener(_changed);
+  }
+  ForegroundNotificationConsentController._(this._inner) : _ownsInner = false {
+    _inner.addListener(_changed);
+  }
+  final service.ForegroundNotificationConsentController _inner;
+  final bool _ownsInner;
+  void _changed() => notifyListeners();
+  int get generation => _inner.generation;
+  bool get active => _inner.active;
+  bool get failed => _inner.failed;
+  bool get notQueued => _inner.notQueued;
+  bool get hasHeld => _inner.hasHeld;
+  bool get inspectionFailed => _inner.inspectionFailed;
+  String? get selectedPackage => _inner.selectedPackage;
   void start({
     required String packageName,
     required String userId,
     required String deviceId,
     required String peerId,
     required Future<bool> Function() sessionCurrent,
-  }) {
-    if (_disposed ||
-        [packageName, userId, deviceId, peerId].any((v) => v.isEmpty)) {
-      return;
-    }
-    _generation++;
-    _notQueued = false;
-    _hasHeld = false;
-    _inspectionFailed = false;
-    _packageName = packageName;
-    _userId = userId;
-    _deviceId = deviceId;
-    _peerId = peerId;
-    _sessionCurrent = sessionCurrent;
-    notifyListeners();
-  }
-
+  }) => _inner.start(
+    packageName: packageName,
+    userId: userId,
+    deviceId: deviceId,
+    peerId: peerId,
+    sessionCurrent: sessionCurrent,
+  );
   Future<bool> consentCurrent({
     required String packageName,
     required String userId,
     required String deviceId,
     required String peerId,
     int? leaseGeneration,
-  }) async {
-    final generation = _generation;
-    if (leaseGeneration != null && leaseGeneration != generation) return false;
-    if (_disposed ||
-        _packageName != packageName ||
-        _userId != userId ||
-        _deviceId != deviceId ||
-        _peerId != peerId ||
-        _sessionCurrent == null) {
-      return false;
-    }
-    try {
-      final current = await _sessionCurrent!();
-      return current &&
-          !_disposed &&
-          generation == _generation &&
-          _packageName == packageName &&
-          _userId == userId &&
-          _deviceId == deviceId &&
-          _peerId == peerId;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  void reportNotQueued() {
-    if (_disposed || !active) return;
-    _notQueued = true;
-    notifyListeners();
-  }
-
-  void setHeld(bool value) {
-    if (_disposed || !active || (_hasHeld == value && !_inspectionFailed)) {
-      return;
-    }
-    _hasHeld = value;
-    _inspectionFailed = false;
-    notifyListeners();
-  }
-
-  void reportInspectionFailure() {
-    if (_disposed || !active) return;
-    _hasHeld = false;
-    _inspectionFailed = true;
-    notifyListeners();
-  }
-
-  void stop({bool notify = true}) {
-    _generation++;
-    final wasActive = active;
-    _packageName = _userId = _deviceId = _peerId = null;
-    _sessionCurrent = null;
-    _notQueued = false;
-    _hasHeld = false;
-    _inspectionFailed = false;
-    if (notify && wasActive && !_disposed) notifyListeners();
-  }
-
+  }) => _inner.consentCurrent(
+    packageName: packageName,
+    userId: userId,
+    deviceId: deviceId,
+    peerId: peerId,
+    leaseGeneration: leaseGeneration,
+  );
+  void reportNotQueued() => _inner.reportNotQueued();
+  void setHeld(bool value) => _inner.setHeld(value);
+  void reportInspectionFailure() => _inner.reportInspectionFailure();
+  void stop({bool notify = true}) => _inner.stop(notify: notify);
   @override
   void dispose() {
-    stop(notify: false);
-    _disposed = true;
+    _inner.removeListener(_changed);
+    if (_ownsInner) _inner.dispose();
     super.dispose();
   }
 }

@@ -3,7 +3,10 @@ import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/sms/domain/sms_message.dart';
 import 'package:mirrorline/core/theme/theme.dart';
-import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart';
+import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart'
+    show smsThreadDetailPaginatedProvider;
+import 'package:mirrorline/features/sms/ui_service/sms_connection_status_provider.dart';
+import 'package:mirrorline/features/sms/ui_service/sms_actions_controller.dart';
 import 'package:mirrorline/features/sms/ui/widgets/sms_bubble.dart';
 import 'package:mirrorline/shared/widgets/date_grouped_list.dart';
 
@@ -54,18 +57,17 @@ class _SmsThreadScreenState extends ConsumerState<SmsThreadScreen> {
   }
 
   Future<void> _send(SmsMessage lastMessage) async {
-    if (!ref.read(syncFacadeProvider)) return;
+    final actions = ref.read(smsActionsProvider);
+    if (!actions.connected) return;
     final text = _controller.text.trim();
     if (text.isEmpty) return;
 
-    await ref
-        .read(syncFacadeProvider.notifier)
-        .sendReplySms(
-          widget.address,
-          text,
-          contactName: lastMessage.contactName,
-          threadId: lastMessage.threadId,
-        );
+    await actions.reply(
+      widget.address,
+      text,
+      contactName: lastMessage.contactName,
+      threadId: lastMessage.threadId,
+    );
 
     if (!mounted) return;
     _controller.clear();
