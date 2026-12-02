@@ -38,6 +38,15 @@ final class ObservationScanPage {
   final String? nextCursor;
 }
 
+enum ObservationDrainStatus { complete, more, cursorReset, superseded }
+
+final class ObservationDrainResult {
+  const ObservationDrainResult(this.status, this.pages, this.processed);
+  final ObservationDrainStatus status;
+  final int pages;
+  final int processed;
+}
+
 typedef VerifiedRelayHandler =
     Future<void> Function(
       String messageId,
@@ -199,6 +208,119 @@ class EncryptedRelayFacade {
       beforeRequest: check,
     );
     return result;
+  }
+
+  /// Unwired bounded scan. [beforeRequest] fences the captured local session
+  /// generation; [authorize] must independently validate current Main-side
+  /// purpose, sender/target, trust, capability and freshness for each event.
+  /// Neither callback implies a remote Source consent assertion.
+  /// Both callbacks must be side-effect-free and safe to invoke repeatedly;
+  /// repeated checks narrow async races but do not make revocation atomic.
+  Future<ObservationDrainResult> drainObservationPages({
+    required Future<void> Function() beforeRequest,
+    required ObservationAuthorization authorize,
+    int maxPages = 20,
+  }) async {
+    if (maxPages < 1 || maxPages > 20) {
+      throw ArgumentError('Invalid observation page budget.');
+    }
+    Future<void> check() async {
+      await _checkSession();
+      await beforeRequest();
+      await _checkSession();
+      await beforeRequest();
+    }
+
+    Future<bool> guardedAuthorization({
+      required SignedEnvelope envelope,
+      required int observedAt,
+    }) async {
+      await check();
+      final allowed = await authorize(
+        envelope: envelope,
+        observedAt: observedAt,
+      );
+      await check();
+      return allowed &&
+          await authorize(envelope: envelope, observedAt: observedAt);
+    }
+
+    await check();
+    var state = await _dao.observationMailboxCursor(
+      _mailbox.userId,
+      _mailbox.deviceId,
+    );
+    final seen = <String>{?state.cursor};
+    var pages = 0;
+    var processed = 0;
+    while (pages < maxPages) {
+      final ObservationScanPage page;
+      try {
+        page = await scanObservationPage(
+          cursor: state.cursor,
+          beforeRequest: check,
+        );
+      } on RelayMailboxException catch (error) {
+        if (error.code != 'MAILBOX_CURSOR_INVALID' || state.cursor == null) {
+          rethrow;
+        }
+        final reset = await _dao.compareAndSetObservationCursor(
+          userId: _mailbox.userId,
+          deviceId: _mailbox.deviceId,
+          expectedRevision: state.revision,
+          nextCursor: null,
+          beforeCommit: check,
+        );
+        return ObservationDrainResult(
+          reset
+              ? ObservationDrainStatus.cursorReset
+              : ObservationDrainStatus.superseded,
+          pages,
+          processed,
+        );
+      }
+      if (page.nextCursor != null && !seen.add(page.nextCursor!)) {
+        throw const RelayMailboxException('MAILBOX_CURSOR_INVALID');
+      }
+      for (final observation in page.observations) {
+        final result = await processObservation(
+          observation,
+          authorize: guardedAuthorization,
+        );
+        if (result == ReplayDisposition.conflict) {
+          throw const RelayMailboxException('ENVELOPE_REPLAYED');
+        }
+        processed++;
+      }
+      final advanced = await _dao.compareAndSetObservationCursor(
+        userId: _mailbox.userId,
+        deviceId: _mailbox.deviceId,
+        expectedRevision: state.revision,
+        nextCursor: page.nextCursor,
+        beforeCommit: check,
+      );
+      if (!advanced) {
+        return ObservationDrainResult(
+          ObservationDrainStatus.superseded,
+          pages,
+          processed,
+        );
+      }
+      pages++;
+      state = (cursor: page.nextCursor, revision: state.revision + 1);
+      if (state.cursor == null) {
+        return ObservationDrainResult(
+          ObservationDrainStatus.complete,
+          pages,
+          processed,
+        );
+      }
+    }
+    return ObservationDrainResult(
+      ObservationDrainStatus.more,
+      pages,
+      processed,
+    );
   }
 
   Future<void> _checkTest(Future<bool> Function() consentCurrent) async {

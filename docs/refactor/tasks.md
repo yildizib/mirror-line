@@ -308,12 +308,16 @@ or the notification lease as call/SMS authorization.
   precede encrypted projection and replay commit, then ACK. Wrong-facade and
   fabricated-receipt attempts are rejected. Evidence: focused real-key and
   simulated-mailbox tests in `encrypted_relay_facade_test.dart`. The caller
-  still owes a real consent policy, all-page traversal and cursor integration.
+  still owes a real consent policy and production composition.
 - [x] Add an unwired owner-scoped v14 observation cursor primitive with guarded
   revision compare-and-set and reset-without-revision-reuse. Evidence:
   `apps/mobile/test/features/sync/base/observation_mailbox_cursor_test.dart`.
-  The coordinator must enforce session-generation fencing across destructive
-  reset, detect cursor cycles, and advance only after relevant commits and ACKs.
+  Session-generation fencing across destructive reset remains a caller duty.
+- [x] Add an unwired bounded page coordinator with mandatory guards, guarded
+  cursor CAS after relevant commit/ACK, invalid-cursor reset and per-invocation
+  cycle detection. Evidence: `encrypted_relay_facade_test.dart` and
+  `observation_mailbox_scan_test.dart` use simulated HTTP; the former uses real
+  two-client keys. Cycle detection across bounded invocations remains open.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -418,6 +422,10 @@ or the notification lease as call/SMS authorization.
   97.170% and sync DAO 91.613%. Formatting, fatal-info Dart/Flutter analysis,
   debug APK and graph update passed. Page coordination and physical proof
   remain open.
+- [x] Verify the unwired bounded observation coordinator: 1,531 mobile
+  tests passed, zero skipped, aggregate coverage 90.058%; changed relay
+  facade 92.343%. Formatting, fatal-info Dart/Flutter analysis, debug APK
+  and graph update passed. Production policy and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

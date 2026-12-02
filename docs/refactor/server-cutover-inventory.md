@@ -76,20 +76,19 @@ requires caller-supplied current authorization, commits encrypted local data
 and replay evidence atomically, and ACKs only after accepted/idempotent commit.
 Its opaque scan token binds the mailbox receipt to the scanned envelope and
 originating facade; callers cannot supply a replacement receipt to the processor.
-The focused fixture uses real two-client keys and a simulated mailbox ACK;
-it does not establish an end-to-end mailbox scan or real consent. Generic
+The focused fixture uses real two-client keys and simulated HTTP mailbox;
+it does not establish physical delivery or real consent. Generic
 `pullNext` skips all `mirrorline.call.*` and `mirrorline.sms.*` types before claim,
 dispatch or ACK, including unknown future versions. An unwired,
-single-page scan returns unverified observation envelopes and its continuation;
-its caller must advance the cursor through mixed pages. A simulated HTTP test
-checks a full unrelated page followed by observations without mutation. A
-v14 adds a separate owner-scoped durable observation cursor with guarded
-revision compare-and-set; resetting a cursor retains its revision. This is an
-unwired primitive, not a page coordinator. After a destructive database reset
-the revision restarts, so a caller must fence its captured session generation.
-The future bounded coordinator must detect non-adjacent cursor cycles such as
-A → B → A and connect guarded processing, ACK and cursor advancement; no
-production consent source is bound.
+single-page scan returns unverified opaque tokens and its continuation.
+An unwired bounded coordinator connects it to the v14 owner-scoped cursor:
+each page advances by guarded revision compare-and-set only after its relevant
+observations commit and ACK. Tests include a full unrelated page followed by an
+observation, lost ACK/restart, cursor conflicts and cycles within one run.
+Resetting a cursor retains its revision. A destructive database reset restarts
+revision, so a caller must fence its captured session generation. Cycle checks
+are invocation-local; cycles spanning bounded invocations remain unresolved.
+No production consent source is bound.
 The #256 foreground lease is local to Source; Main cannot treat it as proof of
 remote current consent. Production polling requires an explicit bounded
 Source-purpose assertion and Main's own trust, session and freshness checks.

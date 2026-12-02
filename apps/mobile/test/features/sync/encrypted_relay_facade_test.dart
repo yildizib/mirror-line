@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -664,6 +665,120 @@ void main() {
         throwsA(isA<Exception>()),
       );
       expect(transport.acks, beforeInvalidObservation);
+      final coordinatorDao = await dao();
+      final unrelatedEnvelope = await keys(_sender, senderGateway)
+          .encryptForPeer(
+            peerDeviceId: _recipient,
+            messageType: 'unrelated.v1',
+            plaintext: utf8.encode('other'),
+          );
+      final callEnvelope = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelayCallObservation.messageType,
+        plaintext: RelayCallObservation(
+          callId: 'coordinator',
+          number: '',
+          contactName: '',
+          observedAt: now.millisecondsSinceEpoch,
+        ).encode(),
+      );
+      Map<String, Object?> encoded(SignedEnvelope envelope) =>
+          Map<String, Object?>.from(jsonDecode(envelope.encode()) as Map);
+      transport.pages = {
+        null: (
+          envelopes: List.generate(50, (_) => encoded(unrelatedEnvelope)),
+          next: 'page-2',
+        ),
+        'page-2': (envelopes: [encoded(callEnvelope)], next: null),
+      };
+      transport.acks = 0;
+      transport.loseAck = true;
+      final coordinator = relay(_recipient, receiverGateway, coordinatorDao);
+      await expectLater(
+        coordinator.drainObservationPages(
+          beforeRequest: () async {},
+          authorize: allow,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(await coordinatorDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'page-2',
+        revision: 1,
+      ));
+      expect(
+        await coordinatorDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: true,
+        ),
+        hasLength(1),
+      );
+      final restartedCoordinator = relay(
+        _recipient,
+        receiverGateway,
+        coordinatorDao,
+      );
+      final drained = await restartedCoordinator.drainObservationPages(
+        beforeRequest: () async {},
+        authorize: allow,
+      );
+      expect(drained.status, ObservationDrainStatus.complete);
+      expect(await coordinatorDao.observationMailboxCursor(_user, _recipient), (
+        cursor: null,
+        revision: 2,
+      ));
+      expect(
+        await coordinatorDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: true,
+        ),
+        hasLength(1),
+      );
+      expect(transport.acks, 2);
+      final deniedDao = await dao();
+      transport.acks = 0;
+      await expectLater(
+        relay(_recipient, receiverGateway, deniedDao).drainObservationPages(
+          beforeRequest: () async {},
+          authorize: ({required envelope, required observedAt}) async => false,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(await deniedDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'page-2',
+        revision: 1,
+      ));
+      expect(
+        await deniedDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: true,
+        ),
+        isEmpty,
+      );
+      expect(transport.acks, 0);
+      final conflictDao = await dao();
+      await conflictDao.recordReplay(
+        _user,
+        _sender,
+        callEnvelope.messageId,
+        Uint8List(32),
+      );
+      await expectLater(
+        relay(
+          _recipient,
+          receiverGateway,
+          conflictDao,
+        ).drainObservationPages(beforeRequest: () async {}, authorize: allow),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(await conflictDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'page-2',
+        revision: 1,
+      ));
+      expect(transport.acks, 0);
+      transport.pages = null;
       transport.acks = 0;
       transport.envelope = null;
       final payload = RelayNotificationPayload(
@@ -1189,6 +1304,7 @@ class _Mailbox implements AccountHttpTransport {
   String? repeatedCursor;
   bool pagedNotifications = false;
   Map<String, Object?>? forgedEnvelope;
+  Map<String?, ({List<Map<String, Object?>> envelopes, String? next})>? pages;
   int acks = 0;
   void Function()? onSend;
   void Function()? onPull;
@@ -1229,6 +1345,19 @@ class _Mailbox implements AccountHttpTransport {
       );
     }
     onPull?.call();
+    if (pages != null) {
+      final cursor = Uri.parse(request.path).queryParameters['cursor'];
+      final page = pages![cursor]!;
+      return AccountHttpResponse(
+        statusCode: 200,
+        body: {
+          'envelopes': [
+            for (final value in page.envelopes) {...receipt, 'envelope': value},
+          ],
+          'nextCursor': page.next,
+        },
+      );
+    }
     if (pagedNotifications) {
       final value = Uri.parse(request.path).queryParameters['cursor'];
       final page = value == null ? 0 : int.parse(value.substring(1));
