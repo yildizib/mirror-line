@@ -173,8 +173,10 @@ related foundation or a synthetic test exists.
   and debug APK build. Local results: 447 formatted files with no changes;
   both analyzers clean; 1,481 tests passed with zero failures or skips;
   aggregate coverage 89.778%; debug APK built. Graph update completed.
-- [ ] Verify owned-package coverage, exact-head CI and applicable physical
-  acceptance independently; aggregate local coverage is not a per-package gate.
+- [x] Verify #254 exact-head CI: head `9ecdad3`, run `46976199524`, eight
+  successful jobs. Aggregate local coverage is not a per-package gate.
+- [ ] Verify owned-package coverage and applicable physical acceptance
+  independently; #196 physical and #195 UI acceptance remain B1 gates.
 
 ## B — Server cutover and LAN retirement (#198)
 
@@ -189,10 +191,21 @@ unit-testing the server path (B2–B8).
 
 ### B2. Supported-path inventory
 
-- [ ] Map each live LAN producer, consumer, message type and user-visible
-  action to its explicitly consented server equivalent and ownership layer.
+- [x] Map the inventoried LAN producers, consumers, message types and actions
+  to existing server paths or explicit gaps. Evidence:
+  [server-cutover-inventory.md](server-cutover-inventory.md). This is not a
+  claim that every server equivalent or consent flow exists.
 
 ### B3. Typed product envelopes
+
+- [x] Define an unwired v1 call-incoming observation DTO and fail-closed
+  context policy with bounded decoding and explicit freshness parameters.
+  Evidence: `apps/mobile/test/features/calls/domain/relay_call_observation_test.dart`.
+  This does not establish a real consent source, production delivery or OS action.
+- [x] Define unwired versioned SMS incoming, outgoing and status DTOs with
+  bounded strict decoding. Evidence: focused
+  `apps/mobile/test/features/sms/domain/relay_sms_payload_test.dart` (5 tests).
+  This does not establish SMS authorization, delivery or native execution.
 
 - [ ] Define and validate call, SMS and notification envelopes, explicit role,
   target and consent constraints, and capability-specific unavailable states.
@@ -220,6 +233,10 @@ unit-testing the server path (B2–B8).
 
 ### B7. No silent LAN fallback
 
+- [x] Exercise selected foreground notification offline, lost-response and retry
+  without LAN queue admission in the two-client test. Evidence: focused
+  `apps/mobile/test/acceptance/two_client_notification_relay_test.dart`.
+  This uses a server substitute and does not establish physical parity.
 - [ ] Make the selected server path authoritative; server errors must not
   silently send product events or actions through legacy LAN.
 
@@ -247,6 +264,11 @@ unit-testing the server path (B2–B8).
 
 ### B12. Delivery evidence
 
+- [x] Verify the first B2/B3/B7 slice locally: Dart formatting and fatal-info
+  Dart/Flutter analysis clean; 1,492 mobile tests passed with zero skips;
+  aggregate line coverage 89.841%, changed call DTO 97.101% and SMS DTO 100%;
+  debug APK built. This is foundation and regression evidence, not server
+  product delivery or physical parity.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
