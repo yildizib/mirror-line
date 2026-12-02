@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:mirrorline/features/permissions/ui_service/source_purpose_consent_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
@@ -15,6 +17,7 @@ class RolePermissionsRoute extends ConsumerStatefulWidget {
 class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
     with WidgetsBindingObserver {
   bool _busy = false;
+  SourceConsentPurpose? _unavailable;
   PermissionKind? _failedAction;
   bool _settingsFailed = false;
 
@@ -22,6 +25,9 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (!widget.isMain) {
+      unawaited(ref.read(sourcePurposeConsentControllerProvider).refresh());
+    }
   }
 
   @override
@@ -43,6 +49,9 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
       });
     }
     ref.invalidate(permissionStatusProvider(widget.isMain));
+    if (!widget.isMain) {
+      unawaited(ref.read(sourcePurposeConsentControllerProvider).refresh());
+    }
   }
 
   Future<void> _request() async {
@@ -273,6 +282,102 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
             ],
           ),
         ),
+        if (!widget.isMain) ...[
+          const SizedBox(height: 16),
+          Text(approvedText(context, 'Aktarım onayları', 'Forwarding consent')),
+          Text(
+            approvedText(
+              context,
+              'Onaylar yalnızca uygulama açıkken geçerlidir. Sunucu üzerinden çağrı ve SMS aktarımı henüz etkin değil.',
+              'Consent lasts only while the app is in the foreground. Server-based call and SMS forwarding is not yet enabled.',
+            ),
+          ),
+          for (final purpose in SourceConsentPurpose.values)
+            Builder(
+              builder: (context) {
+                final consent = ref.watch(
+                  sourcePurposeConsentControllerProvider,
+                );
+                final granted = consent.granted(purpose);
+                final title = switch (purpose) {
+                  SourceConsentPurpose.callObservation => approvedText(
+                    context,
+                    'Arama etkinliğini paylaş',
+                    'Share call activity',
+                  ),
+                  SourceConsentPurpose.smsObservation => approvedText(
+                    context,
+                    'SMS paylaş',
+                    'Share SMS',
+                  ),
+                  SourceConsentPurpose.smsReply => approvedText(
+                    context,
+                    'SMS yanıtlarına izin ver',
+                    'Allow SMS replies',
+                  ),
+                  SourceConsentPurpose.callReject => approvedText(
+                    context,
+                    'Uzaktan arama reddine izin ver',
+                    'Allow remote call rejection',
+                  ),
+                };
+                return Column(
+                  children: [
+                    ApprovedRow(
+                      title: title,
+                      icon: Icons.privacy_tip_outlined,
+                      status: Text(
+                        granted
+                            ? approvedText(
+                                context,
+                                'Onay verildi',
+                                'Consent granted',
+                              )
+                            : approvedText(context, 'Onay yok', 'Not granted'),
+                      ),
+                      action: granted
+                          ? approvedText(
+                              context,
+                              'Onayı geri çek',
+                              'Withdraw consent',
+                            )
+                          : approvedText(context, 'Onay ver', 'Grant consent'),
+                      onAction: _busy
+                          ? null
+                          : () async {
+                              if (granted) {
+                                consent.withdraw(purpose);
+                                setState(() => _unavailable = null);
+                                return;
+                              }
+                              setState(() {
+                                _busy = true;
+                                _unavailable = null;
+                              });
+                              final success = await consent.grant(purpose);
+                              if (!context.mounted) return;
+                              setState(() {
+                                _busy = false;
+                                _unavailable = success ? null : purpose;
+                              });
+                            },
+                    ),
+                    if (_unavailable == purpose)
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          approvedText(
+                            context,
+                            'Onay şu anda kullanılamıyor. İzinleri, bağlantıyı ve güveni kontrol et.',
+                            'Consent is unavailable. Check permissions, connection and trust.',
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+        ],
         if (_settingsFailed)
           Semantics(
             liveRegion: true,

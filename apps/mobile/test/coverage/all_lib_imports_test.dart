@@ -237,243 +237,247 @@ import 'package:mirrorline/features/pairing/ui_service/source_role_activation_co
     as library_126;
 import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart'
     as library_127;
-import 'package:mirrorline/features/permissions/ui/main_notification_onboarding_route.dart'
+import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart'
     as library_128;
-import 'package:mirrorline/features/permissions/ui/permission_screens.dart'
+import 'package:mirrorline/features/permissions/ui/main_notification_onboarding_route.dart'
     as library_129;
-import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart'
+import 'package:mirrorline/features/permissions/ui/permission_screens.dart'
     as library_130;
-import 'package:mirrorline/features/permissions/ui/source_permission_onboarding_route.dart'
+import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart'
     as library_131;
-import 'package:mirrorline/features/permissions/ui_service/main_notification_onboarding_controller.dart'
+import 'package:mirrorline/features/permissions/ui/source_permission_onboarding_route.dart'
     as library_132;
-import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart'
+import 'package:mirrorline/features/permissions/ui_service/main_notification_onboarding_controller.dart'
     as library_133;
-import 'package:mirrorline/features/settings/base/appearance_preference_store.dart'
+import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart'
     as library_134;
-import 'package:mirrorline/features/settings/base/notification_preference_store.dart'
+import 'package:mirrorline/features/permissions/ui_service/source_purpose_consent_controller.dart'
     as library_135;
-import 'package:mirrorline/features/settings/base/release_information_adapter.dart'
+import 'package:mirrorline/features/settings/base/appearance_preference_store.dart'
     as library_136;
-import 'package:mirrorline/features/settings/facade/appearance_preference_facade.dart'
+import 'package:mirrorline/features/settings/base/notification_preference_store.dart'
     as library_137;
-import 'package:mirrorline/features/settings/facade/diagnostics_facade.dart'
+import 'package:mirrorline/features/settings/base/release_information_adapter.dart'
     as library_138;
-import 'package:mirrorline/features/settings/facade/history_change_signal.dart'
+import 'package:mirrorline/features/settings/facade/appearance_preference_facade.dart'
     as library_139;
-import 'package:mirrorline/features/settings/facade/local_history_facade.dart'
+import 'package:mirrorline/features/settings/facade/diagnostics_facade.dart'
     as library_140;
-import 'package:mirrorline/features/settings/facade/local_storage_facade.dart'
+import 'package:mirrorline/features/settings/facade/history_change_signal.dart'
     as library_141;
-import 'package:mirrorline/features/settings/facade/notification_preference_facade.dart'
+import 'package:mirrorline/features/settings/facade/local_history_facade.dart'
     as library_142;
-import 'package:mirrorline/features/settings/facade/release_information_facade.dart'
+import 'package:mirrorline/features/settings/facade/local_storage_facade.dart'
     as library_143;
-import 'package:mirrorline/features/settings/facade/settings_gateways.dart'
+import 'package:mirrorline/features/settings/facade/notification_preference_facade.dart'
     as library_144;
-import 'package:mirrorline/features/settings/facade/settings_platform_facade.dart'
+import 'package:mirrorline/features/settings/facade/release_information_facade.dart'
     as library_145;
-import 'package:mirrorline/features/settings/facade/watched_apps_facade.dart'
+import 'package:mirrorline/features/settings/facade/settings_gateways.dart'
     as library_146;
-import 'package:mirrorline/features/settings/service/foreground_relay_controller_service.dart'
+import 'package:mirrorline/features/settings/facade/settings_platform_facade.dart'
     as library_147;
-import 'package:mirrorline/features/settings/service/foreground_relay_service.dart'
+import 'package:mirrorline/features/settings/facade/watched_apps_facade.dart'
     as library_148;
-import 'package:mirrorline/features/settings/service/legacy_settings_service.dart'
+import 'package:mirrorline/features/settings/service/foreground_relay_controller_service.dart'
     as library_149;
-import 'package:mirrorline/features/settings/ui/appearance_settings_route.dart'
+import 'package:mirrorline/features/settings/service/foreground_relay_service.dart'
     as library_150;
-import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart'
+import 'package:mirrorline/features/settings/service/legacy_settings_service.dart'
     as library_151;
-import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart'
+import 'package:mirrorline/features/settings/ui/appearance_settings_route.dart'
     as library_152;
-import 'package:mirrorline/features/settings/ui/foreground_notification_relay_route.dart'
+import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart'
     as library_153;
-import 'package:mirrorline/features/settings/ui/history_settings_route.dart'
+import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart'
     as library_154;
-import 'package:mirrorline/features/settings/ui/language_settings_route.dart'
+import 'package:mirrorline/features/settings/ui/foreground_notification_relay_route.dart'
     as library_155;
-import 'package:mirrorline/features/settings/ui/legacy_connection_copy.dart'
+import 'package:mirrorline/features/settings/ui/history_settings_route.dart'
     as library_156;
-import 'package:mirrorline/features/settings/ui/main_notification_preferences_route.dart'
+import 'package:mirrorline/features/settings/ui/language_settings_route.dart'
     as library_157;
-import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart'
+import 'package:mirrorline/features/settings/ui/legacy_connection_copy.dart'
     as library_158;
-import 'package:mirrorline/features/settings/ui/release_information_route.dart'
+import 'package:mirrorline/features/settings/ui/main_notification_preferences_route.dart'
     as library_159;
-import 'package:mirrorline/features/settings/ui/reliability_settings_route.dart'
+import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart'
     as library_160;
-import 'package:mirrorline/features/settings/ui/secure_storage_recovery.dart'
+import 'package:mirrorline/features/settings/ui/release_information_route.dart'
     as library_161;
-import 'package:mirrorline/features/settings/ui/settings_action_feedback.dart'
+import 'package:mirrorline/features/settings/ui/reliability_settings_route.dart'
     as library_162;
-import 'package:mirrorline/features/settings/ui/settings_screen.dart'
+import 'package:mirrorline/features/settings/ui/secure_storage_recovery.dart'
     as library_163;
-import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart'
+import 'package:mirrorline/features/settings/ui/settings_action_feedback.dart'
     as library_164;
-import 'package:mirrorline/features/settings/ui_service/appearance_preference_controller.dart'
+import 'package:mirrorline/features/settings/ui/settings_screen.dart'
     as library_165;
-import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart'
+import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart'
     as library_166;
-import 'package:mirrorline/features/settings/ui_service/foreground_notification_relay_controller.dart'
+import 'package:mirrorline/features/settings/ui_service/appearance_preference_controller.dart'
     as library_167;
-import 'package:mirrorline/features/settings/ui_service/legacy_settings_controller.dart'
+import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart'
     as library_168;
-import 'package:mirrorline/features/settings/ui_service/notification_preference_controller.dart'
+import 'package:mirrorline/features/settings/ui_service/foreground_notification_relay_controller.dart'
     as library_169;
-import 'package:mirrorline/features/settings/ui_service/release_information_controller.dart'
+import 'package:mirrorline/features/settings/ui_service/legacy_settings_controller.dart'
     as library_170;
-import 'package:mirrorline/features/settings/ui_service/settings_controller.dart'
+import 'package:mirrorline/features/settings/ui_service/notification_preference_controller.dart'
     as library_171;
-import 'package:mirrorline/features/sms/base/sms_message_dao.dart'
+import 'package:mirrorline/features/settings/ui_service/release_information_controller.dart'
     as library_172;
-import 'package:mirrorline/features/sms/domain/relay_sms_action_policy.dart'
+import 'package:mirrorline/features/settings/ui_service/settings_controller.dart'
     as library_173;
-import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart'
+import 'package:mirrorline/features/sms/base/sms_message_dao.dart'
     as library_174;
-import 'package:mirrorline/features/sms/domain/sms_message.dart' as library_175;
-import 'package:mirrorline/features/sms/facade/sms_facade.dart' as library_176;
+import 'package:mirrorline/features/sms/domain/relay_sms_action_policy.dart'
+    as library_175;
+import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart'
+    as library_176;
+import 'package:mirrorline/features/sms/domain/sms_message.dart' as library_177;
+import 'package:mirrorline/features/sms/facade/sms_facade.dart' as library_178;
 import 'package:mirrorline/features/sms/service/legacy_sms_action_service.dart'
-    as library_177;
-import 'package:mirrorline/features/sms/ui/sms_screen.dart' as library_178;
-import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart'
     as library_179;
-import 'package:mirrorline/features/sms/ui/widgets/sms_bubble.dart'
-    as library_180;
-import 'package:mirrorline/features/sms/ui/widgets/sms_thread_tile.dart'
+import 'package:mirrorline/features/sms/ui/sms_screen.dart' as library_180;
+import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart'
     as library_181;
-import 'package:mirrorline/features/sms/ui_service/sms_actions_controller.dart'
+import 'package:mirrorline/features/sms/ui/widgets/sms_bubble.dart'
     as library_182;
-import 'package:mirrorline/features/sms/ui_service/sms_connection_status_provider.dart'
+import 'package:mirrorline/features/sms/ui/widgets/sms_thread_tile.dart'
     as library_183;
-import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart'
+import 'package:mirrorline/features/sms/ui_service/sms_actions_controller.dart'
     as library_184;
-import 'package:mirrorline/features/sync/base/connection_endpoint_guard.dart'
+import 'package:mirrorline/features/sms/ui_service/sms_connection_status_provider.dart'
     as library_185;
-import 'package:mirrorline/features/sync/base/connectivity_service.dart'
+import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart'
     as library_186;
-import 'package:mirrorline/features/sync/base/force_connect_strategy.dart'
+import 'package:mirrorline/features/sync/base/connection_endpoint_guard.dart'
     as library_187;
-import 'package:mirrorline/features/sync/base/known_network_dao.dart'
+import 'package:mirrorline/features/sync/base/connectivity_service.dart'
     as library_188;
-import 'package:mirrorline/features/sync/base/legacy_lan/lan_beacon.dart'
+import 'package:mirrorline/features/sync/base/force_connect_strategy.dart'
     as library_189;
-import 'package:mirrorline/features/sync/base/legacy_lan/legacy_lan_transport_adapter.dart'
+import 'package:mirrorline/features/sync/base/known_network_dao.dart'
     as library_190;
-import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart'
+import 'package:mirrorline/features/sync/base/legacy_lan/lan_beacon.dart'
     as library_191;
-import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart'
+import 'package:mirrorline/features/sync/base/legacy_lan/legacy_lan_transport_adapter.dart'
     as library_192;
-import 'package:mirrorline/features/sync/base/legacy_lan/peer_discovery.dart'
+import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart'
     as library_193;
-import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart'
+import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart'
     as library_194;
-import 'package:mirrorline/features/sync/base/legacy_lan/subnet_scanner.dart'
+import 'package:mirrorline/features/sync/base/legacy_lan/peer_discovery.dart'
     as library_195;
-import 'package:mirrorline/features/sync/base/outbox/queue_service.dart'
+import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart'
     as library_196;
-import 'package:mirrorline/features/sync/base/peer_discovery_coordinator.dart'
+import 'package:mirrorline/features/sync/base/legacy_lan/subnet_scanner.dart'
     as library_197;
-import 'package:mirrorline/features/sync/base/protocol_v1/canonical_json.dart'
+import 'package:mirrorline/features/sync/base/outbox/queue_service.dart'
     as library_198;
-import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart'
+import 'package:mirrorline/features/sync/base/peer_discovery_coordinator.dart'
     as library_199;
-import 'package:mirrorline/features/sync/base/protocol_v1/protocol_error.dart'
+import 'package:mirrorline/features/sync/base/protocol_v1/canonical_json.dart'
     as library_200;
-import 'package:mirrorline/features/sync/base/protocol_v1/signed_envelope.dart'
+import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart'
     as library_201;
-import 'package:mirrorline/features/sync/base/queue_dao.dart' as library_202;
-import 'package:mirrorline/features/sync/base/reconnect_scheduler.dart'
+import 'package:mirrorline/features/sync/base/protocol_v1/protocol_error.dart'
+    as library_202;
+import 'package:mirrorline/features/sync/base/protocol_v1/signed_envelope.dart'
     as library_203;
-import 'package:mirrorline/features/sync/base/relay_mailbox_gateway.dart'
-    as library_204;
-import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart'
+import 'package:mirrorline/features/sync/base/queue_dao.dart' as library_204;
+import 'package:mirrorline/features/sync/base/reconnect_scheduler.dart'
     as library_205;
-import 'package:mirrorline/features/sync/base/transport_adapter.dart'
+import 'package:mirrorline/features/sync/base/relay_mailbox_gateway.dart'
     as library_206;
-import 'package:mirrorline/features/sync/base/transport_ports.dart'
+import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart'
     as library_207;
-import 'package:mirrorline/features/sync/domain/queue_item.dart' as library_208;
-import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart'
+import 'package:mirrorline/features/sync/base/transport_adapter.dart'
+    as library_208;
+import 'package:mirrorline/features/sync/base/transport_ports.dart'
     as library_209;
-import 'package:mirrorline/features/sync/facade/connection_status_facade.dart'
-    as library_210;
-import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart'
+import 'package:mirrorline/features/sync/domain/queue_item.dart' as library_210;
+import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart'
     as library_211;
-import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart'
+import 'package:mirrorline/features/sync/facade/connection_status_facade.dart'
     as library_212;
-import 'package:mirrorline/features/sync/facade/legacy_outbound_facade.dart'
+import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart'
     as library_213;
-import 'package:mirrorline/features/sync/facade/legacy_queue_failure_event.dart'
+import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart'
     as library_214;
-import 'package:mirrorline/features/sync/facade/message_router.dart'
+import 'package:mirrorline/features/sync/facade/legacy_outbound_facade.dart'
     as library_215;
-import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart'
+import 'package:mirrorline/features/sync/facade/legacy_queue_failure_event.dart'
     as library_216;
-import 'package:mirrorline/features/sync/facade/notification_consent_lease.dart'
+import 'package:mirrorline/features/sync/facade/message_router.dart'
     as library_217;
-import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart'
+import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart'
     as library_218;
-import 'package:mirrorline/features/sync/facade/relay_mailbox_composition_provider.dart'
+import 'package:mirrorline/features/sync/facade/notification_consent_lease.dart'
     as library_219;
-import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart'
+import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart'
     as library_220;
-import 'package:mirrorline/features/sync/facade/relay_test_facade.dart'
+import 'package:mirrorline/features/sync/facade/relay_mailbox_composition_provider.dart'
     as library_221;
-import 'package:mirrorline/features/sync/facade/replay_retention_composition_provider.dart'
+import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart'
     as library_222;
-import 'package:mirrorline/features/sync/facade/replay_retention_facade.dart'
+import 'package:mirrorline/features/sync/facade/relay_test_facade.dart'
     as library_223;
-import 'package:mirrorline/features/sync/facade/sync_facade.dart'
+import 'package:mirrorline/features/sync/facade/replay_retention_composition_provider.dart'
     as library_224;
-import 'package:mirrorline/features/sync/facade/verified_product_event.dart'
+import 'package:mirrorline/features/sync/facade/replay_retention_facade.dart'
     as library_225;
-import 'package:mirrorline/features/sync/service/foreground_notification_consent_service.dart'
+import 'package:mirrorline/features/sync/facade/sync_facade.dart'
     as library_226;
-import 'package:mirrorline/features/sync/service/legacy_queue_failure_service.dart'
+import 'package:mirrorline/features/sync/facade/verified_product_event.dart'
     as library_227;
-import 'package:mirrorline/features/sync/service/legacy_sync_service.dart'
+import 'package:mirrorline/features/sync/service/foreground_notification_consent_service.dart'
     as library_228;
-import 'package:mirrorline/features/sync/service/native_product_event_service.dart'
+import 'package:mirrorline/features/sync/service/legacy_queue_failure_service.dart'
     as library_229;
-import 'package:mirrorline/features/sync/service/notification_relay_service.dart'
+import 'package:mirrorline/features/sync/service/legacy_sync_service.dart'
     as library_230;
-import 'package:mirrorline/features/sync/service/verified_product_event_service.dart'
+import 'package:mirrorline/features/sync/service/native_product_event_service.dart'
     as library_231;
-import 'package:mirrorline/features/sync/ui/relay_test_route.dart'
+import 'package:mirrorline/features/sync/service/notification_relay_service.dart'
     as library_232;
-import 'package:mirrorline/features/sync/ui/relay_test_screen.dart'
+import 'package:mirrorline/features/sync/service/verified_product_event_service.dart'
     as library_233;
-import 'package:mirrorline/features/sync/ui/widgets/connection_banner.dart'
+import 'package:mirrorline/features/sync/ui/relay_test_route.dart'
     as library_234;
-import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart'
+import 'package:mirrorline/features/sync/ui/relay_test_screen.dart'
     as library_235;
-import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart'
+import 'package:mirrorline/features/sync/ui/widgets/connection_banner.dart'
     as library_236;
-import 'package:mirrorline/features/sync/ui_service/replay_retention_provider.dart'
+import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart'
     as library_237;
-import 'package:mirrorline/l10n/app_localizations.dart' as library_238;
-import 'package:mirrorline/l10n/app_localizations_en.dart' as library_239;
-import 'package:mirrorline/l10n/app_localizations_tr.dart' as library_240;
-import 'package:mirrorline/main.dart' as library_241;
+import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart'
+    as library_238;
+import 'package:mirrorline/features/sync/ui_service/replay_retention_provider.dart'
+    as library_239;
+import 'package:mirrorline/l10n/app_localizations.dart' as library_240;
+import 'package:mirrorline/l10n/app_localizations_en.dart' as library_241;
+import 'package:mirrorline/l10n/app_localizations_tr.dart' as library_242;
+import 'package:mirrorline/main.dart' as library_243;
 import 'package:mirrorline/shared/pagination/grouped_paginated_notifier.dart'
-    as library_242;
-import 'package:mirrorline/shared/pagination/paginated_list_state.dart'
-    as library_243;
-import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart'
     as library_244;
-import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart'
+import 'package:mirrorline/shared/pagination/paginated_list_state.dart'
     as library_245;
-import 'package:mirrorline/shared/widgets/approved_components.dart'
+import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart'
     as library_246;
-import 'package:mirrorline/shared/widgets/approved_feedback.dart'
+import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart'
     as library_247;
-import 'package:mirrorline/shared/widgets/date_grouped_list.dart'
+import 'package:mirrorline/shared/widgets/approved_components.dart'
     as library_248;
-import 'package:mirrorline/shared/widgets/date_header.dart' as library_249;
-import 'package:mirrorline/shared/widgets/empty_state.dart' as library_250;
+import 'package:mirrorline/shared/widgets/approved_feedback.dart'
+    as library_249;
+import 'package:mirrorline/shared/widgets/date_grouped_list.dart'
+    as library_250;
+import 'package:mirrorline/shared/widgets/date_header.dart' as library_251;
+import 'package:mirrorline/shared/widgets/empty_state.dart' as library_252;
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart'
-    as library_251;
+    as library_253;
 
 void main() {
   test('coverage harness loads every mobile library', () {

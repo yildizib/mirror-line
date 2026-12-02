@@ -16,6 +16,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Account implements AccountController {
   @override
+  Stream<int> get accountTransitions => const Stream.empty();
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

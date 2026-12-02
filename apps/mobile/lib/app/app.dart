@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:mirrorline/features/permissions/ui_service/source_purpose_consent_controller.dart';
+
 import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -32,7 +34,16 @@ class MirrorLineApp extends ConsumerStatefulWidget {
   ConsumerState<MirrorLineApp> createState() => _MirrorLineAppState();
 }
 
-class _MirrorLineAppState extends ConsumerState<MirrorLineApp> {
+class _MirrorLineAppState extends ConsumerState<MirrorLineApp>
+    with WidgetsBindingObserver {
+  StreamSubscription<int>? _consentSessionSubscription;
+  late final SourcePurposeConsentController _purposeConsent;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _purposeConsent.foreground(state == AppLifecycleState.resumed);
+  }
+
   final _navigator = GlobalKey<NavigatorState>();
   WeakReference<PrimaryAppShellState>? _primaryShell;
   StreamSubscription<Uri>? _uriSubscription;
@@ -55,6 +66,15 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _purposeConsent = ref.read(sourcePurposeConsentControllerProvider);
+    _purposeConsent.foreground(
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
+    _consentSessionSubscription = ref
+        .read(accountControllerProvider)
+        .accountTransitions
+        .listen((_) => _purposeConsent.sessionChanged());
     final source = ref.read(incomingUriSourceProvider);
     _uriSubscription = source.uriStream.listen(
       _acceptUri,
@@ -166,6 +186,9 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _consentSessionSubscription?.cancel();
+    _purposeConsent.foreground(false);
     unawaited(_uriSubscription?.cancel());
     unawaited(_accountSubscription?.cancel());
     _pendingLink = null;
