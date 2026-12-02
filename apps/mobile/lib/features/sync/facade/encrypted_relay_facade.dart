@@ -2,7 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart'
+    show SecretBoxAuthenticationError;
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
+import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
+import 'package:mirrorline/features/notifications/domain/notification_event.dart';
+import 'package:mirrorline/features/notifications/domain/relay_notification_payload.dart';
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
 import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_facade.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/protocol_crypto.dart';
@@ -10,6 +15,12 @@ import 'package:mirrorline/features/sync/base/protocol_v1/signed_envelope.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart';
+
+class NotificationPullResult {
+  const NotificationPullResult({required this.received, required this.hasMore});
+  final int received;
+  final bool hasMore;
+}
 
 typedef VerifiedRelayHandler =
     Future<void> Function(
@@ -208,11 +219,13 @@ class EncryptedRelayFacade {
     required String peerDeviceId,
     required String messageType,
     required List<int> plaintext,
+    Future<void> Function()? beforeStore,
   }) async {
     if (messageType == syntheticTestMessageType) {
       throw const RelayMailboxException('ENVELOPE_TYPE_RESERVED');
     }
     await _checkSession();
+    if (beforeStore != null) await beforeStore();
     final envelope = await _keys.encryptForPeer(
       peerDeviceId: peerDeviceId,
       messageType: messageType,
@@ -220,6 +233,7 @@ class EncryptedRelayFacade {
     );
     await _checkSession();
     await _rememberKeys(envelope);
+    if (beforeStore != null) await beforeStore();
     final stored = await _dao.storeEnvelope(_record(envelope, 'outbox'));
     if (stored != ReplayDisposition.accepted) {
       throw const RelayMailboxException('ENVELOPE_REPLAYED');
@@ -238,6 +252,7 @@ class EncryptedRelayFacade {
     );
     var sent = 0;
     for (final row in pending) {
+      if (row.messageType == RelayNotificationPayload.messageType) continue;
       final local = await _keys.synchronize();
       final peer = await _keys.trustedPeerKey(row.recipientDeviceId);
       if (local.recoveryRequired ||
@@ -255,6 +270,150 @@ class EncryptedRelayFacade {
       sent++;
     }
     return sent;
+  }
+
+  /// Flush only envelopes authorised by the current foreground consent lease.
+  Future<int> flushForegroundNotifications({
+    required Map<String, Future<bool> Function()> guards,
+  }) async {
+    await _checkSession();
+    final pending = await _dao.pendingEnvelopes(
+      'outbox',
+      userId: _mailbox.userId,
+      deviceId: _mailbox.deviceId,
+      messageType: RelayNotificationPayload.messageType,
+    );
+    var sent = 0;
+    for (final row in pending) {
+      final guard = guards[row.messageId];
+      if (guard == null || !await guard()) continue;
+      final local = await _keys.synchronize();
+      final peer = await _keys.trustedPeerKey(row.recipientDeviceId);
+      if (local.recoveryRequired ||
+          local.activeKeyVersion != row.senderKeyVersion ||
+          peer.keyVersion != row.recipientKeyVersion) {
+        throw const RelayMailboxException('KEY_VERSION_INVALID');
+      }
+      Future<void> check() async {
+        await _checkSession();
+        if (!await guard()) {
+          throw const RelayMailboxException('CONSENT_REQUIRED');
+        }
+      }
+
+      await check();
+      await _mailbox.send(_signed(row), beforeRequest: check);
+      await _dao.acknowledgeEnvelope(
+        row.senderUserId,
+        row.senderDeviceId,
+        row.messageId,
+      );
+      sent++;
+    }
+    return sent;
+  }
+
+  /// Commits authenticated notification data and replay evidence together.
+  /// No OS notification is dispatched here: the persisted feed is the effect.
+  Future<NotificationPullResult> pullForegroundNotifications({
+    required Future<bool> Function(String senderDeviceId) allowSender,
+    required NotificationEventDao notifications,
+    required Future<void> Function() beforeOperation,
+    String? initialCursor,
+    Future<void> Function(String? cursor)? saveCursor,
+  }) async {
+    Future<void> check() async {
+      await _checkSession();
+      await beforeOperation();
+    }
+
+    await check();
+    var cursor = initialCursor;
+    var committed = 0;
+    final seenCursors = <String>{?cursor};
+    var pages = 0;
+    do {
+      if (++pages > 20) break;
+      final page = await _mailbox.pull(cursor: cursor, beforeRequest: check);
+      for (final message in page.envelopes) {
+        final envelope = message.envelope;
+        if (envelope.messageType != RelayNotificationPayload.messageType ||
+            !message.receipt.expiresAt.isAfter(_clock())) {
+          continue;
+        }
+        await check();
+        if (!await allowSender(envelope.senderDeviceId)) continue;
+        final row = _record(envelope, 'inbox', receipt: message.receipt);
+        if (await _dao.completedReplay(row)) {
+          await check();
+          await _mailbox.acknowledge(
+            message.receipt.envelopeId,
+            beforeRequest: check,
+          );
+          continue;
+        }
+        final Uint8List plaintext;
+        try {
+          plaintext = await _keys.decryptFromPeer(envelope);
+        } on KeyLifecycleException catch (error) {
+          if (error.code == 'NETWORK_UNAVAILABLE' ||
+              error.code.startsWith('AUTH_')) {
+            rethrow;
+          }
+          continue;
+        } on SecretBoxAuthenticationError {
+          continue;
+        } on FormatException {
+          continue;
+        }
+        final RelayNotificationPayload payload;
+        try {
+          payload = RelayNotificationPayload.decode(plaintext);
+          payload.validateAt(_clock());
+        } on FormatException {
+          // Do not acknowledge malformed product data, but continue the page.
+          continue;
+        }
+        await check();
+        await _rememberKeys(envelope);
+        final stored = await _dao.storeEnvelope(row);
+        if (stored == ReplayDisposition.conflict) continue;
+        final event = NotificationEvent(
+          id: row.messageId,
+          nativeId: payload.nativeId,
+          packageName: payload.packageName,
+          appName: payload.appName,
+          title: payload.title,
+          text: payload.text,
+          encrypted: '',
+          timestamp: DateTime.fromMillisecondsSinceEpoch(payload.timestamp),
+          createdAt: _clock(),
+        );
+        final encrypted = await notifications.encryptForStorage(event);
+        await check();
+        if (!await allowSender(envelope.senderDeviceId)) continue;
+        await check();
+        final result = await _dao.completeNotificationInbox(
+          row,
+          encrypted,
+          beforeCommit: check,
+        );
+        if (result == ReplayDisposition.conflict) continue;
+        if (result == ReplayDisposition.accepted) committed++;
+        await check();
+        await _mailbox.acknowledge(
+          message.receipt.envelopeId,
+          beforeRequest: check,
+        );
+      }
+      cursor = page.nextCursor;
+      if (cursor != null && !seenCursors.add(cursor)) {
+        throw const RelayMailboxException('MAILBOX_CURSOR_INVALID');
+      }
+      await check();
+      if (saveCursor != null) await saveCursor(cursor);
+    } while (cursor != null);
+    return NotificationPullResult(received: committed, hasMore: cursor != null);
   }
 
   /// Each call processes one bounded mailbox page. A stale cursor restarts
@@ -278,7 +437,11 @@ class EncryptedRelayFacade {
     var uncertain = 0;
     var rejected = 0;
     for (final message in page.envelopes) {
-      if (message.envelope.messageType == syntheticTestMessageType) continue;
+      if (message.envelope.messageType == syntheticTestMessageType ||
+          message.envelope.messageType ==
+              RelayNotificationPayload.messageType) {
+        continue;
+      }
       await _checkSession();
       if (!message.receipt.expiresAt.isAfter(_clock())) {
         rejected++;

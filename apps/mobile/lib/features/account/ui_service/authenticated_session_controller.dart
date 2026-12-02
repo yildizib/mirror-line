@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
+import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
 import 'package:mirrorline/features/key_lifecycle/ui_service/key_lifecycle_controller_provider.dart';
@@ -15,17 +16,31 @@ class AuthenticatedSessionController {
   final Ref _ref;
 
   Future<AccountResult<void>> logout() async {
+    _clearNotificationView();
     _invalidateSessionUi();
     final result = await _ref.read(accountControllerProvider).logout();
+    _refreshNotificationView();
     _invalidateSessionUi();
     return result;
   }
 
   Future<SignOutOutcome> confirmLogout() async {
+    _clearNotificationView();
     _invalidateSessionUi();
     final result = await _ref.read(accountControllerProvider).confirmLogout();
+    _refreshNotificationView();
     if (result != SignOutOutcome.superseded) _invalidateSessionUi();
     return result;
+  }
+
+  void _clearNotificationView() {
+    _ref.read(notificationFacadeProvider.notifier).clearSessionView();
+    _ref.invalidate(homeFeedPaginatedProvider);
+  }
+
+  void _refreshNotificationView() {
+    _ref.invalidate(notificationFacadeProvider);
+    _ref.invalidate(homeFeedPaginatedProvider);
   }
 
   void _invalidateSessionUi() {

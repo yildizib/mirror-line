@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
+import 'package:mirrorline/features/notifications/domain/relay_notification_payload.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/secure_key_value_store.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
@@ -99,7 +102,8 @@ void main() {
         accessToken: () async => 'qa-token',
         clock: () => id == _sender ? senderClock : now,
       );
-      Future<SyncPersistenceDao> dao() async {
+      Database? notificationDb;
+      Future<SyncPersistenceDao> dao({bool notification = false}) async {
         final db = await databaseFactoryFfi.openDatabase(
           inMemoryDatabasePath,
           options: OpenDatabaseOptions(
@@ -110,6 +114,7 @@ void main() {
           ),
         );
         addTearDown(db.close);
+        if (notification) notificationDb = db;
         return SyncPersistenceDao.forDatabase(
           db,
           clock: () => persistenceClock,
@@ -117,7 +122,7 @@ void main() {
       }
 
       final senderDao = await dao();
-      final recipientDao = await dao();
+      final recipientDao = await dao(notification: true);
       final transport = _Mailbox(now);
       var current = true;
       EncryptedRelayFacade relay(
@@ -137,6 +142,159 @@ void main() {
         clock: () => now,
       );
       await keys(_sender, senderGateway).trustedPeerKey(_recipient);
+      FlutterSecureStorage.setMockInitialValues({});
+      final notificationSender = relay(_sender, senderGateway, senderDao);
+      final notificationReceiver = relay(
+        _recipient,
+        receiverGateway,
+        recipientDao,
+      );
+      final payload = RelayNotificationPayload(
+        nativeId: 'native',
+        packageName: 'test.app',
+        appName: 'Test',
+        title: 'private title',
+        text: 'private body',
+        timestamp: now.millisecondsSinceEpoch,
+      );
+      var allowed = true;
+      final notificationId = await notificationSender.enqueue(
+        peerDeviceId: _recipient,
+        messageType: RelayNotificationPayload.messageType,
+        plaintext: payload.encode(),
+        beforeStore: () async {
+          if (!allowed) throw StateError('revoked');
+        },
+      );
+      expect(await notificationSender.flushOutbox(), 0);
+      allowed = false;
+      expect(
+        await notificationSender.flushForegroundNotifications(
+          guards: {notificationId: () async => allowed},
+        ),
+        0,
+      );
+      expect(transport.envelope, isNull);
+      allowed = true;
+      transport.loseSend = true;
+      await expectLater(
+        notificationSender.flushForegroundNotifications(
+          guards: {notificationId: () async => allowed},
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      final firstNotification = jsonEncode(transport.envelope);
+      expect(firstNotification, isNot(contains('private title')));
+      expect(firstNotification, isNot(contains('private body')));
+      expect(
+        await notificationSender.flushForegroundNotifications(
+          guards: {notificationId: () async => allowed},
+        ),
+        1,
+      );
+      expect(jsonEncode(transport.envelope), firstNotification);
+      final notifications = NotificationEventDao.forDatabase(notificationDb!);
+      final validEnvelope = Map<String, Object?>.from(transport.envelope!);
+      final forged = {
+        ...validEnvelope,
+        'signature': base64Encode(List<int>.filled(64, 0)),
+      };
+      transport.pullEnvelopes = [forged, validEnvelope];
+      transport.repeatedCursor = 'repeat';
+      await expectLater(
+        notificationReceiver.pullForegroundNotifications(
+          notifications: notifications,
+          allowSender: (_) async => false,
+          beforeOperation: () async {},
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, 0);
+      transport.repeatedCursor = null;
+      var checks = 0;
+      expect(
+        (await notificationReceiver.pullForegroundNotifications(
+          notifications: notifications,
+          allowSender: (_) async => ++checks == 1,
+          beforeOperation: () async {},
+        )).received,
+        0,
+      );
+      expect(checks, 2);
+      expect(await notifications.getAll(), isEmpty);
+      expect(transport.acks, 0);
+      // A bad signature is skipped while the following valid row is processed.
+      transport.loseAck = true;
+      await expectLater(
+        notificationReceiver.pullForegroundNotifications(
+          notifications: notifications,
+          allowSender: (sender) async => sender == _sender,
+          beforeOperation: () async {},
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      const owner = NotificationHistoryScope(
+        userId: _user,
+        deviceId: _recipient,
+      );
+      expect(await notifications.getAll(), isEmpty);
+      expect(
+        (await notifications.getAll(scope: owner)).single.title,
+        'private title',
+      );
+      expect(
+        (await notificationReceiver.pullForegroundNotifications(
+          notifications: notifications,
+          allowSender: (sender) async => sender == _sender,
+          beforeOperation: () async {},
+        )).received,
+        0,
+      );
+      expect(await notifications.getAll(scope: owner), hasLength(1));
+      // A valid event behind twenty pages remains reachable after reconstruction.
+      final nextId = await notificationSender.enqueue(
+        peerDeviceId: _recipient,
+        messageType: RelayNotificationPayload.messageType,
+        plaintext: payload.encode(),
+        beforeStore: () async {},
+      );
+      expect(
+        await notificationSender.flushForegroundNotifications(
+          guards: {nextId: () async => true},
+        ),
+        1,
+      );
+      transport.forgedEnvelope = {
+        ...transport.envelope!,
+        'signature': base64Encode(List<int>.filled(64, 0)),
+      };
+      transport.pagedNotifications = true;
+      String? saved;
+      final partial = await notificationReceiver.pullForegroundNotifications(
+        notifications: notifications,
+        allowSender: (_) async => true,
+        beforeOperation: () async {},
+        saveCursor: (cursor) async => saved = cursor,
+      );
+      expect(partial.received, 0);
+      expect(partial.hasMore, isTrue);
+      expect(saved, 'p20');
+      final reconstructed = relay(_recipient, receiverGateway, recipientDao);
+      final finished = await reconstructed.pullForegroundNotifications(
+        notifications: notifications,
+        allowSender: (_) async => true,
+        beforeOperation: () async {},
+        initialCursor: saved,
+        saveCursor: (cursor) async => saved = cursor,
+      );
+      expect(finished.received, 1);
+      expect(finished.hasMore, isFalse);
+      expect(saved, isNull);
+      expect(await notifications.getAll(scope: owner), hasLength(2));
+      transport.pagedNotifications = false;
+      transport.envelope = null;
+      transport.pullEnvelopes = null;
+      transport.acks = 0;
       senderGateway.offline = true;
       final sender = relay(_sender, senderGateway, senderDao);
       final id = await sender.enqueue(
@@ -510,6 +668,10 @@ class _Mailbox implements AccountHttpTransport {
   bool loseSend = false;
   bool loseAck = false;
   bool rejectCursor = false;
+  List<Map<String, Object?>>? pullEnvelopes;
+  String? repeatedCursor;
+  bool pagedNotifications = false;
+  Map<String, Object?>? forgedEnvelope;
   int acks = 0;
   void Function()? onSend;
   void Function()? onPull;
@@ -550,13 +712,27 @@ class _Mailbox implements AccountHttpTransport {
       );
     }
     onPull?.call();
+    if (pagedNotifications) {
+      final value = Uri.parse(request.path).queryParameters['cursor'];
+      final page = value == null ? 0 : int.parse(value.substring(1));
+      return AccountHttpResponse(
+        statusCode: 200,
+        body: {
+          'envelopes': [
+            {...receipt, 'envelope': page < 20 ? forgedEnvelope : envelope},
+          ],
+          'nextCursor': page < 20 ? 'p${page + 1}' : null,
+        },
+      );
+    }
     return AccountHttpResponse(
       statusCode: 200,
       body: {
         'envelopes': [
-          {...receipt, 'envelope': envelope},
+          for (final item in pullEnvelopes ?? [envelope!])
+            {...receipt, 'envelope': item},
         ],
-        'nextCursor': null,
+        'nextCursor': repeatedCursor,
       },
     );
   }

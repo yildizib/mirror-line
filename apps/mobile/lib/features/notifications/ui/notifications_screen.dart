@@ -5,58 +5,133 @@ import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/notifications/ui_service/notification_group_provider.dart';
 import 'package:mirrorline/features/notifications/ui/notification_group_detail_screen.dart';
 import 'package:mirrorline/shared/widgets/empty_state.dart';
+import 'package:mirrorline/shared/widgets/approved_components.dart';
+import 'package:mirrorline/features/notifications/ui_service/foreground_notification_check_controller.dart';
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart';
 
-class NotificationsScreen extends ConsumerWidget {
+class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
+  @override
+  ConsumerState<NotificationsScreen> createState() =>
+      _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
+    with WidgetsBindingObserver {
+  late final ForegroundNotificationCheckController _checker;
+  @override
+  void initState() {
+    super.initState();
+    _checker = ref.read(foregroundNotificationCheckControllerProvider);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _checker.setForeground(
+      state == null || state == AppLifecycleState.resumed,
+      notify: false,
+    );
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void didChangeAppLifecycleState(AppLifecycleState state) =>
+      _checker.setForeground(state == AppLifecycleState.resumed);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _checker.setForeground(false, notify: false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final checker = ref.watch(foregroundNotificationCheckControllerProvider);
     final groupsState = ref.watch(notificationGroupsPaginatedProvider);
     final groups = groupsState.items;
     final l = AppLocalizations.of(context);
 
-    return SelectableListScaffold(
-      items: groups,
-      itemKey: (group) => group.key,
-      dateHeaderOf: (group) => group.lastEvent.timestamp,
-      onLoadMore: ref
-          .read(notificationGroupsPaginatedProvider.notifier)
-          .loadMore,
-      isLoadingMore: groupsState.isLoading,
-      hasReachedEnd: groupsState.hasReachedEnd,
-      itemBuilder: (context, group, isSelecting, isSelected, onTapSelect) =>
-          _GroupedNotificationCard(
-            group: group,
-            isSelecting: isSelecting,
-            isSelected: isSelected,
-            onTapSelect: onTapSelect,
-            onTap: () => Navigator.push(
+    return Column(
+      children: [
+        TextButton(
+          onPressed: checker.busy ? null : checker.check,
+          child: Text(
+            approvedText(
               context,
-              MaterialPageRoute(
-                builder: (_) =>
-                    NotificationGroupDetailScreen(packageName: group.key),
-              ),
+              'Yeni etkinlikleri kontrol et',
+              'Check for new activity',
             ),
           ),
-      emptyMessage: l.notificationsEmpty,
-      emptyBuilder: (context) => EmptyState(
-        icon: Icons.notifications_none_rounded,
-        message: l.notificationsEmpty,
-      ),
-      selectModeTooltip: l.notificationsSelectMode,
-      selectedCountLabel: (count) => l.notificationsSelectedCount(count),
-      deleteTooltip: l.commonDeleteSelected,
-      deleteTitle: l.notificationsDeleteSelected,
-      deleteConfirm: (selectedGroups) => l.notificationsDeleteConfirmBody(
-        _flattenEventIds(selectedGroups).length,
-      ),
-      deletedMessage: l.notificationsDeleted,
-      onDeleteSelected: (context, selectedGroups) async {
-        await ref
-            .read(notificationFacadeProvider.notifier)
-            .removeMany(_flattenEventIds(selectedGroups));
-      },
+        ),
+        if (checker.busy) const CircularProgressIndicator(),
+        if (checker.failed)
+          Text(
+            approvedText(
+              context,
+              'Etkinlikler kontrol edilemedi.',
+              'Could not check for activity.',
+            ),
+          ),
+        if (checker.received != null)
+          Text(
+            approvedText(
+              context,
+              '${checker.received} yeni etkinlik kaydedildi',
+              '${checker.received} new activity items saved',
+            ),
+          ),
+        if (checker.hasMore)
+          Text(
+            approvedText(
+              context,
+              'Daha fazla etkinlik olabilir. Yeniden kontrol et.',
+              'More updates may be available. Check again.',
+            ),
+          ),
+        Expanded(
+          child: SelectableListScaffold(
+            items: groups,
+            itemKey: (group) => group.key,
+            dateHeaderOf: (group) => group.lastEvent.timestamp,
+            onLoadMore: ref
+                .read(notificationGroupsPaginatedProvider.notifier)
+                .loadMore,
+            isLoadingMore: groupsState.isLoading,
+            hasReachedEnd: groupsState.hasReachedEnd,
+            itemBuilder:
+                (context, group, isSelecting, isSelected, onTapSelect) =>
+                    _GroupedNotificationCard(
+                      group: group,
+                      isSelecting: isSelecting,
+                      isSelected: isSelected,
+                      onTapSelect: onTapSelect,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => NotificationGroupDetailScreen(
+                            packageName: group.key,
+                          ),
+                        ),
+                      ),
+                    ),
+            emptyMessage: l.notificationsEmpty,
+            emptyBuilder: (context) => EmptyState(
+              icon: Icons.notifications_none_rounded,
+              message: l.notificationsEmpty,
+            ),
+            selectModeTooltip: l.notificationsSelectMode,
+            selectedCountLabel: (count) => l.notificationsSelectedCount(count),
+            deleteTooltip: l.commonDeleteSelected,
+            deleteTitle: l.notificationsDeleteSelected,
+            deleteConfirm: (selectedGroups) => l.notificationsDeleteConfirmBody(
+              _flattenEventIds(selectedGroups).length,
+            ),
+            deletedMessage: l.notificationsDeleted,
+            onDeleteSelected: (context, selectedGroups) async {
+              await ref
+                  .read(notificationFacadeProvider.notifier)
+                  .removeMany(_flattenEventIds(selectedGroups));
+            },
+          ),
+        ),
+      ],
     );
   }
 }

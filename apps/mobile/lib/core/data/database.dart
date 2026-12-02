@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 10;
+  static const int schemaVersion = 11;
 
   AppDatabase._internal();
 
@@ -118,6 +118,14 @@ class AppDatabase {
     if (oldVersion < 10 && newVersion >= 10) {
       await _createTestRelayTables(db);
     }
+    if (oldVersion < 11 && newVersion >= 11) {
+      await db.execute(
+        'ALTER TABLE notification_event ADD COLUMN owner_user_id TEXT',
+      );
+      await db.execute(
+        'ALTER TABLE notification_event ADD COLUMN owner_device_id TEXT',
+      );
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -189,6 +197,7 @@ class AppDatabase {
         encrypted TEXT NOT NULL,
         timestamp INTEGER NOT NULL,
         created_at INTEGER NOT NULL
+        ${version >= 11 ? ', owner_user_id TEXT, owner_device_id TEXT' : ''}
       )
     ''');
     await _createSyncPersistenceTables(db, includeDispatchClaim: version >= 9);

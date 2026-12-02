@@ -7,11 +7,13 @@ class SourcePrivacyOverviewScreen extends StatelessWidget {
   const SourcePrivacyOverviewScreen({
     required this.onBack,
     required this.onApps,
+    this.onForegroundRelay,
     super.key,
   });
 
   final VoidCallback onBack;
   final VoidCallback onApps;
+  final VoidCallback? onForegroundRelay;
 
   @override
   Widget build(BuildContext context) => ApprovedPage(
@@ -41,6 +43,17 @@ class SourcePrivacyOverviewScreen extends StatelessWidget {
         action: approvedText(context, 'Uygulamaları seç', 'Choose apps'),
         onAction: onApps,
       ),
+      if (onForegroundRelay != null)
+        ApprovedRow(
+          title: approvedText(
+            context,
+            'Ön plan bildirim aktarımı prototipi',
+            'Foreground notification relay prototype',
+          ),
+          icon: Icons.phonelink_ring_outlined,
+          action: approvedText(context, 'Aç', 'Open'),
+          onAction: onForegroundRelay,
+        ),
       ApprovedRow(
         title: approvedText(context, 'İçerik gizliliği', 'Content privacy'),
         description: approvedText(

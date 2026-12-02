@@ -1,3 +1,4 @@
+import 'package:mirrorline/features/home/ui_service/home_feed_provider.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -27,6 +28,7 @@ import 'package:mirrorline/features/settings/ui/reliability_settings_route.dart'
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart';
+import 'package:mirrorline/features/settings/ui/foreground_notification_relay_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
@@ -202,6 +204,8 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   }
 
   void _showAuthenticatedHome({bool openPairing = false}) {
+    ref.invalidate(notificationFacadeProvider);
+    ref.invalidate(homeFeedPaginatedProvider);
     final navigator = Navigator.of(context);
     navigator.pushReplacement(
       MaterialPageRoute(builder: (_) => const AuthenticatedAppShell()),
@@ -551,15 +555,21 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
                   case SettingsDestination.sourcePrivacy:
                     Navigator.of(settingsContext).push(
                       MaterialPageRoute<void>(
-                        builder: (privacyContext) =>
-                            SourcePrivacyOverviewScreen(
-                              onBack: () => Navigator.of(privacyContext).pop(),
-                              onApps: () => Navigator.of(privacyContext).push(
+                        builder: (privacyContext) => SourcePrivacyOverviewScreen(
+                          onBack: () => Navigator.of(privacyContext).pop(),
+                          onForegroundRelay: () =>
+                              Navigator.of(privacyContext).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => const WatchedAppsScreen(),
+                                  builder: (_) =>
+                                      const ForegroundNotificationRelayRoute(),
                                 ),
                               ),
+                          onApps: () => Navigator.of(privacyContext).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const WatchedAppsScreen(),
                             ),
+                          ),
+                        ),
                       ),
                     );
                   case SettingsDestination.permissions:
