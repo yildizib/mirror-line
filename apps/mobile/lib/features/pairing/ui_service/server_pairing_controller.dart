@@ -238,6 +238,24 @@ class ServerPairingController {
     return result;
   }
 
+  /// Clear only a recoverable code error without changing a trusted pairing.
+  void clearCodeFailure() {
+    final code = state.failure?.code;
+    if (code != ServerPairingFailureCode.codeInvalid &&
+        code != ServerPairingFailureCode.codeExpired &&
+        code != ServerPairingFailureCode.codeUsed) {
+      return;
+    }
+    state = ServerPairingUiState(
+      transaction: state.transaction,
+      devices: state.devices,
+      capacity: state.capacity,
+      eligibility: state.eligibility,
+      phase: _phaseFor(state.transaction, state.capacity),
+      generation: state.generation + 1,
+    );
+  }
+
   void requestUnpair(String deviceId) {
     state = ServerPairingUiState(
       transaction: state.transaction,

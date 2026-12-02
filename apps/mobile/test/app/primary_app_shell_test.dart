@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
 import 'package:mirrorline/app/authenticated_app_shell.dart'
-    show KeyLifecycleRoute, MainPairingRoute;
+    show AccountDevicesRoute, KeyLifecycleRoute, MainPairingRoute;
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
@@ -2186,6 +2186,81 @@ void main() {
     );
   }
 
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets(
+      'full capacity opens limit and rechecks after management ${locale.languageCode}',
+      (tester) async {
+        final tr = locale.languageCode == 'tr';
+        final gateway = _PairingGateway()..current = 5;
+        final pairing = PairingFlowPresenter(
+          isMain: true,
+          controller: ServerPairingController(
+            ServerPairingFacade(
+              gateway: gateway,
+              tokenStore: _Store()
+                ..value = const AccountTokenSet(
+                  accessToken: 'a',
+                  refreshToken: 'r',
+                  userId: 'u',
+                  deviceId: 'd',
+                ),
+              signer: _PairingSigner(),
+            ),
+          ),
+        );
+        addTearDown(pairing.dispose);
+        await show(
+          tester,
+          const {
+            'tokens': {
+              'accessToken': 'a',
+              'refreshToken': 'r',
+              'userId': 'u',
+              'deviceId': 'd',
+            },
+          },
+          mainPairingPresenter: pairing,
+          locale: locale,
+        );
+        await openSignIn(tester);
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(SignInScreen)),
+        );
+        await tester.enterText(find.byType(TextField).first, 'a@b.c');
+        await tester.enterText(find.byType(TextField).last, 'password');
+        await tester.tap(find.widgetWithText(FilledButton, l10n.authSignIn));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(
+          find.byTooltip(tr ? 'Kaynak Telefon ekle' : 'Add Source Phone'),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.text(tr ? 'Sınırı gör' : 'View device limit'));
+        await tester.pump();
+        expect(find.byType(PairingLimitScreen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(find.byType(SourceListScreen), findsOneWidget);
+        await tester.tap(find.text(tr ? 'Sınırı gör' : 'View device limit'));
+        await tester.pump();
+        await tester.tap(find.text(tr ? 'Cihazları yönet' : 'Manage devices'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(AccountDevicesRoute), findsOneWidget);
+        gateway.current = 4;
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(SourceListScreen), findsOneWidget);
+        expect(pairing.state.capacity?.current, 4);
+        expect(gateway.createCalls, 0);
+      },
+    );
+  }
+
   testWidgets('Main completion opens read-only devices and returns Home', (
     tester,
   ) async {
@@ -2285,6 +2360,9 @@ void main() {
         await tester.pump();
         expect(find.byType(SourceListScreen), findsOneWidget);
         expect(pairing.state.capacity?.current, 5);
+        await tester.tap(find.text('View device limit'));
+        await tester.pump();
+        expect(find.byType(PairingLimitScreen), findsOneWidget);
         await tester.tap(find.text('Manage devices'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
@@ -2312,6 +2390,8 @@ void main() {
       await tester.tap(find.text('Back'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -2467,6 +2547,8 @@ void main() {
     await tester.tap(find.text('Resume pairing'));
     await tester.pumpAndSettle();
     expect(find.byType(ApprovedPairingFlow), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Some features need setup'), findsOneWidget);
@@ -2681,6 +2763,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(attempts, 2);
     expect(find.byType(ApprovedPairingFlow), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Some features need setup'), findsOneWidget);

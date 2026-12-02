@@ -1,17 +1,26 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:mirrorline/features/pairing/ui/pairing_flow_screens.dart';
 import 'package:mirrorline/features/pairing/ui_service/pairing_flow_presenter.dart';
+import 'package:mirrorline/features/pairing/ui_service/camera_permission_controller.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 typedef PairingScannerBuilder =
     Widget Function(BuildContext context, ValueChanged<String> onDetected);
+typedef PairingScannerWithErrorBuilder =
+    Widget Function(
+      BuildContext context,
+      ValueChanged<String> onDetected,
+      ValueChanged<bool> onError,
+    );
 
 /// The composition root owns the presenter. Screens invoke only its UI-service
 /// methods; no protocol identity or signed material becomes visible text.
-class ApprovedPairingFlow extends StatefulWidget {
+class ApprovedPairingFlow extends ConsumerStatefulWidget {
   const ApprovedPairingFlow({
     required this.presenter,
     required this.onExit,
@@ -19,6 +28,7 @@ class ApprovedPairingFlow extends StatefulWidget {
     required this.onManageDevices,
     this.sourceName,
     this.scannerBuilder,
+    this.scannerWithErrorBuilder,
     super.key,
   });
   final PairingFlowPresenter presenter;
@@ -27,13 +37,20 @@ class ApprovedPairingFlow extends StatefulWidget {
   final VoidCallback onManageDevices;
   final String? sourceName;
   final PairingScannerBuilder? scannerBuilder;
+  final PairingScannerWithErrorBuilder? scannerWithErrorBuilder;
 
   @override
-  State<ApprovedPairingFlow> createState() => _ApprovedPairingFlowState();
+  ConsumerState<ApprovedPairingFlow> createState() =>
+      _ApprovedPairingFlowState();
 }
 
-class _ApprovedPairingFlowState extends State<ApprovedPairingFlow> {
+class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
+    with WidgetsBindingObserver {
   bool _scanning = false;
+  bool _showLimit = false;
+  bool _cameraError = false;
+  bool _cameraUnavailable = false;
+  int _cameraRevision = 0;
   bool _scanLocked = false;
   bool _invalidScan = false;
 
@@ -50,7 +67,9 @@ class _ApprovedPairingFlowState extends State<ApprovedPairingFlow> {
     final presenter = widget.presenter;
     await presenter.redeemQr(payload);
     if (!mounted || presenter != widget.presenter || !_scanning) return;
-    if (presenter.destination == PairingDestination.manual) {
+    if (presenter.destination == PairingDestination.invalidCode) {
+      setState(() => _scanning = false);
+    } else if (presenter.destination == PairingDestination.manual) {
       setState(() => _invalidScan = true);
     } else {
       setState(() => _scanning = false);
@@ -68,6 +87,8 @@ class _ApprovedPairingFlowState extends State<ApprovedPairingFlow> {
   @override
   void initState() {
     super.initState();
+    _scanning = !widget.presenter.isMain;
+    WidgetsBinding.instance.addObserver(this);
     widget.presenter.start();
   }
 
@@ -75,7 +96,10 @@ class _ApprovedPairingFlowState extends State<ApprovedPairingFlow> {
   void didUpdateWidget(ApprovedPairingFlow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.presenter != widget.presenter) {
-      _scanning = false;
+      _scanning = !widget.presenter.isMain;
+      _showLimit = false;
+      _cameraError = false;
+      _cameraUnavailable = false;
       _scanLocked = false;
       _invalidScan = false;
       oldWidget.presenter.stop();
@@ -85,165 +109,261 @@ class _ApprovedPairingFlowState extends State<ApprovedPairingFlow> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.presenter.stop();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.presenter,
-    builder: (context, _) {
-      final presenter = widget.presenter;
-      final role = presenter.isMain ? PairingRole.main : PairingRole.source;
-      final name =
-          widget.sourceName ??
-          approvedText(context, 'Kaynak Telefon', 'Source Phone');
-      Future<void> cancel() async {
-        if (await presenter.cancel() && mounted) widget.onExit();
-      }
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || widget.presenter.isMain) return;
+    unawaited(_refreshCamera());
+  }
 
-      final screen = switch (presenter.destination) {
-        PairingDestination.eligibility => PairingEligibilityScreen(
-          phase: presenter.eligibilityChecking
-              ? PairingPhase.checking
-              : PairingPhase.failed,
-          onRetry: presenter.loadEligibility,
-        ),
-        PairingDestination.sources => SourceListScreen(
-          current: presenter.state.capacity!.current,
-          maximum: presenter.state.capacity!.maximum,
-          phase:
-              presenter.canAddSource || !presenter.state.capacity!.isAvailable
-              ? PairingPhase.active
-              : PairingPhase.unavailable,
-          sourceNames: presenter.sourceNames,
-          onAdd: presenter.showIntroduction,
-          onManage: widget.onManageDevices,
-        ),
-        PairingDestination.introduction => PairingIntroductionScreen(
-          onContinue: presenter.create,
-        ),
-        PairingDestination.manual when _scanning => SourceScannerScreen(
-          phase: PairingPhase.active,
-          busy: presenter.busy,
-          invalid: _invalidScan,
-          onScan: () => setState(() {
-            _scanLocked = false;
-            _invalidScan = false;
-          }),
-          onManual: _manual,
-          onBack: _manual,
-          camera: presenter.busy
-              ? const SizedBox.shrink()
-              : widget.scannerBuilder?.call(context, _detected) ??
-                    _PairingQrCamera(onDetected: _detected),
-        ),
-        PairingDestination.manual => ManualCodeScreen(
-          phase: presenter.busy
-              ? PairingPhase.submitting
-              : presenter.invalidCode
-              ? PairingPhase.invalid
-              : PairingPhase.active,
-          onSubmit: presenter.redeemManual,
-          onBack: cancel,
-          onScan: () => setState(() => _scanning = true),
-        ),
-        PairingDestination.code => MainPairingCodeScreen(
-          payload: presenter.qrPayload ?? '',
-          code: presenter.transferCode ?? '',
-          remaining: presenter.remainingLabel,
-          phase: presenter.busy
-              ? PairingPhase.refreshing
-              : presenter.expired
-              ? PairingPhase.expired
-              : presenter.expiring
-              ? PairingPhase.expiring
-              : PairingPhase.active,
-          onRefresh: presenter.create,
-          onCancel: cancel,
-        ),
-        PairingDestination.comparison => VerificationComparisonScreen(
-          role: role,
-          code: presenter.comparison!,
-          onMatch: presenter.match,
-          onMismatch: presenter.mismatch,
-        ),
-        PairingDestination.review => ReviewSourceScreen(
-          sourceName: name,
-          deviceLabel: name,
-          submitting: presenter.busy,
-          onConfirm: presenter.confirmReview,
-        ),
-        PairingDestination.completed => PairingSuccessScreen(
-          role: role,
-          sourceName: name,
-          onNext: widget.onCompleted,
-        ),
-        PairingDestination.capacityLimited => PairingLimitScreen(
-          onManage: widget.onManageDevices,
-        ),
-        PairingDestination.alreadyPaired => AlreadyPairedScreen(
-          phase: PairingPhase.connected,
-          onRemove: widget.onManageDevices,
-        ),
-        PairingDestination.failed => PairingFailureScreen(
-          phase: presenter.rejected
-              ? PairingPhase.rejected
-              : presenter.expired
-              ? PairingPhase.timedOut
-              : PairingPhase.genericFailure,
-          onRetry: presenter.canRetryCurrent
-              ? presenter.retry
-              : presenter.isMain
-              ? presenter.create
-              : widget.onExit,
-          onCancel: cancel,
-          onManage: widget.onManageDevices,
-        ),
-        PairingDestination.waiting => ApprovedPage(
-          title: PairingCopy.of(context).security,
-          children: [
-            const ApprovedSkeleton(shape: SkeletonShape.devices),
-            Text(
-              approvedText(
-                context,
-                'Diğer telefonun doğrulaması bekleniyor.',
-                'Waiting for the other phone to verify.',
+  Future<void> _refreshCamera() async {
+    final controller = ref.read(cameraPermissionControllerProvider);
+    await controller.refresh();
+    if (mounted &&
+        !_cameraUnavailable &&
+        controller.state == CameraPermissionState.granted) {
+      setState(() {
+        _cameraError = false;
+        _cameraRevision++;
+      });
+    }
+  }
+
+  void _cameraFailed(bool permissionDenied) {
+    if (_cameraError || !mounted) return;
+    setState(() {
+      _cameraError = true;
+      _cameraUnavailable = !permissionDenied;
+    });
+    if (permissionDenied) {
+      unawaited(ref.read(cameraPermissionControllerProvider).refresh());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = widget.presenter.isMain
+        ? null
+        : ref.watch(cameraPermissionControllerProvider);
+    return ListenableBuilder(
+      listenable: widget.presenter,
+      builder: (context, _) {
+        final presenter = widget.presenter;
+        final role = presenter.isMain ? PairingRole.main : PairingRole.source;
+        final name =
+            widget.sourceName ??
+            approvedText(context, 'Kaynak Telefon', 'Source Phone');
+        Future<void> cancel() async {
+          if (await presenter.cancel() && mounted) widget.onExit();
+        }
+
+        final screen = switch (presenter.destination) {
+          PairingDestination.eligibility => PairingEligibilityScreen(
+            phase: presenter.eligibilityChecking
+                ? PairingPhase.checking
+                : PairingPhase.failed,
+            onRetry: presenter.loadEligibility,
+          ),
+          PairingDestination.sources
+              when _showLimit && !presenter.state.capacity!.isAvailable =>
+            PairingLimitScreen(
+              onManage: () {
+                setState(() => _showLimit = false);
+                widget.onManageDevices();
+              },
+              onBack: () => setState(() => _showLimit = false),
+            ),
+          PairingDestination.sources => SourceListScreen(
+            current: presenter.state.capacity!.current,
+            maximum: presenter.state.capacity!.maximum,
+            phase:
+                presenter.canAddSource || !presenter.state.capacity!.isAvailable
+                ? PairingPhase.active
+                : PairingPhase.unavailable,
+            sourceNames: presenter.sourceNames,
+            onAdd: presenter.showIntroduction,
+            onManage: widget.onManageDevices,
+            onLimit: () => setState(() => _showLimit = true),
+          ),
+          PairingDestination.invalidCode => InvalidPairingCodeScreen(
+            phase: switch (presenter.codeFailure) {
+              PairingCodeFailure.expired => PairingPhase.expired,
+              PairingCodeFailure.used => PairingPhase.codeUsed,
+              _ => PairingPhase.invalid,
+            },
+            onNewCode: () {
+              presenter.retryCode();
+              setState(() {
+                _scanning = true;
+                _scanLocked = false;
+                _invalidScan = false;
+              });
+            },
+            onCancel: cancel,
+          ),
+          PairingDestination.introduction => PairingIntroductionScreen(
+            onContinue: presenter.create,
+          ),
+          PairingDestination.manual when _scanning => SourceScannerScreen(
+            phase: !_cameraError
+                ? PairingPhase.active
+                : (camera?.busy ?? false)
+                ? PairingPhase.checking
+                : _cameraUnavailable
+                ? PairingPhase.unavailable
+                : switch (camera!.state) {
+                    CameraPermissionState.denied => PairingPhase.denied,
+                    CameraPermissionState.permanentlyDenied =>
+                      PairingPhase.permanentlyDenied,
+                    _ => PairingPhase.unavailable,
+                  },
+            busy: presenter.busy || (camera?.busy ?? false),
+            invalid: _invalidScan,
+            settingsFailed: camera?.settingsFailed ?? false,
+            onCameraRetry: () => setState(() {
+              _cameraError = false;
+              _cameraUnavailable = false;
+              _cameraRevision++;
+            }),
+            onSettings: () => unawaited(camera!.openSettings()),
+            onScan: () => setState(() {
+              _scanLocked = false;
+              _invalidScan = false;
+            }),
+            onManual: _manual,
+            onBack: _manual,
+            camera: presenter.busy
+                ? const SizedBox.shrink()
+                : widget.scannerWithErrorBuilder?.call(
+                        context,
+                        _detected,
+                        _cameraFailed,
+                      ) ??
+                      widget.scannerBuilder?.call(context, _detected) ??
+                      _PairingQrCamera(
+                        key: ValueKey(_cameraRevision),
+                        onDetected: _detected,
+                        onError: _cameraFailed,
+                      ),
+          ),
+          PairingDestination.manual => ManualCodeScreen(
+            phase: presenter.busy
+                ? PairingPhase.submitting
+                : presenter.invalidCode
+                ? PairingPhase.invalid
+                : PairingPhase.active,
+            onSubmit: presenter.redeemManual,
+            onBack: cancel,
+            onScan: () => setState(() => _scanning = true),
+          ),
+          PairingDestination.code => MainPairingCodeScreen(
+            payload: presenter.qrPayload ?? '',
+            code: presenter.transferCode ?? '',
+            remaining: presenter.remainingLabel,
+            phase: presenter.busy
+                ? PairingPhase.refreshing
+                : presenter.expired
+                ? PairingPhase.expired
+                : presenter.expiring
+                ? PairingPhase.expiring
+                : PairingPhase.active,
+            onRefresh: presenter.create,
+            onCancel: cancel,
+          ),
+          PairingDestination.comparison => VerificationComparisonScreen(
+            role: role,
+            code: presenter.comparison!,
+            onMatch: presenter.match,
+            onMismatch: presenter.mismatch,
+          ),
+          PairingDestination.review => ReviewSourceScreen(
+            sourceName: name,
+            deviceLabel: name,
+            submitting: presenter.busy,
+            onConfirm: presenter.confirmReview,
+          ),
+          PairingDestination.completed => PairingSuccessScreen(
+            role: role,
+            sourceName: name,
+            onNext: widget.onCompleted,
+          ),
+          PairingDestination.capacityLimited => PairingLimitScreen(
+            onManage: widget.onManageDevices,
+          ),
+          PairingDestination.alreadyPaired => AlreadyPairedScreen(
+            phase: PairingPhase.connected,
+            onRemove: widget.onManageDevices,
+          ),
+          PairingDestination.failed => PairingFailureScreen(
+            phase: presenter.rejected
+                ? PairingPhase.rejected
+                : presenter.expired
+                ? PairingPhase.timedOut
+                : PairingPhase.genericFailure,
+            onRetry: presenter.canRetryCurrent
+                ? presenter.retry
+                : presenter.isMain
+                ? presenter.create
+                : widget.onExit,
+            onCancel: cancel,
+            onManage: widget.onManageDevices,
+          ),
+          PairingDestination.waiting => ApprovedPage(
+            title: PairingCopy.of(context).security,
+            children: [
+              const ApprovedSkeleton(shape: SkeletonShape.devices),
+              Text(
+                approvedText(
+                  context,
+                  'Diğer telefonun doğrulaması bekleniyor.',
+                  'Waiting for the other phone to verify.',
+                ),
               ),
-            ),
-            TextButton(
-              onPressed: presenter.busy ? null : presenter.refresh,
-              child: Text(
-                approvedText(context, 'Tekrar kontrol et', 'Check again'),
+              TextButton(
+                onPressed: presenter.busy ? null : presenter.refresh,
+                child: Text(
+                  approvedText(context, 'Tekrar kontrol et', 'Check again'),
+                ),
               ),
-            ),
-            TextButton(
-              onPressed: presenter.busy ? null : cancel,
-              child: Text(PairingCopy.of(context).cancel),
-            ),
-          ],
-        ),
-      };
-      return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) {
-            if (_scanning && !presenter.busy) {
-              _manual();
-            } else {
-              cancel();
+              TextButton(
+                onPressed: presenter.busy ? null : cancel,
+                child: Text(PairingCopy.of(context).cancel),
+              ),
+            ],
+          ),
+        };
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) {
+              if (_showLimit) {
+                setState(() => _showLimit = false);
+              } else if (_scanning && !presenter.busy) {
+                _manual();
+              } else {
+                cancel();
+              }
             }
-          }
-        },
-        child: screen,
-      );
-    },
-  );
+          },
+          child: screen,
+        );
+      },
+    );
+  }
 }
 
 class _PairingQrCamera extends StatefulWidget {
-  const _PairingQrCamera({required this.onDetected});
+  const _PairingQrCamera({
+    required this.onDetected,
+    required this.onError,
+    super.key,
+  });
   final ValueChanged<String> onDetected;
+  final ValueChanged<bool> onError;
 
   @override
   State<_PairingQrCamera> createState() => _PairingQrCameraState();
@@ -270,21 +390,30 @@ class _PairingQrCameraState extends State<_PairingQrCamera> {
         }
       }
     },
-    errorBuilder: (context, error) => Center(
-      child: PairingMessage(
-        warning: true,
-        text: error.errorCode == MobileScannerErrorCode.permissionDenied
-            ? approvedText(
-                context,
-                'Kameraya izin verilmedi. Kodu elle girebilirsin.',
-                'Camera permission was not granted. You can enter the code manually.',
-              )
-            : approvedText(
-                context,
-                'Tarayıcı bu cihazda kullanılamıyor.',
-                'The scanner is unavailable on this device.',
-              ),
-      ),
-    ),
+    errorBuilder: (context, error) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onError(
+            error.errorCode == MobileScannerErrorCode.permissionDenied,
+          );
+        }
+      });
+      return Center(
+        child: PairingMessage(
+          warning: true,
+          text: error.errorCode == MobileScannerErrorCode.permissionDenied
+              ? approvedText(
+                  context,
+                  'Kameraya izin verilmedi. Kodu elle girebilirsin.',
+                  'Camera permission was not granted. You can enter the code manually.',
+                )
+              : approvedText(
+                  context,
+                  'Tarayıcı bu cihazda kullanılamıyor.',
+                  'The scanner is unavailable on this device.',
+                ),
+        ),
+      );
+    },
   );
 }

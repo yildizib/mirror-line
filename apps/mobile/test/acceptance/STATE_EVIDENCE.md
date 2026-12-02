@@ -451,8 +451,8 @@ and complements the state-specific fixture evidence above.
 | R07 | Partial | Fresh Main enrollment reaches Main ready and can continue to Home or pairing; returning Main replacement and physical-device evidence remain open. |
 | R08 | Reached | Device-registration presentation exercised during enrollment. |
 | P01–P02 | Partial | Main production pairing route checks eligibility and displays received capacity and active Sources. EN/TR Home-to-eligibility navigation: `test/app/primary_app_shell_test.dart` (Home enters eligibility, failure and retry); component state coverage: `test/features/pairing/ui/main_pairing_eligibility_route_test.dart`. Real-device verification remains outstanding. |
-| P03–P07 | Partial | Related pairing presentations reached; not every approved variant established. |
-| P08 | Fixture only | Approved invalid/expired presentation not established in the production route. |
+| P03–P07 | Partial | Main capacity details and Source scanner/manual routes are wired; camera, expiry and recovery require production-route and physical-device verification. |
+| P08 | Partial | Invalid or expired Source QR routes to recovery directing the user to request a new Main code; physical-device verification remains open. |
 | P09–P13 | Partial | Related comparison, review, result, and existing-pair presentations; complete role/state evidence remains open. |
 | P14–P16 | Fixture only | Approved removal and reauthentication presentations; corresponding production action is not established. |
 | P17 | Partial | Related waiting and comparison presentation; complete approved status screen remains open. |
