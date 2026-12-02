@@ -29,7 +29,7 @@ void main() {
         ),
       );
       addTearDown(db.close);
-      expect(AppDatabase.schemaVersion, 13);
+      expect(AppDatabase.schemaVersion, 14);
       expect(await db.getVersion(), AppDatabase.schemaVersion);
       expect(
         await db.rawQuery(

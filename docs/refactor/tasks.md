@@ -300,7 +300,7 @@ or the notification lease as call/SMS authorization.
 - [x] Keep all call/SMS product types out of generic inbound claim/dispatch/ACK.
   Add an unwired, non-mutating single-page observation scanner with caller
   continuation through a mixed 50-message mailbox page. Returned metadata is
-  unverified; signed processing, durable cursor and ACK remain open. Evidence:
+  unverified until processed; coordinator traversal and cursor use remain open. Evidence:
   `apps/mobile/test/features/sync/observation_mailbox_scan_test.dart`.
 - [x] Add an unwired facade processor for observations returned by its own
   mailbox scan. An opaque token binds the fetched envelope to its receipt;
@@ -308,7 +308,12 @@ or the notification lease as call/SMS authorization.
   precede encrypted projection and replay commit, then ACK. Wrong-facade and
   fabricated-receipt attempts are rejected. Evidence: focused real-key and
   simulated-mailbox tests in `encrypted_relay_facade_test.dart`. The caller
-  still owes a real consent policy, all-page traversal and durable cursor.
+  still owes a real consent policy, all-page traversal and cursor integration.
+- [x] Add an unwired owner-scoped v14 observation cursor primitive with guarded
+  revision compare-and-set and reset-without-revision-reuse. Evidence:
+  `apps/mobile/test/features/sync/base/observation_mailbox_cursor_test.dart`.
+  The coordinator must enforce session-generation fencing across destructive
+  reset, detect cursor cycles, and advance only after relevant commits and ACKs.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -408,6 +413,11 @@ or the notification lease as call/SMS authorization.
   tests passed, zero skipped, aggregate coverage 90.031%; formatting,
   fatal-info Dart/Flutter analysis, debug APK and graph update passed.
   Production receiver consent, cursor and physical proof remain open.
+- [x] Verify the unwired v14 observation cursor primitive: 1,528 mobile
+  tests passed, zero skipped, aggregate coverage 90.042%; changed database
+  97.170% and sync DAO 91.613%. Formatting, fatal-info Dart/Flutter analysis,
+  debug APK and graph update passed. Page coordination and physical proof
+  remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

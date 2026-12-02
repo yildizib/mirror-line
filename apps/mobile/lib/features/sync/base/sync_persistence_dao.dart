@@ -278,6 +278,75 @@ class SyncPersistenceDao {
     );
   }
 
+  /// Independent observation scan cursor. Revision zero denotes no row; a
+  /// null cursor denotes the start of a new scan without resetting revision.
+  Future<({String? cursor, int revision})> observationMailboxCursor(
+    String userId,
+    String deviceId,
+  ) async {
+    _identity(userId, deviceId);
+    final rows = await (await _db).query(
+      'observation_mailbox_cursor',
+      where: 'user_id = ? AND device_id = ?',
+      whereArgs: [userId, deviceId],
+    );
+    final row = rows.singleOrNull;
+    return row == null
+        ? (cursor: null, revision: 0)
+        : (cursor: row['cursor'] as String?, revision: row['revision']! as int);
+  }
+
+  /// Advances only the exact observed revision. A stale caller cannot clear
+  /// or overwrite later progress. The caller must first durably process and
+  /// ACK every relevant item on the page; this primitive does not do so.
+  Future<bool> compareAndSetObservationCursor({
+    required String userId,
+    required String deviceId,
+    required int expectedRevision,
+    required String? nextCursor,
+    required Future<void> Function() beforeCommit,
+  }) async {
+    _identity(userId, deviceId);
+    if (expectedRevision < 0 ||
+        expectedRevision >= 9223372036854775807 ||
+        (nextCursor != null &&
+            (nextCursor.isEmpty || nextCursor.length > 512))) {
+      throw ArgumentError('Invalid observation cursor.');
+    }
+    return _admit(
+      () async => (await _db).transaction((txn) async {
+        await beforeCommit();
+        final rows = await txn.query(
+          'observation_mailbox_cursor',
+          where: 'user_id = ? AND device_id = ?',
+          whereArgs: [userId, deviceId],
+        );
+        final row = rows.singleOrNull;
+        if ((row?['revision'] as int? ?? 0) != expectedRevision) return false;
+        if (nextCursor != null && nextCursor == row?['cursor']) {
+          throw StateError('Repeated observation cursor.');
+        }
+        if (row == null) {
+          await txn.insert('observation_mailbox_cursor', {
+            'user_id': userId,
+            'device_id': deviceId,
+            'cursor': nextCursor,
+            'revision': 1,
+          });
+        } else {
+          await txn.update(
+            'observation_mailbox_cursor',
+            {'cursor': nextCursor, 'revision': expectedRevision + 1},
+            where: 'user_id = ? AND device_id = ?',
+            whereArgs: [userId, deviceId],
+          );
+        }
+        await beforeCommit();
+        return true;
+      }),
+    );
+  }
+
   Future<ReplayDisposition> storeEnvelope(
     RelayEnvelopeRecord value, {
     bool syntheticTest = false,

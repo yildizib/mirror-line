@@ -83,9 +83,17 @@ dispatch or ACK, including unknown future versions. An unwired,
 single-page scan returns unverified observation envelopes and its continuation;
 its caller must advance the cursor through mixed pages. A simulated HTTP test
 checks a full unrelated page followed by observations without mutation. A
-future authenticated pull must connect guarded single-message processing to
-durable continuation and mixed-page recovery; no production consent source is
-bound.
+v14 adds a separate owner-scoped durable observation cursor with guarded
+revision compare-and-set; resetting a cursor retains its revision. This is an
+unwired primitive, not a page coordinator. After a destructive database reset
+the revision restarts, so a caller must fence its captured session generation.
+The future bounded coordinator must detect non-adjacent cursor cycles such as
+A → B → A and connect guarded processing, ACK and cursor advancement; no
+production consent source is bound.
+The #256 foreground lease is local to Source; Main cannot treat it as proof of
+remote current consent. Production polling requires an explicit bounded
+Source-purpose assertion and Main's own trust, session and freshness checks.
+Already accepted envelopes are not implicitly recalled by withdrawing a lease.
 Event updates must be distinguished from new events. A trusted facade must
 decrypt and validate product data, encrypt local fields, and check current
 purpose-specific consent, session, role, trust, capability and freshness before
