@@ -411,6 +411,7 @@ void main() {
       final oldGuard = relay.lastGuards!['message']!;
       final oldGeneration = consent.generation;
       consent.stop();
+      expect(await coordinator.scopeFor('example.app'), isNotNull);
       start();
       expect(await oldGuard(), isFalse);
       // A native event delayed before coordinator resolution stays bound to A.
@@ -443,6 +444,80 @@ void main() {
       consent.dispose();
     },
   );
+  test(
+    'offline admission requires the original online lease and rejects changed trust',
+    () async {
+      final store = _Tokens();
+      final account = _Account(store);
+      final keys = _Keys();
+      final relay = _Relay();
+      final consent = ForegroundNotificationConsentController();
+      addTearDown(consent.dispose);
+      final coordinator = NotificationRelayCoordinator(
+        account: account,
+        keys: keys,
+        relay: relay,
+        dao: _Dao(),
+        consent: consent,
+        tokens: tokens,
+        watched: (package) => package == 'example.app',
+      );
+      final event = {
+        'id': 'n',
+        'packageName': 'example.app',
+        'appName': 'App',
+        'title': 'title',
+        'text': 'body',
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      };
+      account.fail = true;
+      expect(await coordinator.scopeFor('example.app'), isNull);
+      await expectLater(
+        coordinator.sendCaptured(event, expectedGeneration: consent.generation),
+        throwsA(
+          isA<NotificationRelayFailure>().having(
+            (e) => e.kind,
+            'kind',
+            NotificationRelayFailureKind.notQueued,
+          ),
+        ),
+      );
+      account.fail = false;
+      final scope = (await coordinator.scopeFor('example.app'))!;
+      consent.start(
+        packageName: 'example.app',
+        userId: scope.userId,
+        deviceId: scope.deviceId,
+        peerId: scope.peerId,
+        sessionCurrent: scope.sessionCurrent,
+      );
+      keys.failureCode = 'KEY_CONTINUITY_INVALID';
+      await expectLater(
+        coordinator.sendCaptured(event, expectedGeneration: consent.generation),
+        throwsA(
+          isA<NotificationRelayFailure>().having(
+            (e) => e.kind,
+            'kind',
+            NotificationRelayFailureKind.notQueued,
+          ),
+        ),
+      );
+      expect(relay.enqueues, 0);
+      keys.failureCode = 'NETWORK_UNAVAILABLE';
+      await expectLater(
+        coordinator.sendCaptured(event, expectedGeneration: consent.generation),
+        throwsA(
+          isA<NotificationRelayFailure>().having(
+            (e) => e.kind,
+            'kind',
+            NotificationRelayFailureKind.notQueued,
+          ),
+        ),
+      );
+      expect(relay.enqueues, 0);
+    },
+  );
+
   test(
     'Main continuation survives coordinator recreation and is cleared at end',
     () async {

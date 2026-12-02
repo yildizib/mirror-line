@@ -201,32 +201,48 @@ class _ForegroundNotificationRelayRouteState
               ),
           ],
           if (consent.notQueued)
-            RecoveryNotice(
-              message: approvedText(
-                context,
-                'Bu bildirim hazırlanamadı ve yeniden denemek için kaydedilmedi. Bağlantıyı ve eşleştirmeyi kontrol edip yeni bir bildirim bekle.',
-                'This notification could not be prepared. It was not saved for retry. Check your connection and pairing, then wait for a new notification.',
+            Semantics(
+              liveRegion: true,
+              child: RecoveryNotice(
+                message: approvedText(
+                  context,
+                  'Bu bildirim hazırlanamadı ve yeniden denemek için kaydedilmedi. Bağlantıyı ve eşleştirmeyi kontrol edip yeni bir bildirim bekle.',
+                  'This notification could not be prepared. It was not saved for retry. Check your connection and pairing, then wait for a new notification.',
+                ),
               ),
             ),
           if (consent.heldUnknown)
-            RecoveryNotice(
-              message: approvedText(
-                context,
-                'Bekleyen bildirimlerin durumu kontrol edilemedi. Aktarımı durdurmak gönderilmemiş verileri siler.',
-                'Could not check the status of waiting notifications. Stopping the relay discards unsent data.',
+            Semantics(
+              liveRegion: true,
+              child: RecoveryNotice(
+                message: approvedText(
+                  context,
+                  'Bekleyen bildirimlerin durumu kontrol edilemedi. Aktarımı durdurmak gönderilmemiş verileri silmeyi dener.',
+                  'Could not check the status of waiting notifications. Stopping the relay attempts to discard unsent data.',
+                ),
               ),
             ),
           if (consent.hasHeld)
-            RecoveryNotice(
-              message: approvedText(
-                context,
-                'Bir bildirim gönderilmeyi bekliyor. Bu ekran açıkken yeniden dene.',
-                'A notification is waiting to send. Retry while this screen is open.',
+            Semantics(
+              liveRegion: true,
+              child: RecoveryNotice(
+                message: approvedText(
+                  context,
+                  'Bir bildirim bu cihazda şifreli olarak bekliyor. Bağlantı sağlandığında bu ekran açıkken yeniden dene.',
+                  'A notification is waiting encrypted on this device. Retry when connected while this screen is open.',
+                ),
+                action: approvedText(context, 'Yeniden dene', 'Retry'),
+                onAction: _busy ? null : _retry,
               ),
-              action: approvedText(context, 'Yeniden dene', 'Retry'),
-              onAction: _busy ? null : _retry,
             ),
-          if (consent.active)
+          if (consent.active) ...[
+            Text(
+              approvedText(
+                context,
+                'Durdurmak gönderilmemiş bildirimleri silmeyi dener. Zaten gönderilenler geri alınamaz.',
+                'Stopping attempts to discard unsent notifications. Already sent items cannot be recalled.',
+              ),
+            ),
             FilledButton(
               onPressed: _withdraw,
               child: Text(
@@ -236,8 +252,8 @@ class _ForegroundNotificationRelayRouteState
                   'Stop foreground relay',
                 ),
               ),
-            )
-          else
+            ),
+          ] else
             FilledButton(
               onPressed:
                   _loading ||
@@ -255,7 +271,12 @@ class _ForegroundNotificationRelayRouteState
                 ),
               ),
             ),
-          if (_busy) const Center(child: CircularProgressIndicator()),
+          if (_busy)
+            Semantics(
+              liveRegion: true,
+              label: approvedText(context, 'İşleniyor', 'Processing'),
+              child: const Center(child: CircularProgressIndicator()),
+            ),
         ],
       ),
     );

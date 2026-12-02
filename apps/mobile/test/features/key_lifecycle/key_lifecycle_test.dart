@@ -173,6 +173,30 @@ void main() {
         messageType: 'qa.event',
         plaintext: utf8.encode('offline payload'),
       );
+      final original = (await vault.read())!;
+      final recovery = Map<String, Object?>.from(original)
+        ..['recoveryRequired'] = true;
+      await vault.write(recovery);
+      await expectLater(
+        facade.encryptForPeer(
+          peerDeviceId: peerId,
+          messageType: 'qa.event',
+          plaintext: [1],
+        ),
+        fails('KEY_RECOVERY_REQUIRED'),
+      );
+      final noComparison = Map<String, Object?>.from(original)
+        ..['comparedPeers'] = <String, Object?>{};
+      await vault.write(noComparison);
+      await expectLater(
+        facade.encryptForPeer(
+          peerDeviceId: peerId,
+          messageType: 'qa.event',
+          plaintext: [1],
+        ),
+        fails('KEY_RECOVERY_REQUIRED'),
+      );
+      await vault.write(original);
       gateway.offline = false;
       expect(
         utf8.decode(await recipient.decryptFromPeer(envelope)),

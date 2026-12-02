@@ -79,6 +79,7 @@ void main() {
           ),
         ),
       );
+      final semantics = tester.ensureSemantics();
       await tester.pumpAndSettle();
       await tester.tap(find.text('App A'));
       await tester.pump();
@@ -88,6 +89,14 @@ void main() {
       await tester.pumpAndSettle();
       final consent = container.read(foregroundNotificationConsentProvider);
       expect(consent.active, isTrue);
+      expect(
+        find.text(
+          tr
+              ? 'Durdurmak gönderilmemiş bildirimleri silmeyi dener. Zaten gönderilenler geri alınamaz.'
+              : 'Stopping attempts to discard unsent notifications. Already sent items cannot be recalled.',
+        ),
+        findsOneWidget,
+      );
       consent.reportNotQueued();
       await tester.pump();
       expect(
@@ -106,10 +115,25 @@ void main() {
       expect(
         find.text(
           tr
-              ? 'Bir bildirim gönderilmeyi bekliyor. Bu ekran açıkken yeniden dene.'
-              : 'A notification is waiting to send. Retry while this screen is open.',
+              ? 'Bir bildirim bu cihazda şifreli olarak bekliyor. Bağlantı sağlandığında bu ekran açıkken yeniden dene.'
+              : 'A notification is waiting encrypted on this device. Retry when connected while this screen is open.',
         ),
         findsOneWidget,
+      );
+      expect(
+        tester.getSemantics(
+          find.text(
+            tr
+                ? 'Bir bildirim bu cihazda şifreli olarak bekliyor. Bağlantı sağlandığında bu ekran açıkken yeniden dene.'
+                : 'A notification is waiting encrypted on this device. Retry when connected while this screen is open.',
+          ),
+        ),
+        matchesSemantics(
+          isLiveRegion: true,
+          label: tr
+              ? 'Bir bildirim bu cihazda şifreli olarak bekliyor. Bağlantı sağlandığında bu ekran açıkken yeniden dene.'
+              : 'A notification is waiting encrypted on this device. Retry when connected while this screen is open.',
+        ),
       );
       await tester.ensureVisible(find.text(tr ? 'Yeniden dene' : 'Retry'));
       await tester.tap(find.text(tr ? 'Yeniden dene' : 'Retry'));
@@ -137,6 +161,7 @@ void main() {
       expect(consent.hasHeld, isFalse);
       expect(consent.notQueued, isFalse);
       expect(coordinator.discards, greaterThan(0));
+      semantics.dispose();
     });
   }
 }

@@ -162,7 +162,7 @@ void main() {
       await tester.pump();
       expect(
         find.text(
-          'Could not check the status of waiting notifications. Stopping the relay discards unsent data.',
+          'Could not check the status of waiting notifications. Stopping the relay attempts to discard unsent data.',
         ),
         findsOneWidget,
       );
@@ -204,6 +204,61 @@ void main() {
       expect(coordinator.discardCount, greaterThan(0));
     },
   );
+
+  for (final language in ['en', 'tr']) {
+    testWidgets('inspection failure is announced truthfully $language', (
+      tester,
+    ) async {
+      final container = ProviderContainer(
+        overrides: [
+          selectedPackagesProvider.overrideWith((ref) => {'a'}),
+          selectedPackagesReadyProvider.overrideWith((ref) async {}),
+          settingsControllerProvider.overrideWith((ref) => _Settings()),
+          notificationRelayCoordinatorProvider.overrideWith(
+            (ref) async => _Coordinator(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: buildMirrorLineTheme(Brightness.light),
+            locale: Locale(language),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const ForegroundNotificationRelayRoute(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('App A'));
+      await tester.pump();
+      await tester.tap(
+        find.text(
+          language == 'tr'
+              ? 'Ön plan aktarımını başlat'
+              : 'Start foreground relay',
+        ),
+      );
+      await tester.pumpAndSettle();
+      container
+          .read(foregroundNotificationConsentProvider)
+          .reportInspectionFailure();
+      await tester.pump();
+      final message = language == 'tr'
+          ? 'Bekleyen bildirimlerin durumu kontrol edilemedi. Aktarımı durdurmak gönderilmemiş verileri silmeyi dener.'
+          : 'Could not check the status of waiting notifications. Stopping the relay attempts to discard unsent data.';
+      expect(find.text(message), findsOneWidget);
+      expect(
+        tester.getSemantics(find.text(message)),
+        matchesSemantics(isLiveRegion: true, label: message),
+      );
+      semantics.dispose();
+    });
+  }
 
   testWidgets('empty selected applications cannot start relay', (tester) async {
     final settings = _Settings()..empty = true;
