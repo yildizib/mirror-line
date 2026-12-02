@@ -232,4 +232,267 @@ void main() {
     );
     expect(await db.query('relay_call_observation'), isEmpty);
   });
+
+  test(
+    'bounded keyset pages tie-break equal timestamps without crossing owners',
+    () async {
+      const otherUser = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      const id2 = '55555555-5555-4555-8555-555555555555';
+      const sender2 = '66666666-6666-4666-8666-666666666666';
+      Future<void> seed(
+        String owner,
+        String recipient,
+        String sender,
+        String message,
+      ) => db.insert('relay_call_observation', {
+        'owner_user_id': owner,
+        'owner_device_id': recipient,
+        'sender_user_id': owner,
+        'sender_device_id': sender,
+        'message_id': message,
+        'encrypted_payload': 'v1:opaque',
+        'observed_at': 100,
+      });
+      await seed(user, main, source, id);
+      await seed(user, main, source, id2);
+      await seed(user, main, sender2, id);
+      await seed(user, source, sender2, id);
+      await seed(otherUser, main, sender2, id);
+      final seen = <String>[];
+      RelayObservationCursor? cursor;
+      for (var i = 0; i < 4; i++) {
+        final page = await dao.relayObservations(
+          userId: user,
+          deviceId: main,
+          calls: true,
+          limit: 1,
+          before: cursor,
+        );
+        if (page.isEmpty) break;
+        final row = page.single;
+        seen.add('${row['sender_device_id']}:${row['message_id']}');
+        cursor = RelayObservationCursor(
+          observedAt: row['observed_at']! as int,
+          senderDeviceId: row['sender_device_id']! as String,
+          messageId: row['message_id']! as String,
+        );
+      }
+      expect(seen, ['$sender2:$id', '$source:$id2', '$source:$id']);
+      final foreignCursorPage = await dao.relayObservations(
+        userId: otherUser,
+        deviceId: main,
+        calls: true,
+        before: const RelayObservationCursor(
+          observedAt: 101,
+          senderDeviceId: source,
+          messageId: id,
+        ),
+      );
+      expect(foreignCursorPage, hasLength(1));
+      expect(foreignCursorPage.single['owner_user_id'], otherUser);
+      expect(
+        await dao.relayObservations(
+          userId: user,
+          deviceId: source,
+          calls: true,
+        ),
+        hasLength(1),
+      );
+      expect(
+        await dao.relayObservations(
+          userId: otherUser,
+          deviceId: main,
+          calls: true,
+        ),
+        hasLength(1),
+      );
+      for (final limit in [0, 101]) {
+        await expectLater(
+          dao.relayObservations(
+            userId: user,
+            deviceId: main,
+            calls: true,
+            limit: limit,
+          ),
+          throwsArgumentError,
+        );
+      }
+    },
+  );
+
+  test(
+    'owner purge retains other owners and full device reset clears all',
+    () async {
+      const otherUser = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      Future<void> seed(
+        String table,
+        String owner,
+        String recipient,
+        String message,
+        int at,
+      ) => db.insert(table, {
+        'owner_user_id': owner,
+        'owner_device_id': recipient,
+        'sender_user_id': owner,
+        'sender_device_id': source,
+        'message_id': message,
+        'encrypted_payload': 'v1:opaque',
+        'observed_at': at,
+      });
+      const id2 = '55555555-5555-4555-8555-555555555555';
+      for (final table in ['relay_call_observation', 'relay_sms_observation']) {
+        await seed(table, user, main, id, 100);
+        await seed(table, user, main, id2, 200);
+        await seed(table, user, source, id, 100);
+        await seed(table, otherUser, main, id, 100);
+      }
+      await db.insert('call_event', {
+        'id': 'legacy',
+        'direction': 'incoming',
+        'number': 'old',
+        'timestamp': 1,
+        'encrypted': '',
+        'status': 'ringing',
+        'created_at': 1,
+      });
+      expect(await dao.scopedHistoryRecordCount(user, main), 0);
+      expect(await dao.historyRecordCount(), 1);
+      expect(
+        await dao.deleteRelayObservations(
+          userId: user,
+          deviceId: main,
+          beforeOrAt: DateTime.fromMillisecondsSinceEpoch(100),
+          beforeCommit: () async {},
+        ),
+        2,
+      );
+      expect(
+        await dao.relayObservations(userId: user, deviceId: main, calls: true),
+        hasLength(1),
+      );
+      expect(
+        await dao.relayObservations(
+          userId: user,
+          deviceId: source,
+          calls: true,
+        ),
+        hasLength(1),
+      );
+      expect(
+        await dao.relayObservations(
+          userId: otherUser,
+          deviceId: main,
+          calls: false,
+        ),
+        hasLength(1),
+      );
+      expect(await db.query('call_event'), hasLength(1));
+      expect(await dao.scopedHistoryRecordCount(user, main), 0);
+      await expectLater(
+        dao.deleteRelayObservations(
+          userId: user,
+          deviceId: main,
+          beforeCommit: () async => throw StateError('stale'),
+        ),
+        throwsStateError,
+      );
+      expect(
+        await dao.relayObservations(userId: user, deviceId: main, calls: true),
+        hasLength(1),
+      );
+      var checks = 0;
+      await expectLater(
+        dao.deleteRelayObservations(
+          userId: user,
+          deviceId: main,
+          beforeCommit: () async {
+            if (++checks == 2) throw StateError('session changed');
+          },
+        ),
+        throwsStateError,
+      );
+      expect(
+        await dao.relayObservations(userId: user, deviceId: main, calls: true),
+        hasLength(1),
+      );
+      expect(await dao.clearScopedHistory(user, main), 0);
+      expect(await dao.scopedHistoryRecordCount(user, main), 0);
+      expect(
+        await dao.relayObservations(
+          userId: otherUser,
+          deviceId: main,
+          calls: true,
+        ),
+        hasLength(1),
+      );
+      expect(await dao.resetAllDeviceHistory(), 7);
+      expect(await db.query('relay_call_observation'), isEmpty);
+      expect(await db.query('relay_sms_observation'), isEmpty);
+      expect(await db.query('call_event'), isEmpty);
+    },
+  );
+
+  test(
+    'existing history policy and clear never delete relay projections',
+    () async {
+      for (final table in ['relay_call_observation', 'relay_sms_observation']) {
+        for (final (recipient, at) in [
+          (main, now.subtract(const Duration(days: 31)).millisecondsSinceEpoch),
+          (
+            source,
+            now.subtract(const Duration(days: 31)).millisecondsSinceEpoch,
+          ),
+          (main, now.millisecondsSinceEpoch),
+        ]) {
+          await db.insert(table, {
+            'owner_user_id': user,
+            'owner_device_id': recipient,
+            'sender_user_id': user,
+            'sender_device_id': source,
+            'message_id': at == now.millisecondsSinceEpoch
+                ? '55555555-5555-4555-8555-555555555555'
+                : id,
+            'encrypted_payload': 'v1:opaque',
+            'observed_at': at,
+          });
+        }
+      }
+      expect(
+        await dao.applyScopedHistoryPolicy(
+          user,
+          main,
+          LocalHistoryRetention.days30,
+        ),
+        0,
+      );
+      expect(await dao.clearScopedHistory(user, main), 0);
+      expect(await dao.clearHistory(), 0);
+      expect(await dao.historyRecordCount(), 0);
+      expect(
+        await dao.relayObservations(userId: user, deviceId: main, calls: true),
+        hasLength(2),
+      );
+      expect(
+        await dao.relayObservations(
+          userId: user,
+          deviceId: source,
+          calls: false,
+        ),
+        hasLength(1),
+      );
+      expect(
+        await dao.deleteRelayObservations(
+          userId: user,
+          deviceId: main,
+          beforeOrAt: now.subtract(const Duration(days: 30)),
+          beforeCommit: () async {},
+        ),
+        2,
+      );
+      expect(
+        await dao.relayObservations(userId: user, deviceId: main, calls: true),
+        hasLength(1),
+      );
+    },
+  );
 }

@@ -227,6 +227,11 @@ class AppDatabase {
                        sender_device_id, message_id)
         )
       ''');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS ${table}_owner_order ON $table '
+        '(owner_user_id, owner_device_id, observed_at DESC, '
+        'sender_device_id DESC, message_id DESC)',
+      );
     }
   }
 

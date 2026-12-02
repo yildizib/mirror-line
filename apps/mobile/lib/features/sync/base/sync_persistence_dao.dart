@@ -990,13 +990,74 @@ class SyncPersistenceDao {
     required String userId,
     required String deviceId,
     required bool calls,
+    int limit = 50,
+    RelayObservationCursor? before,
   }) async {
     _identity(userId, deviceId);
+    if (limit < 1 || limit > 100) throw ArgumentError('Invalid page limit.');
+    if (before != null) {
+      _identity(userId, before.senderDeviceId);
+      if (!_uuid.hasMatch(before.messageId) ||
+          before.observedAt < 0 ||
+          before.observedAt > 8640000000000000) {
+        throw ArgumentError('Invalid observation cursor.');
+      }
+    }
     return (await _db).query(
       calls ? 'relay_call_observation' : 'relay_sms_observation',
-      where: 'owner_user_id = ? AND owner_device_id = ?',
-      whereArgs: [userId, deviceId],
-      orderBy: 'observed_at DESC, message_id DESC',
+      where:
+          'owner_user_id = ? AND owner_device_id = ?'
+          '${before == null ? '' : ' AND (observed_at < ? OR '
+                    '(observed_at = ? AND sender_device_id < ?) OR '
+                    '(observed_at = ? AND sender_device_id = ? AND message_id < ?))'}',
+      whereArgs: [
+        userId,
+        deviceId,
+        if (before != null) ...[
+          before.observedAt,
+          before.observedAt,
+          before.senderDeviceId,
+          before.observedAt,
+          before.senderDeviceId,
+          before.messageId,
+        ],
+      ],
+      orderBy: 'observed_at DESC, sender_device_id DESC, message_id DESC',
+      limit: limit,
+    );
+  }
+
+  /// Explicit owner-only purge. When [beforeOrAt] is set, retains newer rows.
+  Future<int> deleteRelayObservations({
+    required String userId,
+    required String deviceId,
+    DateTime? beforeOrAt,
+    required Future<void> Function() beforeCommit,
+  }) async {
+    _identity(userId, deviceId);
+    return _admit(
+      () async => (await _db).transaction((txn) async {
+        await beforeCommit();
+        var removed = 0;
+        for (final table in [
+          'relay_call_observation',
+          'relay_sms_observation',
+        ]) {
+          removed += await txn.delete(
+            table,
+            where:
+                'owner_user_id = ? AND owner_device_id = ?'
+                '${beforeOrAt == null ? '' : ' AND observed_at <= ?'}',
+            whereArgs: [
+              userId,
+              deviceId,
+              if (beforeOrAt != null) beforeOrAt.millisecondsSinceEpoch,
+            ],
+          );
+        }
+        await beforeCommit();
+        return removed;
+      }),
     );
   }
 
@@ -1323,7 +1384,8 @@ class SyncPersistenceDao {
   }) => txn.delete(
     'notification_event',
     where:
-        'owner_user_id = ? AND owner_device_id = ?${days == null ? '' : ' AND timestamp <= ?'}',
+        'owner_user_id = ? AND owner_device_id = ?'
+        '${days == null ? '' : ' AND timestamp <= ?'}',
     whereArgs: [
       userId,
       deviceId,
@@ -1337,11 +1399,13 @@ class SyncPersistenceDao {
     return _admit(
       () async => (await _db).transaction((txn) async {
         final removed = await _deleteHistory(txn);
+        final callObservations = await txn.delete('relay_call_observation');
+        final smsObservations = await txn.delete('relay_sms_observation');
         await txn.delete('scoped_history_policy');
         await txn.update('local_history_policy', {
           'retention_days': 30,
         }, where: 'id = 1');
-        return removed;
+        return removed + callObservations + smsObservations;
       }),
     );
   }
