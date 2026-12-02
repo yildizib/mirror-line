@@ -10,7 +10,8 @@ import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-Widget app(Widget child) => MaterialApp(
+Widget app(Widget child, {Locale? locale}) => MaterialApp(
+  locale: locale,
   theme: buildMirrorLineTheme(Brightness.light),
   supportedLocales: const [Locale('en'), Locale('tr')],
   localizationsDelegates: const [
@@ -396,28 +397,47 @@ void main() {
     );
   });
 
-  testWidgets('P08 invalid and expired offer new code', (tester) async {
-    var calls = 0;
-    Widget screen(PairingPhase phase) => app(
-      InvalidPairingCodeScreen(
-        phase: phase,
-        onNewCode: () => calls++,
-        onCancel: () {},
-      ),
-    );
-    await tester.pumpWidget(screen(PairingPhase.invalid));
-    expect(find.text('This code is invalid.'), findsOneWidget);
-    await tester.tap(find.text('Generate new code'));
-    await tester.pumpWidget(screen(PairingPhase.expired));
-    expect(
-      find.text(
-        'This code is invalid or expired. Generate a new code on the Main Phone.',
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Generate new code'));
-    expect(calls, 2);
-  });
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('P08 offers truthful scan recovery ${locale.languageCode}', (
+      tester,
+    ) async {
+      final tr = locale.languageCode == 'tr';
+      var scans = 0;
+      var cancellations = 0;
+      Widget screen(PairingPhase phase) => app(
+        InvalidPairingCodeScreen(
+          phase: phase,
+          onNewCode: () => scans++,
+          onCancel: () => cancellations++,
+        ),
+        locale: locale,
+      );
+      for (final entry in <PairingPhase, String>{
+        PairingPhase.invalid: tr ? 'Kod geçersiz.' : 'This code is invalid.',
+        PairingPhase.expired: tr
+            ? 'Kodun süresi doldu.'
+            : 'This code has expired.',
+        PairingPhase.codeUsed: tr
+            ? 'Bu kod zaten kullanıldı.'
+            : 'This code has already been used.',
+      }.entries) {
+        await tester.pumpWidget(screen(entry.key));
+        expect(find.text(entry.value), findsOneWidget);
+        expect(
+          find.text(
+            tr
+                ? 'Ana Telefonda yeni bir kod oluşturulmasını iste.'
+                : 'Ask the Main Phone to generate a new code.',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(tr ? 'Yeniden tara' : 'Scan again'));
+        await tester.tap(find.text(tr ? 'Vazgeç' : 'Cancel'));
+      }
+      expect(scans, 3);
+      expect(cancellations, 3);
+    });
+  }
 
   testWidgets('P10 review default and submitting', (tester) async {
     var calls = 0;

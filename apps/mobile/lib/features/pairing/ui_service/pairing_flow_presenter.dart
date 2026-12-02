@@ -7,6 +7,7 @@ import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller
 
 enum PairingDestination {
   eligibility,
+  invalidCode,
   sources,
   introduction,
   manual,
@@ -19,6 +20,8 @@ enum PairingDestination {
   capacityLimited,
   alreadyPaired,
 }
+
+enum PairingCodeFailure { invalid, expired, used }
 
 /// Presentation orchestration over the existing UI service. No keys, native
 /// camera, transport, or facade construction belongs in the widget tree.
@@ -44,6 +47,7 @@ class PairingFlowPresenter extends ChangeNotifier {
   bool _checkingEligibility = false;
   bool _eligibilityFailed = false;
   bool _showIntroduction = false;
+  bool _qrCodeFailure = false;
   ServerPairingUiState get state => _controller.state;
   bool get canRetryCurrent =>
       _confirmationUncertain ||
@@ -100,12 +104,21 @@ class PairingFlowPresenter extends ChangeNotifier {
   bool get rejected =>
       state.transaction?.state == ServerPairingState.rejected ||
       state.failure?.code == ServerPairingFailureCode.comparisonMismatch;
-  bool get invalidCode => switch (state.failure?.code) {
-    ServerPairingFailureCode.codeInvalid ||
-    ServerPairingFailureCode.codeExpired ||
-    ServerPairingFailureCode.codeUsed => true,
-    _ => false,
+  PairingCodeFailure? get codeFailure => switch (state.failure?.code) {
+    ServerPairingFailureCode.codeInvalid => PairingCodeFailure.invalid,
+    ServerPairingFailureCode.codeExpired => PairingCodeFailure.expired,
+    ServerPairingFailureCode.codeUsed => PairingCodeFailure.used,
+    _ => null,
   };
+
+  bool get invalidCode => codeFailure != null;
+
+  void retryCode() {
+    if (busy || _disposed || codeFailure == null) return;
+    _qrCodeFailure = false;
+    _controller.clearCodeFailure();
+    notifyListeners();
+  }
 
   Future<void> loadEligibility() async {
     if (busy ||
@@ -178,6 +191,9 @@ class PairingFlowPresenter extends ChangeNotifier {
       return PairingDestination.completed;
     }
     if (state.failure != null) {
+      if (!isMain && invalidCode && _qrCodeFailure) {
+        return PairingDestination.invalidCode;
+      }
       return invalidCode && !isMain
           ? PairingDestination.manual
           : PairingDestination.failed;
@@ -219,6 +235,7 @@ class PairingFlowPresenter extends ChangeNotifier {
   });
 
   Future<void> redeemManual(String value) => _run(() async {
+    _qrCodeFailure = false;
     if (_confirmationUncertain && !await _recoverUncertain()) return;
     _reviewing = false;
     _confirmed = false;
@@ -227,6 +244,7 @@ class PairingFlowPresenter extends ChangeNotifier {
   });
 
   Future<void> redeemQr(Map<String, Object?> payload) => _run(() async {
+    _qrCodeFailure = true;
     if (_confirmationUncertain && !await _recoverUncertain()) return;
     final PairingTransferPayload transfer;
     try {

@@ -368,6 +368,40 @@ void main() {
     );
 
     test(
+      'QR failures retain server cause and retry without a request',
+      () async {
+        for (final entry in {
+          'PAIRING_CODE_INVALID': PairingCodeFailure.invalid,
+          'PAIRING_CODE_EXPIRED': PairingCodeFailure.expired,
+          'PAIRING_CODE_USED': PairingCodeFailure.used,
+        }.entries) {
+          final gateway = _Gateway()..error = entry.key;
+          final presenter = PairingFlowPresenter(
+            controller: ServerPairingController(
+              _facade(gateway, _Tokens(deviceId: _sourceId)),
+            ),
+            isMain: false,
+          );
+          await presenter.redeemQr({
+            'pairingId': _pairId,
+            'code': 'ABCDEFGHJK',
+            'protocolVersion': 1,
+          });
+          expect(presenter.codeFailure, entry.value);
+          expect(presenter.destination, PairingDestination.invalidCode);
+          presenter.retryCode();
+          expect(presenter.codeFailure, isNull);
+          expect(presenter.destination, PairingDestination.manual);
+          expect(gateway.manualCodes, isEmpty);
+          await presenter.redeemManual('ABCDEFGHJK');
+          expect(presenter.destination, PairingDestination.manual);
+          expect(presenter.codeFailure, entry.value);
+          presenter.dispose();
+        }
+      },
+    );
+
+    test(
       'invalid QR and failed cancellation cannot advance or leave active pairing',
       () async {
         final gateway = _Gateway();

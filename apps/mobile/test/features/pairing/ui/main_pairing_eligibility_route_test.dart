@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
@@ -63,19 +64,21 @@ void main() {
       );
       addTearDown(presenter.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          locale: Locale(locale),
-          supportedLocales: const [Locale('en'), Locale('tr')],
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          home: ApprovedPairingFlow(
-            presenter: presenter,
-            onExit: () {},
-            onCompleted: () {},
-            onManageDevices: () {},
+        ProviderScope(
+          child: MaterialApp(
+            locale: Locale(locale),
+            supportedLocales: const [Locale('en'), Locale('tr')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: ApprovedPairingFlow(
+              presenter: presenter,
+              onExit: () {},
+              onCompleted: () {},
+              onManageDevices: () {},
+            ),
           ),
         ),
       );
@@ -127,19 +130,21 @@ void main() {
         );
         addTearDown(presenter.dispose);
         await tester.pumpWidget(
-          MaterialApp(
-            locale: Locale(locale),
-            supportedLocales: const [Locale('en'), Locale('tr')],
-            localizationsDelegates: const [
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
-            home: ApprovedPairingFlow(
-              presenter: presenter,
-              onExit: () {},
-              onCompleted: () {},
-              onManageDevices: () {},
+          ProviderScope(
+            child: MaterialApp(
+              locale: Locale(locale),
+              supportedLocales: const [Locale('en'), Locale('tr')],
+              localizationsDelegates: const [
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              home: ApprovedPairingFlow(
+                presenter: presenter,
+                onExit: () {},
+                onCompleted: () {},
+                onManageDevices: () {},
+              ),
             ),
           ),
         );

@@ -2,8 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
+import 'package:mirrorline/features/pairing/facade/camera_permission_facade.dart';
+import 'package:mirrorline/features/pairing/ui_service/camera_permission_controller.dart';
 import 'package:mirrorline/features/pairing/facade/server_pairing_facade.dart';
 import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
 import 'package:mirrorline/features/pairing/ui_service/pairing_flow_presenter.dart';
@@ -84,7 +88,150 @@ class _ServerFacade extends _Facade {
   }
 }
 
+class _MainFacade extends _Facade {
+  _MainFacade(this.clock);
+  final DateTime Function() clock;
+  int creates = 0;
+  int cancellations = 0;
+
+  @override
+  Future<ServerPairingResult<PairingEligibility>> eligibility() async =>
+      const ServerPairingSuccess(
+        PairingEligibility(
+          capacity: PairingCapacity(current: 0, maximum: 5),
+          eligible: true,
+        ),
+      );
+
+  @override
+  Future<ServerPairingResult<List<PairingDeviceSummary>>> devices() async =>
+      const ServerPairingSuccess([]);
+
+  @override
+  Future<ServerPairingResult<ServerPairingTransaction>> createMain() async {
+    creates++;
+    final expires = clock().add(const Duration(minutes: 5));
+    return ServerPairingSuccess(
+      ServerPairingTransaction(
+        pairingId: _pairingId,
+        state: ServerPairingState.created,
+        localRole: ServerPairingRole.main,
+        expiresAt: expires,
+        capacity: const PairingCapacity(current: 0, maximum: 5),
+        code: ServerPairingCodePayload(
+          pairingId: _pairingId,
+          code: _code,
+          protocolVersion: 1,
+          expiresAt: expires,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<ServerPairingResult<ServerPairingTransaction>> cancel(
+    ServerPairingTransaction transaction,
+  ) async {
+    cancellations++;
+    return ServerPairingSuccess(
+      ServerPairingTransaction(
+        pairingId: transaction.pairingId,
+        state: ServerPairingState.cancelled,
+        localRole: ServerPairingRole.main,
+        expiresAt: transaction.expiresAt,
+        capacity: transaction.capacity,
+      ),
+    );
+  }
+}
+
+class _CameraGateway implements CameraPermissionGateway {
+  CameraPermissionState value = CameraPermissionState.denied;
+  bool settingsResult = true;
+  int opens = 0;
+  @override
+  Future<CameraPermissionState> status() async => value;
+  @override
+  Future<bool> openSettings() async {
+    opens++;
+    return settingsResult;
+  }
+}
+
 void main() {
+  for (final locale in ['en', 'tr']) {
+    testWidgets('Main creates, refreshes, expires and cancels code ($locale)', (
+      tester,
+    ) async {
+      var now = DateTime.utc(2026);
+      final facade = _MainFacade(() => now);
+      final presenter = PairingFlowPresenter(
+        controller: ServerPairingController(facade),
+        isMain: true,
+        clock: () => now,
+      );
+      addTearDown(presenter.dispose);
+      var exited = false;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: Locale(locale),
+            supportedLocales: const [Locale('en'), Locale('tr')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: ApprovedPairingFlow(
+              presenter: presenter,
+              onExit: () => exited = true,
+              onCompleted: () {},
+              onManageDevices: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final tr = locale == 'tr';
+      await tester.tap(
+        find.text(tr ? 'Kaynak Telefon ekle' : 'Add Source Phone'),
+      );
+      await tester.pump();
+      expect(
+        find.text(
+          tr ? 'Kaynak Telefonunu hazırla' : 'Get your Source Phone ready',
+        ),
+        findsOneWidget,
+      );
+      expect(facade.creates, 0);
+      await tester.tap(find.text(tr ? 'Onayla' : 'Confirm'));
+      await tester.pump();
+      expect(facade.creates, 1);
+      expect(presenter.transferCode, _code);
+      await tester.tap(
+        find.text(tr ? 'Yeni kod oluştur' : 'Generate new code'),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(facade.cancellations, 1);
+      expect(facade.creates, 2);
+      now = now.add(const Duration(minutes: 6));
+      await tester.pump(const Duration(seconds: 1));
+      expect(presenter.expired, isTrue);
+      expect(presenter.transferCode, isNull);
+      await tester.tap(
+        find.text(tr ? 'Yeni kod oluştur' : 'Generate new code'),
+      );
+      await tester.pump();
+      expect(facade.creates, 3);
+      await tester.tap(find.text(tr ? 'Vazgeç' : 'Cancel'));
+      await tester.pump();
+      expect(facade.cancellations, 2);
+      expect(exited, isTrue);
+    });
+  }
+
   testWidgets('real presenter validates, retries, and redeems a server QR', (
     tester,
   ) async {
@@ -98,28 +245,29 @@ void main() {
     late ValueChanged<String> detect;
     var exited = false;
     await tester.pumpWidget(
-      MaterialApp(
-        home: ApprovedPairingFlow(
-          presenter: presenter,
-          onExit: () => exited = true,
-          onCompleted: () {},
-          onManageDevices: () {},
-          scannerBuilder: (context, callback) {
-            detect = callback;
-            return const Text('Fake camera');
-          },
+      ProviderScope(
+        child: MaterialApp(
+          home: ApprovedPairingFlow(
+            presenter: presenter,
+            onExit: () => exited = true,
+            onCompleted: () {},
+            onManageDevices: () {},
+            scannerBuilder: (context, callback) {
+              detect = callback;
+              return const Text('Fake camera');
+            },
+          ),
         ),
       ),
     );
-    await tester.tap(find.text('Scan QR code'));
-    await tester.pump();
+    expect(find.text('Fake camera'), findsOneWidget);
     detect('{"ip":"192.0.2.1","port":1234}');
     await tester.pump();
     expect(facade.calls, isEmpty);
     expect(facade.invalidCalls, 1);
     expect(find.textContaining('192.0.2.1'), findsNothing);
-    expect(find.text('Try again'), findsOneWidget);
-    await tester.tap(find.text('Try again'));
+    expect(find.text('Scan again'), findsOneWidget);
+    await tester.tap(find.text('Scan again'));
     await tester.pump();
     final raw = jsonEncode({
       'pairingId': _pairingId,
@@ -150,6 +298,145 @@ void main() {
     expect(exited, isTrue);
   });
 
+  for (final locale in ['en', 'tr']) {
+    testWidgets(
+      'scanner denied settings return and unavailable fallback ($locale)',
+      (tester) async {
+        final camera = _CameraGateway();
+        final presenter = _Presenter();
+        addTearDown(presenter.dispose);
+        late ValueChanged<bool> error;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              cameraPermissionFacadeProvider.overrideWithValue(
+                CameraPermissionFacade(camera),
+              ),
+            ],
+            child: MaterialApp(
+              locale: Locale(locale),
+              supportedLocales: const [Locale('en'), Locale('tr')],
+              localizationsDelegates: const [
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              home: ApprovedPairingFlow(
+                presenter: presenter,
+                onExit: () {},
+                onCompleted: () {},
+                onManageDevices: () {},
+                scannerWithErrorBuilder: (context, onDetected, onError) {
+                  error = onError;
+                  return const Text('Fake camera');
+                },
+              ),
+            ),
+          ),
+        );
+        final tr = locale == 'tr';
+        error(true);
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.text(tr ? 'Kameraya izin ver' : 'Allow camera'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(tr ? 'Kameraya izin ver' : 'Allow camera'));
+        await tester.pump();
+        camera.value = CameraPermissionState.permanentlyDenied;
+        error(true);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(tr ? 'Ayarları aç' : 'Open Settings'), findsOneWidget);
+        await tester.tap(find.text(tr ? 'Ayarları aç' : 'Open Settings'));
+        await tester.pump();
+        expect(camera.opens, 1);
+        camera.value = CameraPermissionState.granted;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Fake camera'), findsOneWidget);
+        error(false);
+        await tester.pump();
+        expect(
+          find.text(
+            tr
+                ? 'Tarayıcı bu cihazda kullanılamıyor.'
+                : 'The scanner is unavailable on this device.',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.text(tr ? 'Kodu elle gir' : 'Enter code manually'),
+        );
+        await tester.pump();
+        expect(
+          find.text(tr ? 'Eşleştirme kodu' : 'Pairing code'),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets('expired scanned QR reaches safe recovery without trust', (
+    tester,
+  ) async {
+    final facade = _ServerFacade();
+    final presenter = PairingFlowPresenter(
+      controller: ServerPairingController(facade),
+      isMain: false,
+      clock: () => DateTime.utc(2026),
+    );
+    addTearDown(presenter.dispose);
+    late ValueChanged<String> detect;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ApprovedPairingFlow(
+            presenter: presenter,
+            onExit: () {},
+            onCompleted: () {},
+            onManageDevices: () {},
+            scannerBuilder: (context, callback) {
+              detect = callback;
+              return const Text('Fake camera');
+            },
+          ),
+        ),
+      ),
+    );
+    detect(
+      jsonEncode({
+        'pairingId': _pairingId,
+        'code': _code,
+        'protocolVersion': 1,
+      }),
+    );
+    await tester.pump();
+    facade.redemption.complete(
+      const ServerPairingFailureResult(
+        ServerPairingFailure(ServerPairingFailureCode.codeExpired),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.text('Ask the Main Phone to generate a new code.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining(_code), findsNothing);
+    expect(find.textContaining(_pairingId), findsNothing);
+    expect(find.text('Codes match'), findsNothing);
+    expect(facade.calls, hasLength(1));
+    await tester.tap(find.text('Scan again'));
+    await tester.pump();
+    expect(find.text('Fake camera'), findsOneWidget);
+    expect(facade.calls, hasLength(1));
+  });
+
   testWidgets('scanner route forwards scans once and keeps manual and back', (
     tester,
   ) async {
@@ -158,21 +445,21 @@ void main() {
     late ValueChanged<String> detect;
     var exited = false;
     await tester.pumpWidget(
-      MaterialApp(
-        home: ApprovedPairingFlow(
-          presenter: presenter,
-          onExit: () => exited = true,
-          onCompleted: () {},
-          onManageDevices: () {},
-          scannerBuilder: (context, callback) {
-            detect = callback;
-            return const Text('Fake camera');
-          },
+      ProviderScope(
+        child: MaterialApp(
+          home: ApprovedPairingFlow(
+            presenter: presenter,
+            onExit: () => exited = true,
+            onCompleted: () {},
+            onManageDevices: () {},
+            scannerBuilder: (context, callback) {
+              detect = callback;
+              return const Text('Fake camera');
+            },
+          ),
         ),
       ),
     );
-    await tester.tap(find.text('Scan QR code'));
-    await tester.pump();
     expect(find.text('Fake camera'), findsOneWidget);
     detect('{"privateKey":"secret"}');
     detect('{"privateKey":"secret"}');

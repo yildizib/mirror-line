@@ -14,8 +14,10 @@ enum PairingPhase {
   expired,
   refreshing,
   denied,
+  permanentlyDenied,
   unavailable,
   invalid,
+  codeUsed,
   submitting,
   connected,
   mainUnavailable,
@@ -199,6 +201,7 @@ class SourceListScreen extends StatelessWidget {
     required this.onAdd,
     required this.onManage,
     this.sourceNames = const [],
+    this.onLimit,
     super.key,
   });
   final int current;
@@ -207,6 +210,7 @@ class SourceListScreen extends StatelessWidget {
   final VoidCallback onAdd;
   final VoidCallback onManage;
   final List<String> sourceNames;
+  final VoidCallback? onLimit;
   @override
   Widget build(BuildContext context) {
     final c = PairingCopy.of(context);
@@ -221,7 +225,14 @@ class SourceListScreen extends StatelessWidget {
         const SizedBox(height: 16),
         if (phase == PairingPhase.unavailable)
           PairingMessage(text: c.unavailable, warning: true),
-        if (limited) PairingMessage(text: c.limitBody, warning: true),
+        if (limited) ...[
+          PairingMessage(text: c.limitBody, warning: true),
+          if (onLimit != null)
+            TextButton(
+              onPressed: onLimit,
+              child: Text(c.tr ? 'Sınırı gör' : 'View device limit'),
+            ),
+        ],
         for (final name in sourceNames)
           ApprovedRow(title: name, icon: Icons.phone_android_outlined),
         const SizedBox(height: 16),
@@ -263,8 +274,9 @@ class PairingEligibilityScreen extends StatelessWidget {
 }
 
 class PairingLimitScreen extends StatelessWidget {
-  const PairingLimitScreen({required this.onManage, super.key});
+  const PairingLimitScreen({required this.onManage, this.onBack, super.key});
   final VoidCallback onManage;
+  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) {
     final c = PairingCopy.of(context);
@@ -274,6 +286,7 @@ class PairingLimitScreen extends StatelessWidget {
         Text(c.limitBody),
         const SizedBox(height: 24),
         FilledButton(onPressed: onManage, child: Text(c.manage)),
+        if (onBack != null) TextButton(onPressed: onBack, child: Text(c.back)),
       ],
     );
   }
@@ -323,7 +336,12 @@ class MainPairingCodeScreen extends StatelessWidget {
       title: c.introTitle,
       children: [
         if (expired)
-          PairingMessage(text: c.invalid, warning: true)
+          PairingMessage(
+            text: c.tr
+                ? 'Kodun süresi doldu. Ana Telefonda yeni bir kod oluştur.'
+                : 'This code has expired. Generate a new code on the Main Phone.',
+            warning: true,
+          )
         else if (refreshing)
           Semantics(
             liveRegion: true,
@@ -390,6 +408,9 @@ class SourceScannerScreen extends StatelessWidget {
     this.camera,
     this.invalid = false,
     this.busy = false,
+    this.onCameraRetry,
+    this.onSettings,
+    this.settingsFailed = false,
     super.key,
   });
   final PairingPhase phase;
@@ -399,11 +420,15 @@ class SourceScannerScreen extends StatelessWidget {
   final Widget? camera;
   final bool invalid;
   final bool busy;
+  final VoidCallback? onCameraRetry;
+  final VoidCallback? onSettings;
+  final bool settingsFailed;
   @override
   Widget build(BuildContext context) {
     final c = PairingCopy.of(context);
     final ready = phase == PairingPhase.active;
-    final message = phase == PairingPhase.denied
+    final message =
+        phase == PairingPhase.denied || phase == PairingPhase.permanentlyDenied
         ? (c.tr
               ? 'Kameraya izin verilmedi. Kodu elle girebilirsin.'
               : 'Camera permission was not granted. You can enter the code manually.')
@@ -430,9 +455,33 @@ class SourceScannerScreen extends StatelessWidget {
                   const Center(child: Icon(Icons.qr_code_scanner, size: 80)),
             ),
           )
+        else if (phase == PairingPhase.checking)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              c.tr
+                  ? 'Kamera durumu kontrol ediliyor…'
+                  : 'Checking camera access…',
+            ),
+          )
         else
           PairingMessage(text: message, warning: true),
         const SizedBox(height: 16),
+        if (settingsFailed)
+          PairingMessage(
+            text: c.tr ? 'Ayarlar açılamadı.' : 'Could not open Settings.',
+            warning: true,
+          ),
+        if (phase == PairingPhase.denied && onCameraRetry != null)
+          FilledButton(
+            onPressed: busy ? null : onCameraRetry,
+            child: Text(c.tr ? 'Kameraya izin ver' : 'Allow camera'),
+          ),
+        if (phase == PairingPhase.permanentlyDenied && onSettings != null)
+          FilledButton(
+            onPressed: busy ? null : onSettings,
+            child: Text(c.tr ? 'Ayarları aç' : 'Open Settings'),
+          ),
         if (invalid) PairingMessage(text: c.invalid, warning: true),
         if (busy) const Center(child: CircularProgressIndicator()),
         if (invalid && camera != null)
@@ -588,13 +637,27 @@ class InvalidPairingCodeScreen extends StatelessWidget {
       title: c.failed,
       children: [
         PairingMessage(
-          text: phase == PairingPhase.expired
-              ? c.invalid
-              : (c.tr ? 'Kod geçersiz.' : 'This code is invalid.'),
+          text: switch (phase) {
+            PairingPhase.expired =>
+              c.tr ? 'Kodun süresi doldu.' : 'This code has expired.',
+            PairingPhase.codeUsed =>
+              c.tr
+                  ? 'Bu kod zaten kullanıldı.'
+                  : 'This code has already been used.',
+            _ => c.tr ? 'Kod geçersiz.' : 'This code is invalid.',
+          },
           warning: true,
         ),
         const SizedBox(height: 16),
-        FilledButton(onPressed: onNewCode, child: Text(c.refresh)),
+        Text(
+          c.tr
+              ? 'Ana Telefonda yeni bir kod oluşturulmasını iste.'
+              : 'Ask the Main Phone to generate a new code.',
+        ),
+        FilledButton(
+          onPressed: onNewCode,
+          child: Text(c.tr ? 'Yeniden tara' : 'Scan again'),
+        ),
         TextButton(onPressed: onCancel, child: Text(c.cancel)),
       ],
     );
