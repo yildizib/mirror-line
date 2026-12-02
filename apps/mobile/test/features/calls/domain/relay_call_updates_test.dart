@@ -1,0 +1,103 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
+
+void main() {
+  const status = RelayCallStatus(
+    callId: 'id',
+    status: 'answered',
+    observedAt: 123,
+  );
+  const info = RelayCallInfo(
+    callId: 'id',
+    number: null,
+    contactName: '',
+    observedAt: 123,
+  );
+  const rejected = RelayCallRejected(callId: 'id', observedAt: 123);
+  test('distinct v1 call payloads round trip with nullable enrichment', () {
+    expect(RelayCallStatus.decode(status.encode()).toJson(), status.toJson());
+    expect(RelayCallInfo.decode(info.encode()).toJson(), info.toJson());
+    expect(
+      RelayCallRejected.decode(rejected.encode()).toJson(),
+      rejected.toJson(),
+    );
+    expect({
+      RelayCallStatus.messageType,
+      RelayCallInfo.messageType,
+      RelayCallRejected.messageType,
+    }, hasLength(3));
+  });
+  test('status only accepts actual observed transitions', () {
+    for (final value in ['answered', 'missed', 'ended']) {
+      expect(
+        RelayCallStatus.decode(
+          RelayCallStatus(callId: 'id', status: value, observedAt: 1).encode(),
+        ).status,
+        value,
+      );
+    }
+    for (final value in ['ringing', 'rejected', '', 'other']) {
+      expect(
+        () => RelayCallStatus(
+          callId: 'id',
+          status: value,
+          observedAt: 1,
+        ).encode(),
+        throwsFormatException,
+      );
+    }
+  });
+  test('schemas reject unknown, missing, invalid and oversized values', () {
+    final cases = <(Map<String, Object?>, Object Function(List<int>))>[
+      (status.toJson(), RelayCallStatus.decode),
+      (info.toJson(), RelayCallInfo.decode),
+      (rejected.toJson(), RelayCallRejected.decode),
+    ];
+    for (final (valid, decode) in cases) {
+      for (final invalid in [
+        {...valid, 'version': 2},
+        {...valid, 'version': 1.0},
+        {...valid, 'extra': true},
+        {...valid}..remove('callId'),
+        {...valid, 'callId': ''},
+        {...valid, 'callId': 'x' * 129},
+        {...valid, 'observedAt': -1},
+        {...valid, 'observedAt': 8640000000000001},
+        {...valid, 'observedAt': '123'},
+      ]) {
+        expect(
+          () => decode(utf8.encode(jsonEncode(invalid))),
+          throwsFormatException,
+        );
+      }
+      expect(() => decode([255]), throwsFormatException);
+      expect(() => decode(List.filled(4097, 32)), throwsFormatException);
+    }
+    expect(
+      () => RelayCallInfo(
+        callId: 'id',
+        number: 'x' * 129,
+        contactName: null,
+        observedAt: 0,
+      ).encode(),
+      throwsFormatException,
+    );
+    expect(
+      () => RelayCallInfo(
+        callId: 'id',
+        number: null,
+        contactName: 'x' * 257,
+        observedAt: 0,
+      ).encode(),
+      throwsFormatException,
+    );
+    expect(
+      () => RelayCallInfo.decode(
+        utf8.encode(jsonEncode({...info.toJson(), 'number': 42})),
+      ),
+      throwsFormatException,
+    );
+  });
+}

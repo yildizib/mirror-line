@@ -103,6 +103,12 @@ class KeyLifecycleIntegrationTest {
         reject("ENVELOPE_SIGNATURE_INVALID") {
             relay.accept(main.actor, signed.copy(signature = Base64.getEncoder().encodeToString(ByteArray(64))).encode())
         }
+        // A relay must not admit the same ciphertext under a different product
+        // type unless the authenticated sender signed that metadata.
+        reject("ENVELOPE_SIGNATURE_INVALID") {
+            relay.accept(main.actor, signed.copy(messageType = "mirrorline.call.rejected.v1").encode())
+        }
+        assertThat(relay.pull(source.actor, null, 50).envelopes).isEmpty()
         val accepted = relay.accept(main.actor, signed.encode())
         assertThat(accepted.idempotent).isFalse()
         assertThat(accepted.expiresAt).isEqualTo(accepted.acceptedAt.plusHours(168))

@@ -195,6 +195,11 @@ unit-testing the server path (B2–B8).
   to existing server paths or explicit gaps. Evidence:
   [server-cutover-inventory.md](server-cutover-inventory.md). This is not a
   claim that every server equivalent or consent flow exists.
+- [x] Classify legacy `notification_removed` as an intentional no-op: native
+  removal is not forwarded and the receiving handler preserves history. No
+  server product equivalent is needed; retire the legacy no-op route in B9.
+  Evidence: native listener, message router and notification facade, linked in
+  [server-cutover-inventory.md](server-cutover-inventory.md).
 
 ### B3. Typed product envelopes
 
@@ -206,14 +211,48 @@ unit-testing the server path (B2–B8).
   bounded strict decoding. Evidence: focused
   `apps/mobile/test/features/sms/domain/relay_sms_payload_test.dart` (5 tests).
   This does not establish SMS authorization, delivery or native execution.
+- [x] Define unwired v1 call status, information and rejection DTOs with
+  bounded strict decoding. Evidence:
+  `apps/mobile/test/features/calls/domain/relay_call_updates_test.dart`.
+  The rejection DTO is a proposed command, not execution authorization.
 
 - [ ] Define and validate call, SMS and notification envelopes, explicit role,
   target and consent constraints, and capability-specific unavailable states.
 
+### B3a. Purpose-specific consent prerequisite
+
+- [ ] Define and approve distinct, explicit Source-side consent purposes for
+  call observation, SMS observation and remote SMS/reject commands before
+  wiring those purposes to production relay. OS permission, pairing, Source
+  role and notification relay consent are separate facts and do not grant
+  product consent. Command purposes must not be implied by observation consent.
+- [ ] Add an explicit grant and withdrawal entry to the production Source
+  settings flow. `apps/mobile/lib/app/primary_app_shell.dart` already opens
+  `features/permissions/ui/role_permissions_route.dart` from Source Status and
+  Role Settings; use that established entry with a dedicated UI-service over a
+  Service-owned consent policy, rather than treating permission actions as the
+  grant. Show each purpose and its unavailable state truthfully in EN/TR.
+- [ ] Keep grants scoped to purpose, account, Source device, trusted Main and
+  a revocable generation. Start fail-closed; user withdrawal or changed session,
+  role, device, trust or relevant capability invalidates in-flight work. Define
+  the approved foreground/background and restart lifetime before persistence or
+  automatic resumption; an in-memory foreground-only lease is the conservative
+  initial option, not an approved background policy. Do not reuse the existing
+  notification-specific lease. User withdrawal blocks subsequent retry and
+  dispatch; already accepted server envelopes cannot be recalled implicitly.
+- [ ] Service orchestration must revalidate current purpose consent, role,
+  trusted peer, account and relevant OS capability at enqueue, retry and just
+  before an external action. Facades receive typed guarded capabilities and
+  retain crypto, durable claim/replay and ACK responsibilities; UI-service does
+  not access a platform bridge. Test grant/withdrawal, unavailable permissions,
+  session/role/trust changes, late completions and separate purpose isolation.
+
 ### B4. Durable outbound delivery
 
 - [ ] Implement encrypted durable outbox admission, bounded retention and exact
-  idempotent retry under the authorized session and consent policy.
+  idempotent retry under the authorized session and consent policy. Call/SMS
+  production wiring depends on approved B3a consent and lifetime policy; an
+  unwired DTO or OS permission alone cannot authorize it.
 
 ### B5. Inbound replay and ACK
 
@@ -227,6 +266,11 @@ unit-testing the server path (B2–B8).
 
 ### B6. Time-sensitive actions
 
+- [x] Define an unwired, fail-closed SMS outgoing admission policy that checks
+  signed type, current same-account Main-to-Source session, target, trust,
+  separate SMS consent/capability and caller-supplied freshness limits.
+  Evidence: `apps/mobile/test/features/sms/domain/relay_sms_action_policy_test.dart`.
+  This does not supply a real consent source, durable action claim or native send.
 - [ ] Define safe freshness and authorization for call/SMS actions; reject stale,
   duplicate, revoked, wrong-role or wrong-device commands instead of executing
   them late, and test at the actual facade boundary.
@@ -269,6 +313,13 @@ unit-testing the server path (B2–B8).
   aggregate line coverage 89.841%, changed call DTO 97.101% and SMS DTO 100%;
   debug APK built. This is foundation and regression evidence, not server
   product delivery or physical parity.
+- [x] Verify the added call-update DTO, SMS action policy and server signature
+  binding test locally: Dart formatting and both analyzers clean; 1,497 mobile
+  tests passed with zero skips; aggregate coverage 89.885%, new call-update
+  DTO 100% and SMS action policy 96.296%; debug APK built. Full server Gradle
+  build, integration tests and coverage passed using Colima's Docker socket;
+  the server image built and its non-root readable JAR check passed. These
+  tests do not establish live product forwarding or physical parity.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
