@@ -51,9 +51,11 @@ observation tables without moving or altering legacy history. An unwired DAO
 primitive scopes reads by owner account/device and commits the encrypted
 projection and replay tombstone together. It has no mailbox ACK or product
 dispatch. Schema upgrade and scoped/rollback tests cover the storage boundary.
-The DAO checks the local encrypted-value format marker, which is not proof of
-cryptographic validity; a future trusted caller must actually encrypt and
-validate product data before admission.
+The DAO provides an unwired encrypt-and-commit entry point using the local
+database key, with a real encrypt/decrypt and withdrawal rollback test. Its
+lower-level ciphertext entry point checks only the format marker, which is not
+proof of cryptographic validity. A future trusted caller must validate and
+authorize product data before admission.
 The DAO provides bounded keyset reads and explicit owner-scoped projection
 retention/clear. Existing notification-only scoped history and legacy global
 history operations do not count or delete projections; their user-facing
@@ -69,6 +71,9 @@ bounded freshness at both admission and every send/retry attempt.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
+Typed observation pull/ACK is not implemented. A future pull must avoid the
+generic callback bypass, keep unrelated mailbox messages unclaimed, and avoid
+starvation across mixed pages; no production consent source is bound here.
 Event updates must be distinguished from new events. A trusted facade must
 decrypt and validate product data, encrypt local fields, and check current
 purpose-specific consent, session, role, trust, capability and freshness before

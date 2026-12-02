@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -40,6 +42,7 @@ void main() {
   late Database db;
   late SyncPersistenceDao dao;
   late DateTime clock;
+  final localKey = SecretKey(List.filled(32, 7));
   setUp(() async {
     sqfliteFfiInit();
     db = await databaseFactoryFfi.openDatabase(
@@ -51,7 +54,11 @@ void main() {
       ),
     );
     clock = now;
-    dao = SyncPersistenceDao.forDatabase(db, clock: () => clock);
+    dao = SyncPersistenceDao.forDatabase(
+      db,
+      clock: () => clock,
+      keyLoader: () async => localKey,
+    );
     for (final device in [source, main]) {
       await dao.saveServerIdentity(user, device);
       await dao.addPublicKeyVersion(
@@ -66,6 +73,49 @@ void main() {
     }
   });
   tearDown(() => db.close());
+  test(
+    'real local encryption precedes projection and revocation prevents commit',
+    () async {
+      final value = row();
+      await dao.storeEnvelope(value);
+      var checks = 0;
+      await expectLater(
+        dao.encryptAndCompleteRelayObservation(
+          value,
+          validatedPayload: 'private observation',
+          observedAt: 1,
+          beforeCommit: () async {
+            if (++checks == 2) throw StateError('consent withdrawn');
+          },
+        ),
+        throwsStateError,
+      );
+      expect(await db.query('relay_call_observation'), isEmpty);
+      expect(await db.query('replay_tombstone'), isEmpty);
+      expect(await db.query('relay_envelope'), hasLength(1));
+      expect(
+        await dao.encryptAndCompleteRelayObservation(
+          value,
+          validatedPayload: 'private observation',
+          observedAt: 1,
+          beforeCommit: () async {},
+        ),
+        ReplayDisposition.accepted,
+      );
+      final saved =
+          (await dao.relayObservations(
+                userId: user,
+                deviceId: main,
+                calls: true,
+              )).single['encrypted_payload']!
+              as String;
+      expect(saved, isNot(contains('private observation')));
+      expect(
+        await LocalStorageCrypto.decrypt(localKey, saved),
+        'private observation',
+      );
+    },
+  );
   test('v12 upgrade adds empty tables without changing legacy rows', () async {
     final old = await databaseFactoryFfi.openDatabase(
       inMemoryDatabasePath,

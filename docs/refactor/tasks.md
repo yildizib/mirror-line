@@ -221,6 +221,10 @@ unit-testing the server path (B2–B8).
 
 ### B3a. Purpose-specific consent prerequisite
 
+Tracked as [#256](https://github.com/yildizib/mirror-line/issues/256),
+separate from #195's broader screen acceptance. #198 cannot treat an OS grant
+or the notification lease as call/SMS authorization.
+
 - [ ] Define and approve distinct, explicit Source-side consent purposes for
   call observation, SMS observation and remote SMS/reject commands before
   wiring those purposes to production relay. OS permission, pairing, Source
@@ -283,6 +287,11 @@ unit-testing the server path (B2–B8).
   existing notification-only Settings history and legacy global history
   actions retain their established scope. Evidence: real SQLite projection
   and Settings regression tests.
+- [x] Add an unwired DAO entry point that encrypts validated observation
+  plaintext with the local database key before the atomic projection/replay
+  transaction; guard before and after encryption and in the transaction.
+  Real encrypt/decrypt and withdrawal rollback test passes. This is not a
+  typed mailbox pull or ACK, and the caller still must validate and authorize.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -365,6 +374,10 @@ unit-testing the server path (B2–B8).
   91.363% and encrypted relay facade 90.332%. Formatting, fatal-info Dart and
   Flutter analysis, debug APK and graph update passed. Independent review
   caught and corrected a notification-only Settings history scope mismatch.
+- [x] Verify the local encryption entry point: 1,511 mobile tests passed,
+  zero skipped, aggregate coverage 89.936%; changed sync DAO 91.322%.
+  Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
+  passed. Typed pull, ACK and production consent remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

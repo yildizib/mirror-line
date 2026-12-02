@@ -897,6 +897,30 @@ class SyncPersistenceDao {
     );
   }
 
+  /// Encrypts a validated payload with the local database key before admission.
+  /// The caller must authenticate, authorize and validate the plaintext first.
+  /// This does not acknowledge a mailbox message.
+  Future<ReplayDisposition> encryptAndCompleteRelayObservation(
+    RelayEnvelopeRecord row, {
+    required String validatedPayload,
+    required int observedAt,
+    required Future<void> Function() beforeCommit,
+  }) async {
+    if (validatedPayload.isEmpty ||
+        utf8.encode(validatedPayload).length > 6000) {
+      throw ArgumentError('Invalid observation payload.');
+    }
+    await beforeCommit();
+    final encrypted = await _encrypt(await _keyLoader(), validatedPayload);
+    await beforeCommit();
+    return completeRelayObservation(
+      row,
+      encryptedPayload: encrypted,
+      observedAt: observedAt,
+      beforeCommit: beforeCommit,
+    );
+  }
+
   /// Unwired projection primitive: callers must authenticate, authorize, and
   /// validate product data before invoking it. It never sends a mailbox ACK.
   Future<ReplayDisposition> completeRelayObservation(
