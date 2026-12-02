@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
-
 /// Orchestrates parallel discovery and connection attempts for force-connect.
 /// Decouples discovery logic from SyncFacade for unit testing.
 class ForceConnectStrategy {
@@ -16,27 +14,22 @@ class ForceConnectStrategy {
   /// Returns true if successfully connected.
   final Future<bool> Function(
     String ip,
-    int port,
-    ConnectionStatusNotifier statusNotifier, {
+    int port, {
     required String label,
     Duration? connectTimeout,
   })
   connectWithProgress;
 
   /// Called to look up cached IPs for the current subnet.
-  final Future<List<String>> Function(
-    ConnectionStatusNotifier statusNotifier,
-    String peerId,
-  )
-  lookupKnownNetworkIp;
+  final Future<List<String>> Function(String peerId) lookupKnownNetworkIp;
 
   /// Called to scan subnets for the peer.
-  final Future<String?> Function(
-    List<String> scanIps,
-    int port,
-    ConnectionStatusNotifier statusNotifier,
-  )
+  final Future<String?> Function(List<String> scanIps, int port)
   scanSubnetsWithProgress;
+
+  /// Reports discovery progress to the caller.
+  final void Function(String message, {bool isError, bool isSuccess})
+  logDiscovery;
 
   /// Called to record a successfully discovered address.
   final Function(String ip, int port) recordDiscoveredAddress;
@@ -52,6 +45,7 @@ class ForceConnectStrategy {
     required this.lookupKnownNetworkIp,
     required this.scanSubnetsWithProgress,
     required this.recordDiscoveredAddress,
+    required this.logDiscovery,
   });
 
   /// Executes parallel discovery and connection strategy.
@@ -59,12 +53,11 @@ class ForceConnectStrategy {
   /// [isConnected] callback to check current connection state.
   /// [isConnecting] callback to check if a connection is in flight.
   Future<bool> execute(
-    ConnectionStatusNotifier statusNotifier,
     bool Function() isConnected,
     bool Function() isConnecting,
   ) async {
     if (storedIp == null || storedIp!.isEmpty) {
-      statusNotifier.logDiscovery('No peer configured.', isError: true);
+      logDiscovery('No peer configured.', isError: true);
       return false;
     }
 
@@ -76,19 +69,15 @@ class ForceConnectStrategy {
         storedIp!,
         ...beaconIps.where((ip) => ip != storedIp),
       ];
-      statusNotifier.logDiscovery(
-        'Trying stored/beacon IPs: ${candidates.join(', ')}...',
-      );
+      logDiscovery('Trying stored/beacon IPs: ${candidates.join(', ')}...');
       candidateFutures.add(Future.value(candidates));
     } else if (beaconIps.isNotEmpty) {
-      statusNotifier.logDiscovery(
-        'Trying beacon IPs: ${beaconIps.join(', ')}...',
-      );
+      logDiscovery('Trying beacon IPs: ${beaconIps.join(', ')}...');
       candidateFutures.add(Future.value(beaconIps));
     }
 
     // Path 2: known-network cache.
-    candidateFutures.add(lookupKnownNetworkIp(statusNotifier, peerId));
+    candidateFutures.add(lookupKnownNetworkIp(peerId));
 
     // Path 3: subnet scan (parallel with paths 1+2).
     final scanIps = allLocalIps.isNotEmpty
@@ -97,14 +86,9 @@ class ForceConnectStrategy {
     final scanCandidates = <String>{};
     if (scanIps.isNotEmpty) {
       candidateFutures.add(
-        scanSubnetsWithProgress(scanIps, peerPort, statusNotifier).then((
-          found,
-        ) {
+        scanSubnetsWithProgress(scanIps, peerPort).then((found) {
           if (found != null) {
-            statusNotifier.logDiscovery(
-              'Scan found host: $found',
-              isSuccess: true,
-            );
+            logDiscovery('Scan found host: $found', isSuccess: true);
             scanCandidates.add(found);
             return [found];
           }
@@ -144,20 +128,19 @@ class ForceConnectStrategy {
       final ok = await connectWithProgress(
         ip,
         peerPort,
-        statusNotifier,
         label: ip,
         connectTimeout: timeout,
       );
       if (ok) {
         recordDiscoveredAddress(ip, peerPort);
-        statusNotifier.logDiscovery('Connected to $ip!', isSuccess: true);
+        logDiscovery('Connected to $ip!', isSuccess: true);
         discoveryDone = true;
         if (!candidateController.isClosed) {
           await candidateController.close();
         }
         return true;
       }
-      statusNotifier.logDiscovery('Failed to connect to $ip.', isError: true);
+      logDiscovery('Failed to connect to $ip.', isError: true);
     }
 
     if (!candidateController.isClosed) {
@@ -165,12 +148,12 @@ class ForceConnectStrategy {
     }
 
     if (isConnected()) {
-      statusNotifier.logDiscovery('Connected!', isSuccess: true);
+      logDiscovery('Connected!', isSuccess: true);
       discoveryDone = true;
       return true;
     }
 
-    statusNotifier.logDiscovery('All discovery paths failed.', isError: true);
+    logDiscovery('All discovery paths failed.', isError: true);
     discoveryDone = true;
     return false;
   }

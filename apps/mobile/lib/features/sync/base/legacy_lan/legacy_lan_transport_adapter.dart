@@ -12,6 +12,7 @@ final class LegacyLanTransportAdapter extends SocketManager {
     super.onDisconnected,
     super.onAcceptConnection,
     super.socketStreamListener,
+    super.sendClock,
     super.logger,
   });
 }

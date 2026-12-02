@@ -10,12 +10,14 @@ import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:mirrorline/features/pairing/ui_service/pairing_controller.dart';
+import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
+import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/features/settings/facade/diagnostics_facade.dart';
 import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart';
 import 'package:mirrorline/features/settings/ui/settings_screen.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
-import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
+import 'package:mirrorline/features/settings/ui_service/legacy_settings_controller.dart';
+import 'package:mirrorline/features/sync/facade/connection_status_facade.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -78,6 +80,9 @@ void main() {
           if (localeNotifier != null)
             localeProvider.overrideWith((_) => localeNotifier),
           settingsControllerProvider.overrideWithValue(controller),
+          legacySettingsControllerProvider.overrideWithValue(
+            _LegacyActions(controller),
+          ),
           syncRecoveryStateProvider.overrideWith((ref) => recovery),
           peerFacadeProvider.overrideWith((_) => _Peer(peer)),
           pairedPeersProvider.overrideWith(
@@ -463,7 +468,15 @@ class _Settings implements SettingsController {
   @override
   Future<bool> hasKnownBatterySaverSettings() async => true;
   @override
-  Future<void> deletePeer(Peer peer) async => deleted.add(peer.id);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _LegacyActions implements LegacySettingsController {
+  _LegacyActions(this.settings);
+  final _Settings settings;
+  @override
+  Future<void> deletePeer(LegacySettingsPeer peer) async =>
+      settings.deleted.add(peer.id);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

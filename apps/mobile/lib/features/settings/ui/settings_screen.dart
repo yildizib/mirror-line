@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
+import 'package:mirrorline/features/settings/ui/legacy_connection_copy.dart';
 import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
-import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
+import 'package:mirrorline/features/settings/ui_service/settings_controller.dart'
+    show settingsControllerProvider;
+import 'package:mirrorline/features/settings/ui_service/legacy_settings_controller.dart';
 import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart';
 import 'package:mirrorline/features/settings/ui/settings_action_feedback.dart';
 import 'package:mirrorline/features/settings/ui/secure_storage_recovery.dart';
@@ -63,10 +65,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final peer = ref.watch(peerFacadeProvider);
-    final pairedPeers = ref.watch(pairedPeersProvider);
-    final isConnected = ref.watch(syncFacadeProvider);
-    final isConnecting = ref.watch(syncConnectingProvider);
+    final peer = ref.watch(settingsPeerProvider);
+    final pairedPeers = ref.watch(settingsPeersProvider);
+    final isConnected = ref.watch(legacyConnectedProvider);
+    final isConnecting = ref.watch(legacyConnectingProvider);
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -88,7 +90,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: AppSpacing.lg),
         ],
         _ThisDeviceSection(peer: peer, selfDeviceName: _selfDeviceName),
-        if (peer != null && peer.publicKey.isNotEmpty) ...[
+        if (peer != null && peer.paired) ...[
           const SizedBox(height: AppSpacing.lg),
           _PairedDeviceSection(
             peer: peer,
@@ -109,7 +111,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             connectionStatusProvider.select((s) => s.lastBeaconAt),
           ),
           lastErrorCode: ref.watch(
-            connectionStatusProvider.select((s) => s.lastErrorCode),
+            connectionStatusProvider.select((s) => s.lastError),
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
@@ -146,7 +148,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) async {
     // Kick off the force reconnect (fire-and-forget -- the dialog tracks
     // progress via the status provider, not via the returned Future).
-    ref.read(syncFacadeProvider.notifier).forceReconnect();
+    ref.read(connectionActionsProvider).forceReconnect();
 
     if (!context.mounted) return;
     await showDialog<void>(
@@ -370,7 +372,7 @@ Widget _avatar(
 // =====================================================================
 
 class _ThisDeviceSection extends StatelessWidget {
-  final Peer? peer;
+  final LegacySettingsPeer? peer;
   final String? selfDeviceName;
 
   const _ThisDeviceSection({required this.peer, required this.selfDeviceName});
@@ -438,7 +440,7 @@ class _ThisDeviceSection extends StatelessWidget {
 }
 
 class _PairedDeviceSection extends StatelessWidget {
-  final Peer peer;
+  final LegacySettingsPeer peer;
   final bool isConnected;
   final bool isConnecting;
   final Future<void> Function() onForceConnect;
@@ -516,7 +518,7 @@ class _ConnectionDiagnosticsSection extends StatelessWidget {
   final bool serverRunning;
   final int connectAttempts;
   final DateTime? lastBeaconAt;
-  final ConnectionErrorCode? lastErrorCode;
+  final LegacyConnectionError? lastErrorCode;
 
   const _ConnectionDiagnosticsSection({
     required this.serverRunning,
@@ -576,7 +578,7 @@ class _ConnectionDiagnosticsSection extends StatelessWidget {
 }
 
 class _PairedDevicesSection extends ConsumerWidget {
-  final AsyncValue<List<Peer>> pairedPeers;
+  final AsyncValue<List<LegacySettingsPeer>> pairedPeers;
 
   const _PairedDevicesSection({required this.pairedPeers});
 
@@ -609,7 +611,11 @@ class _PairedDevicesSection extends ConsumerWidget {
     );
   }
 
-  Widget _buildPeerCard(BuildContext context, WidgetRef ref, Peer p) {
+  Widget _buildPeerCard(
+    BuildContext context,
+    WidgetRef ref,
+    LegacySettingsPeer p,
+  ) {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
     return Card(
@@ -646,7 +652,7 @@ class _PairedDevicesSection extends ConsumerWidget {
             color: theme.colorScheme.error,
           ),
           onPressed: () async {
-            await ref.read(settingsControllerProvider).deletePeer(p);
+            await ref.read(legacySettingsControllerProvider).deletePeer(p);
           },
         ),
       ),
@@ -957,7 +963,7 @@ class _ForceConnectDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(connectionStatusProvider);
-    final connected = ref.watch(syncFacadeProvider);
+    final connected = ref.watch(legacyConnectedProvider);
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final done = connected || !status.forceConnectActive;
@@ -1005,7 +1011,7 @@ class _ForceConnectDialog extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
-                  discoveryDiagnosticCode(status.discoveryState),
+                  discoveryDiagnosticCode(status.discovery),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

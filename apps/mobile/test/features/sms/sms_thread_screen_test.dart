@@ -5,6 +5,7 @@ import 'package:mirrorline/features/sms/domain/sms_message.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/sms/ui/sms_screen.dart';
 import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart';
+import 'package:mirrorline/features/sms/ui_service/sms_connection_status_provider.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';

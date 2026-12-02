@@ -1,10 +1,71 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:mirrorline/core/services/verification_code_service.dart';
 import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart';
 
 void main() {
+  test('Settings LAN actions use their Service contracts', () {
+    final source = File(
+      'lib/features/settings/ui_service/settings_controller.dart',
+    ).readAsStringSync();
+    expect(_settingsLanViolations(source), isEmpty);
+    for (final replacement in [
+      ('selectedPackagesActionsServiceProvider', 'watchedAppsProvider'),
+      ('legacySettingsServiceProvider', 'syncFacadeProvider'),
+      ('legacySettingsServiceProvider', 'peerFacadeProvider'),
+    ]) {
+      expect(
+        _settingsLanViolations(
+          source.replaceAll(replacement.$1, replacement.$2),
+        ),
+        isNotEmpty,
+      );
+    }
+    expect(
+      _settingsLanViolations(
+        '$source\nvoid unrelated() { syncFacadeProvider; }',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('production code never uses the test-only raw sync socket', () {
+    final violations = <String>[];
+    for (final file in Directory(
+      'lib',
+    ).listSync(recursive: true).whereType<File>()) {
+      if (file.path.endsWith('.dart')) {
+        violations.addAll(_testSocketUses(file.readAsStringSync(), file.path));
+      }
+    }
+    expect(violations, isEmpty);
+  });
+
+  test('raw sync socket guard detects production access', () {
+    expect(
+      _testSocketUses(
+        'void f(dynamic sync) { sync.socketManagerForTesting; }',
+        'fixture.dart',
+      ),
+      isNotEmpty,
+    );
+    expect(
+      _testSocketUses('void f() { socketManagerForTesting; }', 'fixture.dart'),
+      isNotEmpty,
+    );
+    expect(
+      _testSocketUses(
+        '// socketManagerForTesting\nvoid f() {}',
+        'fixture.dart',
+      ),
+      isEmpty,
+    );
+  });
+
   test('domain models do not depend on localization or crypto', () {
     final callModel = File(
       'lib/features/calls/domain/call_event.dart',
@@ -91,6 +152,210 @@ void main() {
     );
   });
 
+  test('migrated LAN UI services depend only on Service contracts', () {
+    final files = <String>[
+      'lib/features/pairing/ui_service/pairing_controller.dart',
+      'lib/features/pairing/ui_service/role_selection_controller.dart',
+      'lib/features/pairing/ui_service/source_role_activation_controller.dart',
+      'lib/features/notifications/ui_service/foreground_notification_check_controller.dart',
+      'lib/features/calls/ui_service/call_actions_controller.dart',
+      'lib/features/sms/ui_service/sms_actions_controller.dart',
+      'lib/features/sms/ui_service/sms_connection_status_provider.dart',
+      'lib/features/home/ui_service/home_connection_status_provider.dart',
+      'lib/features/settings/ui_service/foreground_notification_consent_controller.dart',
+      'lib/features/settings/ui_service/foreground_notification_relay_controller.dart',
+      'lib/features/sync/ui_service/connection_status_provider.dart',
+      'lib/features/settings/ui_service/legacy_settings_controller.dart',
+    ];
+    final sources = {
+      for (final file in Directory(
+        'lib',
+      ).listSync(recursive: true).whereType<File>())
+        if (file.path.endsWith('.dart'))
+          file.path.replaceAll('\\', '/'): file.readAsStringSync(),
+    };
+    final violations = <String>[];
+    for (final path in files) {
+      expect(
+        sources.containsKey(path),
+        isTrue,
+        reason: 'Missing migrated path $path',
+      );
+      violations.addAll(_layerViolations(path, sources, uiService: true));
+    }
+    expect(violations, isEmpty, reason: 'Migrated LAN UI-service boundaries');
+  });
+
+  test('migrated LAN UI actions expose no facade shortcuts', () {
+    final sources = {
+      for (final file in Directory(
+        'lib',
+      ).listSync(recursive: true).whereType<File>())
+        if (file.path.endsWith('.dart'))
+          file.path.replaceAll('\\', '/'): file.readAsStringSync(),
+    };
+    for (final path in [
+      'lib/features/calls/ui/calls_screen.dart',
+      'lib/features/calls/ui/call_group_detail_screen.dart',
+      'lib/features/sms/ui/sms_thread_screen.dart',
+      'lib/features/settings/ui/settings_screen.dart',
+      'lib/features/settings/ui/diagnostics_screen.dart',
+      'lib/features/settings/ui/secure_storage_recovery.dart',
+      'lib/features/settings/ui/legacy_connection_copy.dart',
+    ]) {
+      expect(
+        sources.containsKey(path),
+        isTrue,
+        reason: 'Missing affected UI $path',
+      );
+      expect(_actionUiViolations(path, sources), isEmpty, reason: path);
+    }
+  });
+
+  test('Home connection status uses its UI-service contract', () {
+    final source = File(
+      'lib/features/home/ui/home_screen.dart',
+    ).readAsStringSync();
+    final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+    final imports = unit.directives
+        .whereType<ImportDirective>()
+        .map((directive) => directive.uri.stringValue)
+        .toList();
+    expect(
+      imports,
+      contains(
+        'package:mirrorline/features/home/ui_service/home_connection_status_provider.dart',
+      ),
+    );
+    expect(
+      imports,
+      isNot(
+        contains(
+          'package:mirrorline/features/home/ui_service/home_feed_provider.dart',
+        ),
+      ),
+    );
+    expect(
+      imports.whereType<String>().where(
+        (uri) =>
+            uri.contains('/sync/facade/') || uri.contains('/sync/service/'),
+      ),
+      isEmpty,
+    );
+    expect(_homeStatusBypasses(source), isEmpty);
+    expect(_homeStatusBypasses('void f() { syncFacadeProvider; }'), isNotEmpty);
+  });
+
+  test('read-model allowlist cannot expose action facade providers', () {
+    const view = 'lib/features/calls/ui/calls_screen.dart';
+    const group = 'lib/features/calls/ui_service/call_group_provider.dart';
+    final sources = <String, String>{
+      view: "import '../ui_service/call_group_provider.dart' show CallGroup;",
+      group: "export '../facade/call_facade.dart' show callFacadeProvider;",
+    };
+    expect(_actionUiViolations(view, sources), isEmpty);
+    sources[view] = "import '../ui_service/call_group_provider.dart';";
+    expect(_actionUiViolations(view, sources), isNotEmpty);
+    sources[view] =
+        "import '../ui_service/call_group_provider.dart' show CallGroup, callFacadeProvider;";
+    expect(_actionUiViolations(view, sources), isNotEmpty);
+    sources[view] =
+        "import '../ui_service/call_group_provider.dart' show CallGroup; void f() { syncFacadeProvider; }";
+    expect(_actionUiViolations(view, sources), isNotEmpty);
+  });
+
+  test('production Source activation uses its UI-service action boundary', () {
+    const path = 'lib/app/primary_app_shell.dart';
+    final source = File(path).readAsStringSync();
+    expect(_sourceActivationViolations(source), isEmpty);
+  });
+
+  test('Source activation guard detects a facade action bypass', () {
+    const source =
+        "import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart'; class App { void _activateSource() { syncFacadeProvider; } }";
+    expect(_sourceActivationViolations(source), isNotEmpty);
+  });
+
+  test('layer checker detects relative, conditional and transitive exports', () {
+    final sources = <String, String>{
+      'lib/features/x/ui_service/good.dart': "import '../service/api.dart';",
+      'lib/features/x/ui_service/native.dart': "import 'dart:io';",
+      'lib/features/x/ui_service/bad.dart':
+          "import '../service/api.dart' if (dart.library.io) '../facade/hidden.dart';",
+      'lib/features/x/ui_service/leak.dart': "export 'bridge.dart';",
+      'lib/features/x/ui_service/bridge.dart': "export '../base/socket.dart';",
+      'lib/features/x/ui_service/indirect.dart':
+          "import '../service/leaky.dart';",
+      'lib/features/x/service/leaky.dart': "export '../facade/hidden.dart';",
+      'lib/features/x/ui/good.dart': "import '../ui_service/good.dart';",
+      'lib/features/x/ui/bad.dart': "import '../service/api.dart';",
+      'lib/features/x/ui/leak.dart': "import '../ui_service/leak.dart';",
+      'lib/features/x/service/api.dart': '',
+      'lib/features/x/facade/hidden.dart': '',
+      'lib/features/x/base/socket.dart': '',
+    };
+    expect(
+      _layerViolations(
+        'lib/features/x/ui/good.dart',
+        sources,
+        uiService: false,
+      ),
+      isEmpty,
+    );
+    expect(
+      _layerViolations('lib/features/x/ui/bad.dart', sources, uiService: false),
+      isNotEmpty,
+    );
+    expect(
+      _layerViolations(
+        'lib/features/x/ui/leak.dart',
+        sources,
+        uiService: false,
+      ),
+      isNotEmpty,
+    );
+    expect(
+      _layerViolations(
+        'lib/features/x/ui_service/native.dart',
+        sources,
+        uiService: true,
+      ),
+      isNotEmpty,
+    );
+    expect(
+      _layerViolations(
+        'lib/features/x/ui_service/good.dart',
+        sources,
+        uiService: true,
+      ),
+      isEmpty,
+    );
+    expect(
+      _layerViolations(
+        'lib/features/x/ui_service/bad.dart',
+        sources,
+        uiService: true,
+      ),
+      isNotEmpty,
+    );
+    expect(
+      _layerViolations(
+        'lib/features/x/ui_service/leak.dart',
+        sources,
+        uiService: true,
+      ),
+      isNotEmpty,
+    );
+    expect(
+      _layerViolations(
+        'lib/features/x/ui_service/indirect.dart',
+        sources,
+        uiService: true,
+      ),
+      isNotEmpty,
+    );
+  });
+
   test('legacy transport and Android bridges have explicit module homes', () {
     expect(
       File(
@@ -130,3 +395,333 @@ Iterable<File> _dartFilesBelow(String root, String pathSegment) =>
         .whereType<File>()
         .where((file) => file.path.endsWith('.dart'))
         .where((file) => file.path.replaceAll('\\', '/').contains(pathSegment));
+
+/// Check local import/export directives using the Dart parser, including all
+/// conditional URIs and transitive exports. Package imports outside this app
+/// are framework/tooling dependencies, not application layer edges.
+List<String> _layerViolations(
+  String entry,
+  Map<String, String> sources, {
+  required bool uiService,
+}) {
+  final violations = <String>[];
+  final visited = <String>{};
+  void visit(String path, {required bool exportOnly}) {
+    if (!visited.add(path)) return;
+    final source = sources[path];
+    if (source == null) return;
+    final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+    for (final directive in unit.directives) {
+      if (directive is! ImportDirective && directive is! ExportDirective) {
+        continue;
+      }
+      if (exportOnly && directive is! ExportDirective) continue;
+      final isExport = directive is ExportDirective;
+      final namespace = directive as NamespaceDirective;
+      final uris = <String?>[
+        namespace.uri.stringValue,
+        ...namespace.configurations.map((config) => config.uri.stringValue),
+      ];
+      for (final uri in uris) {
+        if (uri == null) continue;
+        if (uri == 'dart:io' ||
+            uri == 'dart:ffi' ||
+            uri == 'package:flutter/services.dart' ||
+            uri.startsWith('package:permission_handler/') ||
+            uri.startsWith('package:sqflite/') ||
+            uri.startsWith('package:cryptography/')) {
+          violations.add('$path -> $uri');
+          continue;
+        }
+        final target = _localTarget(path, uri);
+        if (target == null) continue;
+        final allowed = uiService
+            ? target.contains('/service/') && !isExport
+            : target.contains('/ui_service/') ||
+                  target.contains('/ui/') ||
+                  target.startsWith('lib/ui/');
+        if (!allowed) violations.add('$path -> $target');
+        // Imports expose the target's re-exports too; follow them without
+        // descending into its implementation imports.
+        if (isExport || allowed) visit(target, exportOnly: true);
+      }
+    }
+  }
+
+  visit(entry, exportOnly: false);
+  return violations;
+}
+
+String? _localTarget(String source, String value) {
+  if (value.startsWith('package:mirrorline/')) {
+    final path = value.substring('package:mirrorline/'.length);
+    final resolved = Uri.parse('file:///lib/').resolve(path).path;
+    return resolved.startsWith('/lib/') ? resolved.substring(1) : null;
+  }
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.hasScheme) return null;
+  final resolved = Uri.parse('file:///$source').resolveUri(uri).path;
+  return resolved.startsWith('/lib/') ? resolved.substring(1) : null;
+}
+
+/// #252 is action/status scoped. Existing read-model imports are allowed only
+/// with a narrow `show`; an unrestricted import would expose facade providers
+/// re-exported by those legacy read-model modules.
+List<String> _actionUiViolations(String entry, Map<String, String> sources) {
+  final source = sources[entry];
+  if (source == null) return ['Missing $entry'];
+  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final violations = <String>[];
+  const readModels = <String, Set<String>>{
+    'lib/features/settings/ui_service/settings_controller.dart': {
+      'settingsControllerProvider',
+    },
+    'lib/features/calls/ui_service/call_group_provider.dart': {
+      'CallGroup',
+      'callGroupsProvider',
+      'callGroupsPaginatedProvider',
+    },
+    'lib/features/sms/ui_service/sms_thread_provider.dart': {
+      'smsThreadDetailPaginatedProvider',
+    },
+  };
+  const deferredViews = {
+    'lib/features/calls/domain/call_event.dart',
+    'lib/features/sms/domain/sms_message.dart',
+    'lib/core/theme/theme.dart',
+    'lib/app/localization/locale_service.dart',
+    'lib/shared/presentation/message_presentation_extensions.dart',
+  };
+  const forbiddenSymbols = {
+    'callFacadeProvider',
+    'syncFacadeProvider',
+    'smsFacadeProvider',
+    'notificationFacadeProvider',
+    'callEventMapProvider',
+  };
+  void checkExports(String path, Set<String> visited) {
+    if (!visited.add(path) || sources[path] == null) return;
+    final parsed = parseString(
+      content: sources[path]!,
+      throwIfDiagnostics: false,
+    ).unit;
+    for (final directive in parsed.directives.whereType<ExportDirective>()) {
+      for (final uri in [
+        directive.uri.stringValue,
+        ...directive.configurations.map((c) => c.uri.stringValue),
+      ]) {
+        final target = uri == null ? null : _localTarget(path, uri);
+        if (target == null) continue;
+        if (!target.contains('/ui_service/')) {
+          violations.add('$path exposes $target');
+        }
+        checkExports(target, visited);
+      }
+    }
+  }
+
+  for (final directive in unit.directives.whereType<NamespaceDirective>()) {
+    final uris = [
+      directive.uri.stringValue,
+      ...directive.configurations.map((c) => c.uri.stringValue),
+    ];
+    for (final uri in uris) {
+      if (uri == null) continue;
+      if (uri == 'dart:io' ||
+          uri == 'dart:ffi' ||
+          uri == 'package:flutter/services.dart' ||
+          uri.startsWith('package:permission_handler/') ||
+          uri.startsWith('package:sqflite/') ||
+          uri.startsWith('package:cryptography/')) {
+        violations.add('$entry imports $uri');
+        continue;
+      }
+      final target = _localTarget(entry, uri);
+      if (target == null) continue;
+      final allowedSymbols = readModels[target];
+      if (allowedSymbols != null) {
+        final shows = directive.combinators
+            .whereType<ShowCombinator>()
+            .toList();
+        final names = shows
+            .expand((show) => show.shownNames.map((name) => name.name))
+            .toSet();
+        if (directive is! ImportDirective ||
+            shows.length != 1 ||
+            names.isEmpty ||
+            !allowedSymbols.containsAll(names)) {
+          violations.add('$entry must restrict $target to read-model symbols');
+        }
+      } else if (target.contains('/ui_service/')) {
+        checkExports(target, <String>{});
+      } else if (target.contains('/ui/')) {
+        checkExports(target, <String>{});
+      } else if (target.startsWith('lib/shared/widgets/') ||
+          target.startsWith('lib/l10n/') ||
+          deferredViews.contains(target)) {
+        // Existing same-layer presentation or specifically deferred read data.
+      } else {
+        violations.add('$entry imports $target');
+      }
+    }
+  }
+  unit.accept(_ForbiddenIdentifiers(forbiddenSymbols, violations, entry));
+  return violations;
+}
+
+class _ForbiddenIdentifiers extends RecursiveAstVisitor<void> {
+  _ForbiddenIdentifiers(this.names, this.violations, this.entry);
+  final Set<String> names;
+  final List<String> violations;
+  final String entry;
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (names.contains(node.name)) violations.add('$entry uses ${node.name}');
+    super.visitSimpleIdentifier(node);
+  }
+}
+
+List<String> _testSocketUses(String source, String path) {
+  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final violations = <String>[];
+  unit.accept(
+    _ForbiddenIdentifiers({'socketManagerForTesting'}, violations, path),
+  );
+  return violations;
+}
+
+List<String> _homeStatusBypasses(String source) {
+  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final violations = <String>[];
+  unit.accept(
+    _ForbiddenIdentifiers(
+      {
+        'syncFacadeProvider',
+        'legacyConnectedServiceProvider',
+        'legacyConnectingServiceProvider',
+      },
+      violations,
+      'Home connection status',
+    ),
+  );
+  return violations;
+}
+
+List<String> _settingsLanViolations(String source) {
+  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final violations = <String>[];
+  final nodes = <String, AstNode>{};
+  for (final declaration in unit.declarations) {
+    if (declaration is TopLevelVariableDeclaration) {
+      for (final variable in declaration.variables.variables) {
+        if (variable.initializer != null) {
+          nodes[variable.name.lexeme] = variable.initializer!;
+        }
+      }
+    }
+  }
+  unit.accept(_SettingsMethods(nodes));
+  const requiredProviders = {
+    'selectedPackagesProvider': 'selectedPackagesServiceProvider',
+    'selectedPackagesReadyProvider': 'selectedPackagesActionsServiceProvider',
+    'setPackageSelected': 'selectedPackagesActionsServiceProvider',
+    'resetDevice': 'legacySettingsServiceProvider',
+  };
+  for (final entry in requiredProviders.entries) {
+    final node = nodes[entry.key];
+    if (node == null) {
+      violations.add('Missing ${entry.key}');
+      continue;
+    }
+    node.accept(
+      _ForbiddenIdentifiers(
+        {
+          'watchedAppsProvider',
+          'watchedAppsFacadeProvider',
+          'syncFacadeProvider',
+          'peerFacadeProvider',
+        },
+        violations,
+        entry.key,
+      ),
+    );
+    final finder = _IdentifierFinder(entry.value);
+    node.accept(finder);
+    if (!finder.found) violations.add('${entry.key} must use ${entry.value}');
+  }
+  return violations;
+}
+
+class _SettingsMethods extends RecursiveAstVisitor<void> {
+  _SettingsMethods(this.nodes);
+  final Map<String, AstNode> nodes;
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (node.name.lexeme == 'setPackageSelected' ||
+        node.name.lexeme == 'resetDevice') {
+      nodes[node.name.lexeme] = node.body;
+    }
+    super.visitMethodDeclaration(node);
+  }
+}
+
+List<String> _sourceActivationViolations(String source) {
+  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final violations = <String>[];
+  const contract =
+      'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
+  final imports = unit.directives.whereType<ImportDirective>().where(
+    (d) => d.uri.stringValue == contract,
+  );
+  if (imports.length != 1) {
+    violations.add('Missing Source activation UI-service import');
+  }
+  final visitor = _SourceActivationVisitor(violations);
+  unit.accept(visitor);
+  if (visitor.count != 1 || !visitor.usedController) {
+    violations.add('Source activation must use its UI-service provider');
+  }
+  return violations;
+}
+
+class _SourceActivationVisitor extends RecursiveAstVisitor<void> {
+  _SourceActivationVisitor(this.violations);
+  final List<String> violations;
+  int count = 0;
+  bool usedController = false;
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (node.name.lexeme == '_activateSource') {
+      count++;
+      final check = _ForbiddenIdentifiers(
+        {
+          'syncFacadeProvider',
+          'peerFacadeProvider',
+          'legacyPairingServiceProvider',
+          'pairingFacadeProvider',
+          'roleSelectionControllerProvider',
+        },
+        violations,
+        '_activateSource',
+      );
+      node.body.accept(check);
+      final finder = _IdentifierFinder(
+        'sourceRoleActivationControllerProvider',
+      );
+      node.body.accept(finder);
+      usedController = finder.found;
+    }
+    super.visitMethodDeclaration(node);
+  }
+}
+
+class _IdentifierFinder extends RecursiveAstVisitor<void> {
+  _IdentifierFinder(this.target);
+  final String target;
+  bool found = false;
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.name == target) found = true;
+    super.visitSimpleIdentifier(node);
+  }
+}

@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/core/theme/theme.dart';
-import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
+import 'package:mirrorline/features/settings/ui_service/legacy_settings_controller.dart';
+import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
 import 'package:mirrorline/shared/widgets/empty_state.dart';
 
 class DiagnosticsScreen extends ConsumerWidget {
@@ -11,8 +12,8 @@ class DiagnosticsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
-    final isConnected = ref.watch(syncFacadeProvider);
-    final records = ref.watch(diagnosticsFacadeProvider);
+    final isConnected = ref.watch(legacyConnectedProvider);
+    final records = ref.watch(settingsDiagnosticsProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l.runTestsTitle)),
@@ -27,8 +28,8 @@ class DiagnosticsScreen extends ConsumerWidget {
                   label: Text(l.runTestsButton),
                   onPressed: isConnected
                       ? () => ref
-                            .read(diagnosticsFacadeProvider.notifier)
-                            .runTests()
+                            .read(legacySettingsControllerProvider)
+                            .runDiagnostics()
                       : null,
                 ),
                 if (!isConnected) ...[
@@ -69,7 +70,7 @@ class DiagnosticsScreen extends ConsumerWidget {
 }
 
 class _TestRunTile extends StatelessWidget {
-  final TestRunRecord record;
+  final SettingsDiagnostic record;
 
   const _TestRunTile({required this.record});
 
@@ -83,13 +84,13 @@ class _TestRunTile extends StatelessWidget {
     final IconData icon;
     final String label;
     switch (record.type) {
-      case TestEventType.call:
+      case SettingsDiagnosticType.call:
         icon = Icons.call_rounded;
         label = l.runTestsCallType;
-      case TestEventType.sms:
+      case SettingsDiagnosticType.sms:
         icon = Icons.message_rounded;
         label = l.runTestsSmsType;
-      case TestEventType.notification:
+      case SettingsDiagnosticType.notification:
         icon = Icons.notifications_rounded;
         label = l.runTestsNotificationType;
     }

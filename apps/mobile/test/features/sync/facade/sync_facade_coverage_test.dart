@@ -1,3 +1,6 @@
+import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
+import 'package:mirrorline/features/sync/service/native_product_event_service.dart';
+import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -19,14 +22,20 @@ import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/features/pairing/base/peer_dao.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/features/pairing/facade/legacy_pairing_dispatch.dart';
-import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart';
+import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/legacy_lan_transport_adapter.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
 import 'package:mirrorline/features/sync/base/outbox/queue_service.dart';
 import 'package:mirrorline/features/sync/base/queue_dao.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart'
-    show SyncRecoveryState, SyncRefreshOutcome, syncRecoveryStateProvider;
-import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
+    show
+        SyncFacade,
+        syncFacadeProvider,
+        SyncRecoveryState,
+        SyncRefreshOutcome,
+        syncRecoveryStateProvider;
+import 'package:mirrorline/features/sync/facade/connection_status_facade.dart';
+import 'package:mirrorline/features/sync/facade/verified_product_event.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:sqflite/sqflite.dart';
@@ -159,7 +168,13 @@ void main() {
     // Complete the singleton database bootstrap before SyncFacade starts its
     // asynchronous refresh, so teardown never races a late WAL initialization.
     await AppDatabase.instance.database;
-    container = ProviderContainer();
+    container = ProviderContainer(
+      overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
+      ],
+    );
     facade = container.read(syncFacadeProvider.notifier);
     await _settleFacadeStartup();
   });
@@ -186,6 +201,9 @@ void main() {
       final coordinator = _CapturedCoordinator();
       container = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           notificationRelayCoordinatorProvider.overrideWith(
             (ref) async => coordinator,
           ),
@@ -305,6 +323,9 @@ void main() {
       final coordinator = _CapturedCoordinator();
       container = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           notificationFacadeProvider.overrideWith(
             (ref) => notifications = _DelayedNotificationFacade(ref),
           ),
@@ -381,7 +402,7 @@ void main() {
 
       expect(facade.state, isFalse);
       expect(facade.isConnecting, isFalse);
-      expect(facade.socketManager, isNull);
+      expect(facade.socketManagerForTesting, isNull);
       expect(container.read(connectionStatusProvider).serverRunning, isFalse);
     },
   );
@@ -400,6 +421,9 @@ void main() {
     final retryStarted = Completer<void>();
     container = ProviderContainer(
       overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
         syncFacadeProvider.overrideWith(
           (ref) => SyncFacade(
             ref,
@@ -479,6 +503,9 @@ void main() {
       var mode = 0;
       container = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           syncFacadeProvider.overrideWith(
             (ref) => SyncFacade(
               ref,
@@ -526,6 +553,9 @@ void main() {
     var reads = 0;
     container = ProviderContainer(
       overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
         syncFacadeProvider.overrideWith(
           (ref) => SyncFacade(
             ref,
@@ -565,6 +595,9 @@ void main() {
     final release = Completer<void>();
     container = ProviderContainer(
       overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
         syncFacadeProvider.overrideWith(
           (ref) => SyncFacade(
             ref,
@@ -596,7 +629,13 @@ void main() {
     release.complete();
     await retry;
     expect(localIpReads, 0);
-    container = ProviderContainer();
+    container = ProviderContainer(
+      overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
+      ],
+    );
   });
 
   test(
@@ -608,6 +647,9 @@ void main() {
       final release = Completer<void>();
       container = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           syncFacadeProvider.overrideWith(
             (ref) => SyncFacade(
               ref,
@@ -630,7 +672,13 @@ void main() {
       container.dispose();
       release.complete();
       expect(await refresh, SyncRefreshOutcome.unavailable);
-      container = ProviderContainer();
+      container = ProviderContainer(
+        overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
+        ],
+      );
     },
   );
 
@@ -641,6 +689,9 @@ void main() {
     final release = Completer<void>();
     container = ProviderContainer(
       overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
         syncFacadeProvider.overrideWith(
           (ref) => SyncFacade(
             ref,
@@ -670,7 +721,7 @@ void main() {
     release.complete();
     expect(await refresh, SyncRefreshOutcome.unavailable);
     await stopped;
-    expect(facade.socketManager, isNull);
+    expect(facade.socketManagerForTesting, isNull);
   });
 
   test('stopAll drains in-flight source networking startup', () async {
@@ -681,6 +732,9 @@ void main() {
     final release = Completer<void>();
     container = ProviderContainer(
       overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
         syncFacadeProvider.overrideWith(
           (ref) => SyncFacade(
             ref,
@@ -695,7 +749,7 @@ void main() {
     );
     facade = container.read(syncFacadeProvider.notifier);
     await started.future;
-    expect(facade.socketManager?.isServerMode, isTrue);
+    expect(facade.socketManagerForTesting?.isServerMode, isTrue);
     final stopped = facade.stopAll();
     expect(await facade.refresh(), SyncRefreshOutcome.unavailable);
     var complete = false;
@@ -704,7 +758,7 @@ void main() {
     expect(complete, isFalse);
     release.complete();
     await stopped;
-    expect(facade.socketManager, isNull);
+    expect(facade.socketManagerForTesting, isNull);
     expect(container.read(connectionStatusProvider).serverRunning, isFalse);
   });
 
@@ -749,6 +803,9 @@ void main() {
       await QueueService().enqueue('test', '{"id":"retained"}');
       container = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           syncFacadeProvider.overrideWith(
             (ref) => SyncFacade(
               ref,
@@ -833,7 +890,13 @@ void main() {
         expect(await QueueDao().count(), 1);
         expect(await KeyStore.getPeerKey(), isNotNull);
         container.dispose();
-        container = ProviderContainer();
+        container = ProviderContainer(
+          overrides: [
+            nativeProductEventDispatcherProvider.overrideWith(
+              (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+            ),
+          ],
+        );
         return;
       }
       if (scenario == 'replacement') {
@@ -878,7 +941,13 @@ void main() {
         expect(await QueueDao().count(), 0);
         subscription.close();
         container.dispose();
-        container = ProviderContainer();
+        container = ProviderContainer(
+          overrides: [
+            nativeProductEventDispatcherProvider.overrideWith(
+              (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+            ),
+          ],
+        );
         return;
       }
       if (testSend) {
@@ -896,7 +965,13 @@ void main() {
           expect(row['retry_count'], 0);
         }
         container.dispose();
-        container = ProviderContainer();
+        container = ProviderContainer(
+          overrides: [
+            nativeProductEventDispatcherProvider.overrideWith(
+              (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+            ),
+          ],
+        );
         return;
       }
       if (!stopBeforeDispose) container.dispose();
@@ -929,7 +1004,13 @@ void main() {
         expect(await QueueDao().count(), 0);
         container.dispose();
       }
-      container = ProviderContainer();
+      container = ProviderContainer(
+        overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
+        ],
+      );
     });
   }
 
@@ -953,6 +1034,9 @@ void main() {
       final queueDao = _BlockedQueueDao();
       container = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           syncFacadeProvider.overrideWith(
             (ref) => SyncFacade(ref, queue: QueueService(dao: queueDao)),
           ),
@@ -960,10 +1044,10 @@ void main() {
       );
       facade = container.read(syncFacadeProvider.notifier);
       await facade.refresh();
-      final obsolete = facade.socketManager!;
+      final obsolete = facade.socketManagerForTesting!;
       await facade.stopAll();
       await facade.refresh();
-      expect(identical(facade.socketManager, obsolete), isFalse);
+      expect(identical(facade.socketManagerForTesting, obsolete), isFalse);
       final received = Completer<MirrorMessage>();
       final client = LegacyLanTransportAdapter(
         onMessage: (message) {
@@ -1028,6 +1112,9 @@ void main() {
       final newResult = Completer<bool>();
       container = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           syncFacadeProvider.overrideWith(
             (ref) => SyncFacade(
               ref,
@@ -1094,6 +1181,9 @@ void main() {
     var signingKeyReads = 0;
     container = ProviderContainer(
       overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
         syncFacadeProvider.overrideWith(
           (ref) => SyncFacade(
             ref,
@@ -1150,15 +1240,15 @@ void main() {
 
       await facade.refresh();
 
-      expect(facade.socketManager, isNotNull);
-      expect(facade.socketManager!.isServerMode, isTrue);
+      expect(facade.socketManagerForTesting, isNotNull);
+      expect(facade.socketManagerForTesting!.isServerMode, isTrue);
       expect(container.read(connectionStatusProvider).serverRunning, isTrue);
 
       await facade.disconnect();
 
       expect(facade.state, isFalse);
       expect(
-        facade.socketManager!.isServerMode,
+        facade.socketManagerForTesting!.isServerMode,
         isTrue,
         reason: 'disconnecting a client must not stop the Source listener',
       );
@@ -1169,16 +1259,16 @@ void main() {
       expect(status.forceConnectActive, isFalse);
       expect(status.discoveryLog.last.message, 'Source device ready.');
       expect(status.discoveryLog.last.isSuccess, isTrue);
-      expect(facade.socketManager!.isServerMode, isTrue);
+      expect(facade.socketManagerForTesting!.isServerMode, isTrue);
 
       facade.didChangeAppLifecycleState(AppLifecycleState.paused);
       facade.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await _settleFacadeStartup();
-      expect(facade.socketManager!.isServerMode, isTrue);
+      expect(facade.socketManagerForTesting!.isServerMode, isTrue);
 
       await facade.stopAll();
 
-      expect(facade.socketManager, isNull);
+      expect(facade.socketManagerForTesting, isNull);
       expect(container.read(connectionStatusProvider).serverRunning, isFalse);
     },
   );
@@ -1188,9 +1278,12 @@ void main() {
     final requests = <Map<String, dynamic>>[];
     final addresses = <String?>[];
     final acknowledgements = <Map<String, dynamic>>[];
-    final disconnects = <SocketManager>[];
+    final disconnects = <PairingSocket>[];
     container = ProviderContainer(
       overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
         legacyPairingDispatchProvider.overrideWithValue(
           LegacyPairingDispatch(
             onRequest: (payload, {liveRemoteAddress}) async {
@@ -1208,7 +1301,7 @@ void main() {
     final port = await _availableLoopbackPort();
     await _storeSourceSession(port: port);
     await facade.refresh();
-    final socket = facade.socketManager!;
+    final socket = facade.socketManagerForTesting!;
     final client = LegacyLanTransportAdapter(onMessage: (_) {});
     addTearDown(client.disconnect);
     expect(
@@ -1246,7 +1339,7 @@ void main() {
       final port = await _availableLoopbackPort();
       await _storeSourceSession(port: port);
       await facade.refresh();
-      expect(facade.socketManager!.isServerMode, isTrue);
+      expect(facade.socketManagerForTesting!.isServerMode, isTrue);
 
       await facade.sendOrQueue('sms_status', {'id': 'queued-before-connect'});
       expect(await _queuedItemCount(), 1);
@@ -1283,6 +1376,21 @@ void main() {
   test(
     'authenticated peer receives queued work and can send a payload back',
     () async {
+      container.dispose();
+      final productEvents = <VerifiedProductEvent>[];
+      container = ProviderContainer(
+        overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
+          verifiedProductEventDispatcherProvider.overrideWith(
+            (_) =>
+                (event) async => productEvents.add(event),
+          ),
+        ],
+      );
+      facade = container.read(syncFacadeProvider.notifier);
+      await _settleFacadeStartup();
       final port = await _availableLoopbackPort();
       final algorithm = Ed25519();
       final clientKeyPair = await algorithm.newKeyPair();
@@ -1303,7 +1411,9 @@ void main() {
       expect(await _queuedItemCount(), 2);
 
       final received = Completer<MirrorMessage>();
+      DateTime? controlledSendTime;
       final client = LegacyLanTransportAdapter(
+        sendClock: () => controlledSendTime ?? DateTime.now(),
         onMessage: (message) {
           if (!received.isCompleted) received.complete(message);
         },
@@ -1341,7 +1451,45 @@ void main() {
         }),
         isTrue,
       );
+      controlledSendTime = DateTime.now().add(const Duration(seconds: 1));
+      expect(
+        await client.sendMessage(MessageTypes.callIncoming, {
+          'id': 'verified-product',
+        }),
+        isTrue,
+      );
       await _settleFacadeStartup();
+      expect(productEvents, hasLength(1));
+      expect(
+        await client.sendMessage(MessageTypes.callIncoming, {
+          'id': 'equal-time',
+        }),
+        isTrue,
+      );
+      await _settleFacadeStartup();
+      expect(productEvents, hasLength(2));
+      // Sequence and message ID remain fresh; only the authenticated timestamp
+      // is older, so SyncFacade's replay boundary must reject this frame.
+      controlledSendTime = controlledSendTime.subtract(
+        const Duration(milliseconds: 1),
+      );
+      expect(
+        await client.sendMessage(MessageTypes.callIncoming, {
+          'id': 'older-time',
+        }),
+        isTrue,
+      );
+      await _settleFacadeStartup();
+      expect(productEvents, hasLength(2));
+      expect(productEvents.map((event) => event.payload['id']), [
+        'verified-product',
+        'equal-time',
+      ]);
+      expect(productEvents.first.kind, VerifiedProductKind.call);
+      expect(productEvents.first.type, MessageTypes.callIncoming);
+      expect(productEvents.first.payload['id'], 'verified-product');
+      expect(productEvents.first.messageId, isNotEmpty);
+      expect(productEvents.first.encryptedPayload, isNotEmpty);
 
       await client.disconnect();
       await _settleFacadeStartup();
@@ -1385,13 +1533,13 @@ void main() {
     await facade.refresh();
 
     expect(facade.isSource, isFalse);
-    expect(facade.socketManager, isNotNull);
-    expect(facade.socketManager!.isServerMode, isTrue);
+    expect(facade.socketManagerForTesting, isNotNull);
+    expect(facade.socketManagerForTesting!.isServerMode, isTrue);
     expect(container.read(connectionStatusProvider).serverRunning, isTrue);
 
     await facade.stopAll();
 
-    expect(facade.socketManager, isNull);
+    expect(facade.socketManagerForTesting, isNull);
     expect(container.read(connectionStatusProvider).serverRunning, isFalse);
   });
 
@@ -1415,7 +1563,7 @@ void main() {
       expect(codec.decodeEnvelope((await reply.future)!), isNull);
       await _settleFacadeStartup();
 
-      expect(facade.socketManager?.isServerMode, isTrue);
+      expect(facade.socketManagerForTesting?.isServerMode, isTrue);
       expect(container.read(connectionStatusProvider).serverRunning, isTrue);
     },
   );

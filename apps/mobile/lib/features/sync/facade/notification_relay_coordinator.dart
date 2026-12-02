@@ -4,20 +4,15 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
-import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
-import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_composition_provider.dart';
 import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_facade.dart';
 import 'package:mirrorline/features/key_lifecycle/domain/key_lifecycle_models.dart';
 import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
 import 'package:mirrorline/features/notifications/domain/relay_notification_payload.dart';
-import 'package:mirrorline/features/settings/facade/watched_apps_facade.dart';
-import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
+import 'package:mirrorline/features/sync/facade/notification_consent_lease.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
-import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
 import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart'
     show RelayMailboxException;
@@ -34,34 +29,6 @@ class NotificationRelayScope {
   final String peerId;
   final Future<bool> Function() sessionCurrent;
 }
-
-final notificationRelayCoordinatorProvider =
-    FutureProvider<NotificationRelayCoordinator?>((ref) async {
-      final account = ref.watch(accountSessionFacadeProvider);
-      final keys = await ref.watch(keyLifecycleFacadeProvider.future);
-      final relay = await ref.watch(encryptedRelayFacadeProvider.future);
-      final tokens = await account.tokenStore.read();
-      if (keys == null ||
-          relay == null ||
-          tokens == null ||
-          keys.userId != tokens.userId ||
-          keys.deviceId != tokens.deviceId) {
-        return null;
-      }
-      final coordinator = NotificationRelayCoordinator(
-        account: account,
-        keys: keys,
-        relay: relay,
-        dao: ref.read(encryptedRelayDaoProvider),
-        consent: ref.read(foregroundNotificationConsentProvider),
-        tokens: tokens,
-        watched: (package) =>
-            ref.read(watchedAppsProvider.notifier).isWatched(package),
-      );
-      await coordinator.discardHeld();
-      ref.onDispose(coordinator.dispose);
-      return coordinator;
-    });
 
 enum NotificationRelayFailureKind { notQueued, held }
 
@@ -85,7 +52,7 @@ class NotificationRelayCoordinator {
   final KeyLifecycleFacade keys;
   final EncryptedRelayFacade relay;
   final SyncPersistenceDao dao;
-  final ForegroundNotificationConsentController consent;
+  final NotificationConsentLease consent;
   final AccountTokenSet tokens;
   final bool Function(String packageName) watched;
   final _guards = <String, Future<bool> Function()>{};

@@ -300,6 +300,24 @@ class NotificationFacade extends StateNotifier<List<NotificationEvent>> {
   // Incoming peer messages (Main-device side)
   // -----------------------------------------------------------------------
 
+  Future<void> handleVerifiedEvent(
+    String type,
+    Map<String, dynamic> payload,
+    String messageId,
+    String encryptedPayload,
+    DateTime receivedAt,
+  ) => handleIncomingMessage(
+    type,
+    payload,
+    MirrorMessage(
+      type: type,
+      id: messageId,
+      payload: encryptedPayload,
+      timestamp: receivedAt.millisecondsSinceEpoch,
+    ),
+    receivedAt,
+  );
+
   Future<void> handleIncomingMessage(
     String type,
     Map<String, dynamic> payload,

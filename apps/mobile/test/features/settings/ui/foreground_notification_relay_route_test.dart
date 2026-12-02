@@ -1,3 +1,5 @@
+import 'package:mirrorline/features/settings/service/foreground_relay_service.dart';
+import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,7 +69,7 @@ void main() {
         final coordinator = _Coordinator();
         final container = ProviderContainer(
           overrides: [
-            selectedPackagesProvider.overrideWith((ref) => {'a', 'b'}),
+            selectedPackagesServiceProvider.overrideWith((ref) => {'a', 'b'}),
             selectedPackagesReadyProvider.overrideWith((ref) async {}),
             settingsControllerProvider.overrideWith((ref) => _Settings()),
             notificationRelayCoordinatorProvider.overrideWith(
@@ -124,7 +126,7 @@ void main() {
       final coordinator = _Coordinator();
       final container = ProviderContainer(
         overrides: [
-          selectedPackagesProvider.overrideWith((ref) => {'a'}),
+          selectedPackagesServiceProvider.overrideWith((ref) => {'a'}),
           selectedPackagesReadyProvider.overrideWith((ref) async {}),
           settingsControllerProvider.overrideWith((ref) => settings),
           notificationRelayCoordinatorProvider.overrideWith(
@@ -211,7 +213,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
-          selectedPackagesProvider.overrideWith((ref) => {'a'}),
+          selectedPackagesServiceProvider.overrideWith((ref) => {'a'}),
           selectedPackagesReadyProvider.overrideWith((ref) async {}),
           settingsControllerProvider.overrideWith((ref) => _Settings()),
           notificationRelayCoordinatorProvider.overrideWith(
@@ -264,7 +266,7 @@ void main() {
     final settings = _Settings()..empty = true;
     final container = ProviderContainer(
       overrides: [
-        selectedPackagesProvider.overrideWith((ref) => <String>{}),
+        selectedPackagesServiceProvider.overrideWith((ref) => <String>{}),
         selectedPackagesReadyProvider.overrideWith((ref) async {}),
         settingsControllerProvider.overrideWith((ref) => settings),
       ],

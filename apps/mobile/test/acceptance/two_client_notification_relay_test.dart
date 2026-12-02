@@ -1,3 +1,7 @@
+import 'package:mirrorline/features/settings/service/foreground_relay_service.dart';
+import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
+import 'package:mirrorline/features/sync/service/native_product_event_service.dart';
+import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -8,12 +12,11 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
 import 'package:mirrorline/features/notifications/ui_service/foreground_notification_check_controller.dart';
 import 'package:mirrorline/features/settings/ui_service/foreground_notification_relay_controller.dart';
-import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
-import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
+import 'package:mirrorline/features/sync/service/foreground_notification_consent_service.dart';
 import 'package:mirrorline/features/sync/base/relay_mailbox_gateway.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
@@ -128,6 +131,9 @@ void main() {
         final tokens = tokenStores[id]!;
         return ProviderContainer(
           overrides: [
+            nativeProductEventDispatcherProvider.overrideWith(
+              (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+            ),
             accountSessionFacadeProvider.overrideWithValue(
               AccountSessionFacade(
                 gateway: HttpAccountApiGateway(server),
@@ -303,13 +309,18 @@ void main() {
       final receiver = coordinator(_main, restartedMain, mainDao, mainConsent);
       final sourceUi = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           syncFacadeProvider.overrideWith(
             (ref) => SyncFacade(ref, readLocalIps: () async => []),
           ),
           foregroundNotificationConsentProvider.overrideWith(
             (ref) => sourceConsent,
           ),
-          selectedPackagesProvider.overrideWith((ref) => {'example.app'}),
+          selectedPackagesServiceProvider.overrideWith(
+            (ref) => {'example.app'},
+          ),
           notificationRelayCoordinatorProvider.overrideWith(
             (ref) async => sender,
           ),
@@ -317,6 +328,9 @@ void main() {
       );
       final mainUi = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           accountSessionFacadeProvider.overrideWithValue(
             AccountSessionFacade(
               gateway: HttpAccountApiGateway(server),
@@ -764,6 +778,9 @@ void main() {
       );
       final restarted = ProviderContainer(
         overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
           accountSessionFacadeProvider.overrideWithValue(
             AccountSessionFacade(
               gateway: HttpAccountApiGateway(server),

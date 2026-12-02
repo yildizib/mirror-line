@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/pairing/ui_service/role_selection_controller.dart';
+import 'package:mirrorline/features/pairing/service/legacy_pairing_service.dart';
 
 enum SourceRoleActivationResult { activated, unavailable }
 
@@ -10,7 +10,7 @@ abstract interface class SourceRoleActivator {
 class SourceRoleActivationController implements SourceRoleActivator {
   SourceRoleActivationController(this._roles);
 
-  final RoleSelectionController _roles;
+  final LegacyPairingService _roles;
 
   @override
   Future<SourceRoleActivationResult> activate() async {
@@ -25,5 +25,5 @@ class SourceRoleActivationController implements SourceRoleActivator {
 
 final sourceRoleActivationControllerProvider = Provider<SourceRoleActivator>(
   (ref) =>
-      SourceRoleActivationController(ref.read(roleSelectionControllerProvider)),
+      SourceRoleActivationController(ref.read(legacyPairingServiceProvider)),
 );

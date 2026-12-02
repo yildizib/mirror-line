@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/pairing/facade/legacy_pairing_dispatch.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/socket_manager.dart';
+import 'package:mirrorline/features/sync/base/legacy_lan/pairing_socket.dart';
 
 void main() {
   test('forwards the request and waits for its handler', () async {
@@ -49,7 +50,7 @@ void main() {
 
   test('forwards ACK payload and the exact disconnected socket', () {
     Map<String, dynamic>? received;
-    SocketManager? disconnected;
+    PairingSocket? disconnected;
     final dispatch = LegacyPairingDispatch(
       onRequest: (_, {liveRemoteAddress}) async {},
       onAck: (payload) => received = payload,

@@ -1,9 +1,10 @@
+import 'package:mirrorline/features/settings/service/foreground_relay_service.dart';
+import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
 import 'package:mirrorline/features/settings/ui_service/foreground_notification_relay_controller.dart';
-import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
 
 class _Coordinator implements NotificationRelayCoordinator {
@@ -48,13 +49,44 @@ class _Coordinator implements NotificationRelayCoordinator {
 }
 
 void main() {
+  test('failed new preflight cannot clean the previous coordinator', () async {
+    final previous = _Coordinator()
+      ..pending.complete(
+        NotificationRelayScope(
+          userId: 'user',
+          deviceId: 'source',
+          peerId: 'main',
+          sessionCurrent: () async => true,
+        ),
+      );
+    final next = _Coordinator()..pending.complete(null);
+    var current = previous;
+    final container = ProviderContainer(
+      overrides: [
+        notificationRelayCoordinatorProvider.overrideWith(
+          (ref) async => current,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(foregroundRelayServiceProvider, (_, _) {});
+    addTearDown(sub.close);
+    final service = container.read(foregroundRelayServiceProvider);
+    expect(await service.scopeFor('app'), isNotNull);
+    current = next;
+    container.invalidate(notificationRelayCoordinatorProvider);
+    expect(await service.scopeFor('app'), isNull);
+    await service.discardHeld();
+    expect(previous.discards, 0);
+    expect(next.discards, 0);
+  });
   test(
     'stop during preflight prevents activation and discards held ciphertext',
     () async {
       final coordinator = _Coordinator();
       final container = ProviderContainer(
         overrides: [
-          selectedPackagesProvider.overrideWith((ref) => {'app'}),
+          selectedPackagesServiceProvider.overrideWith((ref) => {'app'}),
           notificationRelayCoordinatorProvider.overrideWith(
             (ref) async => coordinator,
           ),
@@ -95,7 +127,7 @@ void main() {
       final coordinator = _Coordinator()..failures = 1;
       final container = ProviderContainer(
         overrides: [
-          selectedPackagesProvider.overrideWith((ref) => {'app'}),
+          selectedPackagesServiceProvider.overrideWith((ref) => {'app'}),
           notificationRelayCoordinatorProvider.overrideWith(
             (ref) async => coordinator,
           ),
@@ -135,7 +167,7 @@ void main() {
       final coordinator = _Coordinator();
       final container = ProviderContainer(
         overrides: [
-          selectedPackagesProvider.overrideWith((ref) => {'app'}),
+          selectedPackagesServiceProvider.overrideWith((ref) => {'app'}),
           notificationRelayCoordinatorProvider.overrideWith(
             (ref) async => coordinator,
           ),
@@ -193,7 +225,7 @@ void main() {
     final coordinator = _Coordinator()..pendingInspection = Completer<bool>();
     final container = ProviderContainer(
       overrides: [
-        selectedPackagesProvider.overrideWith((ref) => {'app'}),
+        selectedPackagesServiceProvider.overrideWith((ref) => {'app'}),
         notificationRelayCoordinatorProvider.overrideWith(
           (ref) async => coordinator,
         ),

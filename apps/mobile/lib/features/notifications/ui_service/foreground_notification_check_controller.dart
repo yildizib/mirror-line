@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
-import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
+import 'package:mirrorline/features/notifications/service/foreground_notification_check_service.dart';
 
 final foregroundNotificationCheckControllerProvider =
     ChangeNotifierProvider.autoDispose<ForegroundNotificationCheckController>(
@@ -37,21 +36,14 @@ class ForegroundNotificationCheckController extends ChangeNotifier {
     hasMore = false;
     notifyListeners();
     try {
-      final coordinator = await _ref.read(
-        notificationRelayCoordinatorProvider.future,
-      );
-      if (_disposed ||
-          generation != _generation ||
-          !_foreground ||
-          coordinator == null) {
-        throw StateError('unavailable');
-      }
-      final result = await coordinator.receive(
-        foregroundCurrent: () async =>
-            !_disposed && generation == _generation && _foreground,
-      );
+      final result = await _ref
+          .read(foregroundNotificationCheckServiceProvider)
+          .receive(
+            foregroundCurrent: () async =>
+                !_disposed && generation == _generation && _foreground,
+          );
       if (_disposed || generation != _generation || !_foreground) return;
-      await _ref.read(notificationFacadeProvider.notifier).load();
+      await _ref.read(foregroundNotificationCheckServiceProvider).reload();
       if (_disposed || generation != _generation || !_foreground) return;
       received = result.received;
       hasMore = result.hasMore;
@@ -60,7 +52,7 @@ class ForegroundNotificationCheckController extends ChangeNotifier {
         // A prior page may already have committed before a later failure.
         // Reload the scoped feed even though the check remains retryable.
         try {
-          await _ref.read(notificationFacadeProvider.notifier).load();
+          await _ref.read(foregroundNotificationCheckServiceProvider).reload();
         } catch (_) {
           // Keep the original failure visible if the local reload also fails.
         }

@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/calls/ui/call_group_detail_screen.dart';
-import 'package:mirrorline/features/calls/ui_service/call_group_provider.dart';
+import 'package:mirrorline/features/calls/ui_service/call_group_provider.dart'
+    show CallGroup, callGroupsPaginatedProvider;
+import 'package:mirrorline/features/calls/ui_service/call_actions_controller.dart';
 import 'package:mirrorline/shared/widgets/empty_state.dart';
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart';
 
@@ -61,16 +63,14 @@ class CallsScreen extends ConsumerWidget {
       deletedMessage: l.callsDeleted,
       onDeleteSelected: (context, selectedGroups) async {
         await ref
-            .read(callFacadeProvider.notifier)
+            .read(callActionsProvider)
             .removeMany(_flattenCallIds(selectedGroups));
       },
     );
   }
 
   void _handleReject(BuildContext context, WidgetRef ref, CallEvent call) {
-    ref.read(callFacadeProvider.notifier).updateStatus(call.id, 'rejected');
-
-    ref.read(syncFacadeProvider.notifier).sendCallRejected(call.id);
+    ref.read(callActionsProvider).reject(call.id);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(AppLocalizations.of(context).callsRejected)),
