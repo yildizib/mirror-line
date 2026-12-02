@@ -63,6 +63,13 @@ final notificationRelayCoordinatorProvider =
       return coordinator;
     });
 
+enum NotificationRelayFailureKind { notQueued, held }
+
+class NotificationRelayFailure implements Exception {
+  const NotificationRelayFailure(this.kind);
+  final NotificationRelayFailureKind kind;
+}
+
 /// Foreground-only product relay. No background scheduling or implicit consent.
 class NotificationRelayCoordinator {
   NotificationRelayCoordinator({
@@ -131,40 +138,66 @@ class NotificationRelayCoordinator {
     Map<dynamic, dynamic> native, {
     required int expectedGeneration,
   }) async {
-    final generation = expectedGeneration;
-    if (consent.generation != generation) {
-      throw StateError('Notification relay unavailable');
-    }
-    final payload = RelayNotificationPayload.fromNative(native);
-    payload.validateAt(DateTime.now());
-    final action = _serial.then((_) async {
-      final scope = await scopeFor(payload.packageName);
-      if (scope == null) throw StateError('Notification relay unavailable');
-      Future<bool> guard() async =>
-          watched(payload.packageName) &&
-          await consent.consentCurrent(
-            packageName: payload.packageName,
-            userId: scope.userId,
-            deviceId: scope.deviceId,
-            peerId: scope.peerId,
-            leaseGeneration: generation,
-          );
-      Future<void> requireConsent() async {
-        if (!await guard()) throw StateError('Notification relay unavailable');
+    var queued = false;
+    try {
+      final generation = expectedGeneration;
+      if (consent.generation != generation) {
+        throw StateError('Notification relay unavailable');
       }
+      final payload = RelayNotificationPayload.fromNative(native);
+      payload.validateAt(DateTime.now());
+      final action = _serial.then((_) async {
+        final scope = await scopeFor(payload.packageName);
+        if (scope == null) throw StateError('Notification relay unavailable');
+        Future<bool> guard() async =>
+            watched(payload.packageName) &&
+            await consent.consentCurrent(
+              packageName: payload.packageName,
+              userId: scope.userId,
+              deviceId: scope.deviceId,
+              peerId: scope.peerId,
+              leaseGeneration: generation,
+            );
+        Future<void> requireConsent() async {
+          if (!await guard()) {
+            throw StateError('Notification relay unavailable');
+          }
+        }
 
-      await requireConsent();
-      final id = await relay.enqueue(
-        peerDeviceId: scope.peerId,
-        messageType: RelayNotificationPayload.messageType,
-        plaintext: payload.encode(),
-        beforeStore: requireConsent,
+        await requireConsent();
+        final id = await relay.enqueue(
+          peerDeviceId: scope.peerId,
+          messageType: RelayNotificationPayload.messageType,
+          plaintext: payload.encode(),
+          beforeStore: requireConsent,
+        );
+        queued = true;
+        _guards[id] = guard;
+        await relay.flushForegroundNotifications(guards: Map.of(_guards));
+      });
+      _serial = action.then<void>((_) {}, onError: (_) {});
+      await action;
+    } catch (_) {
+      throw NotificationRelayFailure(
+        queued
+            ? NotificationRelayFailureKind.held
+            : NotificationRelayFailureKind.notQueued,
       );
-      _guards[id] = guard;
-      await relay.flushForegroundNotifications(guards: Map.of(_guards));
-    });
-    _serial = action.then<void>((_) {}, onError: (_) {});
-    await action;
+    }
+  }
+
+  Future<bool> hasRetryableHeld() async {
+    final rows = await dao.pendingEnvelopes(
+      'outbox',
+      userId: tokens.userId,
+      deviceId: tokens.deviceId,
+      messageType: RelayNotificationPayload.messageType,
+    );
+    for (final row in rows) {
+      final guard = _guards[row.messageId];
+      if (guard != null && await guard()) return true;
+    }
+    return false;
   }
 
   Future<int> flushHeld() async {

@@ -1363,6 +1363,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
             .handleNativeEvent(data, id: id, now: now);
       } else if (type == 'onNotification') {
         final selected = foregroundRelay;
+        NotificationRelayCoordinator? relayCoordinator;
         try {
           await _ref
               .read(notificationFacadeProvider.notifier)
@@ -1378,6 +1379,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
                         final coordinator = await _ref.read(
                           notificationRelayCoordinatorProvider.future,
                         );
+                        relayCoordinator = coordinator;
                         if (coordinator == null ||
                             consent.generation != relayGeneration) {
                           throw StateError('Notification relay unavailable');
@@ -1389,9 +1391,38 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
                       }
                     : null,
               );
-        } catch (_) {
+          if (selected &&
+              consent.generation == relayGeneration &&
+              (consent.hasHeld || consent.inspectionFailed) &&
+              relayCoordinator != null) {
+            try {
+              final held = await relayCoordinator!.hasRetryableHeld();
+              if (consent.generation == relayGeneration) consent.setHeld(held);
+            } catch (_) {
+              if (consent.generation == relayGeneration) {
+                consent.reportInspectionFailure();
+              }
+            }
+          }
+        } catch (error) {
           if (selected && consent.generation == relayGeneration) {
-            consent.reportFailure();
+            if (error is NotificationRelayFailure &&
+                error.kind == NotificationRelayFailureKind.held &&
+                relayCoordinator != null) {
+              try {
+                final held = await relayCoordinator!.hasRetryableHeld();
+                if (consent.generation == relayGeneration) {
+                  consent.setHeld(held);
+                }
+              } catch (_) {
+                // A failed read cannot establish that retry is available.
+                if (consent.generation == relayGeneration) {
+                  consent.reportInspectionFailure();
+                }
+              }
+            } else {
+              consent.reportNotQueued();
+            }
           }
           // The prototype never falls back to legacy after selecting relay.
         }

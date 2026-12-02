@@ -33,6 +33,9 @@ class _Coordinator implements NotificationRelayCoordinator {
   int discardCount = 0;
   int sent = 0;
   int retries = 0;
+  bool held = true;
+  @override
+  Future<bool> hasRetryableHeld() async => held;
   @override
   Future<int> flushHeld() async {
     retries++;
@@ -155,26 +158,46 @@ void main() {
       await tester.tap(find.text('Start foreground relay'));
       await tester.pumpAndSettle();
       final consent = container.read(foregroundNotificationConsentProvider);
-      consent.reportFailure();
+      consent.reportInspectionFailure();
       await tester.pump();
       expect(
-        find.text('Foreground relay could not be completed.'),
+        find.text(
+          'Could not check the status of waiting notifications. Stopping the relay discards unsent data.',
+        ),
         findsOneWidget,
       );
+      expect(find.text('Retry'), findsNothing);
+      consent.reportNotQueued();
+      consent.setHeld(true);
+      await tester.pump();
+      expect(
+        find.text(
+          'This notification could not be prepared. It was not saved for retry. Check your connection and pairing, then wait for a new notification.',
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Retry'));
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(coordinator.retries, 1);
       expect(
-        find.text('Foreground relay could not be completed.'),
+        find.text(
+          'This notification could not be prepared. It was not saved for retry. Check your connection and pairing, then wait for a new notification.',
+        ),
         findsOneWidget,
       );
       coordinator.sent = 1;
+      coordinator.held = false;
+      await tester.ensureVisible(find.text('Retry'));
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Foreground relay could not be completed.'),
-        findsNothing,
+        find.text(
+          'This notification could not be prepared. It was not saved for retry. Check your connection and pairing, then wait for a new notification.',
+        ),
+        findsOneWidget,
       );
+      expect(find.text('Retry'), findsNothing);
       await tester.tap(find.text('Stop foreground relay'));
       await tester.pumpAndSettle();
       expect(consent.active, isFalse);

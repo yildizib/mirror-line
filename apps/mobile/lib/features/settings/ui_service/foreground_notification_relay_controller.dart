@@ -25,6 +25,9 @@ class ForegroundNotificationRelayController extends ChangeNotifier {
   bool _failed = false;
   bool get active => _consent.active;
   bool get failed => _failed || _consent.failed;
+  bool get notQueued => _consent.notQueued;
+  bool get hasHeld => _consent.hasHeld;
+  bool get heldUnknown => _consent.inspectionFailed;
   bool get busy => _busy;
   String? get selectedPackage => _consent.selectedPackage;
 
@@ -82,24 +85,40 @@ class ForegroundNotificationRelayController extends ChangeNotifier {
   }
 
   Future<void> retry() async {
-    if (_disposed || _busy || !_consent.active || _coordinator == null) return;
+    if (_disposed ||
+        _busy ||
+        !_consent.active ||
+        !_consent.hasHeld ||
+        _coordinator == null) {
+      return;
+    }
     final generation = _generation;
     _busy = true;
     notifyListeners();
     try {
-      final sent = await _coordinator!.flushHeld();
-      if (sent > 0 &&
-          !_disposed &&
-          generation == _generation &&
-          _consent.active) {
-        _consent.clearFailure();
+      final available = await _coordinator!.hasRetryableHeld();
+      if (_disposed || generation != _generation || !_consent.active) {
+        return;
       }
+      if (available) await _coordinator!.flushHeld();
     } catch (_) {
-      if (!_disposed && generation == _generation) _consent.reportFailure();
+      // Recheck durable guarded rows below; do not infer a retry succeeded.
     } finally {
-      if (!_disposed && generation == _generation) {
-        _busy = false;
-        notifyListeners();
+      if (!_disposed && generation == _generation && _consent.active) {
+        try {
+          final held = await _coordinator!.hasRetryableHeld();
+          if (!_disposed && generation == _generation && _consent.active) {
+            _consent.setHeld(held);
+          }
+        } catch (_) {
+          if (!_disposed && generation == _generation && _consent.active) {
+            _consent.reportInspectionFailure();
+          }
+        }
+        if (!_disposed && generation == _generation) {
+          _busy = false;
+          notifyListeners();
+        }
       }
     }
   }
