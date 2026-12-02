@@ -7,16 +7,19 @@ class RelayCallObservation {
     required this.number,
     required this.contactName,
     required this.observedAt,
+    required this.notAfter,
   });
 
   static const messageType = 'mirrorline.call.incoming.v1';
   static const maxBytes = 4096;
+  static const purpose = 'callObservation';
+  static const maxValidityMs = 10 * 60 * 1000;
   static const _maxDateMillis = 8640000000000000;
 
   final String callId;
   final String number;
   final String contactName;
-  final int observedAt;
+  final int observedAt, notAfter;
 
   Map<String, Object> toJson() => {
     'version': 1,
@@ -24,6 +27,8 @@ class RelayCallObservation {
     'number': number,
     'contactName': contactName,
     'observedAt': observedAt,
+    'notAfter': notAfter,
+    'purpose': purpose,
   };
 
   List<int> encode() {
@@ -39,22 +44,28 @@ class RelayCallObservation {
     if (bytes.length > maxBytes) {
       throw const FormatException('Invalid call observation');
     }
-    final value = jsonDecode(utf8.decode(bytes));
+    final text = utf8.decode(bytes);
+    final value = jsonDecode(text);
     if (value is! Map<String, dynamic> ||
-        value.length != 5 ||
+        jsonEncode(value) != text ||
+        value.length != 7 ||
         !value.keys.toSet().containsAll({
           'version',
           'callId',
           'number',
           'contactName',
           'observedAt',
+          'notAfter',
+          'purpose',
         }) ||
         value['version'] is! int ||
         value['version'] != 1 ||
         value['callId'] is! String ||
         value['number'] is! String ||
         value['contactName'] is! String ||
-        value['observedAt'] is! int) {
+        value['observedAt'] is! int ||
+        value['notAfter'] is! int ||
+        value['purpose'] != purpose) {
       throw const FormatException('Invalid call observation');
     }
     final observation = RelayCallObservation(
@@ -62,6 +73,7 @@ class RelayCallObservation {
       number: value['number'] as String,
       contactName: value['contactName'] as String,
       observedAt: value['observedAt'] as int,
+      notAfter: value['notAfter'] as int,
     );
     observation._validate();
     return observation;
@@ -73,7 +85,10 @@ class RelayCallObservation {
         number.length > 128 ||
         contactName.length > 256 ||
         observedAt < 0 ||
-        observedAt > _maxDateMillis) {
+        observedAt > _maxDateMillis ||
+        notAfter > _maxDateMillis ||
+        notAfter <= observedAt ||
+        notAfter - observedAt > maxValidityMs) {
       throw const FormatException('Invalid call observation');
     }
   }
@@ -134,7 +149,11 @@ bool allowsCallObservation({
       isUtc: true,
     );
     final current = now.toUtc();
-    if (at.isBefore(current.subtract(maxAge)) ||
+    if (!DateTime.fromMillisecondsSinceEpoch(
+          observation.notAfter,
+          isUtc: true,
+        ).isAfter(current) ||
+        at.isBefore(current.subtract(maxAge)) ||
         at.isAfter(current.add(futureTolerance))) {
       return false;
     }

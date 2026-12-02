@@ -215,6 +215,12 @@ unit-testing the server path (B2–B8).
   bounded strict decoding. Evidence:
   `apps/mobile/test/features/calls/domain/relay_call_updates_test.dart`.
   The rejection DTO is a proposed command, not execution authorization.
+- [x] Add a required signed purpose declaration and bounded `notAfter` to the
+  prelaunch call/SMS incoming observation DTOs. Reject duplicate JSON keys,
+  wrong purpose, expired observations and Source times too far ahead of server
+  acceptance before projection or ACK. Evidence: DTO and encrypted relay
+  facade tests. A declaration is not a verified #256 grant or live remote
+  consent; production Source/MAIN policy wiring remains open.
 
 - [ ] Define and validate call, SMS and notification envelopes, explicit role,
   target and consent constraints, and capability-specific unavailable states.
@@ -426,6 +432,11 @@ or the notification lease as call/SMS authorization.
   tests passed, zero skipped, aggregate coverage 90.058%; changed relay
   facade 92.343%. Formatting, fatal-info Dart/Flutter analysis, debug APK
   and graph update passed. Production policy and physical proof remain open.
+- [x] Verify bounded signed observation declarations and expiry: 1,534 mobile
+  tests passed, zero skipped, aggregate coverage 90.080%; changed call DTO
+  97.590%, SMS DTO 100% and relay facade 92.568%. Formatting, fatal-info
+  Dart/Flutter analysis, debug APK and graph update passed. Production Source
+  grant enforcement, Main policy and physical parity remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

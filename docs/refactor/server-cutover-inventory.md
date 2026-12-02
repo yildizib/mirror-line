@@ -98,3 +98,17 @@ decrypt and validate product data, encrypt local fields, and check current
 purpose-specific consent, session, role, trust, capability and freshness before
 the DAO transaction; ACK follows only an accepted or idempotent commit.
 Legacy history and identity stay intact without implicit migration or reset.
+
+The unwired incoming call/SMS observation DTOs carry a Source-signed purpose
+declaration and bounded expiry (10 minutes for calls, 24 hours for SMS).
+Their v1 wire shape was revised before any production sender or receiver was
+connected; no old observation format is accepted or migrated. Incoming payloads
+require the app encoder's exact compact JSON byte representation, rejecting
+duplicate keys, whitespace and alternative escapes. A future non-Dart sender
+must produce the same representation or introduce an explicit new version.
+The receiver rejects an event more than five minutes ahead of the server receipt
+and checks expiry before commit and ACK. A Source declaration is not proof of a
+real grant or current remote consent; Source Service enforcement is still needed.
+Main must validate its own session, roles and trusted sender. Withdrawal prevents
+future authorized sends but does not recall an envelope already accepted by the
+server; the recipient may process it within its signed validity window.

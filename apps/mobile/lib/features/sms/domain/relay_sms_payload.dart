@@ -67,10 +67,13 @@ class RelaySmsIncomingPayload {
     required this.body,
     required this.threadId,
     required this.timestamp,
+    required this.notAfter,
   });
   static const messageType = 'mirrorline.sms.incoming.v1';
+  static const purpose = 'smsObservation';
+  static const maxValidityMs = 24 * 60 * 60 * 1000;
   final String id, address, contactName, body, threadId;
-  final int timestamp;
+  final int timestamp, notAfter;
   Map<String, Object?> toJson() => {
     'version': 1,
     'id': id,
@@ -79,6 +82,8 @@ class RelaySmsIncomingPayload {
     'body': body,
     'threadId': threadId,
     'timestamp': timestamp,
+    'notAfter': notAfter,
+    'purpose': purpose,
   };
   List<int> encode() {
     final bytes = _encode(toJson());
@@ -87,14 +92,27 @@ class RelaySmsIncomingPayload {
   }
 
   factory RelaySmsIncomingPayload.decode(List<int> bytes) {
-    final v = _decode(bytes, _messageKeys);
+    final v = _decode(bytes, {..._messageKeys, 'purpose', 'notAfter'});
+    if (jsonEncode(v) != utf8.decode(bytes)) {
+      throw const FormatException('Noncanonical SMS observation');
+    }
+    final timestamp = _timestamp(v);
+    final notAfter = v['notAfter'];
+    if (v['purpose'] != purpose ||
+        notAfter is! int ||
+        notAfter > _maximumTimestamp ||
+        notAfter <= timestamp ||
+        notAfter - timestamp > maxValidityMs) {
+      throw const FormatException('Invalid SMS observation validity');
+    }
     return RelaySmsIncomingPayload(
       id: _text(v, 'id', 256, required: true),
       address: _text(v, 'address', 256),
       contactName: _text(v, 'contactName', 256),
       body: _text(v, 'body', 4096),
       threadId: _text(v, 'threadId', 256),
-      timestamp: _timestamp(v),
+      timestamp: timestamp,
+      notAfter: notAfter,
     );
   }
 }

@@ -54,12 +54,17 @@ typedef VerifiedRelayHandler =
       Uint8List plaintext,
     );
 
-/// Must derive roles, trust, consent, capability and freshness from trusted
-/// current context, and reject any stale lease. Called repeatedly.
+/// Source-signed purpose assertion; it does not prove current remote consent.
+enum ObservationPurpose { callObservation, smsObservation }
+
+/// Derive recipient session, roles and trust locally. The Source assertion is
+/// authenticated by its signed ciphertext and does not attest live consent.
 typedef ObservationAuthorization =
     Future<bool> Function({
       required SignedEnvelope envelope,
       required int observedAt,
+      required int notAfter,
+      required ObservationPurpose purpose,
     });
 
 /// Call/SMS consent and target authorization is supplied by the owning feature.
@@ -145,8 +150,10 @@ class EncryptedRelayFacade {
   }
 
   /// Processes one scanned observation; no cursor or production wiring is
-  /// implied. The injected policy must revalidate its current lease on every
-  /// invocation. Unrelated types are never acknowledged.
+  /// implied. The policy validates the receiver's current session and trust;
+  /// Source's signed assertion does not prove live consent or recall an envelope
+  /// accepted before withdrawal. Sender event time may lead the server receipt
+  /// by at most five minutes. Unrelated types are never acknowledged.
   Future<ReplayDisposition> processObservation(
     ScannedObservation scanned, {
     required ObservationAuthorization authorize,
@@ -167,24 +174,51 @@ class EncryptedRelayFacade {
     await _checkSession();
     envelope.validate();
     final plaintext = await _keys.decryptFromPeer(envelope);
-    final observedAt = switch (envelope.messageType) {
-      RelayCallObservation.messageType => RelayCallObservation.decode(
-        plaintext,
-      ).observedAt,
-      RelaySmsIncomingPayload.messageType => RelaySmsIncomingPayload.decode(
-        plaintext,
-      ).timestamp,
+    final (observedAt, notAfter) = switch (envelope.messageType) {
+      RelayCallObservation.messageType => (() {
+        final value = RelayCallObservation.decode(plaintext);
+        return (value.observedAt, value.notAfter);
+      })(),
+      RelaySmsIncomingPayload.messageType => (() {
+        final value = RelaySmsIncomingPayload.decode(plaintext);
+        return (value.timestamp, value.notAfter);
+      })(),
       _ => throw const RelayMailboxException('ENVELOPE_INVALID'),
     };
+    final purpose = envelope.messageType == RelayCallObservation.messageType
+        ? ObservationPurpose.callObservation
+        : ObservationPurpose.smsObservation;
+    if (observedAt >
+        message.receipt.acceptedAt
+            .add(const Duration(minutes: 5))
+            .millisecondsSinceEpoch) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
     Future<void> check() async {
       await _checkSession();
       if (!message.receipt.expiresAt.isAfter(_clock()) ||
-          !await authorize(envelope: envelope, observedAt: observedAt)) {
+          notAfter <= _clock().millisecondsSinceEpoch ||
+          !await authorize(
+            envelope: envelope,
+            observedAt: observedAt,
+            notAfter: notAfter,
+            purpose: purpose,
+          )) {
         throw const RelayMailboxException('CONSENT_REQUIRED');
       }
       await _checkSession();
       if (!message.receipt.expiresAt.isAfter(_clock()) ||
-          !await authorize(envelope: envelope, observedAt: observedAt)) {
+          notAfter <= _clock().millisecondsSinceEpoch ||
+          !await authorize(
+            envelope: envelope,
+            observedAt: observedAt,
+            notAfter: notAfter,
+            purpose: purpose,
+          )) {
+        throw const RelayMailboxException('CONSENT_REQUIRED');
+      }
+      if (!message.receipt.expiresAt.isAfter(_clock()) ||
+          notAfter <= _clock().millisecondsSinceEpoch) {
         throw const RelayMailboxException('CONSENT_REQUIRED');
       }
     }
@@ -234,15 +268,24 @@ class EncryptedRelayFacade {
     Future<bool> guardedAuthorization({
       required SignedEnvelope envelope,
       required int observedAt,
+      required int notAfter,
+      required ObservationPurpose purpose,
     }) async {
       await check();
       final allowed = await authorize(
         envelope: envelope,
         observedAt: observedAt,
+        notAfter: notAfter,
+        purpose: purpose,
       );
       await check();
       return allowed &&
-          await authorize(envelope: envelope, observedAt: observedAt);
+          await authorize(
+            envelope: envelope,
+            observedAt: observedAt,
+            notAfter: notAfter,
+            purpose: purpose,
+          );
     }
 
     await check();

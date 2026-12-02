@@ -13,16 +13,21 @@ void main() {
     'threadId': '',
     'timestamp': 123,
   };
+  Map<String, Object?> incoming() => {
+    ...message(),
+    'purpose': 'smsObservation',
+    'notAfter': 86400123,
+  };
   List<int> bytes(Map<String, Object?> value) => utf8.encode(jsonEncode(value));
 
   test(
     'incoming and outgoing preserve fields and have distinct message types',
     () {
-      final incoming = RelaySmsIncomingPayload.decode(bytes(message()));
+      final received = RelaySmsIncomingPayload.decode(bytes(incoming()));
       final outgoing = RelaySmsOutgoingPayload.decode(bytes(message()));
       expect(
-        RelaySmsIncomingPayload.decode(incoming.encode()).toJson(),
-        message(),
+        RelaySmsIncomingPayload.decode(received.encode()).toJson(),
+        incoming(),
       );
       expect(
         RelaySmsOutgoingPayload.decode(outgoing.encode()).toJson(),
@@ -59,13 +64,20 @@ void main() {
           RelaySmsOutgoingPayload.decode,
         ]) {
           expect(
-            () => decode(bytes({...message(), ...patch})),
+            () => decode(
+              bytes({
+                ...identical(decode, RelaySmsIncomingPayload.decode)
+                    ? incoming()
+                    : message(),
+                ...patch,
+              }),
+            ),
             throwsFormatException,
             reason: '$patch',
           );
         }
       }
-      final missing = message()..remove('threadId');
+      final missing = incoming()..remove('threadId');
       expect(
         () => RelaySmsIncomingPayload.decode(bytes(missing)),
         throwsFormatException,
@@ -89,14 +101,56 @@ void main() {
         throwsFormatException,
       );
       expect(
-        RelaySmsIncomingPayload.decode(bytes({...message(), 'body': ''})).body,
+        RelaySmsIncomingPayload.decode(bytes({...incoming(), 'body': ''})).body,
         isEmpty,
       );
     },
   );
 
+  test('incoming rejects repeated fields and noncanonical JSON', () {
+    final json = jsonEncode(incoming());
+    for (final duplicate in [
+      '"version":1,',
+      '"purpose":"smsObservation",',
+      '"notAfter":1,',
+    ]) {
+      expect(
+        () => RelaySmsIncomingPayload.decode(
+          utf8.encode(json.replaceFirst('{', '{$duplicate')),
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => RelaySmsIncomingPayload.decode(
+        utf8.encode(json.replaceFirst('{', '{ ')),
+      ),
+      throwsFormatException,
+    );
+    final parsed = RelaySmsIncomingPayload.decode(utf8.encode(json));
+    expect(
+      RelaySmsIncomingPayload.decode(parsed.encode()).toJson(),
+      parsed.toJson(),
+    );
+  });
+  test('incoming purpose and validity are strict', () {
+    for (final patch in [
+      {'purpose': 'callObservation'},
+      {'purpose': null},
+      {'notAfter': 123},
+      {'notAfter': 122},
+      {'notAfter': 86400124},
+      {'notAfter': '124'},
+    ]) {
+      expect(
+        () => RelaySmsIncomingPayload.decode(bytes({...incoming(), ...patch})),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('incoming SMS preserves empty native sender and body', () {
-    final input = {...message(), 'address': '', 'body': ''};
+    final input = {...incoming(), 'address': '', 'body': ''};
     final payload = RelaySmsIncomingPayload.decode(bytes(input));
     expect(RelaySmsIncomingPayload.decode(payload.encode()).toJson(), input);
   });
@@ -120,8 +174,21 @@ void main() {
         body: '界' * 2100,
         threadId: '',
         timestamp: 1,
+        notAfter: 2,
       );
       expect(unicode.encode, throwsFormatException);
+      expect(
+        const RelaySmsIncomingPayload(
+          id: 'id',
+          address: '',
+          contactName: '',
+          body: '',
+          threadId: '',
+          timestamp: 10,
+          notAfter: 10,
+        ).encode,
+        throwsFormatException,
+      );
     },
   );
 

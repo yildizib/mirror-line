@@ -377,6 +377,7 @@ void main() {
       final senderDao = await dao();
       final recipientDao = await dao(notification: true);
       final transport = _Mailbox(now);
+      var receiverClock = now;
       var current = true;
       void Function()? onSessionRead;
       EncryptedRelayFacade relay(
@@ -396,7 +397,7 @@ void main() {
           onSessionRead?.call();
           return current;
         },
-        clock: () => now,
+        clock: () => receiverClock,
       );
       await keys(_sender, senderGateway).trustedPeerKey(_recipient);
       FlutterSecureStorage.setMockInitialValues({});
@@ -428,6 +429,8 @@ void main() {
       Future<bool> allow({
         required SignedEnvelope envelope,
         required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
       }) async =>
           envelope.senderDeviceId == _sender &&
           envelope.recipientDeviceId == _recipient &&
@@ -439,6 +442,7 @@ void main() {
           number: 'private number',
           contactName: '',
           observedAt: now.millisecondsSinceEpoch,
+          notAfter: (now.millisecondsSinceEpoch) + 600000,
         ).encode(),
       );
       expect(
@@ -505,12 +509,15 @@ void main() {
           body: 'private body',
           threadId: '',
           timestamp: now.millisecondsSinceEpoch,
+          notAfter: (now.millisecondsSinceEpoch) + 86400000,
         ).encode(),
       );
       var observationChecks = 0;
       Future<bool> withdrawn({
         required SignedEnvelope envelope,
         required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
       }) async => ++observationChecks < 5;
       final ackBefore = transport.acks;
       await expectLater(
@@ -549,6 +556,7 @@ void main() {
           timestamp: now
               .subtract(const Duration(days: 1))
               .millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch,
         ).encode(),
       );
       final beforeStale = transport.acks;
@@ -557,6 +565,54 @@ void main() {
         throwsA(isA<RelayMailboxException>()),
       );
       expect(transport.acks, beforeStale);
+      final deniedPurpose = await observation(
+        RelayCallObservation.messageType,
+        RelayCallObservation(
+          callId: 'purpose',
+          number: '',
+          contactName: '',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 1000,
+        ).encode(),
+      );
+      final beforePurpose = transport.acks;
+      await expectLater(
+        notificationReceiver.processObservation(
+          deniedPurpose,
+          authorize:
+              ({
+                required envelope,
+                required observedAt,
+                required notAfter,
+                required purpose,
+              }) async => purpose == ObservationPurpose.smsObservation,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, beforePurpose);
+      final forgedPurpose = await observation(
+        RelayCallObservation.messageType,
+        utf8.encode(
+          jsonEncode({
+            ...RelayCallObservation(
+              callId: 'forged',
+              number: '',
+              contactName: '',
+              observedAt: now.millisecondsSinceEpoch,
+              notAfter: now.millisecondsSinceEpoch + 1000,
+            ).toJson(),
+            'purpose': 'smsObservation',
+          }),
+        ),
+      );
+      await expectLater(
+        notificationReceiver.processObservation(
+          forgedPurpose,
+          authorize: allow,
+        ),
+        throwsFormatException,
+      );
+      expect(transport.acks, beforePurpose);
       final race = await observation(
         RelayCallObservation.messageType,
         RelayCallObservation(
@@ -564,6 +620,7 @@ void main() {
           number: '',
           contactName: '',
           observedAt: now.millisecondsSinceEpoch,
+          notAfter: (now.millisecondsSinceEpoch) + 600000,
         ).encode(),
       );
       var raceAllowed = true;
@@ -574,6 +631,8 @@ void main() {
       Future<bool> raceGuard({
         required SignedEnvelope envelope,
         required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
       }) async {
         firstAuthorization = true;
         return raceAllowed;
@@ -593,12 +652,15 @@ void main() {
           number: '',
           contactName: '',
           observedAt: now.millisecondsSinceEpoch,
+          notAfter: (now.millisecondsSinceEpoch) + 600000,
         ).encode(),
       );
       var lateChecks = 0;
       Future<bool> withdrawBeforeAck({
         required SignedEnvelope envelope,
         required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
       }) async => ++lateChecks < 18;
       final beforeLate = transport.acks;
       await expectLater(
@@ -614,6 +676,56 @@ void main() {
         await notificationReceiver.processObservation(late, authorize: allow),
         ReplayDisposition.idempotent,
       );
+      final expiresBeforeAck = await observation(
+        RelayCallObservation.messageType,
+        RelayCallObservation(
+          callId: 'expires',
+          number: '',
+          contactName: '',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 1000,
+        ).encode(),
+      );
+      var expiryChecks = 0;
+      Future<bool> expireAfterCommit({
+        required SignedEnvelope envelope,
+        required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
+      }) async {
+        if (++expiryChecks == 18) {
+          receiverClock = now.add(const Duration(seconds: 1));
+        }
+        return true;
+      }
+
+      final beforeExpiry = transport.acks;
+      await expectLater(
+        notificationReceiver.processObservation(
+          expiresBeforeAck,
+          authorize: expireAfterCommit,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, beforeExpiry);
+      receiverClock = now;
+      final future = await observation(
+        RelayCallObservation.messageType,
+        RelayCallObservation(
+          callId: 'future',
+          number: '',
+          contactName: '',
+          observedAt: now
+              .add(const Duration(minutes: 5, milliseconds: 1))
+              .millisecondsSinceEpoch,
+          notAfter: now.add(const Duration(minutes: 6)).millisecondsSinceEpoch,
+        ).encode(),
+      );
+      await expectLater(
+        notificationReceiver.processObservation(future, authorize: allow),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, beforeExpiry);
       final malformed = await observation(
         RelaySmsIncomingPayload.messageType,
         utf8.encode('{"version":1}'),
@@ -645,6 +757,7 @@ void main() {
           number: '',
           contactName: '',
           observedAt: now.millisecondsSinceEpoch,
+          notAfter: (now.millisecondsSinceEpoch) + 600000,
         ).encode(),
       );
       final wrongOwner = SignedEnvelope.decode(
@@ -680,6 +793,7 @@ void main() {
           number: '',
           contactName: '',
           observedAt: now.millisecondsSinceEpoch,
+          notAfter: (now.millisecondsSinceEpoch) + 600000,
         ).encode(),
       );
       Map<String, Object?> encoded(SignedEnvelope envelope) =>
@@ -741,7 +855,13 @@ void main() {
       await expectLater(
         relay(_recipient, receiverGateway, deniedDao).drainObservationPages(
           beforeRequest: () async {},
-          authorize: ({required envelope, required observedAt}) async => false,
+          authorize:
+              ({
+                required envelope,
+                required observedAt,
+                required notAfter,
+                required purpose,
+              }) async => false,
         ),
         throwsA(isA<RelayMailboxException>()),
       );

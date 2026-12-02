@@ -155,6 +155,8 @@ void main() {
       Future<bool> authorize({
         required SignedEnvelope envelope,
         required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
       }) async => false;
       await expectLater(
         facade.drainObservationPages(
@@ -226,6 +228,8 @@ void main() {
       Future<bool> authorize({
         required SignedEnvelope envelope,
         required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
       }) async => false;
       transport.onPull = () async {
         transport.onPull = null;
@@ -289,6 +293,8 @@ void main() {
       Future<bool> authorize({
         required SignedEnvelope envelope,
         required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
       }) async => false;
       final result = await facade.drainObservationPages(
         beforeRequest: () async {},

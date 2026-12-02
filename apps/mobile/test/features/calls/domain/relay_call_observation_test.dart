@@ -9,6 +9,7 @@ void main() {
     number: '',
     contactName: '',
     observedAt: at ?? now.millisecondsSinceEpoch,
+    notAfter: (at ?? now.millisecondsSinceEpoch) + 600000,
   );
   CallObservationContext context({
     String type = RelayCallObservation.messageType,
@@ -73,6 +74,31 @@ void main() {
     final decoded = RelayCallObservation.decode(observation().encode());
     expect(decoded.toJson(), observation().toJson());
   });
+  test('rejects repeated fields and noncanonical JSON', () {
+    final json = utf8.decode(observation().encode());
+    for (final duplicate in [
+      '"version":1,',
+      '"purpose":"callObservation",',
+      '"notAfter":1,',
+    ]) {
+      expect(
+        () => RelayCallObservation.decode(
+          utf8.encode(json.replaceFirst('{', '{$duplicate')),
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => RelayCallObservation.decode(
+        utf8.encode(json.replaceFirst('{', '{ ')),
+      ),
+      throwsFormatException,
+    );
+    expect(
+      RelayCallObservation.decode(observation().encode()).toJson(),
+      observation().toJson(),
+    );
+  });
   test('strict decoding rejects malformed, unbounded and unknown data', () {
     final valid = observation().toJson();
     final invalid = <Object>[
@@ -87,6 +113,10 @@ void main() {
       {...valid, 'observedAt': -1},
       {...valid, 'observedAt': 8640000000000001},
       {...valid, 'observedAt': '1'},
+      {...valid, 'purpose': 'smsObservation'},
+      {...valid, 'notAfter': valid['observedAt']},
+      {...valid, 'notAfter': (valid['observedAt'] as int) + 600001},
+      {...valid, 'notAfter': 'bad'},
     ];
     for (final value in invalid) {
       expect(
@@ -105,6 +135,7 @@ void main() {
         number: '',
         contactName: '',
         observedAt: 0,
+        notAfter: (0) + 600000,
       ).encode(),
       throwsFormatException,
     );
