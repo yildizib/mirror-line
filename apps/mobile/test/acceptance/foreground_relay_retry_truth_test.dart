@@ -115,8 +115,8 @@ void main() {
       expect(
         find.text(
           tr
-              ? 'Bir bildirim bu cihazda şifreli olarak bekliyor. Bağlantı sağlandığında bu ekran açıkken yeniden dene.'
-              : 'A notification is waiting encrypted on this device. Retry when connected while this screen is open.',
+              ? 'Gönderim tamamlanmadı veya doğrulanamadı. Bildirim bu cihazda şifreli bekliyor; bağlantı sağlandığında bu ekran açıkken yeniden dene.'
+              : 'Sending has not completed or could not be confirmed. The notification is waiting encrypted on this device; retry when connected while this screen is open.',
         ),
         findsOneWidget,
       );
@@ -124,15 +124,15 @@ void main() {
         tester.getSemantics(
           find.text(
             tr
-                ? 'Bir bildirim bu cihazda şifreli olarak bekliyor. Bağlantı sağlandığında bu ekran açıkken yeniden dene.'
-                : 'A notification is waiting encrypted on this device. Retry when connected while this screen is open.',
+                ? 'Gönderim tamamlanmadı veya doğrulanamadı. Bildirim bu cihazda şifreli bekliyor; bağlantı sağlandığında bu ekran açıkken yeniden dene.'
+                : 'Sending has not completed or could not be confirmed. The notification is waiting encrypted on this device; retry when connected while this screen is open.',
           ),
         ),
         matchesSemantics(
           isLiveRegion: true,
           label: tr
-              ? 'Bir bildirim bu cihazda şifreli olarak bekliyor. Bağlantı sağlandığında bu ekran açıkken yeniden dene.'
-              : 'A notification is waiting encrypted on this device. Retry when connected while this screen is open.',
+              ? 'Gönderim tamamlanmadı veya doğrulanamadı. Bildirim bu cihazda şifreli bekliyor; bağlantı sağlandığında bu ekran açıkken yeniden dene.'
+              : 'Sending has not completed or could not be confirmed. The notification is waiting encrypted on this device; retry when connected while this screen is open.',
         ),
       );
       await tester.ensureVisible(find.text(tr ? 'Yeniden dene' : 'Retry'));

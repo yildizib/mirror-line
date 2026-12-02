@@ -62,11 +62,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
         ),
         if (checker.busy) const CircularProgressIndicator(),
         if (checker.failed)
-          Text(
-            approvedText(
-              context,
-              'Etkinlikler kontrol edilemedi.',
-              'Could not check for activity.',
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              approvedText(
+                context,
+                'Kontrol tamamlanamadı. Kaydedilen etkinlikler yine de görünebilir.',
+                'The check could not be completed. Saved activity may still appear.',
+              ),
             ),
           ),
         if (checker.received != null)

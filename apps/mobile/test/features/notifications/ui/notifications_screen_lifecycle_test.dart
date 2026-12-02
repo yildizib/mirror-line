@@ -16,7 +16,59 @@ class _Checker extends ForegroundNotificationCheckController {
   }
 }
 
+class _FailingChecker extends ForegroundNotificationCheckController {
+  _FailingChecker(super.ref);
+  @override
+  Future<void> check() async {
+    failed = true;
+    notifyListeners();
+  }
+}
+
 void main() {
+  for (final language in ['en', 'tr']) {
+    testWidgets('partial failure is announced truthfully $language', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notificationGroupsPaginatedProvider.overrideWith(
+              (ref) => NotificationGroupPaginated(ref),
+            ),
+            foregroundNotificationCheckControllerProvider.overrideWith(
+              (ref) => _FailingChecker(ref),
+            ),
+          ],
+          child: MaterialApp(
+            locale: Locale(language),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: const Scaffold(body: NotificationsScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.text(
+          language == 'tr'
+              ? 'Yeni etkinlikleri kontrol et'
+              : 'Check for new activity',
+        ),
+      );
+      await tester.pump();
+      final message = language == 'tr'
+          ? 'Kontrol tamamlanamadı. Kaydedilen etkinlikler yine de görünebilir.'
+          : 'The check could not be completed. Saved activity may still appear.';
+      expect(find.text(message), findsOneWidget);
+      expect(
+        tester.getSemantics(find.text(message)),
+        matchesSemantics(isLiveRegion: true, label: message),
+      );
+      semantics.dispose();
+    });
+  }
   testWidgets('unmounting notifications invalidates foreground silently', (
     tester,
   ) async {

@@ -181,6 +181,27 @@ class PairingApiIntegrationTest {
                     .response.contentAsString,
             )["idempotent"].asBoolean(),
         ).isTrue()
+
+        // A queued message is hidden after its sender is revoked.
+        val pending = sign(unsigned.copy(messageId = UUID.randomUUID().toString()))
+        submit(source, pending).andExpect { status { isOk() } }
+        mockMvc
+            .delete("/v1/devices/${source.deviceId}") {
+                bearer(main.token)
+                header("Idempotency-Key", "relay-chain-revoke")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"password":"A-valid-password-123"}"""
+            }.andExpect { status { isNoContent() } }
+        val afterRevocation =
+            read(
+                mockMvc
+                    .get("/v1/mailbox/envelopes") { bearer(main.token) }
+                    .andExpect { status { isOk() } }
+                    .andReturn()
+                    .response.contentAsString,
+            )
+        assertThat(afterRevocation["envelopes"].size()).isZero()
+        submit(source, pending).andExpect { status { isUnauthorized() } }
     }
 
     @Test
