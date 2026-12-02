@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
 import 'package:mirrorline/features/home/ui/source_privacy_overview_screen.dart';
+import 'package:mirrorline/features/home/ui_service/source_status_provider.dart'
+    show SourcePermissionFact;
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 enum SourceProtection { active, needsAttention, disconnected }
@@ -13,6 +15,10 @@ class SourceStatusScreen extends StatelessWidget {
     required this.onMain,
     this.mainName,
     this.notificationAccessGranted = false,
+    this.permissionFacts,
+    this.neutralStatus = false,
+    this.mainStatus,
+    this.onRetryMain,
     this.onRetry,
     this.onPairing,
     this.onRelayTest,
@@ -26,6 +32,10 @@ class SourceStatusScreen extends StatelessWidget {
   final Map<SourceCapability, ApprovedStatus> features;
   final String? mainName;
   final bool notificationAccessGranted;
+  final Map<SourceCapability, SourcePermissionFact>? permissionFacts;
+  final bool neutralStatus;
+  final String? mainStatus;
+  final VoidCallback? onRetryMain;
   final VoidCallback onAttention;
   final VoidCallback? onMain;
   final VoidCallback? onRetry;
@@ -56,7 +66,23 @@ class SourceStatusScreen extends StatelessWidget {
       title: approvedText(context, 'Durum', 'Status'),
       children: [
         ?recovery,
-        Text(approvedText(context, tr, en)),
+        Text(
+          neutralStatus
+              ? approvedText(
+                  context,
+                  'Bazı durumlar bilinmiyor',
+                  'Some statuses are unknown',
+                )
+              : approvedText(context, tr, en),
+        ),
+        if (permissionFacts != null)
+          Text(
+            approvedText(
+              context,
+              'İletim durumu bilinmiyor.',
+              'Forwarding status unknown.',
+            ),
+          ),
         if (onSettings != null)
           TextButton(
             onPressed: onSettings,
@@ -91,7 +117,7 @@ class SourceStatusScreen extends StatelessWidget {
             onPressed: onRetry,
             child: Text(approvedText(context, 'Yeniden dene', 'Retry')),
           ),
-        if (state == SourceProtection.needsAttention)
+        if (state == SourceProtection.needsAttention && !neutralStatus)
           TextButton(
             onPressed: onAttention,
             child: Text(
@@ -105,14 +131,28 @@ class SourceStatusScreen extends StatelessWidget {
         ApprovedRow(
           title: mainName ?? approvedText(context, 'Ana Telefon', 'Main Phone'),
           icon: Icons.phone_android,
-          status: const FeatureStatusLabel(ApprovedStatus.unavailable),
+          status: mainStatus == null
+              ? const FeatureStatusLabel(ApprovedStatus.unavailable)
+              : Text(mainStatus!),
           action: onMain == null
               ? null
               : approvedText(context, 'Bağlantıyı gör', 'View connection'),
           onAction: onMain,
         ),
+        if (onRetryMain != null)
+          TextButton(
+            onPressed: onRetryMain,
+            child: Text(
+              approvedText(
+                context,
+                'Ana Telefon bilgisini yeniden dene',
+                'Retry Main information',
+              ),
+            ),
+          ),
         SourceFeatureStatusList(
           features: features,
+          permissionFacts: permissionFacts,
           notificationAccessGranted: notificationAccessGranted,
         ),
       ],
@@ -126,10 +166,12 @@ class SourceFeatureStatusList extends StatelessWidget {
   const SourceFeatureStatusList({
     required this.features,
     this.notificationAccessGranted = false,
+    this.permissionFacts,
     super.key,
   });
   final Map<SourceCapability, ApprovedStatus> features;
   final bool notificationAccessGranted;
+  final Map<SourceCapability, SourcePermissionFact>? permissionFacts;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -145,12 +187,46 @@ class SourceFeatureStatusList extends StatelessWidget {
                   notificationAccessGranted,
                 )
               : null,
-          status: FeatureStatusLabel(
-            features[capability] ?? ApprovedStatus.unavailable,
-          ),
+          status: permissionFacts == null
+              ? FeatureStatusLabel(
+                  features[capability] ?? ApprovedStatus.unavailable,
+                )
+              : _PermissionFactLabel(
+                  permissionFacts![capability] ?? SourcePermissionFact.unknown,
+                ),
         ),
     ],
   );
+}
+
+class _PermissionFactLabel extends StatelessWidget {
+  const _PermissionFactLabel(this.fact);
+  final SourcePermissionFact fact;
+  @override
+  Widget build(BuildContext context) {
+    final (tr, en) = switch (fact) {
+      SourcePermissionFact.checking => ('Kontrol ediliyor…', 'Checking…'),
+      SourcePermissionFact.granted => ('İzin verildi', 'Permission granted'),
+      SourcePermissionFact.denied => ('İzin verilmedi', 'Permission denied'),
+      SourcePermissionFact.permanentlyDenied => (
+        'Ayarlar gerekiyor',
+        'Needs Settings',
+      ),
+      SourcePermissionFact.unknown => (
+        'İzin durumu bilinmiyor',
+        'Permission status unknown',
+      ),
+      SourcePermissionFact.unavailable => ('Kullanılamıyor', 'Unavailable'),
+      SourcePermissionFact.readFailure => (
+        'İzin durumu alınamadı',
+        'Could not read permission status',
+      ),
+    };
+    return Semantics(
+      liveRegion: true,
+      child: Text(approvedText(context, tr, en)),
+    );
+  }
 }
 
 String? _notificationAccessDescription(
@@ -181,45 +257,118 @@ class SourceAttentionScreen extends StatelessWidget {
     required this.onResolve,
     required this.onBack,
     this.notificationAccessGranted = false,
+    this.permissionFacts,
+    this.failedAction,
+    this.busy = false,
     super.key,
   });
   final Map<SourceCapability, ApprovedStatus> features;
   final bool notificationAccessGranted;
+  final Map<SourceCapability, SourcePermissionFact>? permissionFacts;
+  final SourceCapability? failedAction;
+  final bool busy;
   final ValueChanged<SourceCapability> onResolve;
   final VoidCallback onBack;
 
   @override
-  Widget build(BuildContext context) => ApprovedPage(
-    title: approvedText(
-      context,
-      'Bazı özellikler ayar gerektiriyor',
-      'Some features need setup',
-    ),
-    onBack: onBack,
-    children: [
-      for (final entry in features.entries)
-        if (entry.value != ApprovedStatus.active)
-          ApprovedRow(
-            title: entry.key.title(context),
-            description: entry.key == SourceCapability.apps
-                ? _notificationAccessDescription(
-                        context,
-                        entry.value,
-                        notificationAccessGranted,
-                      ) ??
-                      entry.key.rationale(context)
-                : entry.key.rationale(context),
-            icon: entry.key.icon,
-            status: FeatureStatusLabel(entry.value),
-            action: entry.value == ApprovedStatus.unavailable
-                ? null
-                : approvedText(context, 'Ayarları aç', 'Open Settings'),
-            onAction: entry.value == ApprovedStatus.unavailable
-                ? null
-                : () => onResolve(entry.key),
+  Widget build(BuildContext context) {
+    final facts = permissionFacts;
+    final hasDenied =
+        facts == null ||
+        facts.values.any(
+          (fact) =>
+              fact == SourcePermissionFact.denied ||
+              fact == SourcePermissionFact.permanentlyDenied,
+        );
+    final checking =
+        facts?.values.any((fact) => fact == SourcePermissionFact.checking) ??
+        false;
+    final uncertain =
+        facts?.values.any(
+          (fact) =>
+              fact == SourcePermissionFact.unknown ||
+              fact == SourcePermissionFact.unavailable ||
+              fact == SourcePermissionFact.readFailure,
+        ) ??
+        false;
+    return ApprovedPage(
+      title: hasDenied
+          ? approvedText(
+              context,
+              'Bazı özellikler ayar gerektiriyor',
+              'Some features need setup',
+            )
+          : checking
+          ? approvedText(
+              context,
+              'İzinler kontrol ediliyor…',
+              'Checking permissions…',
+            )
+          : approvedText(context, 'İzin durumu', 'Permission status'),
+      onBack: onBack,
+      children: [
+        if (!hasDenied)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              checking
+                  ? approvedText(
+                      context,
+                      'İzin durumu kontrol ediliyor…',
+                      'Checking permission status…',
+                    )
+                  : uncertain
+                  ? approvedText(
+                      context,
+                      'Bazı izin durumları bilinmiyor.',
+                      'Some permission statuses are unknown.',
+                    )
+                  : approvedText(
+                      context,
+                      'Şu anda bilinen eksik izin yok.',
+                      'No known denied permissions right now.',
+                    ),
+            ),
           ),
-    ],
-  );
+        for (final entry in features.entries)
+          if (permissionFacts == null
+              ? entry.value != ApprovedStatus.active
+              : permissionFacts![entry.key] == SourcePermissionFact.denied ||
+                    permissionFacts![entry.key] ==
+                        SourcePermissionFact.permanentlyDenied) ...[
+            ApprovedRow(
+              title: entry.key.title(context),
+              description: entry.key == SourceCapability.apps
+                  ? _notificationAccessDescription(
+                          context,
+                          entry.value,
+                          notificationAccessGranted,
+                        ) ??
+                        entry.key.rationale(context)
+                  : entry.key.rationale(context),
+              icon: entry.key.icon,
+              status: permissionFacts == null
+                  ? FeatureStatusLabel(entry.value)
+                  : _PermissionFactLabel(permissionFacts![entry.key]!),
+              action: entry.value == ApprovedStatus.unavailable
+                  ? null
+                  : approvedText(context, 'Ayarları aç', 'Open Settings'),
+              onAction: busy || entry.value == ApprovedStatus.unavailable
+                  ? null
+                  : () => onResolve(entry.key),
+            ),
+            if (failedAction == entry.key)
+              RecoveryNotice(
+                message: approvedText(
+                  context,
+                  'Ayarlar açılamadı. Tekrar dene.',
+                  'Could not open Settings. Try again.',
+                ),
+              ),
+          ],
+      ],
+    );
+  }
 }
 
 class SourcePrivacyScreen extends StatelessWidget {
