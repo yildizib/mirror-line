@@ -4,6 +4,7 @@ import io.github.yildizib.mirrorline.server.shared.ApiException
 import io.github.yildizib.mirrorline.server.shared.CorrelationIds
 import io.github.yildizib.mirrorline.server.shared.FailureSecurityAuditService
 import io.github.yildizib.mirrorline.server.shared.SecurityAuditPersistenceRepository
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
@@ -115,6 +116,41 @@ class AccountFacade(
         if (retry > 0) return VerificationResend(false, retry)
         actions.invalidateVerificationTokens(account.userId)
         issueMailToken(account.userId, account.email, "EMAIL_VERIFICATION", 24.0)
+        return VerificationResend(true, 60)
+    }
+
+    @Transactional
+    fun changeRegistrationEmail(
+        email: String,
+        password: String,
+        newEmail: String,
+    ): VerificationResend {
+        val account = verifiedCredentials(email, password, lock = true)
+        if (account.verifiedAt != null) {
+            failureAudit.append(
+                "REGISTRATION_EMAIL_CHANGED",
+                "DENIED",
+                correlationId = CorrelationIds.current(),
+                failureCode = "AUTH_FORBIDDEN",
+            )
+            throw ApiException(HttpStatus.FORBIDDEN, "AUTH_FORBIDDEN", "The request is not permitted.")
+        }
+        val normalized = normalizeEmail(newEmail)
+        try {
+            if (accounts.findByEmail(normalized) != null) throw DuplicateKeyException("Email already in use")
+            accounts.updateEmail(account.userId, normalized)
+        } catch (exception: DuplicateKeyException) {
+            failureAudit.append(
+                "REGISTRATION_EMAIL_CHANGED",
+                "FAILURE",
+                correlationId = CorrelationIds.current(),
+                failureCode = "VALIDATION_FAILED",
+            )
+            throw ApiException(HttpStatus.CONFLICT, "EMAIL_ALREADY_IN_USE", "Email is already in use.")
+        }
+        actions.invalidateVerificationTokens(account.userId)
+        issueMailToken(account.userId, normalized, "EMAIL_VERIFICATION", 24.0)
+        audit.append("REGISTRATION_EMAIL_CHANGED", "SUCCESS", account.userId, correlationId = CorrelationIds.current())
         return VerificationResend(true, 60)
     }
 

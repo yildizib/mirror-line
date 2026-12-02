@@ -12,6 +12,9 @@ abstract interface class AccountApiGateway {
   Future<void> verifyEmail(String token);
   Future<Map<String, Object?>> verificationStatus(Map<String, Object?> request);
   Future<Map<String, Object?>> resendVerification(Map<String, Object?> request);
+  Future<Map<String, Object?>> changeRegistrationEmail(
+    Map<String, Object?> request,
+  );
   Future<Map<String, Object?>> login(Map<String, Object?> request);
   Future<void> requestPasswordReset(String email);
   Future<void> resetPassword(String token, String password);
@@ -76,6 +79,11 @@ class HttpAccountApiGateway implements AccountApiGateway, TermsDocumentGateway {
   Future<Map<String, Object?>> resendVerification(
     Map<String, Object?> request,
   ) => _map('POST', '/v1/auth/resend-verification', body: request);
+
+  @override
+  Future<Map<String, Object?>> changeRegistrationEmail(
+    Map<String, Object?> request,
+  ) => _map('POST', '/v1/auth/change-registration-email', body: request);
 
   @override
   Future<Map<String, Object?>> login(Map<String, Object?> request) =>

@@ -127,6 +127,47 @@ class IdentityApiIntegrationTest {
     }
 
     @Test
+    fun `registration email change requires credentials and rotates verification`() {
+        val old = uniqueEmail()
+        val replacement = uniqueEmail()
+        val occupied = uniqueEmail()
+        register(old).andExpect { status { isAccepted() } }
+        register(occupied).andExpect { status { isAccepted() } }
+        val original = mail.verificationFor(old)
+        val userId = jdbcTemplate.queryForObject("SELECT user_id FROM users WHERE email_normalized = ?", UUID::class.java, old)
+
+        fun change(
+            email: String,
+            password: String,
+            newEmail: String,
+        ) = mockMvc.post("/v1/auth/change-registration-email") {
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(mapOf("email" to email, "password" to password, "newEmail" to newEmail))
+        }
+        val wrong = change(old, "wrong", replacement).andReturn().response
+        val missing = change(uniqueEmail(), "wrong", replacement).andReturn().response
+        assertThat(wrong.status).isEqualTo(401)
+        assertThat(objectMapper.readTree(wrong.contentAsString).get("code"))
+            .isEqualTo(objectMapper.readTree(missing.contentAsString).get("code"))
+        change(old, "A-valid-password-123", occupied).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("EMAIL_ALREADY_IN_USE") }
+        }
+        change(old, "A-valid-password-123", replacement.uppercase()).andExpect {
+            status { isOk() }
+            jsonPath("$.sent") { value(true) }
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT user_id FROM users WHERE email_normalized = ?", UUID::class.java, replacement))
+            .isEqualTo(userId)
+        verify(original).andExpect { status { isBadRequest() } }
+        verify(mail.verificationFor(replacement)).andExpect { status { isNoContent() } }
+        change(replacement, "A-valid-password-123", uniqueEmail()).andExpect {
+            status { isForbidden() }
+            jsonPath("$.code") { value("AUTH_FORBIDDEN") }
+        }
+    }
+
+    @Test
     fun `concurrent resends issue one token and invalidate an unexpired previous token`() {
         val email = uniqueEmail()
         register(email).andExpect { status { isAccepted() } }

@@ -3,6 +3,30 @@ import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/base/account_http_transport.dart';
 
 void main() {
+  test(
+    'change registration email posts the credential-gated request',
+    () async {
+      final transport = _RecordingTransport([
+        const AccountHttpResponse(
+          statusCode: 200,
+          body: {'sent': true, 'retryAfterSeconds': 60},
+        ),
+      ]);
+      final gateway = HttpAccountApiGateway(transport);
+      const body = {
+        'email': 'old@example.com',
+        'password': 'secret',
+        'newEmail': 'new@example.com',
+      };
+      await gateway.changeRegistrationEmail(body);
+      final request = transport.requests.single;
+      expect(request.method, 'POST');
+      expect(request.path, '/v1/auth/change-registration-email');
+      expect(request.body, body);
+      expect(request.headers.containsKey('authorization'), isFalse);
+    },
+  );
+
   test('verification endpoints post credentials to contract paths', () async {
     final transport = _RecordingTransport([
       const AccountHttpResponse(

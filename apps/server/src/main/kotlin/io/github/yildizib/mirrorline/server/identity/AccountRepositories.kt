@@ -74,6 +74,13 @@ class AccountRepository(
         )
     }
 
+    fun updateEmail(
+        userId: UUID,
+        email: String,
+    ) {
+        jdbcTemplate.update("UPDATE users SET email_normalized = ? WHERE user_id = ?", email, userId)
+    }
+
     fun updatePassword(
         userId: UUID,
         passwordHash: String,

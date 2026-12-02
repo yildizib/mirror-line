@@ -440,7 +440,7 @@ and complements the state-specific fixture evidence above.
 | A02 | Reached | Actual signed-out Welcome at startup and after confirmed exit. |
 | A03–A04 | Reached | Sign-in and registration request journeys, including accepted registration. |
 | A05 | Partial | Registration opens verification for the entered email; [production route test](../../../../apps/mobile/test/app/primary_app_shell_test.dart) covers expired, resend, cooldown and verified states without signing in. Physical-device evidence remains open. |
-| A06 | Fixture only | Registration-email-change presentation has no production journey; the unsupported change-email control is hidden. |
+| A06 | Partial | The [production route test](../../../../apps/mobile/test/app/primary_app_shell_test.dart) covers English and Turkish, a narrow viewport, back navigation, duplicate-email feedback, retained input, retry, submission and return to verification. Physical-device evidence remains open. |
 | A07 | Reached | Forgot-password request from sign-in, with neutral acceptance. |
 | A08 | Partial | Neutral confirmation shown inline on A07, rather than a separate screen. |
 | A09–A10 | Fixture only | New-password and update-banner presentations. Production completion/banner journeys remain open. |

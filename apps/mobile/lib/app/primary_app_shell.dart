@@ -6,6 +6,7 @@ import 'package:mirrorline/features/account/domain/account_action_link.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';
+import 'package:mirrorline/features/account/ui/startup_screens.dart';
 import 'package:mirrorline/features/account/ui/forgot_password_route.dart';
 import 'package:mirrorline/features/account/ui/terms_document_screen.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
@@ -60,6 +61,8 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   bool _unavailableFailure = false;
   bool _verificationRequired = false;
   bool _accountRouteOpen = false;
+  String? _updatedSignInEmail;
+  int _signInEmailRevision = 0;
   _AccountRoute _currentRoute = _AccountRoute.welcome;
   int _routeVisit = 0;
   _AccountRoute get _route => _currentRoute;
@@ -218,14 +221,18 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     }
     _accountRouteOpen = true;
     try {
-      final signIn = await Navigator.of(
+      final result = await Navigator.of(
         context,
-      ).push(MaterialPageRoute<bool>(builder: (_) => page));
+      ).push(MaterialPageRoute<Object>(builder: (_) => page));
       if (mounted &&
-          signIn == true &&
+          (result == true || result is String) &&
           _route == origin &&
           visit == _routeVisit) {
         setState(() {
+          if (result is String) {
+            _updatedSignInEmail = result;
+            _signInEmailRevision++;
+          }
           _request = AccountRequestState.idle;
           _unavailableFailure = false;
           _verificationRequired = false;
@@ -267,6 +274,8 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
 
   Widget _signInScreen(int visit) => SignInScreen(
     viewModel: SignInViewModel(
+      email: _updatedSignInEmail ?? '',
+      emailRevision: _signInEmailRevision,
       state: _request,
       unavailableFailure: _unavailableFailure,
       verificationRequired: _verificationRequired,
@@ -681,6 +690,9 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
   DateTime? _cooldownUntil;
   Timer? _cooldownTimer;
   bool _verificationBusy = false;
+  bool _changingEmail = false;
+  String? _changedEmail;
+  ChangeEmailPresentation _changeEmailState = ChangeEmailPresentation.idle;
 
   @override
   void initState() {
@@ -789,6 +801,50 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
     });
   }
 
+  Future<void> _changeRegistrationEmail(String email) async {
+    final credentials = _verificationCredentials;
+    if (credentials == null ||
+        _changeEmailState == ChangeEmailPresentation.submitting) {
+      return;
+    }
+    setState(() => _changeEmailState = ChangeEmailPresentation.submitting);
+    try {
+      final result = await ref
+          .read(accountControllerProvider)
+          .changeRegistrationEmail(credentials, email);
+      if (!mounted || !identical(_verificationCredentials, credentials)) return;
+      if (result case AccountSuccess<String>(value: final newEmail)) {
+        setState(() {
+          _verificationCredentials = AccountCredentials(
+            email: newEmail,
+            password: credentials.password,
+          );
+          _changedEmail = newEmail;
+          _setCooldown(0);
+          _verificationState = VerificationState.pending;
+          _changingEmail = false;
+          _changeEmailState = ChangeEmailPresentation.idle;
+        });
+        await _checkVerification();
+      } else {
+        final failure = (result as AccountFailureResult<String>).failure.code;
+        setState(
+          () => _changeEmailState = switch (failure) {
+            AccountFailureCode.validation => ChangeEmailPresentation.invalid,
+            AccountFailureCode.emailAlreadyExists =>
+              ChangeEmailPresentation.alreadyUsed,
+            AccountFailureCode.network => ChangeEmailPresentation.offline,
+            _ => ChangeEmailPresentation.failed,
+          },
+        );
+      }
+    } catch (_) {
+      if (mounted && identical(_verificationCredentials, credentials)) {
+        setState(() => _changeEmailState = ChangeEmailPresentation.failed);
+      }
+    }
+  }
+
   Future<void> _submit(
     String email,
     String password,
@@ -845,12 +901,38 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
   Widget build(BuildContext context) {
     final credentials = _verificationCredentials;
     if (credentials != null) {
+      if (_changingEmail) {
+        void goBack() => setState(() {
+          _changingEmail = false;
+          _changeEmailState = ChangeEmailPresentation.idle;
+        });
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop &&
+                _changeEmailState != ChangeEmailPresentation.submitting) {
+              goBack();
+            }
+          },
+          child: ChangeRegistrationEmailScreen(
+            email: credentials.email,
+            state: _changeEmailState,
+            onSubmit: _changeRegistrationEmail,
+            onBack: goBack,
+          ),
+        );
+      }
       return VerifyEmailScreen(
         email: credentials.email,
         state: _verificationState,
         cooldownSeconds: _cooldownSeconds,
         onCheckAgain: _checkVerification,
         onResend: _resendVerification,
+        onChangeEmail:
+            _verificationBusy ||
+                _verificationState == VerificationState.verified
+            ? null
+            : () => setState(() => _changingEmail = true),
         onEnterCode: _verificationBusy
             ? null
             : () async {
@@ -871,7 +953,7 @@ class _CreateAccountRouteState extends ConsumerState<_CreateAccountRoute> {
               },
         onSignOut: () {
           _verificationCredentials = null;
-          Navigator.of(context).pop(true);
+          Navigator.of(context).pop(_changedEmail ?? true);
         },
         exitLabel: AppLocalizations.of(context).authSignIn,
       );

@@ -1,6 +1,7 @@
 enum AccountFailureCode {
   validation,
   invalidCredentials,
+  emailAlreadyExists,
   emailVerificationRequired,
   sessionExpired,
   sessionNotFound,
