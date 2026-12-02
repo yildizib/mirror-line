@@ -260,6 +260,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 const SmsScreen(),
                 const NotificationsScreen(),
                 SettingsScreen(
+                  onPairDevice: widget.onAddSource,
                   onRoleSettings: widget.onRoleSettings == null
                       ? null
                       : () => widget.onRoleSettings!(_logout),

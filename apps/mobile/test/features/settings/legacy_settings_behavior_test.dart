@@ -47,6 +47,7 @@ void main() {
     Future<String?>? deviceName,
     SyncRecoveryState recovery = SyncRecoveryState.normal,
     bool supported = true,
+    VoidCallback? onPairDevice,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(600, 3000);
@@ -100,7 +101,7 @@ void main() {
             AppLocalizations.delegate,
             ...GlobalMaterialLocalizations.delegates,
           ],
-          home: const Scaffold(body: SettingsScreen()),
+          home: Scaffold(body: SettingsScreen(onPairDevice: onPairDevice)),
         ),
       ),
     );
@@ -319,17 +320,39 @@ void main() {
     );
   }
 
-  testWidgets('unpaired local setup advertises its own QR', (tester) async {
+  testWidgets('unpaired settings disables pairing without a callback', (
+    tester,
+  ) async {
     await show(tester, paired: false, peers: Future.value([]));
     final l = AppLocalizations.of(tester.element(find.byType(SettingsScreen)));
-    expect(
-      tester.widget<QrDisplay>(find.byType(QrDisplay)).data,
-      _identity.qrData,
-    );
-    expect(find.text(l.settingsNotPairedHint), findsOneWidget);
+    final pairing = find.widgetWithText(FilledButton, l.settingsPairDevice);
+    expect(pairing, findsOneWidget);
+    expect(tester.widget<FilledButton>(pairing).onPressed, isNull);
+    expect(find.byType(QrDisplay), findsNothing);
+    expect(find.text(l.settingsNotPairedHint), findsNothing);
+    expect(find.text(l.settingsChangeRole), findsNothing);
     expect(find.text(l.settingsNoPairedDevices), findsOneWidget);
     expect(find.text(l.settingsForceReconnect), findsNothing);
   });
+
+  testWidgets(
+    'pairing invokes its supplied callback without legacy navigation',
+    (tester) async {
+      var calls = 0;
+      await show(tester, onPairDevice: () => calls++);
+      final l = AppLocalizations.of(
+        tester.element(find.byType(SettingsScreen)),
+      );
+      final pairing = find.widgetWithText(FilledButton, l.settingsPairDevice);
+      await tester.ensureVisible(pairing);
+      await tester.tap(pairing);
+      await tester.pump();
+      expect(calls, 1);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.text(l.settingsChangeRole), findsNothing);
+      expect(find.byType(QrDisplay), findsNothing);
+    },
+  );
 
   testWidgets('paired-device load failures are visible', (tester) async {
     final pending = Completer<List<Peer>>();

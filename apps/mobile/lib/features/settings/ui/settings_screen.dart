@@ -5,11 +5,6 @@ import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/core/theme/theme.dart';
 import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
-import 'package:mirrorline/features/pairing/ui/pairing_screen.dart';
-import 'package:mirrorline/features/pairing/domain/local_pairing_identity.dart';
-import 'package:mirrorline/features/pairing/ui_service/pairing_controller.dart';
-import 'package:mirrorline/features/pairing/ui/role_selection_screen.dart';
-import 'package:mirrorline/features/pairing/ui/widgets/qr_display.dart';
 import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
@@ -20,9 +15,10 @@ import 'package:mirrorline/features/settings/ui/secure_storage_recovery.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({this.onRoleSettings, super.key});
+  const SettingsScreen({this.onRoleSettings, this.onPairDevice, super.key});
 
   final VoidCallback? onRoleSettings;
+  final VoidCallback? onPairDevice;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -71,12 +67,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final pairedPeers = ref.watch(pairedPeersProvider);
     final isConnected = ref.watch(syncFacadeProvider);
     final isConnecting = ref.watch(syncConnectingProvider);
-    final localIp = ref.watch(
-      connectionStatusProvider.select((s) => s.localIp),
-    );
-    final localPairingIdentity = ref
-        .watch(localPairingIdentityProvider(localIp ?? 'unknown'))
-        .valueOrNull;
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -97,11 +87,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
         ],
-        _ThisDeviceSection(
-          peer: peer,
-          selfDeviceName: _selfDeviceName,
-          localPairingIdentity: localPairingIdentity,
-        ),
+        _ThisDeviceSection(peer: peer, selfDeviceName: _selfDeviceName),
         if (peer != null && peer.publicKey.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
           _PairedDeviceSection(
@@ -129,7 +115,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const SizedBox(height: AppSpacing.lg),
         _PairedDevicesSection(pairedPeers: pairedPeers),
         const SizedBox(height: AppSpacing.lg),
-        _PairingActionsSection(peer: peer),
+        _PairingActionsSection(onPairDevice: widget.onPairDevice),
         const SizedBox(height: AppSpacing.lg),
         ListTile(
           leading: const Icon(Icons.history),
@@ -386,13 +372,8 @@ Widget _avatar(
 class _ThisDeviceSection extends StatelessWidget {
   final Peer? peer;
   final String? selfDeviceName;
-  final LocalPairingIdentity? localPairingIdentity;
 
-  const _ThisDeviceSection({
-    required this.peer,
-    required this.selfDeviceName,
-    required this.localPairingIdentity,
-  });
+  const _ThisDeviceSection({required this.peer, required this.selfDeviceName});
 
   @override
   Widget build(BuildContext context) {
@@ -448,20 +429,6 @@ class _ThisDeviceSection extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    if (peer!.publicKey.isEmpty &&
-                        localPairingIdentity != null) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        l.settingsNotPairedHint,
-                        style: TextStyle(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Center(
-                        child: QrDisplay(data: localPairingIdentity!.qrData),
-                      ),
-                    ],
                   ],
                 ),
         ),
@@ -688,9 +655,9 @@ class _PairedDevicesSection extends ConsumerWidget {
 }
 
 class _PairingActionsSection extends StatelessWidget {
-  final Peer? peer;
+  final VoidCallback? onPairDevice;
 
-  const _PairingActionsSection({required this.peer});
+  const _PairingActionsSection({required this.onPairDevice});
 
   @override
   Widget build(BuildContext context) {
@@ -705,25 +672,9 @@ class _PairingActionsSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FilledButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const PairingScreen()),
-                ),
+                onPressed: onPairDevice,
                 icon: const Icon(Icons.qr_code_scanner_rounded),
                 label: Text(l.settingsPairDevice),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              OutlinedButton.icon(
-                onPressed: peer == null
-                    ? null
-                    : () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const RoleSelectionScreen(),
-                        ),
-                      ),
-                icon: const Icon(Icons.swap_horiz_rounded),
-                label: Text(l.settingsChangeRole),
               ),
             ],
           ),
