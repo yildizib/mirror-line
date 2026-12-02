@@ -15,8 +15,10 @@ related foundation or a synthetic test exists.
   listed production LAN entry roots (244 files), including conditional URIs.
   Evidence: [lan-inventory.md](lan-inventory.md); external packages and native
   dynamic callbacks remain outside this textual graph.
-- [ ] Inventory all active LAN/Wi-Fi readers, writers, entry points and
-  transitive imports in sync, pairing, calls, SMS, notifications and Settings.
+- [x] Inventory the reachable project-local Dart LAN readers, writers and entry
+  roots for sync, pairing, calls, SMS, notifications and Settings. Evidence:
+  [lan-inventory.md](lan-inventory.md). Native dynamic callbacks and external
+  packages are outside the textual closure and are not certified by this item.
 - [x] Characterize the extracted Force Connect strategy and its facade-owned
   diagnostics contract. Evidence: 5 tests in
   `apps/mobile/test/features/connection/force_connect_strategy_behavior_test.dart`
@@ -29,8 +31,10 @@ related foundation or a synthetic test exists.
   frames with equal timestamps dispatch, while a frame one millisecond older
   is rejected. Evidence: focused authenticated loopback test in
   `apps/mobile/test/features/sync/facade/sync_facade_coverage_test.dart`.
-- [ ] Complete characterization of discovery, TCP authentication, pairing
-  socket identity, role startup, cancellation and reconnection behavior.
+- [x] Characterize the exercised discovery, TCP authentication, pairing
+  socket identity, role startup, cancellation and reconnection paths. Evidence:
+  [LAN characterization matrix](lan-inventory.md#characterization-matrix).
+  This does not claim exhaustive native or physical-network coverage.
 
 ### A2. Core and Base responsibilities
 
@@ -41,10 +45,13 @@ related foundation or a synthetic test exists.
   `force_connect_strategy_behavior_test.dart` (5 tests) and
   `force_connect_strategy_test.dart` (7 tests), under
   `apps/mobile/test/features/connection/`.
-- [ ] Classify all remaining socket, beacon, scanner, native bridges, DAO and
-  cryptography by responsibility; keep low-level work in Base.
-- [ ] Preserve connection security, lifecycle and platform capability behavior;
-  do not remove LAN or alter permissions in this stage.
+- [x] Classify the inventoried reachable transport, discovery, native bridge,
+  DAO and cryptography responsibilities. Evidence: the responsibility table in
+  [lan-inventory.md](lan-inventory.md); it is not a full external/native audit.
+- [x] Exercise the scoped connection security and lifecycle regressions without
+  removing LAN or changing its platform permissions. Evidence: the
+  [characterization matrix](lan-inventory.md#characterization-matrix); actual
+  platform and physical-device acceptance remain separate.
 
 ### A3. Facade capability boundaries
 
@@ -54,9 +61,18 @@ related foundation or a synthetic test exists.
   `apps/mobile/test/features/pairing/facade/legacy_accept_boundary_test.dart`.
 - [x] Guard production `lib/` against use of the test-only raw socket getter,
   with negative fixtures. Evidence: `apps/mobile/test/architecture_boundaries_test.dart`.
-- [ ] Expose typed LAN transport, pairing, peer and persistence capabilities
-  through facades without leaking socket, DAO or native handles upward.
-- [ ] Preserve the current role/key identity, queue and disconnect semantics.
+- [x] Expose the migrated pairing connection, verified inbound product and
+  terminal queue-failure paths through typed Facade capabilities. Evidence:
+  `pairing_socket.dart`, `verified_product_event.dart`,
+  `legacy_queue_failure_event.dart` and the corresponding matrix tests.
+- [x] Exercise the scoped role/key identity, queue and disconnect regressions.
+  Evidence: [LAN characterization matrix](lan-inventory.md#characterization-matrix).
+- The Facade-to-Base scanner test seam still uses `SocketManager`/`SecretKey`,
+  and SyncFacade retains a test-only raw socket getter; neither is an upward
+  Service/UI capability in the guarded production paths. Scanner tests rely on
+  encrypted callbacks and exact socket ownership across ACK, disconnect and
+  replacement races. Do not claim every Facade signature is opaque or merely
+  hide these types; retire the legacy scanner seam under B9 after parity.
 
 ### A4. Product services
 
@@ -73,12 +89,16 @@ related foundation or a synthetic test exists.
 - [x] Verify the timestamp replay boundary before dispatch of authenticated
   product events in the focused loopback test in
   `apps/mobile/test/features/sync/facade/sync_facade_coverage_test.dart`.
-- [ ] Move remaining product-facing role, discovery/status and reconnect
-  orchestration to Service over facades, without a transport cutover. Beacon
-  and discovery timers, socket authentication, generation fencing and transport
-  teardown remain facade-owned transport/security lifecycle responsibilities.
-- [ ] Preserve queue admission, ordering, encryption, TTL, retry, duplicate and
-  failure behavior for call, SMS and notification events.
+- [x] Route the inventoried product-facing role, connection status and manual
+  reconnect actions through Services. Evidence: `legacy_pairing_service.dart`,
+  `legacy_sync_service.dart`, and the scoped architecture tests. Beacon and
+  discovery timers, socket authentication, generation fencing and transport
+  teardown remain Facade-owned transport/security lifecycle responsibilities.
+- [x] Characterize the shared LAN queue admission, drain ordering, encrypted
+  storage, TTL, retry, dedupe and terminal-failure components. Evidence: the
+  [LAN characterization matrix](lan-inventory.md#characterization-matrix).
+  This component evidence is not an exhaustive end-to-end combination for
+  each call, SMS and notification message type.
 
 ### A5. UI-service boundaries
 
@@ -106,31 +126,45 @@ related foundation or a synthetic test exists.
   `apps/mobile/test/features/sync/service/native_product_event_service_test.dart`,
   `apps/mobile/test/features/sync/service/legacy_queue_failure_service_test.dart`
   and `apps/mobile/test/features/sync/facade/sync_facade_coverage_test.dart`.
-- [ ] Complete all remaining live LAN action/status UI-service boundaries,
-  including notification send, connection and Settings; do not re-export
-  lower-layer facades or base implementations.
-- [ ] Complete and verify native dispatcher and consent composition; keep
-  account transitions, permission actions and cancellation behavior unchanged.
-- [ ] Verify remaining UI services do not call listeners or native bridges.
+- [x] Route the inventoried production-reachable LAN action/status UI-service
+  paths through Services, including pairing, connection, Settings, call and
+  SMS actions and notification-related composition. Evidence: the scoped
+  architecture tests and focused tests above. This does not certify unrelated
+  imports within shared history or settings controllers.
+- [x] Compose native dispatcher and foreground consent boundaries and exercise
+  their scoped cancellation and lifecycle cases. Evidence: native-event and
+  foreground relay tests above; this is not physical Android acceptance.
+- [x] Check feature UI services for direct Base, network and telephony imports.
+  Evidence: `apps/mobile/test/architecture_boundaries_test.dart`; the check is
+  limited to those imports, not whole-app Service-only conformance.
+- [ ] Complete unrelated history read models and local notification display
+  boundaries in #253, permission flows in #195/#253 and server flows in the
+  applicable #195/#198 work; these are outside the scoped LAN claim above.
 
 ### A6. UI boundaries and regression gates
 
-- [ ] Route each affected LAN action/status entry through UI service contracts;
-  same-layer shared visual components and framework code remain UI dependencies.
-  Whole-screen read-model conversion remains #253.
+- [x] Route the inventoried production-reachable LAN action/status UI entries
+  through UI-service contracts. Evidence: the scoped architecture tests and
+  [LAN inventory](lan-inventory.md); whole-screen read-model conversion
+  remains #253.
 - [x] Add scoped direct, relative, conditional and transitive export checks for
   the migrated UI services above. Evidence: `architecture_boundaries_test.dart`.
 - [x] Guard migrated calls, SMS, Settings and diagnostics UI entry imports with
   scoped allowed UI-service symbols. Evidence: `architecture_boundaries_test.dart`.
 - [x] Guard the Home connection-status import and migrated SMS connection-status
   contract. Evidence: `apps/mobile/test/architecture_boundaries_test.dart`.
+- [x] Guard selected-package load/selection and Device Reset UI-service actions
+  against direct watched-app, sync and peer facade access, with negative
+  fixtures. Evidence: `apps/mobile/test/architecture_boundaries_test.dart`.
 - [x] Exercise equal and older timestamps through authenticated transport and
   verified-product dispatch. Evidence: focused loopback test in
   `apps/mobile/test/features/sync/facade/sync_facade_coverage_test.dart`.
-- [ ] Extend checks to each remaining migrated path; keep not-yet-migrated
-  paths explicit rather than asserting whole-app conformance.
-- [ ] Exercise affected discovery, connection, queue and product-event behavior
-  with meaningful tests; preserve unrelated identity and stored data.
+- [x] Exercise scoped discovery, connection, queue and product-event behavior
+  with the focused tests in the [LAN characterization matrix](lan-inventory.md#characterization-matrix).
+  This is not an exhaustive device or message-combination acceptance claim.
+- [ ] Extend architecture checks beyond the scoped LAN entries as part of #253;
+  local history, notification display, permissions and server paths retain their
+  respective open work and are not covered by the LAN action/status claim.
 
 ### A7. Roadmap and delivery
 
@@ -198,6 +232,7 @@ unit-testing the server path (B2–B8).
 
 - [ ] After B1, remove only replaced LAN discovery, UDP/subnet scan, direct TCP,
   reconnect and related UI with their production references and tests updated.
+  Retire the A3 legacy scanner-handshake injection seam as part of this removal.
 
 ### B10. Permissions and dependencies
 

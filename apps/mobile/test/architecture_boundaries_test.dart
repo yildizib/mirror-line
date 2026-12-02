@@ -8,6 +8,31 @@ import 'package:mirrorline/core/services/verification_code_service.dart';
 import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart';
 
 void main() {
+  test('Settings LAN actions use their Service contracts', () {
+    final source = File(
+      'lib/features/settings/ui_service/settings_controller.dart',
+    ).readAsStringSync();
+    expect(_settingsLanViolations(source), isEmpty);
+    for (final replacement in [
+      ('selectedPackagesActionsServiceProvider', 'watchedAppsProvider'),
+      ('legacySettingsServiceProvider', 'syncFacadeProvider'),
+      ('legacySettingsServiceProvider', 'peerFacadeProvider'),
+    ]) {
+      expect(
+        _settingsLanViolations(
+          source.replaceAll(replacement.$1, replacement.$2),
+        ),
+        isNotEmpty,
+      );
+    }
+    expect(
+      _settingsLanViolations(
+        '$source\nvoid unrelated() { syncFacadeProvider; }',
+      ),
+      isEmpty,
+    );
+  });
+
   test('production code never uses the test-only raw sync socket', () {
     final violations = <String>[];
     for (final file in Directory(
@@ -580,6 +605,64 @@ List<String> _homeStatusBypasses(String source) {
     ),
   );
   return violations;
+}
+
+List<String> _settingsLanViolations(String source) {
+  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final violations = <String>[];
+  final nodes = <String, AstNode>{};
+  for (final declaration in unit.declarations) {
+    if (declaration is TopLevelVariableDeclaration) {
+      for (final variable in declaration.variables.variables) {
+        if (variable.initializer != null) {
+          nodes[variable.name.lexeme] = variable.initializer!;
+        }
+      }
+    }
+  }
+  unit.accept(_SettingsMethods(nodes));
+  const requiredProviders = {
+    'selectedPackagesProvider': 'selectedPackagesServiceProvider',
+    'selectedPackagesReadyProvider': 'selectedPackagesActionsServiceProvider',
+    'setPackageSelected': 'selectedPackagesActionsServiceProvider',
+    'resetDevice': 'legacySettingsServiceProvider',
+  };
+  for (final entry in requiredProviders.entries) {
+    final node = nodes[entry.key];
+    if (node == null) {
+      violations.add('Missing ${entry.key}');
+      continue;
+    }
+    node.accept(
+      _ForbiddenIdentifiers(
+        {
+          'watchedAppsProvider',
+          'watchedAppsFacadeProvider',
+          'syncFacadeProvider',
+          'peerFacadeProvider',
+        },
+        violations,
+        entry.key,
+      ),
+    );
+    final finder = _IdentifierFinder(entry.value);
+    node.accept(finder);
+    if (!finder.found) violations.add('${entry.key} must use ${entry.value}');
+  }
+  return violations;
+}
+
+class _SettingsMethods extends RecursiveAstVisitor<void> {
+  _SettingsMethods(this.nodes);
+  final Map<String, AstNode> nodes;
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (node.name.lexeme == 'setPackageSelected' ||
+        node.name.lexeme == 'resetDevice') {
+      nodes[node.name.lexeme] = node.body;
+    }
+    super.visitMethodDeclaration(node);
+  }
 }
 
 List<String> _sourceActivationViolations(String source) {

@@ -38,6 +38,20 @@ relay and do not establish LAN transport parity.
 | Native bridge and capabilities | `core/telephony/telephony_channel.dart` and Android `bridge/MirrorLineChannel.kt`, `runtime/MirrorLineService.kt` and notification listener are platform/base integration. Facades/services mediate product behavior; LAN removal alone does not establish that a platform permission or bridge is unused. |
 | Presentation and action orchestration | `*/service/` bridges product actions and status to facades; `*/ui_service/` exposes presentation state/actions to `*/ui/`. The scoped architecture guard covers migrated paths, while unrelated history grouping and pagination remain listed for #253. |
 
+## Characterization matrix
+
+These tests exercise the named paths with substitutes or loopback sockets;
+they do not prove physical Android/iOS or independent-network parity.
+
+| Behavior | Evidence |
+| --- | --- |
+| Discovery and Force Connect | `test/features/connection/peer_discovery_coordinator_test.dart`: missing identity, throttle and cleanup; `force_connect_strategy_behavior_test.dart`: candidates, scan timeout and first successful connection. |
+| TCP authentication and socket ownership | `test/socket_manager_test.dart`: mutual-ACK authentication, missing identity fail-closed and stale socket callbacks; `test/features/pairing/facade/legacy_pairing_dispatch_test.dart`: exact disconnect instance. |
+| Pairing roles and cancellation | `test/pairing_facade_e2e_test.dart`: Main/Source scanning, authenticated reconnect, immediate ACK and old/replacement disconnect; `legacy_accept_boundary_test.dart`: typed connection ownership. |
+| Startup, teardown and reconnect | `test/features/sync/facade/sync_facade_coverage_test.dart`: role listeners, stopAll, secure retry, stale socket and network-change; `test/features/connection/reconnect_scheduler_test.dart`: backoff and generation. |
+| Queue and failure | `test/features/sync/legacy_outbound_facade_test.dart`: send/queue admission; `legacy_queue_drain_order_test.dart`: encrypted SQLite/authenticated loopback false versus thrown send; `test/queue_service_test.dart`: expiry, dedupe and retry limit; `test/features/sync/service/legacy_queue_failure_service_test.dart`: call/SMS terminal status. |
+| Authenticated inbound timestamp boundary | `test/features/sync/facade/sync_facade_coverage_test.dart`: authenticated loopback frames with equal timestamps dispatch and an older timestamp is rejected. This does not assert arbitrary duplicate delivery is accepted. |
+
 ## Verification boundaries
 
 The focused tests named in [tasks.md](tasks.md) characterize selected paths,
