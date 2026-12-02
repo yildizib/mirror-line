@@ -56,7 +56,11 @@ class _Pages implements AccountHttpTransport {
     final cursor = Uri.parse(request.path).queryParameters['cursor'];
     requests.add(cursor);
     Map<String, Object?> item(String type) => {
-      'envelopeId': _receipt,
+      'envelopeId':
+          type == RelayCallObservation.messageType ||
+              type == RelaySmsIncomingPayload.messageType
+          ? _receipt
+          : '66666666-6666-4666-8666-666666666666',
       'acceptedAt': '2026-01-01T00:00:00Z',
       'expiresAt': '2026-01-08T00:00:00Z',
       'envelope': envelope(type),
@@ -160,13 +164,13 @@ void main() {
       }
 
       final first = await facade.scanObservationPage(beforeRequest: guard);
-      expect(first.envelopes, isEmpty);
+      expect(first.observations, isEmpty);
       expect(first.nextCursor, 'page-2');
       final second = await facade.scanObservationPage(
         cursor: first.nextCursor,
         beforeRequest: guard,
       );
-      expect(second.envelopes.map((e) => e.envelope.messageType), [
+      expect(second.observations.map((e) => e.messageType), [
         RelayCallObservation.messageType,
         RelaySmsIncomingPayload.messageType,
       ]);

@@ -4,6 +4,11 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
+import 'package:mirrorline/core/security/local_storage_crypto.dart';
+import 'package:mirrorline/core/security/key_store.dart';
+import 'package:mirrorline/features/sync/base/protocol_v1/signed_envelope.dart';
 import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
 import 'package:mirrorline/features/notifications/domain/relay_notification_payload.dart';
 import 'package:mirrorline/core/data/database.dart';
@@ -372,6 +377,7 @@ void main() {
       final recipientDao = await dao(notification: true);
       final transport = _Mailbox(now);
       var current = true;
+      void Function()? onSessionRead;
       EncryptedRelayFacade relay(
         String id,
         _Keys gateway,
@@ -385,7 +391,10 @@ void main() {
           accessToken: () async => 'qa-token',
         ),
         dao: dao,
-        sessionCurrent: () async => current,
+        sessionCurrent: () async {
+          onSessionRead?.call();
+          return current;
+        },
         clock: () => now,
       );
       await keys(_sender, senderGateway).trustedPeerKey(_recipient);
@@ -396,6 +405,267 @@ void main() {
         receiverGateway,
         recipientDao,
       );
+      Future<ScannedObservation> scanSigned(SignedEnvelope envelope) async {
+        transport.envelope = Map<String, Object?>.from(
+          jsonDecode(envelope.encode()) as Map,
+        );
+        return (await notificationReceiver.scanObservationPage(
+          beforeRequest: () async {},
+        )).observations.single;
+      }
+
+      Future<ScannedObservation> observation(
+        String type,
+        List<int> data,
+      ) async => scanSigned(
+        await keys(_sender, senderGateway).encryptForPeer(
+          peerDeviceId: _recipient,
+          messageType: type,
+          plaintext: data,
+        ),
+      );
+      Future<bool> allow({
+        required SignedEnvelope envelope,
+        required int observedAt,
+      }) async =>
+          envelope.senderDeviceId == _sender &&
+          envelope.recipientDeviceId == _recipient &&
+          observedAt == now.millisecondsSinceEpoch;
+      final call = await observation(
+        RelayCallObservation.messageType,
+        RelayCallObservation(
+          callId: 'call',
+          number: 'private number',
+          contactName: '',
+          observedAt: now.millisecondsSinceEpoch,
+        ).encode(),
+      );
+      expect(
+        () => (notificationReceiver as dynamic).processObservation(
+          RelayMessage(
+            RelayReceipt(
+              envelopeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              acceptedAt: now,
+              expiresAt: now.add(const Duration(days: 7)),
+            ),
+            SignedEnvelope.decode(jsonEncode(transport.envelope)),
+          ),
+          authorize: allow,
+        ),
+        throwsA(isA<TypeError>()),
+      );
+      await expectLater(
+        notificationSender.processObservation(call, authorize: allow),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, 0);
+      transport.loseAck = true;
+      await expectLater(
+        notificationReceiver.processObservation(call, authorize: allow),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      var storedCalls = await recipientDao.relayObservations(
+        userId: _user,
+        deviceId: _recipient,
+        calls: true,
+      );
+      expect(storedCalls, hasLength(1));
+      expect(
+        await LocalStorageCrypto.decrypt(
+          await KeyStore.ensureLocalDatabaseKey(),
+          storedCalls.single['encrypted_payload']! as String,
+        ),
+        contains('private number'),
+      );
+      expect(
+        await notificationReceiver.processObservation(call, authorize: allow),
+        ReplayDisposition.idempotent,
+      );
+      storedCalls = await recipientDao.relayObservations(
+        userId: _user,
+        deviceId: _recipient,
+        calls: true,
+      );
+      expect(storedCalls, hasLength(1));
+      expect(
+        await recipientDao.relayObservations(
+          userId: _user,
+          deviceId: _sender,
+          calls: true,
+        ),
+        isEmpty,
+      );
+      final sms = await observation(
+        RelaySmsIncomingPayload.messageType,
+        RelaySmsIncomingPayload(
+          id: 'sms',
+          address: '+1',
+          contactName: '',
+          body: 'private body',
+          threadId: '',
+          timestamp: now.millisecondsSinceEpoch,
+        ).encode(),
+      );
+      var observationChecks = 0;
+      Future<bool> withdrawn({
+        required SignedEnvelope envelope,
+        required int observedAt,
+      }) async => ++observationChecks < 5;
+      final ackBefore = transport.acks;
+      await expectLater(
+        notificationReceiver.processObservation(sms, authorize: withdrawn),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(
+        await recipientDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: false,
+        ),
+        isEmpty,
+      );
+      expect(transport.acks, ackBefore);
+      expect(
+        await notificationReceiver.processObservation(sms, authorize: allow),
+        ReplayDisposition.accepted,
+      );
+      expect(
+        await recipientDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: false,
+        ),
+        hasLength(1),
+      );
+      final stale = await observation(
+        RelaySmsIncomingPayload.messageType,
+        RelaySmsIncomingPayload(
+          id: 'stale',
+          address: '',
+          contactName: '',
+          body: '',
+          threadId: '',
+          timestamp: now
+              .subtract(const Duration(days: 1))
+              .millisecondsSinceEpoch,
+        ).encode(),
+      );
+      final beforeStale = transport.acks;
+      await expectLater(
+        notificationReceiver.processObservation(stale, authorize: allow),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, beforeStale);
+      final race = await observation(
+        RelayCallObservation.messageType,
+        RelayCallObservation(
+          callId: 'race',
+          number: '',
+          contactName: '',
+          observedAt: now.millisecondsSinceEpoch,
+        ).encode(),
+      );
+      var raceAllowed = true;
+      var firstAuthorization = false;
+      onSessionRead = () {
+        if (firstAuthorization) raceAllowed = false;
+      };
+      Future<bool> raceGuard({
+        required SignedEnvelope envelope,
+        required int observedAt,
+      }) async {
+        firstAuthorization = true;
+        return raceAllowed;
+      }
+
+      final beforeRace = transport.acks;
+      await expectLater(
+        notificationReceiver.processObservation(race, authorize: raceGuard),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      onSessionRead = null;
+      expect(transport.acks, beforeRace);
+      final late = await observation(
+        RelayCallObservation.messageType,
+        RelayCallObservation(
+          callId: 'late',
+          number: '',
+          contactName: '',
+          observedAt: now.millisecondsSinceEpoch,
+        ).encode(),
+      );
+      var lateChecks = 0;
+      Future<bool> withdrawBeforeAck({
+        required SignedEnvelope envelope,
+        required int observedAt,
+      }) async => ++lateChecks < 18;
+      final beforeLate = transport.acks;
+      await expectLater(
+        notificationReceiver.processObservation(
+          late,
+          authorize: withdrawBeforeAck,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(lateChecks, 18);
+      expect(transport.acks, beforeLate);
+      expect(
+        await notificationReceiver.processObservation(late, authorize: allow),
+        ReplayDisposition.idempotent,
+      );
+      final malformed = await observation(
+        RelaySmsIncomingPayload.messageType,
+        utf8.encode('{"version":1}'),
+      );
+      final unknown = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: 'mirrorline.sms.future.v2',
+        plaintext: utf8.encode('{}'),
+      );
+      final beforeInvalidObservation = transport.acks;
+      await expectLater(
+        notificationReceiver.processObservation(malformed, authorize: allow),
+        throwsFormatException,
+      );
+      transport.envelope = Map<String, Object?>.from(
+        jsonDecode(unknown.encode()) as Map,
+      );
+      expect(
+        (await notificationReceiver.scanObservationPage(
+          beforeRequest: () async {},
+        )).observations,
+        isEmpty,
+      );
+      final signed = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelayCallObservation.messageType,
+        plaintext: RelayCallObservation(
+          callId: 'other',
+          number: '',
+          contactName: '',
+          observedAt: now.millisecondsSinceEpoch,
+        ).encode(),
+      );
+      final wrongOwner = SignedEnvelope.decode(
+        jsonEncode({
+          ...jsonDecode(signed.encode()) as Map<String, dynamic>,
+          'recipientUserId': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        }),
+      );
+      await expectLater(
+        scanSigned(wrongOwner),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      final badSignature = await scanSigned(
+        signed.withSignature(base64Encode(List.filled(64, 0))),
+      );
+      await expectLater(
+        notificationReceiver.processObservation(badSignature, authorize: allow),
+        throwsA(isA<Exception>()),
+      );
+      expect(transport.acks, beforeInvalidObservation);
+      transport.acks = 0;
+      transport.envelope = null;
       final payload = RelayNotificationPayload(
         nativeId: 'native',
         packageName: 'test.app',

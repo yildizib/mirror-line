@@ -71,14 +71,21 @@ bounded freshness at both admission and every send/retry attempt.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
-Typed observation processing and ACK are not implemented. Generic `pullNext`
-skips all `mirrorline.call.*` and `mirrorline.sms.*` types before claim,
+An unwired single-message typed observation processor verifies/decrypts,
+requires caller-supplied current authorization, commits encrypted local data
+and replay evidence atomically, and ACKs only after accepted/idempotent commit.
+Its opaque scan token binds the mailbox receipt to the scanned envelope and
+originating facade; callers cannot supply a replacement receipt to the processor.
+The focused fixture uses real two-client keys and a simulated mailbox ACK;
+it does not establish an end-to-end mailbox scan or real consent. Generic
+`pullNext` skips all `mirrorline.call.*` and `mirrorline.sms.*` types before claim,
 dispatch or ACK, including unknown future versions. An unwired,
 single-page scan returns unverified observation envelopes and its continuation;
 its caller must advance the cursor through mixed pages. A simulated HTTP test
 checks a full unrelated page followed by observations without mutation. A
-future authenticated pull must implement guarded decrypt/commit/ACK, durable
-continuation and mixed-page recovery; no production consent source is bound.
+future authenticated pull must connect guarded single-message processing to
+durable continuation and mixed-page recovery; no production consent source is
+bound.
 Event updates must be distinguished from new events. A trusted facade must
 decrypt and validate product data, encrypt local fields, and check current
 purpose-specific consent, session, role, trust, capability and freshness before

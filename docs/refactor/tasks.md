@@ -297,6 +297,13 @@ or the notification lease as call/SMS authorization.
   continuation through a mixed 50-message mailbox page. Returned metadata is
   unverified; signed processing, durable cursor and ACK remain open. Evidence:
   `apps/mobile/test/features/sync/observation_mailbox_scan_test.dart`.
+- [x] Add an unwired facade processor for observations returned by its own
+  mailbox scan. An opaque token binds the fetched envelope to its receipt;
+  signed decrypt, strict product decoding and repeated caller authorization
+  precede encrypted projection and replay commit, then ACK. Wrong-facade and
+  fabricated-receipt attempts are rejected. Evidence: focused real-key and
+  simulated-mailbox tests in `encrypted_relay_facade_test.dart`. The caller
+  still owes a real consent policy, all-page traversal and durable cursor.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -387,6 +394,11 @@ or the notification lease as call/SMS authorization.
   passed, zero skipped, aggregate coverage 89.945%; changed encrypted relay
   facade 90.805%. Formatting, fatal-info Dart/Flutter analysis, debug APK and
   graph update passed. This scan is not product delivery or physical proof.
+- [x] Verify the unwired observation processor: 1,514 mobile tests passed,
+  zero skipped, aggregate coverage 89.966%; changed encrypted relay facade
+  91.795%. Formatting, fatal-info Dart/Flutter analysis, debug APK and graph
+  update passed. This does
+  not certify production consent, cursor, UI history or physical parity.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

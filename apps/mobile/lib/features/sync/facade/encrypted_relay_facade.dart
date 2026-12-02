@@ -24,12 +24,34 @@ class NotificationPullResult {
   final bool hasMore;
 }
 
+/// Opaque binding of an envelope and receipt from this facade's mailbox scan.
+final class ScannedObservation {
+  ScannedObservation._(this._owner, this._message);
+  final EncryptedRelayFacade _owner;
+  final RelayMessage _message;
+  String get messageType => _message.envelope.messageType;
+}
+
+final class ObservationScanPage {
+  const ObservationScanPage._(this.observations, this.nextCursor);
+  final List<ScannedObservation> observations;
+  final String? nextCursor;
+}
+
 typedef VerifiedRelayHandler =
     Future<void> Function(
       String messageId,
       String messageType,
       Uint8List plaintext,
     );
+
+/// Must derive roles, trust, consent, capability and freshness from trusted
+/// current context, and reject any stale lease. Called repeatedly.
+typedef ObservationAuthorization =
+    Future<bool> Function({
+      required SignedEnvelope envelope,
+      required int observedAt,
+    });
 
 /// Call/SMS consent and target authorization is supplied by the owning feature.
 typedef CallSmsAuthorization =
@@ -88,7 +110,7 @@ class EncryptedRelayFacade {
   /// Scans one mailbox page without claiming, decrypting or acknowledging it.
   /// Returned metadata is not verified or authorized for product processing.
   /// The caller owns the continuation and must recheck its policy each time.
-  Future<RelayMailboxPage> scanObservationPage({
+  Future<ObservationScanPage> scanObservationPage({
     String? cursor,
     required Future<void> Function() beforeRequest,
   }) async {
@@ -101,14 +123,82 @@ class EncryptedRelayFacade {
     await check();
     final page = await _mailbox.pull(cursor: cursor, beforeRequest: check);
     await check();
-    return RelayMailboxPage(
+    return ObservationScanPage._(
       List.unmodifiable(
-        page.envelopes.where(
-          (message) => _isObservationType(message.envelope.messageType),
-        ),
+        page.envelopes
+            .where(
+              (message) => _isObservationType(message.envelope.messageType),
+            )
+            .map((message) => ScannedObservation._(this, message)),
       ),
       page.nextCursor,
     );
+  }
+
+  /// Processes one scanned observation; no cursor or production wiring is
+  /// implied. The injected policy must revalidate its current lease on every
+  /// invocation. Unrelated types are never acknowledged.
+  Future<ReplayDisposition> processObservation(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+  }) async {
+    if (!identical(scanned._owner, this)) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    final message = scanned._message;
+    final envelope = message.envelope;
+    if (!_isObservationType(envelope.messageType) ||
+        envelope.senderUserId != _mailbox.userId ||
+        envelope.recipientUserId != _mailbox.userId ||
+        envelope.recipientDeviceId != _mailbox.deviceId ||
+        envelope.senderDeviceId == _mailbox.deviceId ||
+        !message.receipt.expiresAt.isAfter(_clock())) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    await _checkSession();
+    envelope.validate();
+    final plaintext = await _keys.decryptFromPeer(envelope);
+    final observedAt = switch (envelope.messageType) {
+      RelayCallObservation.messageType => RelayCallObservation.decode(
+        plaintext,
+      ).observedAt,
+      RelaySmsIncomingPayload.messageType => RelaySmsIncomingPayload.decode(
+        plaintext,
+      ).timestamp,
+      _ => throw const RelayMailboxException('ENVELOPE_INVALID'),
+    };
+    Future<void> check() async {
+      await _checkSession();
+      if (!message.receipt.expiresAt.isAfter(_clock()) ||
+          !await authorize(envelope: envelope, observedAt: observedAt)) {
+        throw const RelayMailboxException('CONSENT_REQUIRED');
+      }
+      await _checkSession();
+      if (!message.receipt.expiresAt.isAfter(_clock()) ||
+          !await authorize(envelope: envelope, observedAt: observedAt)) {
+        throw const RelayMailboxException('CONSENT_REQUIRED');
+      }
+    }
+
+    await check();
+    await _rememberKeys(envelope);
+    await check();
+    final row = _record(envelope, 'inbox', receipt: message.receipt);
+    final stored = await _dao.storeEnvelope(row);
+    if (stored == ReplayDisposition.conflict) return stored;
+    final result = await _dao.encryptAndCompleteRelayObservation(
+      row,
+      validatedPayload: utf8.decode(plaintext),
+      observedAt: observedAt,
+      beforeCommit: check,
+    );
+    if (result == ReplayDisposition.conflict) return result;
+    await check();
+    await _mailbox.acknowledge(
+      message.receipt.envelopeId,
+      beforeRequest: check,
+    );
+    return result;
   }
 
   Future<void> _checkTest(Future<bool> Function() consentCurrent) async {
