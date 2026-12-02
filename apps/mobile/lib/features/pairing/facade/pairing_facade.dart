@@ -153,6 +153,7 @@ class PairingFacade extends StateNotifier<PairingState> {
   final Future<bool> Function(SocketManager, String, int, SecretKey)
   _connectHandshakeSocket;
   final PairingHandshakeSocketFactory _createHandshakeSocket;
+  final SocketManager? Function() _currentPairingSocket;
 
   /// Temporary socket used by the *scanner* side during handshake.
   SocketManager? _handshakeSocket;
@@ -194,6 +195,7 @@ class PairingFacade extends StateNotifier<PairingState> {
     Future<bool> Function(SocketManager, String, int, SecretKey)?
     connectHandshakeSocket,
     PairingHandshakeSocketFactory? createHandshakeSocket,
+    SocketManager? Function()? currentPairingSocket,
   }) : _ref = ref,
        _logger = logger ?? Logger(),
        _getLocalAddresses =
@@ -208,11 +210,27 @@ class PairingFacade extends StateNotifier<PairingState> {
            connectHandshakeSocket ??
            (legacyHandshakeAdapter ?? const LegacyPairingHandshakeAdapter())
                .connect,
+       _currentPairingSocket =
+           currentPairingSocket ??
+           (() => ref.read(syncFacadeProvider.notifier).socketManager),
        _createHandshakeSocket =
            createHandshakeSocket ??
            (legacyHandshakeAdapter ?? const LegacyPairingHandshakeAdapter())
                .createSocket,
        super(const PairingState());
+
+  /// Accepts the pending request using the current facade-owned connection.
+  /// Returns false when no live connection is available.
+  Future<bool> acceptCurrentRequest({required String myIp}) async {
+    final socket = _currentPairingSocket();
+    if (socket == null) return false;
+    await acceptRequest(
+      socketManager: socket,
+      scannerInfo: _pendingScannerInfo ?? {},
+      myIp: myIp,
+    );
+    return true;
+  }
 
   /// Pending scanner info (for UI to pass to acceptRequest).
   Map<String, dynamic>? get pendingScannerInfo => _pendingScannerInfo;

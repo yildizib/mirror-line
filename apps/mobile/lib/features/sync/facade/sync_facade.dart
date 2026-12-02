@@ -36,6 +36,7 @@ import 'package:mirrorline/features/pairing/facade/legacy_pairing_dispatch.dart'
 import 'package:mirrorline/features/pairing/facade/peer_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/sync/facade/message_router.dart';
+import 'package:mirrorline/features/sync/facade/legacy_outbound_facade.dart';
 import 'package:mirrorline/features/settings/facade/notification_preference_facade.dart';
 import 'package:uuid/uuid.dart';
 
@@ -264,6 +265,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // constructor-body-construction reasoning as _reconnectScheduler.
   late final PeerDiscoveryCoordinator _peerDiscoveryCoordinator;
   late final MessageRouter _messageRouter;
+  late final LegacyOutboundFacade _legacyOutbound;
 
   SyncFacade(
     this._ref, {
@@ -296,6 +298,12 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
        _healthInterval = healthInterval ?? SecurityConstants.reconnectInterval,
        _startDiscoveryOverride = startDiscovery,
        super(false) {
+    _legacyOutbound = LegacyOutboundFacade(
+      send: (type, payload) async =>
+          await _socketManager?.sendMessage(type, payload) ?? false,
+      queue: _queue,
+      onQueued: (type) => _logger.w('$type queued for later delivery.'),
+    );
     _reconnectScheduler = ReconnectScheduler(
       logger: _logger,
       onReconnect: (ip, port) => _connectTo(ip, port),
@@ -1504,22 +1512,9 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // Outgoing messages (with offline queue)
   // ---------------------------------------------------------------------
 
-  Future<bool> _sendOrQueue(String type, Map<String, dynamic> payload) async {
-    final sent = await _socketManager?.sendMessage(type, payload) ?? false;
-    if (!sent) {
-      await _queue.enqueue(type, jsonEncode(payload));
-      _logger.w('$type queued for later delivery.');
-    }
-    return sent;
-  }
-
-  /// Public entry points to [_sendOrQueue]/[_notify] -- CallFacade/SmsFacade
-  /// are constructed from their own top-level providers (not from within
-  /// this constructor), so unlike the pre-#39 CallEventHandler/
-  /// SmsEventHandler they can't tear off the private methods directly
-  /// (Dart privacy is per-file). Same underlying implementation either way.
+  /// Feature facades use the same direct transport and offline queue.
   Future<bool> sendOrQueue(String type, Map<String, dynamic> payload) =>
-      _sendOrQueue(type, payload);
+      _legacyOutbound.sendOrQueue(type, payload);
 
   Future<void> notify({
     required int id,

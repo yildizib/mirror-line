@@ -36,18 +36,11 @@ class PairingController {
   /// with the facade's post-accept errorCode to know whether pairing
   /// actually succeeded.
   Future<bool> acceptPairingRequest() async {
-    final socketManager = _ref.read(syncFacadeProvider.notifier).socketManager;
-    if (socketManager == null) return false;
-
-    final notifier = _ref.read(pairingFacadeProvider.notifier);
-    final scannerInfo = notifier.pendingScannerInfo ?? {};
     final status = _ref.read(connectionStatusProvider);
-    final myIp = status.localIp ?? '';
-    await notifier.acceptRequest(
-      socketManager: socketManager,
-      scannerInfo: scannerInfo,
-      myIp: myIp,
-    );
+    final accepted = await _ref
+        .read(pairingFacadeProvider.notifier)
+        .acceptCurrentRequest(myIp: status.localIp ?? '');
+    if (!accepted) return false;
     await _ref.read(syncFacadeProvider.notifier).refresh();
     return true;
   }
