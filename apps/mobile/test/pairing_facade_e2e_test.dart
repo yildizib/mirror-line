@@ -751,6 +751,7 @@ Future<void> _runPairingAndReconnect({required String scannerRole}) async {
     role: 'main',
     ip: '10.42.0.1',
     port: port,
+    currentPairingSocket: () => bootstrapServer,
     pairingKey: scannerRole == 'source'
         ? bootstrapKey
         : CryptoManager.generateKey(),
@@ -761,6 +762,7 @@ Future<void> _runPairingAndReconnect({required String scannerRole}) async {
     role: 'source',
     ip: '10.42.0.2',
     port: port,
+    currentPairingSocket: () => bootstrapServer,
     pairingKey: scannerRole == 'main'
         ? bootstrapKey
         : CryptoManager.generateKey(),
@@ -786,14 +788,10 @@ Future<void> _runPairingAndReconnect({required String scannerRole}) async {
   expect(scanned.pairing.pendingScannerInfo?['peerId'], scanner.id);
   expect(bootstrapMessages, contains(MessageTypes.pairingRequest));
 
-  final accept = scanned.pairing.acceptRequest(
-    socketManager: bootstrapServer,
-    scannerInfo: scanned.pairing.pendingScannerInfo!,
-    myIp: scanned.ip,
-  );
+  final accept = scanned.pairing.acceptCurrentRequest(myIp: scanned.ip);
 
   await request.timeout(const Duration(seconds: 5));
-  await accept.timeout(const Duration(seconds: 5));
+  expect(await accept.timeout(const Duration(seconds: 5)), isTrue);
   expect(scanned.pairingStates.any((state) => state.isFinalizing), isTrue);
   expect(scanner.pairing.state.isComplete, isTrue);
   expect(scanned.pairing.state.isComplete, isTrue);
@@ -1012,6 +1010,7 @@ class _Device {
     required int port,
     required SecretKey pairingKey,
     PairingHandshakeSocketFactory? createHandshakeSocket,
+    SocketManager? Function()? currentPairingSocket,
     Future<bool> Function(SocketManager, String, int, SecretKey)?
     connectHandshakeSocket,
   }) async {
@@ -1065,6 +1064,7 @@ class _Device {
                   );
                 },
             createHandshakeSocket: createHandshakeSocket,
+            currentPairingSocket: currentPairingSocket,
           ),
         ),
       ],
