@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
 import 'package:mirrorline/app/authenticated_app_shell.dart'
-    show KeyLifecycleRoute;
+    show KeyLifecycleRoute, MainPairingRoute;
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
@@ -46,6 +46,8 @@ import 'package:mirrorline/features/notifications/ui/notification_group_detail_s
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
 import 'package:mirrorline/features/home/ui/source_privacy_overview_screen.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
+import 'package:mirrorline/features/permissions/ui/permission_screens.dart';
+import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/features/sync/facade/relay_test_facade.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
@@ -61,6 +63,36 @@ import 'package:mirrorline/features/settings/facade/release_information_facade.d
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/settings/ui_service/release_information_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _MainPermissionGateway implements PermissionStatusGateway {
+  PermissionState state = PermissionState.denied;
+  PermissionState requestedState = PermissionState.granted;
+  bool settingsResult = true;
+  int requests = 0;
+  int settingsOpens = 0;
+  final checkedKinds = <PermissionKind>[];
+
+  @override
+  Future<PermissionState> status(PermissionKind kind) async {
+    checkedKinds.add(kind);
+    return state;
+  }
+
+  @override
+  Future<void> requestNotifications() async {
+    requests++;
+    state = requestedState;
+  }
+
+  @override
+  Future<bool> openSettings() async {
+    settingsOpens++;
+    return settingsResult;
+  }
+
+  @override
+  Future<bool> openNotificationAccessSettings() async => false;
+}
 
 class _SourceHistory implements LocalHistoryFacade {
   int count = 4;
@@ -515,6 +547,7 @@ void main() {
     KeyLifecycleController? lifecycleController,
     Future<KeyLifecycleController?> Function(Ref ref)? lifecycleFactory,
     DeviceEnrollmentFacade? enrollmentFacade,
+    _MainPermissionGateway? mainPermissions,
     PairingFlowPresenter? sourcePairingPresenter,
     PairingFlowPresenter? mainPairingPresenter,
     Future<ServerPairingFacade?> Function()? pairingComposition,
@@ -568,6 +601,10 @@ void main() {
         else if (lifecycleController != null)
           keyLifecycleControllerProvider.overrideWith(
             (_) async => lifecycleController,
+          ),
+        if (mainPermissions != null)
+          permissionStatusFacadeProvider.overrideWithValue(
+            PermissionStatusFacade(mainPermissions),
           ),
         if (enrollmentFacade != null)
           deviceEnrollmentFacadeProvider.overrideWithValue(enrollmentFacade),
@@ -2022,6 +2059,7 @@ void main() {
   });
 
   testWidgets('authenticated LoginOutcome reaches Home', (tester) async {
+    final permission = _MainPermissionGateway();
     await show(tester, {
       'tokens': {
         'accessToken': 'a',
@@ -2029,7 +2067,7 @@ void main() {
         'userId': 'u',
         'deviceId': 'd',
       },
-    });
+    }, mainPermissions: permission);
     await openSignIn(tester);
     await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
     await tester.enterText(find.byType(TextField).at(1), 'password');
@@ -2037,6 +2075,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(PrimaryAppShell), findsNothing);
+    expect(find.byType(MainNotificationPermissionScreen), findsNothing);
+    expect(permission.checkedKinds, isEmpty);
   });
 
   testWidgets('Main opens pairing from Home and can go back', (tester) async {
@@ -2884,7 +2924,201 @@ void main() {
     final key = Map<String, Object?>.from((record!['keys']! as List).single);
     expect(key['signingPublicKey'], request['signingPublicKey']);
     expect(key['encryptionPublicKey'], request['encryptionPublicKey']);
-    expect(find.byType(PrimaryAppShell), findsNothing);
+    expect(find.text('Main Phone notifications'), findsOneWidget);
+  });
+
+  Future<_MainPermissionGateway> beginMainOnboarding(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+    PermissionState requested = PermissionState.granted,
+    PermissionState initial = PermissionState.denied,
+    PairingFlowPresenter? pairingPresenter,
+  }) async {
+    final gateway = _Gateway(
+      const {
+        'enrollment': {
+          'enrollmentToken': 'enrollment-token',
+          'enrollmentChallenge': 'Y2hhbGxlbmdl',
+        },
+      },
+      enrollResponse: const {
+        'accessToken': 'access',
+        'refreshToken': 'refresh',
+        'userId': 'user',
+        'deviceId': 'device',
+      },
+    );
+    final store = _Store();
+    final session = AccountSessionFacade(gateway: gateway, tokenStore: store);
+    final keyStore = _KeyStore();
+    final permission = _MainPermissionGateway()
+      ..requestedState = requested
+      ..state = initial;
+    await show(
+      tester,
+      gateway.response,
+      locale: locale,
+      sessionFacade: session,
+      mainPermissions: permission,
+      mainPairingPresenter: pairingPresenter,
+      enrollmentFacade: DeviceEnrollmentFacade(
+        session,
+        vaultFor: (tokens) => DeviceKeyVault(
+          userId: tokens.userId,
+          deviceId: tokens.deviceId,
+          storage: keyStore,
+        ),
+      ),
+    );
+    await openSignIn(tester);
+    final l10n = AppLocalizations.of(tester.element(find.byType(SignInScreen)));
+    await tester.enterText(find.byType(TextField).first, 'person@example.test');
+    await tester.enterText(find.byType(TextField).last, 'password');
+    await tester.tap(find.widgetWithText(FilledButton, l10n.authSignIn));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.roleMainPhone));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, l10n.actionContinue));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(FilledButton, l10n.deviceRegisterAction),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(gateway.enrollRequest?['role'], 'MAIN');
+    expect(store.value?.deviceId, 'device');
+    return permission;
+  }
+
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    final tr = locale.languageCode == 'tr';
+    testWidgets(
+      'fresh Main grant reaches ready and Home ${locale.languageCode}',
+      (tester) async {
+        final permission = await beginMainOnboarding(tester, locale: locale);
+        expect(
+          find.text(
+            tr ? 'Ana Telefon bildirimleri' : 'Main Phone notifications',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(tr ? 'İzin ver' : 'Allow'));
+        await tester.pumpAndSettle();
+        expect(permission.requests, 1);
+        expect(find.text(tr ? 'Devam et' : 'Continue'), findsOneWidget);
+        await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(tr ? 'Ana Telefon hazır' : 'Main Phone is ready'),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.text(tr ? 'Ana sayfaya devam et' : 'Continue to Home'),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(PrimaryAppShell), findsNothing);
+        expect(
+          permission.checkedKinds,
+          everyElement(PermissionKind.notifications),
+        );
+      },
+    );
+
+    testWidgets(
+      'fresh Main can skip permission and add Source ${locale.languageCode}',
+      (tester) async {
+        final pairing = presenter(main: true);
+        addTearDown(pairing.dispose);
+        final permission = await beginMainOnboarding(
+          tester,
+          locale: locale,
+          pairingPresenter: pairing,
+        );
+        await tester.tap(find.text(tr ? 'Şimdi değil' : 'Not now'));
+        await tester.pumpAndSettle();
+        expect(permission.requests, 0);
+        expect(
+          find.text(tr ? 'Ana Telefon hazır' : 'Main Phone is ready'),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.text(tr ? 'Kaynak Telefon ekle' : 'Add Source Phone'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(tr ? 'Ana Telefon hazır' : 'Main Phone is ready'),
+          findsNothing,
+        );
+        expect(find.byType(MainPairingRoute), findsOneWidget);
+        expect(
+          permission.checkedKinds,
+          everyElement(PermissionKind.notifications),
+        );
+      },
+    );
+  }
+
+  for (final entry in <PermissionState, PermissionPresentation>{
+    PermissionState.granted: PermissionPresentation.granted,
+    PermissionState.permanentlyDenied: PermissionPresentation.permanentlyDenied,
+    PermissionState.unknown: PermissionPresentation.unavailable,
+    PermissionState.unavailable: PermissionPresentation.unavailable,
+  }.entries) {
+    testWidgets('Main displays existing ${entry.key} truthfully', (
+      tester,
+    ) async {
+      final permission = await beginMainOnboarding(tester, initial: entry.key);
+      final screen = tester.widget<MainNotificationPermissionScreen>(
+        find.byType(MainNotificationPermissionScreen),
+      );
+      expect(screen.state, entry.value);
+      expect(permission.requests, 0);
+      expect(find.text('Allow'), findsNothing);
+      expect(find.text('Continue'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Main Phone is ready'), findsOneWidget);
+    });
+  }
+
+  testWidgets('Main denied permission remains optional', (tester) async {
+    final permission = await beginMainOnboarding(
+      tester,
+      requested: PermissionState.denied,
+    );
+    await tester.tap(find.text('Allow'));
+    await tester.pumpAndSettle();
+    expect(permission.requests, 1);
+    expect(
+      find.text('Notifications are off. You can continue using the app.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Main Phone is ready'), findsOneWidget);
+  });
+
+  testWidgets('Main settings return refreshes permanently denied permission', (
+    tester,
+  ) async {
+    final permission = await beginMainOnboarding(
+      tester,
+      requested: PermissionState.permanentlyDenied,
+    );
+    await tester.tap(find.text('Allow'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Settings'), findsOneWidget);
+    await tester.tap(find.text('Open Settings'));
+    await tester.pumpAndSettle();
+    expect(permission.settingsOpens, 1);
+    permission.state = PermissionState.granted;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Open Settings'), findsNothing);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Main Phone is ready'), findsOneWidget);
   });
 
   testWidgets('failed enrollment stays on safe retry screen', (tester) async {

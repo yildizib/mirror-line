@@ -133,9 +133,13 @@ class MainNotificationPermissionScreen extends StatelessWidget {
     required this.onContinue,
     required this.onSettings,
     this.state = PermissionPresentation.notRequested,
+    this.busy = false,
+    this.settingsFailed = false,
     super.key,
   });
   final PermissionPresentation state;
+  final bool busy;
+  final bool settingsFailed;
   final VoidCallback onAllow;
   final VoidCallback onContinue;
   final VoidCallback onSettings;
@@ -172,15 +176,23 @@ class MainNotificationPermissionScreen extends StatelessWidget {
           state == PermissionPresentation.denied)
         ApprovedAction(
           label: approvedText(context, 'İzin ver', 'Allow'),
-          onPressed: onAllow,
+          onPressed: busy ? null : onAllow,
+        ),
+      if (settingsFailed)
+        RecoveryNotice(
+          message: approvedText(
+            context,
+            'Ayarlar açılamadı.',
+            'Could not open Settings.',
+          ),
         ),
       if (state == PermissionPresentation.permanentlyDenied)
         ApprovedAction(
           label: approvedText(context, 'Ayarları aç', 'Open Settings'),
-          onPressed: onSettings,
+          onPressed: busy ? null : onSettings,
         ),
       TextButton(
-        onPressed: onContinue,
+        onPressed: busy ? null : onContinue,
         child: Text(
           state == PermissionPresentation.notRequested
               ? approvedText(context, 'Şimdi değil', 'Not now')

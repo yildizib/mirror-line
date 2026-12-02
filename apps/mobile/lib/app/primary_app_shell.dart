@@ -18,6 +18,7 @@ import 'package:mirrorline/features/pairing/ui_service/source_role_activation_co
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
 import 'package:mirrorline/features/home/ui/source_privacy_overview_screen.dart';
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
+import 'package:mirrorline/features/permissions/ui/main_notification_onboarding_route.dart';
 import 'package:mirrorline/features/settings/ui/approved_settings_screens.dart';
 import 'package:mirrorline/features/settings/ui/language_settings_route.dart';
 import 'package:mirrorline/features/settings/ui/history_settings_route.dart';
@@ -199,10 +200,16 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     }
   }
 
-  void _showAuthenticatedHome() {
-    Navigator.of(context).pushReplacement(
+  void _showAuthenticatedHome({bool openPairing = false}) {
+    final navigator = Navigator.of(context);
+    navigator.pushReplacement(
       MaterialPageRoute(builder: (_) => const AuthenticatedAppShell()),
     );
+    if (openPairing) {
+      navigator.push(
+        MaterialPageRoute(builder: (_) => const MainPairingRoute()),
+      );
+    }
     PrimaryShellNavigationScope.maybeOf(context)?.onChanged(this);
   }
 
@@ -358,7 +365,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       if (!mounted) return;
       if (result is AccountSuccess<void>) {
         if (role == PhoneRole.main) {
-          _showAuthenticatedHome();
+          setState(() => _route = _AccountRoute.mainPermissions);
         } else {
           setState(() {
             _returningSource = false;
@@ -422,6 +429,46 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       _AccountRoute.registerDevice when role != null => RegisterDeviceScreen(
         state: _request,
         onRegister: _enroll,
+      ),
+      _AccountRoute.mainPermissions => MainNotificationOnboardingRoute(
+        onContinue: () => setState(() => _route = _AccountRoute.mainReady),
+      ),
+      _AccountRoute.mainReady => PopScope(
+        canPop: false,
+        child: ApprovedPage(
+          title: approvedText(
+            context,
+            'Ana Telefon hazır',
+            'Main Phone is ready',
+          ),
+          children: [
+            Text(
+              approvedText(
+                context,
+                'İlk Kaynak Telefonunu ekle.',
+                'Add your first Source Phone.',
+              ),
+            ),
+            ApprovedAction(
+              label: approvedText(
+                context,
+                'Kaynak Telefon ekle',
+                'Add Source Phone',
+              ),
+              onPressed: () => _showAuthenticatedHome(openPairing: true),
+            ),
+            TextButton(
+              onPressed: _showAuthenticatedHome,
+              child: Text(
+                approvedText(
+                  context,
+                  'Ana sayfaya devam et',
+                  'Continue to Home',
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
       _AccountRoute.sourcePairing => _SourceEnrollmentPairingRoute(
         onExit: () => setState(
@@ -605,6 +652,8 @@ enum _AccountRoute {
   chooseRole,
   confirmRole,
   registerDevice,
+  mainPermissions,
+  mainReady,
   sourcePairing,
   sourceActivating,
   sourceActivationFailed,
