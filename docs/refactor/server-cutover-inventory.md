@@ -54,16 +54,21 @@ dispatch. Schema upgrade and scoped/rollback tests cover the storage boundary.
 The DAO checks the local encrypted-value format marker, which is not proof of
 cryptographic validity; a future trusted caller must actually encrypt and
 validate product data before admission.
+The DAO provides bounded keyset reads and explicit owner-scoped projection
+retention/clear. Existing notification-only scoped history and legacy global
+history operations do not count or delete projections; their user-facing
+scope has not been expanded. Explicit full-device reset removes projections.
 
-Outbound call/SMS wiring cannot use generic `EncryptedRelayFacade.enqueue` and
-`flushOutbox` as product authorization: the store guard is optional, flush does
-not recheck a call/SMS purpose, and a row can have no expiry before server
-receipt. A purpose-specific coordinator must bind the current session
+`EncryptedRelayFacade.enqueue` and `flushOutbox` require a supplied call/SMS
+authorization hook for reserved product types, including at the send request
+boundary; a queued row can still have no expiry before server receipt. These
+hooks do not themselves supply real consent, session generation or freshness.
+A purpose-specific coordinator must bind the current session
 generation, role, target, trusted peer, separate consent and capability, with
 bounded freshness at both admission and every send/retry attempt.
 
-Before inbound observation wiring, scoped deletion, bounded history reads,
-retention, reset and account-transition behavior still need integration.
+Before inbound observation wiring, scoped history UI and account-transition
+behavior still need integration.
 Event updates must be distinguished from new events. A trusted facade must
 decrypt and validate product data, encrypt local fields, and check current
 purpose-specific consent, session, role, trust, capability and freshness before

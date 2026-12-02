@@ -29,6 +29,39 @@ typedef VerifiedRelayHandler =
       Uint8List plaintext,
     );
 
+/// Call/SMS consent and target authorization is supplied by the owning feature.
+typedef CallSmsAuthorization =
+    Future<bool> Function({
+      required String messageType,
+      required String peerDeviceId,
+      String? messageId,
+    });
+
+bool _requiresCallSmsAuthorization(String messageType) =>
+    messageType.startsWith('mirrorline.call.') ||
+    messageType.startsWith('mirrorline.sms.');
+
+Future<void> _requireCallSmsAuthorization(
+  CallSmsAuthorization? authorize, {
+  required String messageType,
+  required String peerDeviceId,
+  String? messageId,
+}) async {
+  var allowed = false;
+  if (authorize != null) {
+    try {
+      allowed = await authorize(
+        messageType: messageType,
+        peerDeviceId: peerDeviceId,
+        messageId: messageId,
+      );
+    } catch (_) {
+      allowed = false;
+    }
+  }
+  if (!allowed) throw const RelayMailboxException('CONSENT_REQUIRED');
+}
+
 /// Durable, account-bound relay processing. Product callbacks receive only
 /// authenticated plaintext after a durable replay/dispatch claim.
 class EncryptedRelayFacade {
@@ -220,11 +253,19 @@ class EncryptedRelayFacade {
     required String messageType,
     required List<int> plaintext,
     Future<void> Function()? beforeStore,
+    CallSmsAuthorization? authorizeCallSms,
   }) async {
     if (messageType == syntheticTestMessageType) {
       throw const RelayMailboxException('ENVELOPE_TYPE_RESERVED');
     }
     await _checkSession();
+    if (_requiresCallSmsAuthorization(messageType)) {
+      await _requireCallSmsAuthorization(
+        authorizeCallSms,
+        messageType: messageType,
+        peerDeviceId: peerDeviceId,
+      );
+    }
     if (beforeStore != null) await beforeStore();
     final envelope = await _keys.encryptForPeer(
       peerDeviceId: peerDeviceId,
@@ -234,6 +275,15 @@ class EncryptedRelayFacade {
     await _checkSession();
     await _rememberKeys(envelope);
     if (beforeStore != null) await beforeStore();
+    if (_requiresCallSmsAuthorization(messageType)) {
+      await _requireCallSmsAuthorization(
+        authorizeCallSms,
+        messageType: messageType,
+        peerDeviceId: peerDeviceId,
+        messageId: envelope.messageId,
+      );
+      await _checkSession();
+    }
     final stored = await _dao.storeEnvelope(_record(envelope, 'outbox'));
     if (stored != ReplayDisposition.accepted) {
       throw const RelayMailboxException('ENVELOPE_REPLAYED');
@@ -242,7 +292,9 @@ class EncryptedRelayFacade {
   }
 
   /// A transport retry uses the exact durable envelope, not a new message ID.
-  Future<int> flushOutbox() async {
+  Future<int> flushOutbox({
+    Map<String, CallSmsAuthorization> callSmsAuthorizations = const {},
+  }) async {
     await _checkSession();
     final pending = await _dao.pendingEnvelopes(
       'outbox',
@@ -260,8 +312,34 @@ class EncryptedRelayFacade {
           peer.keyVersion != row.recipientKeyVersion) {
         throw const RelayMailboxException('KEY_VERSION_INVALID');
       }
-      await _checkSession();
-      await _mailbox.send(_signed(row));
+      Future<void> check() async {
+        await _checkSession();
+        if (_requiresCallSmsAuthorization(row.messageType)) {
+          await _requireCallSmsAuthorization(
+            callSmsAuthorizations[row.messageId],
+            messageType: row.messageType,
+            peerDeviceId: row.recipientDeviceId,
+            messageId: row.messageId,
+          );
+          await _checkSession();
+          // Recheck after the asynchronous session read, immediately before
+          // returning control to the mailbox request boundary.
+          await _requireCallSmsAuthorization(
+            callSmsAuthorizations[row.messageId],
+            messageType: row.messageType,
+            peerDeviceId: row.recipientDeviceId,
+            messageId: row.messageId,
+          );
+        }
+      }
+
+      await check();
+      await _mailbox.send(
+        _signed(row),
+        beforeRequest: _requiresCallSmsAuthorization(row.messageType)
+            ? check
+            : null,
+      );
       await _dao.acknowledgeEnvelope(
         row.senderUserId,
         row.senderDeviceId,

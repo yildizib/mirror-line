@@ -250,10 +250,16 @@ unit-testing the server path (B2–B8).
 ### B4. Durable outbound delivery
 
 - [x] Audit the generic encrypted outbox before call/SMS production wiring:
-  admission guard is optional, generic flush lacks purpose rechecks, and a
-  stored row may have no expiry before server receipt. Do not route call/SMS
-  through it until a purpose-specific adapter checks session generation,
-  role, target, trust, consent, capability and freshness at store and send.
+  the former admission guard was optional, generic flush lacked purpose
+  rechecks, and a stored row may have no expiry before server receipt.
+- [x] Require an explicit caller-supplied authorization hook for call/SMS
+  message types at enqueue and every send/retry, including the mailbox request
+  boundary. Missing, false or throwing hooks leave the row unsent. Evidence:
+  `apps/mobile/test/features/sync/encrypted_relay_facade_test.dart`. This
+  hook is not a real consent source, session-generation check or TTL policy.
+- [ ] Bind the hook through a purpose-specific Service with current session
+  generation, role, target, trust, explicit consent, capability and freshness;
+  prevent indefinite pre-receipt outbox retention.
 - [ ] Implement encrypted durable outbox admission, bounded retention and exact
   idempotent retry under the authorized session and consent policy. Call/SMS
   production wiring depends on approved B3a consent and lifetime policy; an
@@ -272,10 +278,15 @@ unit-testing the server path (B2–B8).
   upgrade. Evidence: `apps/mobile/test/features/sync/base/relay_observation_storage_test.dart`
   and `apps/mobile/test/database_migration_test.dart`. This does not decrypt,
   authorize, ACK, or present product events.
-- [ ] Before observation receive wiring, add a bounded owner-scoped history
-  read and retention/reset behavior; encrypt and validate actual product data
-  in a trusted facade, and cover account/device switches, late results,
-  claimed/ACK conflicts and concurrent replay.
+- [x] Add bounded owner-scoped keyset reads and separate owner-scoped
+  projection purge. Explicit full-device reset includes these tables while
+  existing notification-only Settings history and legacy global history
+  actions retain their established scope. Evidence: real SQLite projection
+  and Settings regression tests.
+- [ ] Before observation receive wiring, integrate scoped history UI and
+  account-transition behavior; encrypt and validate actual product data in a
+  trusted facade, and cover late results, claimed/ACK conflicts and concurrent
+  replay.
 - [ ] Authenticate and decrypt before dispatch; atomically persist local SQLite
   effects with replay evidence and ACK only after the required commit.
 - [ ] For external call/SMS platform actions, durably claim before dispatch,
@@ -349,6 +360,11 @@ unit-testing the server path (B2–B8).
   database source 96.970% and sync DAO 91.152%. Dart formatting, fatal-info
   Dart/Flutter analysis, debug APK and graph update passed. The v12 test
   expectation found by the whole suite was fixed before this clean rerun.
+- [x] Verify bounded projection history and call/SMS send guards: 1,510 mobile
+  tests passed, zero skipped, aggregate coverage 89.932%; changed sync DAO
+  91.363% and encrypted relay facade 90.332%. Formatting, fatal-info Dart and
+  Flutter analysis, debug APK and graph update passed. Independent review
+  caught and corrected a notification-only Settings history scope mismatch.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

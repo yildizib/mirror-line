@@ -38,6 +38,253 @@ const _receiptId = '00000000-0000-4000-8000-000000000004';
 
 void main() {
   sqfliteFfiInit();
+  test('call and SMS authorization gates admission and every retry', () async {
+    final now = DateTime.utc(2026, 11, 29);
+    var senderClock = now;
+    var persistenceClock = now;
+    final storage = _Storage();
+    final directory = <String, Map<String, Object?>>{};
+    final vaults = <String, DeviceKeyVault>{};
+    for (final (id, seed) in [(_sender, 1), (_recipient, 2)]) {
+      final vault = DeviceKeyVault(
+        userId: _user,
+        deviceId: id,
+        storage: storage,
+      );
+      vaults[id] = vault;
+      await vault.installRegisteredKeys(
+        signing: await Ed25519().newKeyPairFromSeed(List.filled(32, seed)),
+        encryption: await X25519().newKeyPairFromSeed(
+          List.filled(32, seed + 4),
+        ),
+        activatedAt: now,
+      );
+      final record = (await vault.read())!;
+      directory[id] = {
+        'userId': _user,
+        'deviceId': id,
+        'activeKeyVersion': 1,
+        'recoveryRequired': false,
+        'keys': [
+          DevicePublicKeyVersion.fromJson(
+            Map<String, Object?>.from((record['keys'] as List).single as Map),
+          ).toJson(),
+        ],
+      };
+    }
+    for (final (id, peer) in [(_sender, _recipient), (_recipient, _sender)]) {
+      final vault = vaults[id]!;
+      final record = (await vault.read())!;
+      final key = (directory[peer]!['keys'] as List).single as Map;
+      record['comparedPeers'] = {
+        peer: {
+          'keyVersion': 1,
+          'keyFingerprint': ProtocolCrypto.pairingKeyFingerprint(
+            KeyRotationCrypto.decode(key['signingPublicKey'] as String, 32),
+            KeyRotationCrypto.decode(key['encryptionPublicKey'] as String, 32),
+          ),
+        },
+      };
+      await vault.write(record);
+    }
+    final senderGateway = _Keys(_sender, directory);
+    KeyLifecycleFacade keys(String id, _Keys gateway) => KeyLifecycleFacade(
+      userId: _user,
+      deviceId: id,
+      vault: vaults[id]!,
+      gateway: gateway,
+      accessToken: () async => 'qa-token',
+      clock: () => id == _sender ? senderClock : now,
+    );
+    Future<SyncPersistenceDao> dao() async {
+      final db = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          singleInstance: false,
+          version: AppDatabase.schemaVersion,
+          onConfigure: AppDatabase.instance.configureDatabase,
+          onCreate: AppDatabase.instance.createTables,
+        ),
+      );
+      addTearDown(db.close);
+      return SyncPersistenceDao.forDatabase(db, clock: () => persistenceClock);
+    }
+
+    final transport = _Mailbox(now);
+    var current = true;
+    EncryptedRelayFacade relay(
+      String id,
+      _Keys gateway,
+      SyncPersistenceDao dao,
+    ) => EncryptedRelayFacade(
+      keys: keys(id, gateway),
+      mailbox: RelayMailboxFacade(
+        userId: _user,
+        deviceId: id,
+        gateway: RelayMailboxGateway(transport),
+        accessToken: () async => 'qa-token',
+      ),
+      dao: dao,
+      sessionCurrent: () async => current,
+      clock: () => now,
+    );
+    await keys(_sender, senderGateway).trustedPeerKey(_recipient);
+    // Call/SMS types require caller authorization at admission and every send.
+    final productDao = await dao();
+    final productRelay = relay(_sender, senderGateway, productDao);
+    final protectedTypes = [
+      'mirrorline.call.incoming.v1',
+      'mirrorline.call.status.v1',
+      'mirrorline.call.info.v1',
+      'mirrorline.call.rejected.v1',
+      'mirrorline.sms.incoming.v1',
+      'mirrorline.sms.outgoing.v1',
+      'mirrorline.sms.status.v1',
+    ];
+    Future<bool> deny({
+      required String messageType,
+      required String peerDeviceId,
+      String? messageId,
+    }) async => false;
+    Future<bool> fail({
+      required String messageType,
+      required String peerDeviceId,
+      String? messageId,
+    }) async => throw StateError('private detail');
+    for (final type in protectedTypes) {
+      for (final guard in <CallSmsAuthorization?>[null, deny, fail]) {
+        await expectLater(
+          productRelay.enqueue(
+            peerDeviceId: _recipient,
+            messageType: type,
+            plaintext: utf8.encode('private'),
+            authorizeCallSms: guard,
+          ),
+          throwsA(
+            isA<RelayMailboxException>().having(
+              (e) => e.code,
+              'code',
+              'CONSENT_REQUIRED',
+            ),
+          ),
+        );
+      }
+    }
+    expect(await productDao.pendingEnvelopes('outbox'), isEmpty);
+    var admissionChecks = 0;
+    await expectLater(
+      productRelay.enqueue(
+        peerDeviceId: _recipient,
+        messageType: protectedTypes.first,
+        plaintext: utf8.encode('private'),
+        authorizeCallSms:
+            ({required messageType, required peerDeviceId, messageId}) async =>
+                ++admissionChecks == 1,
+      ),
+      throwsA(
+        isA<RelayMailboxException>().having(
+          (e) => e.code,
+          'code',
+          'CONSENT_REQUIRED',
+        ),
+      ),
+    );
+    expect(await productDao.pendingEnvelopes('outbox'), isEmpty);
+    var authorized = true;
+    var guardChecks = 0;
+    Future<bool> allow({
+      required String messageType,
+      required String peerDeviceId,
+      String? messageId,
+    }) async {
+      expect(messageType, protectedTypes.first);
+      expect(peerDeviceId, _recipient);
+      guardChecks++;
+      return authorized;
+    }
+
+    final protectedId = await productRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: protectedTypes.first,
+      plaintext: utf8.encode('private'),
+      authorizeCallSms: allow,
+    );
+    expect(guardChecks, 2);
+    var productSends = 0;
+    transport.onSend = () => productSends++;
+    for (final guards in <Map<String, CallSmsAuthorization>>[
+      {},
+      {protectedId: deny},
+      {protectedId: fail},
+    ]) {
+      await expectLater(
+        productRelay.flushOutbox(callSmsAuthorizations: guards),
+        throwsA(
+          isA<RelayMailboxException>().having(
+            (e) => e.code,
+            'code',
+            'CONSENT_REQUIRED',
+          ),
+        ),
+      );
+      expect(productSends, 0);
+      expect(await productDao.pendingEnvelopes('outbox'), hasLength(1));
+    }
+    // Authorization is checked again immediately before network I/O.
+    var sendChecks = 0;
+    await expectLater(
+      productRelay.flushOutbox(
+        callSmsAuthorizations: {
+          protectedId:
+              ({
+                required messageType,
+                required peerDeviceId,
+                messageId,
+              }) async => ++sendChecks <= 2,
+        },
+      ),
+      throwsA(
+        isA<RelayMailboxException>().having(
+          (e) => e.code,
+          'code',
+          'CONSENT_REQUIRED',
+        ),
+      ),
+    );
+    expect(productSends, 0);
+    transport.loseSend = true;
+    await expectLater(
+      productRelay.flushOutbox(callSmsAuthorizations: {protectedId: allow}),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final acceptedWire = jsonEncode(transport.envelope);
+    authorized = false;
+    await expectLater(
+      productRelay.flushOutbox(callSmsAuthorizations: {protectedId: allow}),
+      throwsA(
+        isA<RelayMailboxException>().having(
+          (e) => e.code,
+          'code',
+          'CONSENT_REQUIRED',
+        ),
+      ),
+    );
+    expect(productSends, 1);
+    expect(await productDao.pendingEnvelopes('outbox'), hasLength(1));
+    authorized = true;
+    expect(
+      await productRelay.flushOutbox(
+        callSmsAuthorizations: {protectedId: allow},
+      ),
+      1,
+    );
+    expect(jsonEncode(transport.envelope), acceptedWire);
+    expect(productSends, 2);
+    expect(await productDao.pendingEnvelopes('outbox'), isEmpty);
+    transport.onSend = null;
+    transport.envelope = null;
+  });
+
   test(
     'offline outbox retries exact bytes and durable inbox never repeats dispatch',
     () async {
