@@ -310,7 +310,7 @@ void main() {
     await tester.pumpWidget(screen(PairingPhase.checking));
     expect(
       find.bySemanticsLabel('Checking pairing availability…'),
-      findsNWidgets(3),
+      findsOneWidget,
     );
     expect(find.text('Try again'), findsNothing);
     await tester.pumpWidget(screen(PairingPhase.failed));

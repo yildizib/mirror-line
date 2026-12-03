@@ -272,9 +272,13 @@ class PairingEligibilityScreen extends StatelessWidget {
     return PairingPage(
       title: c.devices,
       children: [
-        if (phase == PairingPhase.checking)
-          ...List.generate(3, (_) => const _Skeleton())
-        else ...[
+        if (phase == PairingPhase.checking) ...[
+          Semantics(liveRegion: true, child: Text(c.checking)),
+          ...List.generate(
+            3,
+            (_) => const ExcludeSemantics(child: _Skeleton()),
+          ),
+        ] else ...[
           PairingMessage(text: c.unavailable),
           FilledButton(onPressed: onRetry, child: Text(c.retry)),
         ],
@@ -1132,15 +1136,12 @@ class PairingSecurityStatusScreen extends StatelessWidget {
 class _Skeleton extends StatelessWidget {
   const _Skeleton();
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: PairingCopy.of(context).checking,
-    child: Container(
-      height: 64,
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
-      ),
+  Widget build(BuildContext context) => Container(
+    height: 64,
+    margin: const EdgeInsets.only(bottom: 12),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(14),
     ),
   );
 }

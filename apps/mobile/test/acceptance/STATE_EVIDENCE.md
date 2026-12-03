@@ -163,6 +163,11 @@ passed 12/12 locally; physical scanner acceptance remains open. A network
 request already started by the presenter is not cancelled by the scanner
 callback fence.
 
+P02 production Main eligibility now presents one localized live checking
+status with decorative skeletons. Focused delayed failure/retry route and
+fixture suites passed 29/29 locally; the full mobile suite passed 1,534 tests.
+Physical-device acceptance remains open.
+
 ### Permissions, Main and Source
 
 File: [`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart)
