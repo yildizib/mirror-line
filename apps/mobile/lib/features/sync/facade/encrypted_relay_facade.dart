@@ -37,12 +37,25 @@ final class ScannedObservation {
 }
 
 final class ObservationScanPage {
-  const ObservationScanPage._(this.observations, this.nextCursor);
+  const ObservationScanPage._(
+    this.observations,
+    this.nextCursor, {
+    this.hasCallUpdates = false,
+  });
   final List<ScannedObservation> observations;
   final String? nextCursor;
+
+  /// Unverified raw-page type marker; it does not authorize the updates.
+  final bool hasCallUpdates;
 }
 
-enum ObservationDrainStatus { complete, more, cursorReset, superseded }
+enum ObservationDrainStatus {
+  complete,
+  more,
+  cursorReset,
+  superseded,
+  blockedCallUpdate,
+}
 
 final class ObservationDrainResult {
   const ObservationDrainResult(this.status, this.pages, this.processed);
@@ -207,6 +220,11 @@ class EncryptedRelayFacade {
             .map((message) => ScannedObservation._(this, message)),
       ),
       page.nextCursor,
+      hasCallUpdates: page.envelopes.any(
+        (message) =>
+            message.envelope.messageType == RelayCallStatus.messageType ||
+            message.envelope.messageType == RelayCallInfo.messageType,
+      ),
     );
   }
 
@@ -624,6 +642,14 @@ class EncryptedRelayFacade {
           throw const RelayMailboxException('ENVELOPE_REPLAYED');
         }
         processed++;
+      }
+      if (page.hasCallUpdates) {
+        await check();
+        return ObservationDrainResult(
+          ObservationDrainStatus.blockedCallUpdate,
+          pages + 1,
+          processed,
+        );
       }
       final advanced = await _dao.compareAndSetObservationCursor(
         userId: _mailbox.userId,

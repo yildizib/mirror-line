@@ -449,6 +449,7 @@ void main() {
 
       final first = await facade.scanObservationPage(beforeRequest: guard);
       expect(first.observations, isEmpty);
+      expect(first.hasCallUpdates, isFalse);
       expect(first.nextCursor, 'page-2');
       final second = await facade.scanObservationPage(
         cursor: first.nextCursor,
@@ -458,6 +459,7 @@ void main() {
         RelayCallObservation.messageType,
         RelaySmsIncomingPayload.messageType,
       ]);
+      expect(second.hasCallUpdates, isTrue);
       expect(second.nextCursor, isNull);
       expect(transport.requests, [null, 'page-2']);
       expect(checks, greaterThanOrEqualTo(4));

@@ -5,7 +5,13 @@ import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_prov
 import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
 import 'package:mirrorline/features/sync/service/main_observation_policy_service.dart';
 
-enum MainObservationCheckStatus { complete, more, cursorReset, superseded }
+enum MainObservationCheckStatus {
+  complete,
+  more,
+  cursorReset,
+  superseded,
+  blockedCallUpdate,
+}
 
 class MainObservationCheckResult {
   const MainObservationCheckResult(this.status, this.pages, this.processed);
@@ -105,6 +111,8 @@ class MainObservationReceiveService {
           MainObservationCheckStatus.cursorReset,
         ObservationDrainStatus.superseded =>
           MainObservationCheckStatus.superseded,
+        ObservationDrainStatus.blockedCallUpdate =>
+          MainObservationCheckStatus.blockedCallUpdate,
       },
       result.pages,
       result.processed,

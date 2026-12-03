@@ -552,6 +552,11 @@ or the notification lease as call/SMS authorization.
   before the request; lost ACK is retryable with retained proof. A different
   message ID cannot reuse a consumed/checkpointed sequence. Shared mailbox
   cursor, mixed-page coordination, production/UI/native/LAN remain unwired.
+- [x] Verify unwired mixed-page cursor barrier: observation scan preserves a
+  raw status/info presence marker, and drain returns `blockedCallUpdate` rather
+  than CAS-advancing the shared cursor when either is present. Existing call/SMS
+  observations can commit and ACK; retry remains idempotent. A unified
+  mixed-mailbox coordinator and production routing remain open.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -909,6 +914,14 @@ or the notification lease as call/SMS authorization.
   rejection, consumed ACK, lost-response retry and pre-request revocation.
   Shared cursor, mixed-page coordinator, retention/owner purge, production and
   physical parity remain open; exact-head CI is pending.
+- [x] Verify mixed-page shared-cursor barrier: delegated QA passed 12 focused
+  and 1,675 randomized mobile tests, zero skipped; aggregate coverage 90.8551%,
+  relay Facade 675/717 lines (94.1423%) and receive Service 52/52 (100%).
+  Formatting, fatal-info Dart and Flutter analyses, debug APK, graph update and
+  diff check passed. Status/info pages return `blockedCallUpdate` without a
+  cursor CAS; mixed-page retry and existing observation idempotence are covered.
+  Unified coordination, production/UI/native/LAN and retention remain open;
+  exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

@@ -148,7 +148,7 @@ void main() {
       }
       gateway.status = 'REVOKED';
       await expectLater(service.checkNow(), throwsStateError);
-      expect(relay.calls, 4);
+      expect(relay.calls, ObservationDrainStatus.values.length);
       await expectLater(service.checkNow(maxPages: 21), throwsArgumentError);
     },
   );

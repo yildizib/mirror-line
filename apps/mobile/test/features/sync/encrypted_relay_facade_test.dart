@@ -1990,6 +1990,76 @@ void main() {
       );
       Map<String, Object?> encoded(SignedEnvelope envelope) =>
           Map<String, Object?>.from(jsonDecode(envelope.encode()) as Map);
+      // A mixed raw page may contain call updates that the observation scan
+      // does not process. Never commit its shared cursor, even after an ACK.
+      for (final isStatus in [true, false]) {
+        final update = await keys(_sender, senderGateway).encryptForPeer(
+          peerDeviceId: _recipient,
+          messageType: isStatus
+              ? RelayCallStatus.messageType
+              : RelayCallInfo.messageType,
+          plaintext: isStatus
+              ? RelayCallStatus(
+                  callId: 'coordinator',
+                  sequence: 1,
+                  status: 'ended',
+                  observedAt: now.millisecondsSinceEpoch,
+                  notAfter: now.millisecondsSinceEpoch + 600000,
+                ).encode()
+              : RelayCallInfo(
+                  callId: 'coordinator',
+                  sequence: 1,
+                  number: 'new',
+                  contactName: null,
+                  observedAt: now.millisecondsSinceEpoch,
+                  notAfter: now.millisecondsSinceEpoch + 600000,
+                ).encode(),
+        );
+        final mixedDao = await dao();
+        final mixed = relay(_recipient, receiverGateway, mixedDao);
+        transport.pages = {
+          null: (
+            envelopes: [encoded(callEnvelope), encoded(update)],
+            next: 'later',
+          ),
+        };
+        transport.acks = 0;
+        transport.loseAck = true;
+        await expectLater(
+          mixed.drainObservationPages(
+            admissionCurrent: () => true,
+            beforeRequest: () async {},
+            authorize: allow,
+          ),
+          throwsA(isA<RelayMailboxException>()),
+        );
+        expect(await mixedDao.observationMailboxCursor(_user, _recipient), (
+          cursor: null,
+          revision: 0,
+        ));
+        for (var attempt = 0; attempt < 2; attempt++) {
+          final result = await mixed.drainObservationPages(
+            admissionCurrent: () => true,
+            beforeRequest: () async {},
+            authorize: allow,
+          );
+          expect(result.status, ObservationDrainStatus.blockedCallUpdate);
+          expect((result.pages, result.processed), (1, 1));
+          expect(await mixedDao.observationMailboxCursor(_user, _recipient), (
+            cursor: null,
+            revision: 0,
+          ));
+          expect(
+            await mixedDao.relayObservations(
+              userId: _user,
+              deviceId: _recipient,
+              calls: true,
+            ),
+            hasLength(1),
+          );
+        }
+        expect(transport.acks, 3);
+      }
       transport.pages = {
         null: (
           envelopes: List.generate(50, (_) => encoded(unrelatedEnvelope)),

@@ -170,8 +170,11 @@ replay tombstone before requesting ACK. Pending alone cannot authorize ACK;
 lost ACK can be retried with retained proof. Staging rejects a different message
 ID attempting to reuse a consumed or checkpointed sequence. Delegated mobile
 QA passed for these individual slices; their latest exact-head CI is pending.
-The shared mailbox cursor and mixed-page coordinator are not wired. Retention,
-coordinated owner purge, production receive/routing, UI/native integration,
+The observation drain now preserves a raw status/info marker and returns
+`blockedCallUpdate` without shared-cursor CAS when either is present; existing
+observations can commit/ACK and retry idempotently. This unwired safety barrier
+does not provide a unified mixed-page coordinator. Retention, coordinated owner
+purge, production receive/routing, UI/native integration,
 legacy LAN retirement and physical-device parity remain open. No production
 sender or receiver handles these status/info paths yet.
 
