@@ -6,6 +6,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:mirrorline/features/sync/domain/stored_main_call_update.dart';
@@ -230,6 +231,168 @@ void main() {
     );
   });
 
+  test(
+    'indexed incoming atomically preserves history and scopes calls',
+    () async {
+      const source = '33333333-3333-4333-8333-333333333333';
+      const otherSource = '66666666-6666-4666-8666-666666666666';
+      final localDao = SyncPersistenceDao.forDatabase(
+        db,
+        clock: () => now,
+        keyLoader: () async => SecretKey(bytes(32)),
+      );
+      for (final id in [device, source, otherSource]) {
+        await localDao.saveServerIdentity(user, id);
+        await localDao.addPublicKeyVersion(
+          userId: user,
+          deviceId: id,
+          version: 1,
+          signingPublicKey: bytes(32),
+          encryptionPublicKey: bytes(32),
+          fingerprint: bytes(32),
+          status: DeviceKeyStatus.active,
+        );
+      }
+      RelayEnvelopeRecord incoming(
+        int id, {
+        String sender = source,
+        String owner = user,
+      }) => RelayEnvelopeRecord(
+        direction: 'inbox',
+        messageId: 'aaaaaaaa-aaaa-4aaa-8aaa-${id.toString().padLeft(12, '0')}',
+        protocolVersion: 1,
+        messageType: RelayCallObservation.messageType,
+        senderUserId: owner,
+        senderDeviceId: sender,
+        recipientUserId: owner,
+        recipientDeviceId: device,
+        senderKeyVersion: 1,
+        recipientKeyVersion: 1,
+        nonce: bytes(12),
+        ciphertext: bytes(16),
+        signature: bytes(64),
+        digest: bytes(32, id),
+        createdAt: now,
+        acceptedAt: now,
+        expiresAt: now.add(const Duration(days: 7)),
+      );
+      final observation = RelayCallObservation(
+        callId: 'secret-call-id',
+        number: 'private-number',
+        contactName: 'private-name',
+        observedAt: now.millisecondsSinceEpoch + 1000,
+        notAfter: now.millisecondsSinceEpoch + 60000,
+      );
+      final payload = String.fromCharCodes(observation.encode());
+      Future<ReplayDisposition> complete(
+        RelayEnvelopeRecord row, {
+        bool Function()? guard,
+      }) => localDao.encryptAndCompleteIndexedCall(
+        row,
+        validatedPayload: payload,
+        beforeCommit: () async {},
+        admissionCurrent: guard ?? () => true,
+      );
+      final first = incoming(1);
+      await localDao.storeEnvelope(first);
+      expect(await complete(first), ReplayDisposition.accepted);
+      expect(await complete(first), ReplayDisposition.idempotent);
+      expect(
+        (await db.query('main_call_index')).single.toString(),
+        isNot(contains('secret-call-id')),
+      );
+      expect(
+        (await db.query('relay_call_observation')).single.toString(),
+        isNot(contains('private-number')),
+      );
+      final collision = incoming(2);
+      await localDao.storeEnvelope(collision);
+      expect(await complete(collision), ReplayDisposition.conflict);
+      final other = incoming(3, sender: otherSource);
+      await localDao.storeEnvelope(other);
+      var calls = 0;
+      await expectLater(
+        complete(other, guard: () => ++calls < 3),
+        throwsStateError,
+      );
+      expect(await db.query('main_call_index'), hasLength(1));
+      expect(await db.query('relay_call_observation'), hasLength(1));
+      expect(await db.query('replay_tombstone'), hasLength(1));
+      expect(await complete(other), ReplayDisposition.accepted);
+      expect(await db.query('main_call_index'), hasLength(2));
+      expect(await db.query('relay_call_observation'), hasLength(2));
+      expect(await db.query('relay_envelope'), hasLength(1));
+      const otherOwner = '77777777-7777-4777-8777-777777777777';
+      for (final id in [device, source]) {
+        await localDao.saveServerIdentity(otherOwner, id);
+        await localDao.addPublicKeyVersion(
+          userId: otherOwner,
+          deviceId: id,
+          version: 1,
+          signingPublicKey: bytes(32),
+          encryptionPublicKey: bytes(32),
+          fingerprint: bytes(32),
+          status: DeviceKeyStatus.active,
+        );
+      }
+      final independentOwner = incoming(4, owner: otherOwner);
+      await localDao.storeEnvelope(independentOwner);
+      expect(await complete(independentOwner), ReplayDisposition.accepted);
+      expect(await db.query('main_call_index'), hasLength(3));
+      expect(await db.query('relay_call_observation'), hasLength(3));
+    },
+  );
+
+  test('v16 upgrade preserves pending and v17 index survives reopen', () async {
+    final path =
+        '${Directory.current.path}/.main-index-${DateTime.now().microsecondsSinceEpoch}.db';
+    addTearDown(() => databaseFactoryFfi.deleteDatabase(path));
+    final old = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 16,
+        onCreate: AppDatabase.instance.createTables,
+      ),
+    );
+    await old.insert('main_call_pending', {
+      'owner_user_id': user,
+      'owner_device_id': device,
+      'sender_user_id': user,
+      'sender_device_id': '33333333-3333-4333-8333-333333333333',
+      'call_token': bytes(32),
+      'sequence': 1,
+      'message_id': 'pending',
+      'digest': bytes(32),
+      'encrypted_payload': 'encrypted',
+      'deadline': 2,
+      'created_at': 1,
+    });
+    await old.close();
+    final upgraded = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 17,
+        onUpgrade: AppDatabase.instance.upgradeTables,
+      ),
+    );
+    expect(await upgraded.query('main_call_pending'), hasLength(1));
+    await upgraded.insert('main_call_index', {
+      'owner_user_id': user,
+      'owner_device_id': device,
+      'sender_device_id': '33333333-3333-4333-8333-333333333333',
+      'call_token': bytes(32),
+      'incoming_message_id': 'incoming',
+      'observed_at': 1,
+    });
+    await upgraded.close();
+    final reopened = await databaseFactoryFfi.openDatabase(path);
+    expect(await reopened.query('main_call_pending'), hasLength(1));
+    expect(await reopened.query('main_call_index'), hasLength(1));
+    await AppDatabase.instance.resetDatabase(reopened);
+    expect(await reopened.query('main_call_index'), isEmpty);
+    await reopened.close();
+  });
+
   test('Main pending staging commits replay and fences rollback', () async {
     const source = '33333333-3333-4333-8333-333333333333';
     await dao.saveServerIdentity(user, source);
@@ -446,7 +609,13 @@ void main() {
       'created_at': 1,
     });
     await upgraded.close();
-    final reopened = await databaseFactoryFfi.openDatabase(path);
+    final reopened = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: AppDatabase.schemaVersion,
+        onUpgrade: AppDatabase.instance.upgradeTables,
+      ),
+    );
     expect(await reopened.query('main_call_pending'), hasLength(1));
     expect(await reopened.query('peer'), hasLength(1));
     await AppDatabase.instance.resetDatabase(reopened);

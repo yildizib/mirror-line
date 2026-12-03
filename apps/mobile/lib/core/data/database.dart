@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 16;
+  static const int schemaVersion = 17;
 
   AppDatabase._internal();
 
@@ -141,6 +141,9 @@ class AppDatabase {
     if (oldVersion < 16 && newVersion >= 16) {
       await _createMainCallPendingTable(db);
     }
+    if (oldVersion < 17 && newVersion >= 17) {
+      await _createMainCallIndexTable(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -222,6 +225,18 @@ class AppDatabase {
     if (version >= 14) await _createObservationCursorTable(db);
     if (version >= 15) await _createCallSequenceTable(db);
     if (version >= 16) await _createMainCallPendingTable(db);
+    if (version >= 17) await _createMainCallIndexTable(db);
+  }
+
+  Future<void> _createMainCallIndexTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS main_call_index (
+      owner_user_id TEXT NOT NULL, owner_device_id TEXT NOT NULL,
+      sender_device_id TEXT NOT NULL,
+      call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      incoming_message_id TEXT NOT NULL, observed_at INTEGER NOT NULL CHECK(observed_at >= 0),
+      PRIMARY KEY(owner_user_id, owner_device_id, sender_device_id, call_token),
+      UNIQUE(owner_user_id, owner_device_id, sender_device_id, incoming_message_id)
+    )''');
   }
 
   Future<void> _createMainCallPendingTable(Database db) async {
@@ -396,6 +411,7 @@ class AppDatabase {
     await txn.delete('scoped_history_policy');
     await txn.delete('test_relay_status');
     await txn.delete('test_relay_cursor');
+    await txn.delete('main_call_index');
     await txn.delete('main_call_pending');
     await txn.delete('source_call_sequence');
     await txn.delete('relay_envelope');

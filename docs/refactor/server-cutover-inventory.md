@@ -245,3 +245,9 @@ are open. Future draining must preserve replay idempotence after pending
 removal. Full reset clears them. This primitive does not wire receive, merge,
 ACK, UI, native behavior, or establish physical-device parity. Exact-head CI
 on `7002297` passed 8/8.
+
+The unwired v17 indexed incoming-call path derives a Main-local opaque token
+and commits encrypted history, the scoped index and replay evidence together.
+It does not wire receive, pending merge, ACK, UI or native behavior; index
+retention and scoped owner purge remain open. Delegated local mobile QA passed;
+exact-head CI remains open.

@@ -496,6 +496,9 @@ or the notification lease as call/SMS authorization.
   row binding (digest and creation time). It derives the token and validates
   all rows under a captured synchronous session fence; async trust/role
   authorization and receive, merge, ACK and UI wiring remain open.
+- [x] Verify unwired v17 indexed incoming-call projection: encrypted history,
+  opaque Main call index and replay evidence commit atomically. Receive, pending
+  merge, ACK, retention and native parity remain open.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -757,6 +760,14 @@ or the notification lease as call/SMS authorization.
   encrypted metadata and rejects the whole snapshot on corruption or local
   session loss. Full async trust/role policy, receive, merge, ACK, retention
   and physical proof remain open; exact-head CI for this slice remains open.
+- [x] Verify unwired v17 incoming-call index: delegated QA passed 34 focused
+  DAO/migration tests and 1,635 randomized mobile tests, zero skipped;
+  aggregate coverage 90.661%, sync DAO 93.934%, database 97.581%. Formatting,
+  fatal-info Dart/Flutter analysis, debug APK, graph update and diff check
+  passed. Main-local token, encrypted incoming history, opaque index, replay
+  evidence and inbox removal commit together under a synchronous fence.
+  Receive, pending merge, ACK, retention/purge and physical parity remain
+  open; exact-head CI for this slice remains open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

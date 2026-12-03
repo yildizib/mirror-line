@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/sync/base/call_scope_token.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
@@ -1426,6 +1428,169 @@ class SyncPersistenceDao {
       previous = sequence;
     }
     return List.unmodifiable(rows);
+  }
+
+  /// Unwired incoming-call projection. The caller authenticates the envelope,
+  /// authorizes the current session, verifies freshness and permitted clock
+  /// skew, and supplies canonical plaintext. This method does not ACK, merge pending updates, or perform platform actions.
+  Future<ReplayDisposition> encryptAndCompleteIndexedCall(
+    RelayEnvelopeRecord row, {
+    required String validatedPayload,
+    required Future<void> Function() beforeCommit,
+    required bool Function() admissionCurrent,
+  }) async {
+    _identity(row.senderUserId, row.senderDeviceId);
+    _identity(row.recipientUserId, row.recipientDeviceId);
+    _bytes(row.digest, 32, 'digest');
+    if (row.direction != 'inbox' ||
+        row.messageType != RelayCallObservation.messageType ||
+        row.senderUserId != row.recipientUserId ||
+        row.senderDeviceId == row.recipientDeviceId ||
+        !_uuid.hasMatch(row.messageId)) {
+      throw ArgumentError('Invalid incoming call envelope.');
+    }
+    final observation = RelayCallObservation.decode(
+      utf8.encode(validatedPayload),
+    );
+    await beforeCommit();
+    final key = await _keyLoader();
+    final token = await CallScopeToken.deriveMain(
+      localKey: key,
+      ownerUserId: row.recipientUserId,
+      mainDeviceId: row.recipientDeviceId,
+      sourceDeviceId: row.senderDeviceId,
+      callId: observation.callId,
+    );
+    final wrapped = StoredRelayObservation(
+      ownerUserId: row.recipientUserId,
+      ownerDeviceId: row.recipientDeviceId,
+      senderUserId: row.senderUserId,
+      senderDeviceId: row.senderDeviceId,
+      messageId: row.messageId,
+      observedAt: observation.observedAt,
+      messageType: row.messageType,
+      payload: validatedPayload,
+    ).encode();
+    final encrypted = await _encrypt(key, wrapped);
+    if (!LocalStorageCrypto.isEncrypted(encrypted)) {
+      throw StateError('Invalid encrypted projection.');
+    }
+    await beforeCommit();
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        void check() {
+          if (!admissionCurrent()) throw StateError('Call admission denied');
+        }
+
+        check();
+        final now = _clock().millisecondsSinceEpoch;
+        if (observation.notAfter <= now) {
+          return ReplayDisposition.conflict;
+        }
+        final ids = [row.senderUserId, row.senderDeviceId, row.messageId];
+        const idWhere =
+            'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+        final scope = [
+          row.recipientUserId,
+          row.recipientDeviceId,
+          row.senderDeviceId,
+          token,
+        ];
+        const scopeWhere =
+            'owner_user_id = ? AND owner_device_id = ? AND sender_device_id = ? AND call_token = ?';
+        final tombstones = await txn.query(
+          'replay_tombstone',
+          where: idWhere,
+          whereArgs: ids,
+        );
+        if (tombstones.isNotEmpty) {
+          final indices = await txn.query(
+            'main_call_index',
+            where: scopeWhere,
+            whereArgs: scope,
+          );
+          final history = await txn.query(
+            'relay_call_observation',
+            where: 'owner_user_id = ? AND owner_device_id = ? AND $idWhere',
+            whereArgs: [row.recipientUserId, row.recipientDeviceId, ...ids],
+          );
+          check();
+          final tombstone = tombstones.single;
+          return listEquals(tombstone['digest'] as Uint8List, row.digest) &&
+                  tombstone['dispatched_to_device_id'] ==
+                      row.recipientDeviceId &&
+                  indices.length == 1 &&
+                  indices.single['incoming_message_id'] == row.messageId &&
+                  indices.single['observed_at'] == observation.observedAt &&
+                  history.length == 1
+              ? ReplayDisposition.idempotent
+              : ReplayDisposition.conflict;
+        }
+        final records = await txn.query(
+          'relay_envelope',
+          where: idWhere,
+          whereArgs: ids,
+        );
+        if (records.length != 1) return ReplayDisposition.conflict;
+        final saved = records.single;
+        if (saved['direction'] != 'inbox' ||
+            saved['message_type'] != row.messageType ||
+            saved['recipient_user_id'] != row.recipientUserId ||
+            saved['recipient_device_id'] != row.recipientDeviceId ||
+            saved['dispatch_claimed_at'] != null ||
+            saved['acked_at'] != null ||
+            saved['expires_at'] == null ||
+            (saved['expires_at'] as int) <= now ||
+            !listEquals(saved['digest'] as Uint8List, row.digest)) {
+          return ReplayDisposition.conflict;
+        }
+        if ((await txn.query(
+          'main_call_index',
+          where: scopeWhere,
+          whereArgs: scope,
+        )).isNotEmpty) {
+          return ReplayDisposition.conflict;
+        }
+        check();
+        await txn.insert('relay_call_observation', {
+          'owner_user_id': row.recipientUserId,
+          'owner_device_id': row.recipientDeviceId,
+          'sender_user_id': row.senderUserId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'encrypted_payload': encrypted,
+          'observed_at': observation.observedAt,
+        });
+        check();
+        await txn.insert('main_call_index', {
+          'owner_user_id': row.recipientUserId,
+          'owner_device_id': row.recipientDeviceId,
+          'sender_device_id': row.senderDeviceId,
+          'call_token': token,
+          'incoming_message_id': row.messageId,
+          'observed_at': observation.observedAt,
+        });
+        check();
+        await txn.insert('replay_tombstone', {
+          'sender_user_id': row.senderUserId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'digest': row.digest,
+          'accepted_at': saved['replay_recorded_at'],
+          'dispatched_to_device_id': row.recipientDeviceId,
+        });
+        check();
+        final removed = await txn.delete(
+          'relay_envelope',
+          where: idWhere,
+          whereArgs: ids,
+        );
+        if (removed != 1) throw StateError('Inbox changed during admission.');
+        check();
+        return ReplayDisposition.accepted;
+      }),
+    );
   }
 
   /// Encrypts a validated payload with the local database key before admission.
