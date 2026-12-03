@@ -188,6 +188,37 @@ void main() {
     );
   }
   test(
+    'controller reports unavailable for Main without deleting or clearing identity',
+    () async {
+      final store = _Tokens();
+      final association = _Association();
+      final originalAssociation = association.value;
+      final server = _Transport()..role = 'MAIN';
+      final facade = AccountSessionFacade(
+        gateway: HttpAccountApiGateway(server),
+        tokenStore: store,
+        associationStore: association,
+      );
+      var successCalls = 0;
+      final controller = SourceSelfUnpairController(
+        facade,
+        const Stream<int>.empty(),
+        onSuccess: () => successCalls++,
+        nextKey: () => 'key',
+      );
+      expect(await controller.remove('password'), isFalse);
+      expect(controller.state.error, SourceSelfUnpairError.unavailable);
+      expect(
+        server.requests.where((request) => request.method == 'DELETE'),
+        isEmpty,
+      );
+      expect(store.value, same(_tokens));
+      expect(association.value, same(originalAssociation));
+      expect(successCalls, 0);
+      controller.dispose();
+    },
+  );
+  test(
     'non-source and changed session never clear or remove another device',
     () async {
       final store = _Tokens();
