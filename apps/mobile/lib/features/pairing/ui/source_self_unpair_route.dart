@@ -16,6 +16,16 @@ class SourceSelfUnpairRoute extends ConsumerStatefulWidget {
 class _SourceSelfUnpairRouteState extends ConsumerState<SourceSelfUnpairRoute> {
   final _password = TextEditingController();
   bool _confirming = false;
+
+  void _clearPasswordAfterFrame(SourceSelfUnpairController controller) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          identical(ref.read(sourceSelfUnpairControllerProvider), controller)) {
+        _password.clear();
+      }
+    });
+  }
+
   @override
   void dispose() {
     _password.dispose();
@@ -40,6 +50,15 @@ class _SourceSelfUnpairRouteState extends ConsumerState<SourceSelfUnpairRoute> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(sourceSelfUnpairControllerProvider, (previous, controller) {
+      final state = controller.state;
+      if ((previous != null && !identical(previous, controller)) ||
+          state.success ||
+          state.invalidated ||
+          state.error == SourceSelfUnpairError.cleanup) {
+        _clearPasswordAfterFrame(controller);
+      }
+    });
     final controller = ref.watch(sourceSelfUnpairControllerProvider);
     final state = controller.state;
     if (state.invalidated) {
@@ -145,7 +164,12 @@ class _SourceSelfUnpairRouteState extends ConsumerState<SourceSelfUnpairRoute> {
                     'Sunucu bağlantıyı kaldırdı, ancak bu cihazdaki temizlik tamamlanamadı.',
                     'The server removed the connection, but cleanup on this device could not be completed.',
                   ),
-                  _ => approvedText(
+                  SourceSelfUnpairError.unavailable => approvedText(
+                    context,
+                    'Bu işlem kullanılamıyor. Geçerli oturumunu ve cihaz durumunu kontrol edip yeniden dene.',
+                    'This action is unavailable. Check your current session and device status, then try again.',
+                  ),
+                  SourceSelfUnpairError.denied => approvedText(
                     context,
                     'Bağlantı kaldırılamadı. Parolanı ve bağlantını kontrol edip yeniden dene.',
                     'Could not remove the connection. Check your password and connection, then try again.',

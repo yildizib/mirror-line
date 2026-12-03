@@ -893,10 +893,12 @@ See [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart).
 
 [`source_self_unpair_route_test.dart`](../features/pairing/ui/source_self_unpair_route_test.dart)
 uses a controller substitute to cover English and Turkish warning, pending,
-uncertain result, confirmed result, accessible error announcement, and local
-cleanup retry. [`source_self_unpair_test.dart`](../features/account/source_self_unpair_test.dart)
+uncertain and unavailable results, retained password on retryable errors,
+password clearing on confirmed removal, invalidation and cleanup, accessible
+error announcement, and local cleanup retry. [`source_self_unpair_test.dart`](../features/account/source_self_unpair_test.dart)
 exercises the account boundary with simulated HTTP and storage, including
-strict 204 handling, account changes, cleanup retry without another DELETE, and
+strict 204 handling, unavailable non-Source identity without DELETE or identity
+clearing, account changes, cleanup retry without another DELETE, and
 explicit re-enrollment after verified revoked-device login. Server integration
 tests separately exercise authorization and the self-revocation contract. The
 confirmed result directs the user to sign in and enroll again; it does not
