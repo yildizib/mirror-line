@@ -163,6 +163,11 @@ passed 12/12 locally; physical scanner acceptance remains open. A network
 request already started by the presenter is not cancelled by the scanner
 callback fence.
 
+P01–P02 production Main pairing entry presents a localized live preparation
+status and Back while presenter composition is pending. EN/TR production-route
+tests cover late completion after exit and unavailable retry; this does not
+establish server readiness. Physical-device acceptance remains open.
+
 P02 production Main eligibility now presents one localized live checking
 status with decorative skeletons. Focused delayed failure/retry route and
 fixture suites passed 29/29 locally; the full mobile suite passed 1,534 tests.

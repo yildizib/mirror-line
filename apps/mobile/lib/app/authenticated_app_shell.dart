@@ -229,8 +229,24 @@ class MainPairingRoute extends ConsumerWidget {
     return ref
         .watch(mainPairingPresenterProvider)
         .when(
-          loading: () =>
-              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          skipLoadingOnRefresh: false,
+          loading: () => ApprovedPage(
+            title: approvedText(context, 'Eşleştirme', 'Pairing'),
+            onBack: exit,
+            children: [
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  approvedText(
+                    context,
+                    'Eşleştirme hazırlanıyor…',
+                    'Preparing pairing…',
+                  ),
+                ),
+              ),
+              const ExcludeSemantics(child: CircularProgressIndicator()),
+            ],
+          ),
           error: (_, _) => unavailable(),
           data: (presenter) => presenter == null
               ? unavailable()
