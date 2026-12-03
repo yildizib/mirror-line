@@ -773,14 +773,15 @@ or the notification lease as call/SMS authorization.
   #195/#196 acceptance remain open.
   Code head `8d78575` passed 8/8 CI; LAN retirement and product parity remain
   open.
-- [ ] Verify the missing-preference fail-closed Source SMS flow on the exact
+- [x] Verify the missing-preference fail-closed Source SMS flow on the exact
   head. A missing account/device preference is unselected and permits no native
   record, send or ingress; EN/TR presents two explicit choices, while actual
   role or storage errors hide the controls. Focused local tests passed 47/47,
   including account A → B with real preference storage and a fake native
   boundary; fatal Dart analysis and formatting passed. Explicit legacy selection
-  still carries the ownerless peer risk; #195/#196 parity remains open and
-  exact-head CI is pending.
+  still carries the ownerless peer risk; #195/#196 parity remains open. CI run
+  47129664017 at `9651183e` passed 8/8, including Android JVM and release APK;
+  1,788 tests passed, zero skipped, with 91.186766% aggregate coverage.
 - [x] Verify the fail-closed guard for historical owner-unbound
   legacy `sms_incoming` queue rows: reconnect flush must hold them without
   sending to a newly selected peer or explicitly marking/deleting them.
