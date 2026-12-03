@@ -59,4 +59,67 @@ void main() {
       await expectLater(operation(), throwsArgumentError);
     }
   });
+
+  Future<List<int>> mainToken({
+    SecretKey? localKey,
+    String owner = 'owner',
+    String main = 'device',
+    String source = 'peer',
+    String call = 'sensitive-call-id',
+  }) => CallScopeToken.deriveMain(
+    localKey: localKey ?? key,
+    ownerUserId: owner,
+    mainDeviceId: main,
+    sourceDeviceId: source,
+    callId: call,
+  );
+
+  test('Main token is deterministic, opaque and purpose separated', () async {
+    final value = await mainToken();
+    expect(value, hasLength(32));
+    expect(await mainToken(), value);
+    expect(base64Encode(value), isNot(contains('sensitive-call-id')));
+    expect(value, isNot(containsAll(utf8.encode('sensitive-call-id'))));
+    expect(value, isNot(await token()));
+    expect(value, isNot(await mainToken(main: 'peer', source: 'device')));
+    expect(
+      (await token()).map((b) => b.toRadixString(16).padLeft(2, '0')).join(),
+      'd12a4414aab2d4b4073ad2b3e5b461be9250f2070a22ba89a572a13ec743f464',
+    );
+  });
+
+  test('Main token binds each scope component and length prefixes', () async {
+    final original = await mainToken();
+    for (final changed in [
+      await mainToken(owner: 'other'),
+      await mainToken(main: 'other'),
+      await mainToken(source: 'other'),
+      await mainToken(call: 'other'),
+      await mainToken(localKey: SecretKey(List<int>.filled(32, 8))),
+    ]) {
+      expect(changed, isNot(original));
+    }
+    expect(
+      await mainToken(owner: 'a', main: 'bc'),
+      isNot(await mainToken(owner: 'ab', main: 'c')),
+    );
+  });
+
+  test('Main token rejects empty, oversized and invalid key inputs', () async {
+    for (final operation in [
+      () => mainToken(owner: ''),
+      () => mainToken(main: ''),
+      () => mainToken(source: ''),
+      () => mainToken(call: ''),
+      () => mainToken(localKey: SecretKey([1])),
+      () => mainToken(owner: 'a' * 129),
+      () => mainToken(main: 'a' * 129),
+      () => mainToken(source: 'a' * 129),
+      () => mainToken(call: 'a' * 129),
+    ]) {
+      await expectLater(operation(), throwsArgumentError);
+    }
+    expect(await mainToken(call: 'é' * 65), hasLength(32));
+    expect(await mainToken(call: 'é' * 128), hasLength(32));
+  });
 }

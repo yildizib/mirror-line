@@ -154,8 +154,13 @@ deterministic per-field/status merge with terminal-state rules, and commit the
 merge and replay evidence together under session fencing before ACK. Verify
 reordering, retries and physical-device behavior before claiming parity.
 
-An unwired, locally verified pure Main call update fold handles a complete supplied snapshot
-of at most 64 updates, ordered by Source sequence. Exact duplicates are harmless;
+An unwired Main call scope token has been added for a future local index; its
+purpose-separated keyed derivation passed local mobile QA. It adds no index,
+receive path, or call parity. Exact-head CI remains open.
+
+An unwired, locally verified pure Main call update fold handles a complete
+supplied snapshot of at most 64 updates, ordered by Source sequence. Exact
+duplicates are harmless;
 conflicting payloads at one sequence and invalid status transitions fail. Null
 info fields retain the corresponding current value. This bound is not a
 lifetime or compaction policy. The fold does not authenticate, persist, receive

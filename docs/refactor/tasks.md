@@ -478,6 +478,9 @@ or the notification lease as call/SMS authorization.
   and invalid status transitions, and retains each incoming/current info field
   when its update is null. It performs no authentication, persistence, receive,
   ACK, native or UI wiring; the bound is not a lifetime or compaction policy.
+- [x] Verify the unwired Main call scope token: purpose-separated keyed opaque
+  identifiers bind account, Main, Source and call ID. This only prepares a
+  future local index; it does not implement persistence, receive or parity.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -701,6 +704,13 @@ or the notification lease as call/SMS authorization.
   is unwired and only valid for the complete supplied set; incremental
   persistence, gap/compaction policy, Main receive/ACK and physical proof
   remain open. Exact-head CI for this slice remains open.
+- [x] Verify Main call scope token derivation: delegated QA passed 1,624 mobile
+  tests, zero skipped, aggregate coverage 90.528%; the changed token module
+  reached 93.333% line coverage. Formatting, fatal-info Dart/Flutter analysis,
+  debug APK, graph update and diff check passed. Main and Source derivations
+  are purpose-separated and valid multibyte call IDs remain accepted. This
+  adds no Main index, persistence, receive, ACK or physical evidence; exact-head
+  CI for this slice remains open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
