@@ -544,6 +544,7 @@ class EncryptedRelayFacade {
       message.receipt.envelopeId,
       beforeRequest: requireEvidence,
     );
+    await check();
   }
 
   /// Processes one scanned observation; no cursor or production wiring is

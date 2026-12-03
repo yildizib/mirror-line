@@ -174,6 +174,13 @@ lost ACK can be retried with retained proof. Staging rejects a different message
 ID attempting to reuse a consumed or checkpointed sequence. Delegated mobile
 QA passed for these individual slices; their latest exact-head CI is pending.
 
+An unwired Service selects one status/info item from a fresh unified scan and
+uses that Facade's exact consumed-proof ACK path. Unrelated items do not grant
+page-completion or cursor authority. Session and caller policy are checked after
+HTTP, although remote revocation cannot be atomic with an ACK already sent.
+Delegated QA passed; shared-cursor coordination and production routing remain
+open.
+
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted
 type metadata within the 50-item page bound. It does not stage, ACK or CAS a

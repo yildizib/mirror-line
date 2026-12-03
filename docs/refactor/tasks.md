@@ -584,6 +584,11 @@ or the notification lease as call/SMS authorization.
   prefix with later pending gaps returns `compactedWithGap`. Post-commit
   policy loss retains `compactedPolicyChanged` priority. Higher pending rows
   remain untouched; no ACK/cursor or production routing is added.
+- [x] Verify an unwired single consumed-update ACK Service: one fresh unified
+  page permits an explicit status/info selection bound to its exact Facade and
+  receipt. Durable consumed proof is required; the result grants no page or
+  cursor authority. Session and caller policy are rechecked after HTTP; a remote
+  ACK may already have committed when withdrawal is observed.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -985,6 +990,14 @@ or the notification lease as call/SMS authorization.
   includes [1,3] prefix then [2,3], blocked gap, checkpoint overlap, corrupt
   later row, policy loss and a 64-row batch. ACK/cursor, retention, production
   routing and physical parity remain open; exact-head CI is pending.
+- [x] Verify single consumed-update ACK Service: delegated QA passed 2 focused
+  real SQLite/crypto tests and 1,689 full mobile tests, zero skipped; aggregate
+  coverage 90.9115% and Service coverage 25/26 lines. Analyses, debug APK,
+  graph update and diff check passed. Tests cover [1,3] prefix proof versus
+  pending gap, exact receipt, mixed unowned item, lost ACK with purge, foreign
+  item and post-request policy/session withdrawal. Shared cursor coordination,
+  retention, owner purge, production routing and physical parity remain open;
+  exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

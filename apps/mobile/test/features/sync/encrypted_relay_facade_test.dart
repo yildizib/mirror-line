@@ -11,6 +11,7 @@ import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sync/service/main_mixed_observation_page_service.dart';
+import 'package:mirrorline/features/sync/service/main_consumed_call_update_ack_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_lookahead_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
@@ -1024,6 +1025,161 @@ void main() {
       throwsA(isA<RelayMailboxException>()),
     );
     expect(transport.acks, acksBeforeUpdates + 2);
+    // A fresh page can ACK one consumed item without granting page completion.
+    final gapEnvelope = await keys(_sender, senderGateway).encryptForPeer(
+      peerDeviceId: _recipient,
+      messageType: RelayCallStatus.messageType,
+      plaintext: RelayCallStatus(
+        callId: 'call',
+        sequence: 3,
+        status: 'ended',
+        observedAt: now.millisecondsSinceEpoch,
+        notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+      ).encode(),
+    );
+    final gapMap = Map<String, Object?>.from(
+      jsonDecode(gapEnvelope.encode()) as Map,
+    );
+    final consumedMap = decodedStatus.sequence == 1
+        ? statusEnvelope
+        : infoEnvelope;
+    final ackServiceDao = await dao();
+    final ackServiceDb = databases[ackServiceDao]!;
+    final ackRelay = relay(
+      _recipient,
+      _Keys(_recipient, directory),
+      ackServiceDao,
+    );
+    transport.pullEnvelopes = [consumedMap, gapMap];
+    final gapPage = await ackRelay.scanCallUpdatePage(
+      beforeRequest: () async {},
+    );
+    for (final item in gapPage.observations) {
+      expect(
+        await ackRelay.stageScannedCallUpdate(
+          item,
+          admissionCurrent: () => true,
+          authorize: updateAllowed,
+        ),
+        ReplayDisposition.accepted,
+      );
+    }
+    await ackServiceDb.insert(
+      'relay_call_observation',
+      (await inboundDb.query('relay_call_observation')).single,
+    );
+    await ackServiceDb.insert(
+      'main_call_index',
+      (await inboundDb.query('main_call_index')).single,
+    );
+    final gapCompactor = MainCallCompactionFacade(
+      dao: ackServiceDao,
+      keyLoader: () async => SecretKey(List.filled(32, 7)),
+    );
+    expect(
+      await gapCompactor.compact(
+        userId: _user,
+        mainDeviceId: _recipient,
+        sourceDeviceId: _sender,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async => true,
+      ),
+      MainCallCompactionResult.compactedWithGap,
+    );
+    final otherEnvelope = await keys(_sender, senderGateway).encryptForPeer(
+      peerDeviceId: _recipient,
+      messageType: 'unrelated.v1',
+      plaintext: utf8.encode('unrelated'),
+    );
+    final otherMap = Map<String, Object?>.from(
+      jsonDecode(otherEnvelope.encode()) as Map,
+    );
+    transport.simulateAckPurge = true;
+    transport.receiptByMessage.clear();
+    transport.acknowledgedReceipts.clear();
+    transport.pages = {
+      null: (envelopes: [otherMap, consumedMap, gapMap], next: null),
+    };
+    final exactService = MainConsumedCallUpdateAckService(relay: ackRelay);
+    Future<MainConsumedCallUpdateAckResult> exact(
+      UnifiedObservationItem? Function(List<UnifiedObservationItem>) select,
+    ) => exactService.acknowledge(
+      select: select,
+      beforeRequest: () async {},
+      authorizeCallUpdate: updateAllowed,
+      sessionCurrent: () => current,
+    );
+    // A remote ACK may succeed while the local session or policy changes.
+    // Do not report current authorization, even though the request was sent.
+    transport.simulateAckPurge = false;
+    transport.beforeAck = () async => current = false;
+    await expectLater(
+      exact((items) => items[1]),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    current = true;
+    transport.beforeAck = () async => authorizationCurrent = false;
+    await expectLater(
+      exact((items) => items[1]),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    authorizationCurrent = true;
+    transport.beforeAck = null;
+    transport.simulateAckPurge = true;
+    final ackCount = transport.acks;
+    expect(
+      await exact((_) => null),
+      MainConsumedCallUpdateAckResult.noSelection,
+    );
+    await expectLater(exact((items) => items.first), throwsStateError);
+    await expectLater(
+      exact((items) => items.last),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final foreign = await restartedInbound.scanUnifiedObservationPage(
+      beforeRequest: () async {},
+    );
+    await expectLater(exact((_) => foreign.items[1]), throwsStateError);
+    authorizationCurrent = false;
+    await expectLater(
+      exact((items) => items[1]),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    authorizationCurrent = true;
+    current = false;
+    await expectLater(exact((items) => items[1]), throwsStateError);
+    current = true;
+    expect(transport.acks, ackCount);
+    transport.loseAck = true;
+    await expectLater(
+      exact((items) => items[1]),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final consumedReceipt =
+        transport.receiptByMessage[consumedMap['messageId']]!;
+    final gapReceipt = transport.receiptByMessage[gapMap['messageId']]!;
+    expect(transport.ackPaths.last, contains('/$consumedReceipt/ack'));
+    expect(transport.ackPaths.last, isNot(contains('/$gapReceipt/ack')));
+    // The accepted ACK purges only its exact receipt. Retry must scan afresh.
+    expect(
+      await exact((items) {
+        expect(items, hasLength(2));
+        return null;
+      }),
+      MainConsumedCallUpdateAckResult.noSelection,
+    );
+    await expectLater(
+      exact((items) => items.last),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(transport.acks, ackCount + 1);
+    expect(
+      (await ackServiceDao.observationMailboxCursor(_user, _recipient)).cursor,
+      isNull,
+    );
+    transport.simulateAckPurge = false;
+    transport.pages = null;
     transport.pullEnvelopes = null;
     expect(await outboxDao.pendingEnvelopes('outbox'), isEmpty);
     final retainedCall = await outbox.enqueueCall(
