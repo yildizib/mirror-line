@@ -16,6 +16,12 @@ import 'package:mirrorline/features/sync/facade/main_pending_call_reader_facade.
 enum MainCallCompactionResult {
   compacted,
 
+  /// A prefix committed, but a higher pending sequence still has a gap.
+  compactedWithGap,
+
+  /// The next required sequence is absent; nothing was written.
+  blockedGap,
+
   /// No scoped incoming index or no pending updates were eligible.
   noUpdates,
   staleOrBackpressure,
@@ -150,7 +156,23 @@ final class MainCallCompactionFacade {
       base = restored.checkpoint;
       revision = restored.revision;
     }
-    final result = advanceMainCallFold(base, updates);
+    var prefixLength = 0;
+    var expectedSequence = base.lastSequence + 1;
+    for (final row in snapshot.pending) {
+      final sequence = row['sequence']! as int;
+      if (sequence <= base.lastSequence) {
+        throw const FormatException('Pending sequence overlaps checkpoint');
+      }
+      if (sequence != expectedSequence) break;
+      prefixLength++;
+      expectedSequence++;
+    }
+    if (prefixLength == 0) {
+      await check();
+      return MainCallCompactionResult.blockedGap;
+    }
+    final hasGap = prefixLength < snapshot.pending.length;
+    final result = advanceMainCallFold(base, updates.sublist(0, prefixLength));
     final scope = MainCallCheckpointScope(
       ownerUserId: userId,
       ownerDeviceId: mainDeviceId,
@@ -172,7 +194,7 @@ final class MainCallCompactionFacade {
     await check();
     final selected =
         <({Map<String, Object?> pending, String encryptedProof})>[];
-    for (final row in snapshot.pending) {
+    for (final row in snapshot.pending.take(prefixLength)) {
       final proof = StoredMainCallConsumedProof(
         scope: scope,
         sequence: row['sequence']! as int,
@@ -203,7 +225,9 @@ final class MainCallCompactionFacade {
         // A committed local transaction cannot be undone after async policy changes.
         return MainCallCompactionResult.compactedPolicyChanged;
       }
-      return MainCallCompactionResult.compacted;
+      return hasGap
+          ? MainCallCompactionResult.compactedWithGap
+          : MainCallCompactionResult.compacted;
     }
     await check();
     return MainCallCompactionResult.staleOrBackpressure;

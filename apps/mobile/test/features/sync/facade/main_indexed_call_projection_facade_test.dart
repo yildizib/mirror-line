@@ -702,7 +702,7 @@ void main() {
       );
       await expectLater(compact(policy: () async => false), throwsStateError);
       await expectLater(compact(current: () => false), throwsStateError);
-      await expectLater(compact(), throwsFormatException);
+      expect(await compact(), MainCallCompactionResult.blockedGap);
       await db.update('main_call_pending', {
         'encrypted_payload': await LocalStorageCrypto.encrypt(key, 'corrupt'),
       });
@@ -891,6 +891,189 @@ void main() {
       MainCallCompactionResult.noUpdates,
     );
     expect(await db.query('main_call_pending'), hasLength(1));
+  });
+
+  test('compacts contiguous prefix and later consumes a closed gap', () async {
+    await addIncoming();
+    await addUpdate(1);
+    await addUpdate(3, status: 'ended');
+    Future<void> addTombstone(int seq) async {
+      final row = (await db.query(
+        'main_call_pending',
+        where: 'sequence = ?',
+        whereArgs: [seq],
+      )).single;
+      await db.insert('replay_tombstone', {
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': row['message_id'],
+        'digest': row['digest'],
+        'accepted_at': 100,
+        'dispatched_to_device_id': main,
+      });
+    }
+
+    await addTombstone(1);
+    await addTombstone(3);
+    final compactor = MainCallCompactionFacade(
+      dao: dao,
+      keyLoader: () async => key,
+    );
+    Future<MainCallCompactionResult> compact() => compactor.compact(
+      userId: user,
+      mainDeviceId: main,
+      sourceDeviceId: source,
+      callId: 'call',
+      sessionCurrent: () => true,
+      authorize: () async => true,
+    );
+    expect(await compact(), MainCallCompactionResult.compactedWithGap);
+    expect((await db.query('main_call_checkpoint')).single['last_sequence'], 1);
+    expect((await db.query('main_call_pending')).single['sequence'], 3);
+    expect((await db.query('main_call_consumed_update')).single['sequence'], 1);
+    expect(await compact(), MainCallCompactionResult.blockedGap);
+    await addUpdate(2);
+    await addTombstone(2);
+    expect(await compact(), MainCallCompactionResult.compacted);
+    expect((await db.query('main_call_checkpoint')).single['last_sequence'], 3);
+    expect(await db.query('main_call_pending'), isEmpty);
+    expect(await db.query('main_call_consumed_update'), hasLength(3));
+    final projected = await read();
+    expect((projected.number, projected.status), ('new', 'ended'));
+  });
+
+  test('pending sequence overlapping checkpoint fails closed', () async {
+    await addIncoming();
+    await addCheckpoint();
+    await addUpdate(1);
+    final compactor = MainCallCompactionFacade(
+      dao: dao,
+      keyLoader: () async => key,
+    );
+    await expectLater(
+      compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async => true,
+      ),
+      throwsFormatException,
+    );
+    expect((await db.query('main_call_checkpoint')).single['last_sequence'], 1);
+    expect(await db.query('main_call_pending'), hasLength(1));
+    expect(await db.query('main_call_consumed_update'), isEmpty);
+  });
+
+  test(
+    'a corrupt row beyond gap rejects the entire captured snapshot',
+    () async {
+      await addIncoming();
+      await addUpdate(1);
+      await addUpdate(3, status: 'ended');
+      await db.update(
+        'main_call_pending',
+        {'encrypted_payload': await LocalStorageCrypto.encrypt(key, 'corrupt')},
+        where: 'sequence = ?',
+        whereArgs: [3],
+      );
+      final compactor = MainCallCompactionFacade(
+        dao: dao,
+        keyLoader: () async => key,
+      );
+      await expectLater(
+        compactor.compact(
+          userId: user,
+          mainDeviceId: main,
+          sourceDeviceId: source,
+          callId: 'call',
+          sessionCurrent: () => true,
+          authorize: () async => true,
+        ),
+        throwsFormatException,
+      );
+      expect(await db.query('main_call_checkpoint'), isEmpty);
+      expect(await db.query('main_call_pending'), hasLength(2));
+      expect(await db.query('main_call_consumed_update'), isEmpty);
+    },
+  );
+
+  test('policy changed result takes priority over a remaining gap', () async {
+    await addIncoming();
+    await addUpdate(1);
+    await addUpdate(3, status: 'ended');
+    final first = (await db.query(
+      'main_call_pending',
+      where: 'sequence = ?',
+      whereArgs: [1],
+    )).single;
+    await db.insert('replay_tombstone', {
+      'sender_user_id': user,
+      'sender_device_id': source,
+      'message_id': first['message_id'],
+      'digest': first['digest'],
+      'accepted_at': 100,
+      'dispatched_to_device_id': main,
+    });
+    var authorized = true;
+    final compactor = MainCallCompactionFacade(
+      dao: _PostCommitDao(db, () => authorized = false),
+      keyLoader: () async => key,
+    );
+    expect(
+      await compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async => authorized,
+      ),
+      MainCallCompactionResult.compactedPolicyChanged,
+    );
+    expect((await db.query('main_call_checkpoint')).single['last_sequence'], 1);
+    expect((await db.query('main_call_pending')).single['sequence'], 3);
+  });
+
+  test('compacts a full 64-row contiguous bounded snapshot', () async {
+    await addIncoming();
+    for (var i = 1; i <= 64; i++) {
+      await addUpdate(i);
+    }
+    final batch = db.batch();
+    for (final row in await db.query('main_call_pending')) {
+      batch.insert('replay_tombstone', {
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': row['message_id'],
+        'digest': row['digest'],
+        'accepted_at': 100,
+        'dispatched_to_device_id': main,
+      });
+    }
+    await batch.commit(noResult: true);
+    final compactor = MainCallCompactionFacade(
+      dao: dao,
+      keyLoader: () async => key,
+    );
+    expect(
+      await compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async => true,
+      ),
+      MainCallCompactionResult.compacted,
+    );
+    expect(
+      (await db.query('main_call_checkpoint')).single['last_sequence'],
+      64,
+    );
+    expect(await db.query('main_call_pending'), isEmpty);
+    expect(await db.query('main_call_consumed_update'), hasLength(64));
   });
 
   test('exact indexed call combines contiguous status and info', () async {

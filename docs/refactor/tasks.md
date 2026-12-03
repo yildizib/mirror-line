@@ -578,6 +578,12 @@ or the notification lease as call/SMS authorization.
   cursor continuation is returned or committed. After partial failure a fresh
   scan from the durable cursor is required; compaction and update ACK remain
   separate operations.
+- [x] Verify unwired contiguous-prefix call compaction: validate the full
+  captured pending snapshot, then compact only the longest sequence prefix
+  following the checkpoint. Empty prefix returns `blockedGap`; a committed
+  prefix with later pending gaps returns `compactedWithGap`. Post-commit
+  policy loss retains `compactedPolicyChanged` priority. Higher pending rows
+  remain untouched; no ACK/cursor or production routing is added.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -973,6 +979,12 @@ or the notification lease as call/SMS authorization.
   CAS are covered. Durable ACK-intent recovery, unified cursor coordination,
   retention, production routing and physical parity remain open; exact-head
   CI is pending.
+- [x] Verify contiguous-prefix call compaction: delegated QA passed 28 focused
+  and 1,689 full mobile tests, zero skipped; aggregate coverage 90.9051%.
+  Formatting, analyses, debug APK, graph update and diff check passed. Coverage
+  includes [1,3] prefix then [2,3], blocked gap, checkpoint overlap, corrupt
+  later row, policy loss and a 64-row batch. ACK/cursor, retention, production
+  routing and physical parity remain open; exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

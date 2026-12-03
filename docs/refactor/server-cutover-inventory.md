@@ -155,7 +155,10 @@ the canonical metadata wrappers and local encryption are tested separately.
 The read-only projection captures index, incoming history, checkpoint and
 pending rows in one SQLite transaction. It validates the captured ciphertext
 and folds contiguous Source sequences, continuing from a checkpoint when one
-exists. An unwired compaction Facade validates that snapshot and creates bound
+exists. An unwired compaction Facade validates the entire snapshot and selects the
+longest contiguous pending prefix after the checkpoint. It reports an empty
+prefix as `blockedGap` and a committed prefix with later gaps as
+`compactedWithGap`, leaving higher pending rows untouched. It creates bound
 encrypted checkpoint/proofs; a guarded Base transaction compares exact rows,
 updates the checkpoint and removes only selected pending rows. The Base
 primitive checks ciphertext format, not its metadata or fold correctness; its
