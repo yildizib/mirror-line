@@ -55,6 +55,38 @@ void main() {
     futureTolerance: future,
   );
 
+  test('incoming requires canonical sequence zero', () {
+    final value = observation().toJson();
+    expect(RelayCallObservation.decode(observation().encode()).sequence, 0);
+    for (final invalid in [
+      {...value}..remove('sequence'),
+      {...value, 'sequence': 1},
+      {...value, 'sequence': -1},
+      {...value, 'sequence': 0.0},
+      {...value, 'sequence': '0'},
+    ]) {
+      expect(
+        () => RelayCallObservation.decode(utf8.encode(jsonEncode(invalid))),
+        throwsFormatException,
+      );
+    }
+    final duplicate = jsonEncode(value).replaceFirst('{', '{"sequence":0,');
+    expect(
+      () => RelayCallObservation.decode(utf8.encode(duplicate)),
+      throwsFormatException,
+    );
+    expect(
+      () => const RelayCallObservation(
+        callId: 'id',
+        number: '',
+        contactName: '',
+        observedAt: 1,
+        notAfter: 2,
+        sequence: 1,
+      ).encode(),
+      throwsFormatException,
+    );
+  });
   test('security inputs default to denial', () {
     const missingProof = CallObservationContext(
       signedMessageType: RelayCallObservation.messageType,

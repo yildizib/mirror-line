@@ -4,6 +4,17 @@ import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
 const _maxBytes = 4096;
 const _maxTimestamp = 8640000000000000;
 
+/// Maximum Source-assigned per-call update sequence.
+const maxCallUpdateSequence = 2147483647;
+
+int _sequence(Map<String, dynamic> value) {
+  final sequence = value['sequence'];
+  if (sequence is! int || sequence < 1 || sequence > maxCallUpdateSequence) {
+    throw const FormatException('Invalid call sequence');
+  }
+  return sequence;
+}
+
 Map<String, dynamic> _decode(
   List<int> bytes,
   Set<String> keys, {
@@ -73,18 +84,21 @@ List<int> _encode(Map<String, Object?> value) {
 class RelayCallStatus {
   const RelayCallStatus({
     required this.callId,
+    required this.sequence,
     required this.status,
     required this.observedAt,
     required this.notAfter,
   });
   static const messageType = 'mirrorline.call.status.v1';
   final String callId;
+  final int sequence;
   final String status;
   final int observedAt;
   final int notAfter;
   Map<String, Object?> toJson() => {
     'version': 1,
     'callId': callId,
+    'sequence': sequence,
     'status': status,
     'observedAt': observedAt,
     'notAfter': notAfter,
@@ -100,6 +114,7 @@ class RelayCallStatus {
     final v = _decode(bytes, {
       'version',
       'callId',
+      'sequence',
       'status',
       'observedAt',
       'notAfter',
@@ -113,6 +128,7 @@ class RelayCallStatus {
     final observedAt = _timestamp(v);
     return RelayCallStatus(
       callId: _id(v),
+      sequence: _sequence(v),
       status: status,
       observedAt: observedAt,
       notAfter: _notAfter(v, observedAt),
@@ -124,6 +140,7 @@ class RelayCallStatus {
 class RelayCallInfo {
   const RelayCallInfo({
     required this.callId,
+    required this.sequence,
     required this.number,
     required this.contactName,
     required this.observedAt,
@@ -131,6 +148,7 @@ class RelayCallInfo {
   });
   static const messageType = 'mirrorline.call.info.v1';
   final String callId;
+  final int sequence;
   final String? number;
   final String? contactName;
   final int observedAt;
@@ -138,6 +156,7 @@ class RelayCallInfo {
   Map<String, Object?> toJson() => {
     'version': 1,
     'callId': callId,
+    'sequence': sequence,
     'number': number,
     'contactName': contactName,
     'observedAt': observedAt,
@@ -154,6 +173,7 @@ class RelayCallInfo {
     final v = _decode(bytes, {
       'version',
       'callId',
+      'sequence',
       'number',
       'contactName',
       'observedAt',
@@ -163,6 +183,7 @@ class RelayCallInfo {
     final observedAt = _timestamp(v);
     return RelayCallInfo(
       callId: _id(v),
+      sequence: _sequence(v),
       number: _optionalText(v, 'number', 128),
       contactName: _optionalText(v, 'contactName', 256),
       observedAt: observedAt,

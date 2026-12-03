@@ -557,12 +557,14 @@ void main() {
       throwsStateError,
     );
     final status = RelayCallStatus(
+      sequence: 1,
       callId: 'call',
       status: 'ended',
       observedAt: now.millisecondsSinceEpoch,
       notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
     );
     final info = RelayCallInfo(
+      sequence: 1,
       callId: 'call',
       number: '123',
       contactName: null,

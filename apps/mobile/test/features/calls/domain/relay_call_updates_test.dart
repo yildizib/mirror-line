@@ -5,12 +5,14 @@ import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 
 void main() {
   const status = RelayCallStatus(
+    sequence: 1,
     callId: 'id',
     status: 'answered',
     observedAt: 123,
     notAfter: 124,
   );
   const info = RelayCallInfo(
+    sequence: 1,
     callId: 'id',
     number: null,
     contactName: '',
@@ -31,11 +33,53 @@ void main() {
       RelayCallRejected.messageType,
     }, hasLength(3));
   });
+  test('updates require a bounded Source sequence', () {
+    for (final (value, decode) in [
+      (status.toJson(), RelayCallStatus.decode),
+      (info.toJson(), RelayCallInfo.decode),
+    ]) {
+      for (final sequence in [1, maxCallUpdateSequence]) {
+        expect(
+          decode(utf8.encode(jsonEncode({...value, 'sequence': sequence}))),
+          isNotNull,
+        );
+      }
+      for (final invalid in [
+        {...value}..remove('sequence'),
+        {...value, 'sequence': 0},
+        {...value, 'sequence': -1},
+        {...value, 'sequence': maxCallUpdateSequence + 1},
+        {...value, 'sequence': 1.0},
+        {...value, 'sequence': '1'},
+      ]) {
+        expect(
+          () => decode(utf8.encode(jsonEncode(invalid))),
+          throwsFormatException,
+        );
+      }
+      final json = jsonEncode(value);
+      expect(
+        () => decode(utf8.encode(json.replaceFirst('{', '{"sequence":1,'))),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => const RelayCallStatus(
+        callId: 'id',
+        sequence: 0,
+        status: 'ended',
+        observedAt: 1,
+        notAfter: 2,
+      ).encode(),
+      throwsFormatException,
+    );
+  });
   test('status only accepts actual observed transitions', () {
     for (final value in ['answered', 'missed', 'ended']) {
       expect(
         RelayCallStatus.decode(
           RelayCallStatus(
+            sequence: 1,
             callId: 'id',
             status: value,
             observedAt: 1,
@@ -48,6 +92,7 @@ void main() {
     for (final value in ['ringing', 'rejected', '', 'other']) {
       expect(
         () => RelayCallStatus(
+          sequence: 1,
           callId: 'id',
           status: value,
           observedAt: 1,
@@ -118,6 +163,7 @@ void main() {
     }
     expect(
       () => RelayCallInfo(
+        sequence: 1,
         callId: 'id',
         number: 'x' * 129,
         contactName: null,
@@ -128,6 +174,7 @@ void main() {
     );
     expect(
       () => RelayCallInfo(
+        sequence: 1,
         callId: 'id',
         number: null,
         contactName: 'x' * 257,

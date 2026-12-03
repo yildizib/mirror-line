@@ -8,6 +8,7 @@ class RelayCallObservation {
     required this.contactName,
     required this.observedAt,
     required this.notAfter,
+    this.sequence = 0,
   });
 
   static const messageType = 'mirrorline.call.incoming.v1';
@@ -20,10 +21,12 @@ class RelayCallObservation {
   final String number;
   final String contactName;
   final int observedAt, notAfter;
+  final int sequence;
 
   Map<String, Object> toJson() => {
     'version': 1,
     'callId': callId,
+    'sequence': sequence,
     'number': number,
     'contactName': contactName,
     'observedAt': observedAt,
@@ -48,10 +51,11 @@ class RelayCallObservation {
     final value = jsonDecode(text);
     if (value is! Map<String, dynamic> ||
         jsonEncode(value) != text ||
-        value.length != 7 ||
+        value.length != 8 ||
         !value.keys.toSet().containsAll({
           'version',
           'callId',
+          'sequence',
           'number',
           'contactName',
           'observedAt',
@@ -61,6 +65,7 @@ class RelayCallObservation {
         value['version'] is! int ||
         value['version'] != 1 ||
         value['callId'] is! String ||
+        value['sequence'] is! int ||
         value['number'] is! String ||
         value['contactName'] is! String ||
         value['observedAt'] is! int ||
@@ -70,6 +75,7 @@ class RelayCallObservation {
     }
     final observation = RelayCallObservation(
       callId: value['callId'] as String,
+      sequence: value['sequence'] as int,
       number: value['number'] as String,
       contactName: value['contactName'] as String,
       observedAt: value['observedAt'] as int,
@@ -80,7 +86,8 @@ class RelayCallObservation {
   }
 
   void _validate() {
-    if (callId.isEmpty ||
+    if (sequence != 0 ||
+        callId.isEmpty ||
         callId.length > 128 ||
         number.length > 128 ||
         contactName.length > 256 ||
