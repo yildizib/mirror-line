@@ -20,9 +20,14 @@ class MainSmsObservationCursor {
 }
 
 class MainSmsObservationItem {
-  const MainSmsObservationItem(this.event, this.senderDeviceId);
+  const MainSmsObservationItem(
+    this.event,
+    this.senderDeviceId,
+    this.sourceLabel,
+  );
   final RelaySmsIncomingPayload event;
   final String senderDeviceId;
+  final String? sourceLabel;
 }
 
 class MainSmsObservationPage {
@@ -79,13 +84,22 @@ class MainSmsObservationHistoryFacade {
       deviceId: deviceId,
       kind: ScopedObservationKind.sms,
     );
-    return reader == null ? null : MainSmsObservationReader._(reader);
+    return reader == null
+        ? null
+        : MainSmsObservationReader._(reader, _account, userId, deviceId);
   }
 }
 
 class MainSmsObservationReader {
-  MainSmsObservationReader._(this._reader);
+  MainSmsObservationReader._(
+    this._reader,
+    this._account,
+    this._user,
+    this._device,
+  );
   final ScopedObservationReader _reader;
+  final AccountSessionFacade _account;
+  final String _user, _device;
   Future<MainSmsObservationPage> read({
     int limit = 50,
     MainSmsObservationCursor? before,
@@ -100,11 +114,18 @@ class MainSmsObservationReader {
               messageId: before.messageId,
             ),
     );
+    final labels = await _account.resolveActiveSourceLabels(
+      userId: _user,
+      deviceId: _device,
+      sourceDeviceIds: page.items.map((item) => item.senderDeviceId).toSet(),
+    );
+    await _reader.verifyCurrent();
     final items = page.items
         .map(
           (stored) => MainSmsObservationItem(
             RelaySmsIncomingPayload.decode(utf8.encode(stored.payload)),
             stored.senderDeviceId,
+            labels[stored.senderDeviceId],
           ),
         )
         .toList(growable: false);

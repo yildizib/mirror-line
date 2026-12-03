@@ -9,9 +9,11 @@ class SmsObservationView {
     required this.threadId,
     required this.contactName,
     required this.observedAt,
+    this.sourceLabel,
   });
   final String senderDeviceId, id, address, body, threadId, contactName;
   final int observedAt;
+  final String? sourceLabel;
 }
 
 class SmsObservationPageCursor {
@@ -63,6 +65,7 @@ class MainSmsObservationHistory {
             threadId: e.event.threadId,
             contactName: e.event.contactName,
             observedAt: e.event.timestamp,
+            sourceLabel: e.sourceLabel,
           ),
         ),
       ),

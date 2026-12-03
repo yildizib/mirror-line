@@ -56,6 +56,7 @@ class _Gateway implements AccountApiGateway {
   bool fail = false;
   Completer<void>? started;
   Completer<void>? gate;
+  final extra = <Map<String, Object?>>[];
   @override
   Future<List<Map<String, Object?>>> devices(String token) async {
     if (fail) throw StateError('offline');
@@ -69,6 +70,7 @@ class _Gateway implements AccountApiGateway {
         'displayName': 'Main',
         'createdAt': '2026-01-01T00:00:00Z',
       },
+      ...extra,
     ];
   }
 
@@ -106,6 +108,7 @@ void main() {
     String owner = user,
     String device = mainDevice,
     String? encrypted,
+    String sender = source,
   }) async {
     final event = RelaySmsIncomingPayload(
       id: id,
@@ -120,7 +123,7 @@ void main() {
       'owner_user_id': owner,
       'owner_device_id': device,
       'sender_user_id': owner,
-      'sender_device_id': source,
+      'sender_device_id': sender,
       'message_id': id,
       'observed_at': at,
       'encrypted_payload':
@@ -131,7 +134,7 @@ void main() {
               ownerUserId: owner,
               ownerDeviceId: device,
               senderUserId: owner,
-              senderDeviceId: source,
+              senderDeviceId: sender,
               messageId: id,
               observedAt: at,
               messageType: RelaySmsIncomingPayload.messageType,
@@ -150,6 +153,98 @@ void main() {
       keyLoader: loader ?? () async => key,
     ),
   );
+  test(
+    'exact active Source labels are sanitized without merging identities',
+    () async {
+      final gateway = _Gateway();
+      Map<String, Object?> device(String id, String name, String status) => {
+        'deviceId': id,
+        'displayName': name,
+        'role': 'SOURCE',
+        'status': status,
+        'createdAt': '2026-01-01T00:00:00Z',
+      };
+      gateway.extra.addAll([
+        device(source, '  Phone  ', 'ACTIVE'),
+        device(other, 'Phone', 'ACTIVE'),
+      ]);
+      account = AccountSessionFacade(gateway: gateway, tokenStore: tokensStore);
+      await seed('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 100);
+      await seed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 200, sender: other);
+      final reader = (await service().captureCurrent())!;
+      var page = await reader.read();
+      expect(page.items.map((item) => item.sourceLabel), ['Phone', 'Phone']);
+      expect(page.items.map((item) => item.senderDeviceId).toSet(), {
+        source,
+        other,
+      });
+      gateway.extra[0]['displayName'] = 'unsafe\u202ename';
+      gateway.extra[1]['status'] = 'REVOKED';
+      page = await reader.read();
+      expect(page.items.map((item) => item.sourceLabel), [null, null]);
+      gateway.extra[0]['displayName'] = 'Phone $source';
+      gateway.extra.removeLast();
+      page = await reader.read();
+      expect(page.items.map((item) => item.sourceLabel), [null, null]);
+      gateway.extra.add({...gateway.extra.first});
+      await expectLater(reader.read(), throwsStateError);
+    },
+  );
+
+  test(
+    'label lookup requires active Main and ignores non-Source candidate',
+    () async {
+      final gateway = _Gateway();
+      gateway.extra.add({
+        'deviceId': source,
+        'displayName': 'Phone',
+        'role': 'MAIN',
+        'status': 'ACTIVE',
+        'createdAt': '2026-01-01T00:00:00Z',
+      });
+      account = AccountSessionFacade(gateway: gateway, tokenStore: tokensStore);
+      Future<Map<String, String?>> labels() =>
+          account.resolveActiveSourceLabels(
+            userId: user,
+            deviceId: mainDevice,
+            sourceDeviceIds: {source},
+          );
+      expect((await labels())[source], isNull);
+      gateway.role = 'SOURCE';
+      await expectLater(labels(), throwsStateError);
+      gateway.role = 'MAIN';
+      gateway.status = 'REVOKED';
+      await expectLater(labels(), throwsStateError);
+    },
+  );
+
+  test('source label lookup fails closed on network and session ABA', () async {
+    final gateway = _Gateway();
+    account = AccountSessionFacade(gateway: gateway, tokenStore: tokensStore);
+    gateway.fail = true;
+    await expectLater(
+      account.resolveActiveSourceLabels(
+        userId: user,
+        deviceId: mainDevice,
+        sourceDeviceIds: {source},
+      ),
+      throwsStateError,
+    );
+    gateway.fail = false;
+    gateway.started = Completer<void>();
+    gateway.gate = Completer<void>();
+    final pending = account.resolveActiveSourceLabels(
+      userId: user,
+      deviceId: mainDevice,
+      sourceDeviceIds: {source},
+    );
+    await gateway.started!.future;
+    await account.logout();
+    tokensStore.value = tokens;
+    gateway.gate!.complete();
+    await expectLater(pending, throwsStateError);
+  });
+
   test(
     'captureCurrent reads encrypted SMS only for the authenticated Main',
     () async {

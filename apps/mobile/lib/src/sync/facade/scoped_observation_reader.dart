@@ -95,6 +95,9 @@ class ScopedObservationReader {
     }
   }
 
+  /// Revalidates the captured owner and current Main role after related work.
+  Future<void> verifyCurrent() => _checkMain();
+
   Future<ScopedObservationPage> read({
     int limit = 50,
     RelayObservationCursor? before,

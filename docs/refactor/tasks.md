@@ -454,10 +454,17 @@ or the notification lease as call/SMS authorization.
   `57009106`: 1,739 passed, zero skipped, 91.155029% aggregate coverage and
   complete source collection. It has no #195 UI route or receive/ACK
   integration and does not establish physical parity.
-- [ ] Verify exact-head CI for the in-progress Source-scoped opaque SMS
+- [x] Verify exact-head CI for the Source-scoped opaque SMS
   presentation key. Local QA passed 1,741/1,741 mobile tests, 26/26 focused
-  tests, formatting, analyzers and debug APK. It does not provide a visible
-  Source name, UI, receive or ACK integration.
+  tests, formatting, analyzers and debug APK. Run 47104303918 passed 8/8 at
+  `bb35271`: 1,763 passed, zero skipped, 91.185117% aggregate coverage, no
+  missing sources and complete collection. It does not provide a visible Source
+  name, UI, receive or ACK integration.
+- [ ] Verify the in-progress Source display label resolver and exact-head CI.
+  Focused local tests passed 62/62, as did formatting and analyzers. An earlier
+  full run on the same code passed 1,743 tests; the subsequent full local rerun
+  was blocked by SDK cache sandbox access, so fresh full/APK evidence is pending.
+  No UI, receive or ACK integration is implied.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.
   Preserve owner/session/active-Main fences, ciphertext metadata binding,

@@ -69,6 +69,7 @@ void main() {
       threadId: thread,
       contactName: '',
       observedAt: 1,
+      sourceLabel: 'Phone',
     );
     final service = _Service();
     final reader = _Reader();
@@ -92,6 +93,8 @@ void main() {
     await opening;
     final first = controller.items;
     expect(first[0].sourceKey, isNot(first[1].sourceKey));
+    expect(first[0].sourceLabel, 'Phone');
+    expect(first[1].sourceLabel, 'Phone');
     expect(first[0].threadKey, isNot(first[1].threadKey));
     expect(first[3].threadKey, isNot(first[4].threadKey));
     expect(first[2].threadKey, isNot(first[5].threadKey));

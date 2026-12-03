@@ -58,11 +58,13 @@ class PresentedMainSms {
     required this.observedAt,
     required this.sourceKey,
     required this.threadKey,
+    this.sourceLabel,
   });
   final String address, contactName, body;
   final int observedAt;
   final SmsSourceKey sourceKey;
   final SmsThreadKey threadKey;
+  final String? sourceLabel;
 }
 
 /// Read-only local SMS history, independent of call history and relay polling.
@@ -165,6 +167,7 @@ class MainSmsHistoryController extends ChangeNotifier {
           observedAt: item.observedAt,
           sourceKey: source,
           threadKey: SmsThreadKey._(source, kind, value),
+          sourceLabel: item.sourceLabel,
         );
       }),
     ]);

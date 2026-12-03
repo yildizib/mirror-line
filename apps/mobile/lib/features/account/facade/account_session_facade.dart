@@ -696,6 +696,55 @@ class AccountSessionFacade {
     return result;
   }
 
+  /// Resolves display-only names for an authenticated Main's exact Sources.
+  /// Failure to validate the account or device list is not a missing name.
+  Future<Map<String, String?>> resolveActiveSourceLabels({
+    required String userId,
+    required String deviceId,
+    required Set<String> sourceDeviceIds,
+  }) async {
+    final fence = await captureAuthenticatedSession(
+      userId: userId,
+      deviceId: deviceId,
+    );
+    if (fence == null) throw StateError('Source labels unavailable');
+    final result = await registeredDevices();
+    if (result is! AccountSuccess<List<RegisteredDeviceView>> ||
+        !await authenticatedSessionCurrent(fence)) {
+      throw StateError('Source labels unavailable');
+    }
+    final currentMain = result.value.where(
+      (view) =>
+          view.isCurrentDevice &&
+          view.role == RegisteredDeviceRole.main &&
+          view.status == RegisteredDeviceStatus.active,
+    );
+    if (currentMain.length != 1) {
+      throw StateError('Source labels unavailable');
+    }
+    final labels = <String, String?>{
+      for (final id in sourceDeviceIds) id: null,
+    };
+    for (final view in result.value) {
+      final selection = _sourceSelections[view];
+      if (selection == null ||
+          selection.epoch != fence._epoch ||
+          !_sameTokens(selection.tokens, fence._tokens)) {
+        throw StateError('Source labels unavailable');
+      }
+      if (sourceDeviceIds.contains(selection.id) &&
+          view.role == RegisteredDeviceRole.source &&
+          view.status == RegisteredDeviceStatus.active &&
+          !view.isCurrentDevice) {
+        labels[selection.id] = view.displayName;
+      }
+    }
+    if (!await authenticatedSessionCurrent(fence)) {
+      throw StateError('Source labels unavailable');
+    }
+    return Map.unmodifiable(labels);
+  }
+
   static String? _deviceDisplayName(Object? value, List<String> identifiers) {
     if (value is! String) return null;
     // Reject controls before trimming, including whitespace controls.
