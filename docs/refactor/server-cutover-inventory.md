@@ -138,7 +138,16 @@ Legacy history and identity stay intact without implicit migration or reset.
 The unwired call status and information DTOs also require canonical JSON, a
 Source-signed call-observation purpose and a deadline within 10 minutes of
 observation. No production sender or receiver handles them, so this does not
-establish status or caller-info parity.
+establish status or caller-info parity. The guarded Source outbox accepts status
+and info under the call-observation lease, applies call retention and excludes
+them from generic flush. It does not connect native events or receive updates.
+The current DTOs carry no sequence.
+Before launch, define a durable per-call monotonically increasing Source
+sequence (incoming is 0), an HMAC-scoped encrypted callId index, and bounded
+encrypted pending updates for updates arriving before incoming. Define a
+deterministic per-field/status merge with terminal-state rules, and commit the
+merge and replay evidence together under session fencing before ACK. Verify
+reordering, retries and physical-device behavior before claiming parity.
 
 The unwired incoming call/SMS observation DTOs carry a Source-signed purpose
 declaration and bounded expiry (10 minutes for calls, 24 hours for SMS).
@@ -183,9 +192,12 @@ owner, Source, message ID, type and observed time; the reader rejects row
 mismatch, wrong-table type or swapped ciphertext. This changes no wire DTO or
 schema and needs no migration.
 An unwired UI-service now maps these pages into separate read-only call and
-SMS lists. Its absent Service dependencies fail closed, and explicit clear
+SMS lists. Missing Service dependencies fail closed, and explicit clear
 invalidates pending results and clears both lists. A local account mutation stream
 now automatically clears the lists and invalidates pending results. The provider
 still has no UI consumer, and remote role changes are not instantly observed.
+The Service composition supplies session-bound readers through Facade providers
+that own DAO and key dependencies. Disposing the provider does not invalidate a
+captured reader while its authenticated session remains active.
 Route, visible status and receive wiring remain open. Physical-device acceptance
 remains a separate gate.

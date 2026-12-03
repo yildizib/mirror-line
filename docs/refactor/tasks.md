@@ -340,6 +340,9 @@ or the notification lease as call/SMS authorization.
   is ringing only; subsequent status and caller-info parity remains open.
   Evidence: Source SMS adapter and call Facade focused tests. Native event
   selection, production composition and lifecycle integration remain open.
+- [x] Extend the guarded Source outbox to accept call status and info under the
+  call-observation lease, apply call retention and exclude them from generic
+  flush. Native event selection and update receive wiring remain open.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -424,6 +427,10 @@ or the notification lease as call/SMS authorization.
 - [x] Clear Main observation history synchronously on local account mutation
   through the account mutation stream, invalidating pending results. Remote
   role changes are not instantly observed, and the provider has no UI consumer.
+- [x] Compose Main history Services through Facade providers that own DAO and
+  key dependencies. Reads remain session-bound; disposing a provider does not
+  invalidate a captured reader while its authenticated session remains active.
+  The provider has no UI consumer and receive wiring remains open.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.
   Preserve owner/session/active-Main fences, ciphertext metadata binding,
@@ -456,6 +463,13 @@ or the notification lease as call/SMS authorization.
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
   replay.
+- [ ] Establish call status and information parity before launch. Current DTOs
+  lack a sequence: add durable per-call monotonically increasing Source
+  sequence numbers (incoming is 0), an HMAC-scoped encrypted callId index, and
+  bounded encrypted pending updates before incoming. Define deterministic
+  per-field/status merges and terminal-state rules; commit merge and replay
+  evidence atomically under session fencing before ACK. Test reordering,
+  retries and the physical-device gate before claiming parity.
 - [ ] Authenticate and decrypt before dispatch; atomically persist local SQLite
   effects with replay evidence and ACK only after the required commit.
 - [ ] For external call/SMS platform actions, durably claim before dispatch,
@@ -642,6 +656,14 @@ or the notification lease as call/SMS authorization.
   debug APK and graph update passed. Synchronous listener reentry at refresh
   and token mutation intent is covered. This does not establish call update
   delivery, UI route exposure, remote role change detection or physical parity.
+- [x] Verify guarded call update outbox and Main history Service composition:
+  1,602 mobile tests passed, zero skipped, aggregate coverage 90.459%; changed
+  Source observation guard 100%, outbox Service 97.674%, DAO 92.308%, relay
+  Facade 93.785%, history Facade composition 100%. Formatting, fatal-info
+  Dart/Flutter analysis, debug APK and graph update passed. Real SQLite
+  retention boundaries, owner isolation, exact encrypted retry, generic
+  outbound/inbound exclusion, and Service architecture checks passed. Native
+  call updates, Main merge/ACK, UI route and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
