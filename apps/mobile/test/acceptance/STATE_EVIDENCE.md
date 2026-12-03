@@ -168,6 +168,11 @@ status with decorative skeletons. Focused delayed failure/retry route and
 fixture suites passed 29/29 locally; the full mobile suite passed 1,534 tests.
 Physical-device acceptance remains open.
 
+P09 comparison pending now shows one localized live processing status in the
+production route. EN/TR delayed-action and fixture focused suites passed 53/53
+locally; the full mobile suite passed 1,547 tests. This does not establish
+server confirmation or physical-device acceptance.
+
 ### Permissions, Main and Source
 
 File: [`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart)

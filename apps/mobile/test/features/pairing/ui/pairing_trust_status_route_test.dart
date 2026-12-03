@@ -112,6 +112,92 @@ void main() {
   }
 
   for (final locale in ['en', 'tr']) {
+    for (final scenario in [
+      (role: ServerPairingRole.source, matches: true),
+      (role: ServerPairingRole.source, matches: false),
+      (role: ServerPairingRole.main, matches: false),
+    ]) {
+      for (final fails in [false, true]) {
+        testWidgets(
+          '${scenario.role} pending ${scenario.matches} failure=$fails ($locale)',
+          (tester) async {
+            final facade = _Facade(scenario.role)..pending = Completer();
+            final presenter = seeded(facade, ServerPairingState.proofsVerified);
+            addTearDown(presenter.dispose);
+            await showFlow(tester, presenter, locale);
+            final tr = locale == 'tr';
+            await tester.tap(
+              find.text(
+                scenario.matches
+                    ? (tr ? 'Kodlar eşleşiyor' : 'Codes match')
+                    : (tr ? 'Kodlar eşleşmiyor' : 'Codes don’t match'),
+              ),
+            );
+            await tester.pump();
+            final message = tr
+                ? 'Bu eşleştirme adımı işleniyor…'
+                : 'Processing this pairing step…';
+            expect(find.byType(VerificationComparisonScreen), findsOneWidget);
+            expect(find.text(message), findsOneWidget);
+            expect(
+              tester
+                  .getSemantics(find.text(message))
+                  .flagsCollection
+                  .isLiveRegion,
+              isTrue,
+            );
+            expect(find.bySemanticsLabel(message), findsOneWidget);
+            expect(find.text('123 456'), findsOneWidget);
+            expect(
+              tester
+                  .widget<FilledButton>(
+                    find.widgetWithText(
+                      FilledButton,
+                      tr ? 'Kodlar eşleşiyor' : 'Codes match',
+                    ),
+                  )
+                  .onPressed,
+              isNull,
+            );
+            expect(
+              tester
+                  .widget<OutlinedButton>(
+                    find.widgetWithText(
+                      OutlinedButton,
+                      tr ? 'Kodlar eşleşmiyor' : 'Codes don’t match',
+                    ),
+                  )
+                  .onPressed,
+              isNull,
+            );
+            await presenter.mismatch();
+            expect(facade.confirmations, [scenario.matches]);
+            if (fails) {
+              facade.pending!.complete(
+                const ServerPairingFailureResult(
+                  ServerPairingFailure(ServerPairingFailureCode.unavailable),
+                ),
+              );
+            } else {
+              facade.pending!.complete(
+                ServerPairingSuccess(
+                  transaction(
+                    scenario.role,
+                    scenario.matches
+                        ? ServerPairingState.comparisonConfirmed
+                        : ServerPairingState.rejected,
+                  ),
+                ),
+              );
+            }
+            await tester.pump();
+            await tester.pump();
+            expect(find.text(message), findsNothing);
+            expect(find.byType(PairingSuccessScreen), findsNothing);
+          },
+        );
+      }
+    }
     for (final role in ServerPairingRole.values) {
       final tr = locale == 'tr';
       testWidgets('$role waiting, comparison and security status ($locale)', (
@@ -236,6 +322,30 @@ void main() {
       );
     }
   }
+  testWidgets(
+    'pending comparison completion after disposal does not update UI',
+    (tester) async {
+      final facade = _Facade(ServerPairingRole.source)..pending = Completer();
+      final presenter = seeded(facade, ServerPairingState.proofsVerified);
+      await showFlow(tester, presenter, 'en');
+      await tester.tap(find.text('Codes match'));
+      await tester.pump();
+      expect(find.text('Processing this pairing step…'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      presenter.dispose();
+      facade.pending!.complete(
+        ServerPairingSuccess(
+          transaction(
+            ServerPairingRole.source,
+            ServerPairingState.comparisonConfirmed,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Main review prevents duplicate confirmations while pending', (
     tester,
   ) async {
@@ -246,6 +356,7 @@ void main() {
     await tester.tap(find.text('Codes match'));
     await tester.pump();
     expect(find.byType(ReviewSourceScreen), findsOneWidget);
+    expect(find.text('Processing this pairing step…'), findsNothing);
     expect(facade.confirmations, isEmpty);
     await tester.tap(find.text('Confirm'));
     await tester.pump();
