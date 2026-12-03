@@ -11,6 +11,8 @@ import 'package:mirrorline/features/permissions/ui_service/source_sms_transport_
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 
 class _ChangingTransport implements SourceSmsTransportService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
   final changes = StreamController<void>.broadcast(sync: true);
   SourceSmsTransport value = SourceSmsTransport.server;
   Completer<SourceSmsTransport>? next;

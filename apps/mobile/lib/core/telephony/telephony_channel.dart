@@ -28,6 +28,15 @@ class TelephonyChannel {
     }
   }
 
+  static Future<bool> startForegroundSmsIngress(String epoch) async =>
+      await _channel.invokeMethod<bool>('startForegroundSmsIngress', {
+        'epoch': epoch,
+      }) ??
+      false;
+
+  static Future<void> stopForegroundSmsIngress(String epoch) =>
+      _channel.invokeMethod<void>('stopForegroundSmsIngress', {'epoch': epoch});
+
   static Future<bool> rejectCall() async {
     try {
       final result = await _channel.invokeMethod<bool>('rejectCall');

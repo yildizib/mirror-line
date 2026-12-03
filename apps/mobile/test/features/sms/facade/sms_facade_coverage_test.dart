@@ -143,6 +143,30 @@ void main() {
     expect(sent, isEmpty);
   });
 
+  test('withdrawn native SMS selection records without LAN dispatch', () async {
+    final facade = container().read(smsFacadeProvider.notifier);
+    await facade.handleNativeEvent(
+      {'body': 'held'},
+      id: 'fenced',
+      now: DateTime.utc(2026),
+      beforeSend: () => false,
+    );
+    expect((await facade.loadRecent(limit: 10)).single.id, 'fenced');
+    expect(sent, isEmpty);
+  });
+
+  test('missing guarded sender does not fall back to LAN', () async {
+    final facade = container().read(smsFacadeProvider.notifier);
+    await facade.handleNativeEvent(
+      {'body': 'held'},
+      id: 'missing-guard',
+      now: DateTime.utc(2026),
+      beforeSend: () => true,
+    );
+    expect((await facade.loadRecent(limit: 10)).single.id, 'missing-guard');
+    expect(sent, isEmpty);
+  });
+
   test('LAN dispatch failure preserves history and retry upserts', () async {
     var attempts = 0;
     final facade = container(

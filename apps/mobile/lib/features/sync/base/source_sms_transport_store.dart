@@ -6,9 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Stores an explicit transport per account and device. Storage errors escape.
 class SourceSmsTransportStore {
   SourceSmsTransportStore({SharedPreferencesAsync? preferences})
-    : _preferences = preferences ?? SharedPreferencesAsync();
+    : _injectedPreferences = preferences;
 
-  final SharedPreferencesAsync _preferences;
+  final SharedPreferencesAsync? _injectedPreferences;
+  late final SharedPreferencesAsync _preferences =
+      _injectedPreferences ?? SharedPreferencesAsync();
 
   String _key(String user, String device) {
     if (user.isEmpty || device.isEmpty) throw ArgumentError('Empty scope');

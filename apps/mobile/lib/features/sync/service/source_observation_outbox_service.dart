@@ -12,15 +12,19 @@ final class SourceObservationOutboxService {
     required EncryptedRelayFacade relay,
     required SourcePurposeConsentService consent,
     DateTime Function()? clock,
+    bool Function()? additionalCurrent,
   }) : // Keep the lower-layer dependencies private to the Service.
        // ignore: prefer_initializing_formals
        _relay = relay,
        // ignore: prefer_initializing_formals
        _consent = consent,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       // ignore: prefer_initializing_formals
+       _additionalCurrent = additionalCurrent;
   final EncryptedRelayFacade _relay;
   final SourcePurposeConsentService _consent;
   final DateTime Function() _clock;
+  final bool Function()? _additionalCurrent;
   final _entries =
       <
         String,
@@ -117,6 +121,7 @@ final class SourceObservationOutboxService {
               isUtc: true,
             ),
             clock: _clock,
+            additionalCurrent: _additionalCurrent,
           ),
           authorization: (guard) => guard.authorize,
           admissionCurrent: (guard, id, messageType, peer) =>
@@ -164,6 +169,7 @@ final class SourceObservationOutboxService {
       lease: lease,
       notAfter: DateTime.fromMillisecondsSinceEpoch(notAfter, isUtc: true),
       clock: _clock,
+      additionalCurrent: _additionalCurrent,
     );
     if (!await guard.authorize(messageType: type, peerDeviceId: lease.main)) {
       throw StateError('Observation lease unavailable.');

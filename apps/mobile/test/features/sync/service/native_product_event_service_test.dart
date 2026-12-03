@@ -20,6 +20,7 @@ import 'package:mirrorline/features/permissions/service/source_purpose_consent_s
 import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 import 'package:mirrorline/features/sync/service/source_sms_native_route_service.dart';
+import 'package:mirrorline/features/sync/service/foreground_sms_ingress_service.dart';
 
 class _Sync extends StateNotifier<bool> implements SyncFacade {
   _Sync() : super(false);
@@ -37,6 +38,7 @@ class _Calls extends StateNotifier<List<CallEvent>> implements CallFacade {
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
+    bool Function()? beforeSend,
   }) async => events.add('call:${data['id']}');
   @override
   Future<void> handleVerifiedEvent(
@@ -63,6 +65,7 @@ class _Sms extends StateNotifier<List<SmsMessage>> implements SmsFacade {
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
+    bool Function()? beforeSend,
   }) async => events.add('sms:${data['id']}');
   @override
   Future<SmsMessage> recordNativeEvent(
@@ -105,11 +108,28 @@ class _Selection implements SourceSmsTransportService {
   SourceSmsTransport value = SourceSmsTransport.legacy;
   bool fail = false;
   @override
+  int get generation => 0;
+  @override
+  bool current(int generation) => true;
+  @override
   Future<SourceSmsTransport> read() async {
     if (fail) throw StateError('selection unavailable');
     return value;
   }
 
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Ingress implements ForegroundSmsIngressService {
+  _Ingress(this.consent);
+  final SourcePurposeConsentService consent;
+  @override
+  CapturedSourcePurposeLease? leaseForEvent(Object? epoch) =>
+      epoch == 'active' ? consent.capture(SourcePurpose.smsObservation) : null;
+  @override
+  bool eventCurrent(String epoch, CapturedSourcePurposeLease lease) =>
+      epoch == 'active' && consent.capturedInMemoryCurrent(lease);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -122,6 +142,7 @@ class _ServerRoute implements SourceSmsNativeRouteService {
     required String id,
     required DateTime now,
     required CapturedSourcePurposeLease lease,
+    required bool Function() current,
   }) async {
     sends++;
   }
@@ -311,6 +332,9 @@ void main() {
           sourceSmsTransportServiceProvider.overrideWithValue(choice),
           sourceSmsNativeRouteServiceProvider.overrideWith((_) async => route),
           sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+          foregroundSmsIngressServiceProvider.overrideWithValue(
+            _Ingress(consent),
+          ),
           syncFacadeProvider.overrideWith((_) => _Sync()),
           smsFacadeProvider.overrideWith((_) => _Sms(events)),
         ],
@@ -325,14 +349,16 @@ void main() {
       choice.fail = false;
       choice.value = SourceSmsTransport.server;
       await dispatch('onSms', {'id': 'no-grant'});
-      expect(events, ['record:no-grant']);
+      expect(events, isEmpty);
       consent.foreground(true);
       expect(await consent.grant(SourcePurpose.smsObservation), isTrue);
-      await dispatch('onSms', {'id': 'allowed'});
+      await dispatch('onSms', {'id': 'stale', 'ingressEpoch': 'old'});
+      expect(route.sends, 0);
+      await dispatch('onSms', {'id': 'allowed', 'ingressEpoch': 'active'});
       expect(route.sends, 1);
       consent.foreground(false);
-      await dispatch('onSms', {'id': 'background'});
-      expect(events, ['record:no-grant', 'record:background']);
+      await dispatch('onSms', {'id': 'background', 'ingressEpoch': 'active'});
+      expect(events, isEmpty);
       expect(route.sends, 1);
     },
   );

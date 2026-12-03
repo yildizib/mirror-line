@@ -18,9 +18,15 @@ class LegacyOutboundFacade {
   final QueueService _queue;
   final void Function(String type)? _onQueued;
 
-  Future<bool> sendOrQueue(String type, Map<String, dynamic> payload) async {
+  Future<bool> sendOrQueue(
+    String type,
+    Map<String, dynamic> payload, {
+    bool Function()? current,
+  }) async {
+    if (current != null && !current()) return false;
     final sent = await _send(type, payload);
     if (!sent) {
+      if (current != null && !current()) return false;
       await _queue.enqueue(type, jsonEncode(payload));
       _onQueued?.call(type);
     }

@@ -33,18 +33,14 @@ internal object ProcessSmsReceiver {
                         }
                 }
             }
-            receiver = listener
             val filter = IntentFilter(android.provider.Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
             filter.priority = 999
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context.registerReceiver(listener, filter, Context.RECEIVER_EXPORTED)
-                } else {
-                    context.registerReceiver(listener, filter)
-                }
-            } catch (_: Exception) {
-                // Match legacy registration behavior.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(listener, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                context.registerReceiver(listener, filter)
             }
+            receiver = listener
         },
         unregister = {
             receiver?.let {
@@ -55,11 +51,12 @@ internal object ProcessSmsReceiver {
         schedule = { task, delay -> handler.postDelayed(task, delay) },
         cancel = handler::removeCallbacks,
         resolveName = { address -> ContactResolver.resolveName(context, address) ?: "" },
-        dispatch = { address, contact, body ->
+        dispatch = { address, contact, body, epoch ->
             try {
                 MirrorLineChannel.channel?.invokeMethod("onSms", mapOf(
                     "address" to address, "contactName" to contact,
                     "body" to body, "threadId" to "",
+                    *if (epoch == null) emptyArray() else arrayOf("ingressEpoch" to epoch),
                 ))
             } catch (_: Exception) {
                 // Match the legacy bridge when the Flutter engine is unavailable.
@@ -70,8 +67,15 @@ internal object ProcessSmsReceiver {
 
     fun acquire(context: Context, key: Any) {
         this.context = context.applicationContext
-        owner.acquire(key)
+        try { owner.acquire(key) } catch (_: Exception) { /* Legacy best effort. */ }
     }
 
     fun release(key: Any) = owner.release(key)
+
+    fun startServer(context: Context, epoch: String) {
+        this.context = context.applicationContext
+        owner.startServer(epoch)
+    }
+
+    fun stopServer(epoch: String) = owner.stopServer(epoch)
 }

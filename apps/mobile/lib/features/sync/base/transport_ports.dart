@@ -4,6 +4,13 @@ import 'package:mirrorline/core/services/notification_service.dart';
 typedef SendOrQueue =
     Future<bool> Function(String type, Map<String, dynamic> payload);
 
+typedef GuardedSendOrQueue =
+    Future<bool> Function(
+      String type,
+      Map<String, dynamic> payload,
+      bool Function() current,
+    );
+
 /// Message-routing port used by feature facades for local notifications.
 typedef ShowNotification =
     Future<void> Function({

@@ -19,6 +19,7 @@ import io.github.yildizib.mirrorline.lifecycle.OemAutoStart
 import io.github.yildizib.mirrorline.notifications.InstalledAppsResolver
 import io.github.yildizib.mirrorline.notifications.MirrorLineNotificationListener
 import io.github.yildizib.mirrorline.runtime.MirrorLineService
+import io.github.yildizib.mirrorline.runtime.ProcessSmsReceiver
 import io.github.yildizib.mirrorline.telephony.ContactResolver
 import java.lang.ref.WeakReference
 import java.net.Inet4Address
@@ -94,6 +95,30 @@ object MirrorLineChannel {
                 "stopListening", "stopService" -> {
                     stopMirrorService(appContext)
                     result.success(null)
+                }
+                "startForegroundSmsIngress" -> {
+                    val epoch = call.argument<String>("epoch")
+                    if (epoch.isNullOrBlank()) {
+                        result.error("INVALID_EPOCH", "SMS ingress epoch required", null)
+                    } else if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
+                        result.error("SMS_PERMISSION_DENIED", "SMS permission unavailable", null)
+                    } else {
+                        try {
+                            ProcessSmsReceiver.startServer(appContext, epoch)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.error("SMS_INGRESS_UNAVAILABLE", "SMS receiver unavailable", null)
+                        }
+                    }
+                }
+                "stopForegroundSmsIngress" -> {
+                    val epoch = call.argument<String>("epoch")
+                    if (epoch.isNullOrBlank()) {
+                        result.error("INVALID_EPOCH", "SMS ingress epoch required", null)
+                    } else {
+                        ProcessSmsReceiver.stopServer(epoch)
+                        result.success(null)
+                    }
                 }
                 "rejectCall" -> result.success(rejectCall(appContext))
                 "sendSms" -> {

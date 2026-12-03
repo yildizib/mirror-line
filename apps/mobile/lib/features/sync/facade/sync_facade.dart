@@ -1453,8 +1453,11 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // ---------------------------------------------------------------------
 
   /// Feature facades use the same direct transport and offline queue.
-  Future<bool> sendOrQueue(String type, Map<String, dynamic> payload) =>
-      _legacyOutbound.sendOrQueue(type, payload);
+  Future<bool> sendOrQueue(
+    String type,
+    Map<String, dynamic> payload, {
+    bool Function()? current,
+  }) => _legacyOutbound.sendOrQueue(type, payload, current: current);
 
   Future<void> notify({
     required int id,

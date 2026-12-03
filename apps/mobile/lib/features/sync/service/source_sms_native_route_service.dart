@@ -13,33 +13,36 @@ final sourceSmsNativeRouteServiceProvider =
       if (relay == null) return null;
       final consent = ref.read(sourcePurposeConsentServiceProvider);
       return SourceSmsNativeRouteService(
-        SourceSmsObservationService(
+        (current) => SourceSmsObservationService(
           sms: ref.read(smsFacadeProvider.notifier),
           outbox: SourceObservationOutboxService(
             relay: relay,
             consent: consent,
+            additionalCurrent: current,
           ),
         ),
       );
     });
 
 class SourceSmsNativeRouteService {
-  SourceSmsNativeRouteService(this._observations);
-  final SourceSmsObservationService _observations;
+  SourceSmsNativeRouteService(this._create);
+  final SourceSmsObservationService Function(bool Function()) _create;
 
   Future<void> send(
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
     required CapturedSourcePurposeLease lease,
+    required bool Function() current,
   }) async {
-    final messageId = await _observations.recordAndEnqueue(
+    final observations = _create(current);
+    final messageId = await observations.recordAndEnqueue(
       data,
       id: id,
       now: now,
       lease: lease,
     );
-    if (!await _observations.retry(messageId)) {
+    if (!await observations.retry(messageId)) {
       throw StateError('SMS server admission unavailable');
     }
   }

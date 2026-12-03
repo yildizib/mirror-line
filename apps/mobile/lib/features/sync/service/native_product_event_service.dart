@@ -1,3 +1,4 @@
+import 'package:mirrorline/features/sync/service/foreground_sms_ingress_service.dart';
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -8,7 +9,6 @@ import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
 import 'package:mirrorline/features/sync/service/foreground_notification_consent_service.dart';
 import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
-import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 import 'package:mirrorline/features/sync/service/source_sms_native_route_service.dart';
@@ -114,9 +114,11 @@ class NativeProductEventService {
   }
 
   Future<void> _dispatchSms(Map<dynamic, dynamic> data) async {
+    final selection = _ref.read(sourceSmsTransportServiceProvider);
+    final generation = selection.generation;
     SourceSmsTransport transport;
     try {
-      transport = await _ref.read(sourceSmsTransportServiceProvider).read();
+      transport = await selection.read();
     } catch (_) {
       // An unreadable selection cannot authorize a legacy send.
       return;
@@ -125,28 +127,31 @@ class NativeProductEventService {
     final now = DateTime.now();
     final sms = _ref.read(smsFacadeProvider.notifier);
     if (transport == SourceSmsTransport.legacy) {
+      if (data.containsKey('ingressEpoch') || !selection.current(generation)) {
+        return;
+      }
       if (_ref.read(syncFacadeProvider.notifier).isSource) {
-        await sms.handleNativeEvent(data, id: id, now: now);
+        await sms.handleNativeEvent(
+          data,
+          id: id,
+          now: now,
+          beforeSend: () => selection.current(generation),
+        );
       }
       return;
     }
-    final lease = _ref
-        .read(sourcePurposeConsentServiceProvider)
-        .capture(SourcePurpose.smsObservation);
-    if (lease == null) {
-      await sms.recordNativeEvent(data, id: id, now: now);
-      return;
-    }
+    final epoch = data['ingressEpoch'];
+    final ingress = _ref.read(foregroundSmsIngressServiceProvider);
+    final lease = ingress.leaseForEvent(epoch);
+    if (lease == null || epoch is! String) return;
+    bool current() => ingress.eventCurrent(epoch, lease);
     SourceSmsNativeRouteService? route;
     try {
       route = await _ref.read(sourceSmsNativeRouteServiceProvider.future);
     } catch (_) {
       // A missing relay is not permission to fall back to LAN.
     }
-    if (route == null) {
-      await sms.recordNativeEvent(data, id: id, now: now);
-      return;
-    }
-    await route.send(data, id: id, now: now, lease: lease);
+    if (route == null || !current()) return;
+    await route.send(data, id: id, now: now, lease: lease, current: current);
   }
 }

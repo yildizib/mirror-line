@@ -98,6 +98,17 @@ class _Account implements AccountSessionFacade {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _DelayedFacade implements SourceSmsTransportFacade {
+  final changes = StreamController<void>.broadcast(sync: true);
+  final pending = Completer<void>();
+  @override
+  Stream<void> get sessionChanges => changes.stream;
+  @override
+  Future<void> select(SourceSmsTransport transport) => pending.future;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   test(
     'selection is scoped and fails closed on storage or session failure',
@@ -158,6 +169,30 @@ void main() {
       expect(await service.read(), SourceSmsTransport.legacy);
       await store.write('u', 's', 'invalid');
       await expectLater(service.read(), throwsStateError);
+    },
+  );
+  test(
+    'overlapping selections fail closed until first write finishes',
+    () async {
+      final facade = _DelayedFacade();
+      final service = SourceSmsTransportService(facade);
+      addTearDown(() async {
+        service.dispose();
+        await facade.changes.close();
+      });
+      final old = service.generation;
+      final pending = service.select(SourceSmsTransport.server);
+      expect(service.isChanging, isTrue);
+      expect(service.current(old), isFalse);
+      await expectLater(
+        service.select(SourceSmsTransport.legacy),
+        throwsStateError,
+      );
+      expect(service.isChanging, isTrue);
+      facade.pending.complete();
+      await pending;
+      expect(service.isChanging, isFalse);
+      expect(service.current(old), isFalse);
     },
   );
 }

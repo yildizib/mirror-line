@@ -40,6 +40,35 @@ void main() {
     channel.setMethodCallHandler(null);
   });
 
+  test(
+    'foreground SMS ingress uses exact epoch and propagates failure',
+    () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'startForegroundSmsIngress') return true;
+        return null;
+      });
+      expect(await TelephonyChannel.startForegroundSmsIngress('epoch'), isTrue);
+      await TelephonyChannel.stopForegroundSmsIngress('epoch');
+      expect(calls.map((call) => call.method), [
+        'startForegroundSmsIngress',
+        'stopForegroundSmsIngress',
+      ]);
+      expect(calls.map((call) => call.arguments), [
+        {'epoch': 'epoch'},
+        {'epoch': 'epoch'},
+      ]);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        throw PlatformException(code: 'unavailable');
+      });
+      await expectLater(
+        TelephonyChannel.startForegroundSmsIngress('epoch'),
+        throwsA(isA<PlatformException>()),
+      );
+    },
+  );
+
   test('commands send the native contract and exact SMS arguments', () async {
     final received = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async {

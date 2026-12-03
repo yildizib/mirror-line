@@ -12,13 +12,33 @@ internal class SmsReceiverOwner(
     private val schedule: (Runnable, Long) -> Unit,
     private val cancel: (Runnable) -> Unit,
     private val resolveName: (String) -> String,
-    private val dispatch: (String, String, String) -> Unit,
+    private val dispatch: (String, String, String, String?) -> Unit,
     private val delayMillis: Long,
 ) {
-    private data class Pending(var body: String, val contact: String, val flush: Runnable)
+    private data class Pending(var body: String, val contact: String, val epoch: String?, val flush: Runnable)
 
     private val owners = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
     private val pending = mutableMapOf<String, Pending>()
+    private val serverOwner = Any()
+    private var serverEpoch: String? = null
+
+    fun startServer(epoch: String) {
+        require(epoch.isNotBlank())
+        if (serverEpoch == epoch) return
+        check(serverEpoch == null) { "Server SMS ingress already active" }
+        acquire(serverOwner)
+        serverEpoch = epoch
+    }
+
+    fun stopServer(epoch: String) {
+        if (serverEpoch != epoch) return
+        serverEpoch = null
+        pending.values.filter { it.epoch == epoch }.toList().forEach {
+            cancel(it.flush)
+            pending.entries.removeAll { entry -> entry.value === it }
+        }
+        release(serverOwner)
+    }
 
     fun acquire(owner: Any) {
         if (owner in owners) return
@@ -37,7 +57,9 @@ internal class SmsReceiverOwner(
 
     fun receive(address: String, body: String) {
         if (owners.isEmpty()) return
-        val existing = pending[address]
+        val epoch = serverEpoch
+        val key = "${epoch?.length ?: -1}:$epoch:$address"
+        val existing = pending[key]
         if (existing != null) {
             cancel(existing.flush)
             existing.body += body
@@ -46,13 +68,13 @@ internal class SmsReceiverOwner(
         }
         lateinit var item: Pending
         val flush = Runnable {
-            if (pending[address] === item) {
-                pending.remove(address)
-                dispatch(address, item.contact, item.body)
+            if (pending[key] === item) {
+                pending.remove(key)
+                dispatch(address, item.contact, item.body, item.epoch)
             }
         }
-        item = Pending(body, resolveName(address), flush)
-        pending[address] = item
+        item = Pending(body, resolveName(address), epoch, flush)
+        pending[key] = item
         schedule(flush, delayMillis)
     }
 }

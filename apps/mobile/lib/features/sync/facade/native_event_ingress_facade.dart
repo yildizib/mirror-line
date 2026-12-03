@@ -14,6 +14,11 @@ typedef NativeNetworkHandler =
 
 /// One channel owner and independently removable network subscribers.
 class NativeEventIngressFacade {
+  Future<bool> startForegroundSms(String epoch) =>
+      TelephonyChannel.startForegroundSmsIngress(epoch);
+  Future<void> stopForegroundSms(String epoch) =>
+      TelephonyChannel.stopForegroundSmsIngress(epoch);
+
   Object? _owner;
   final _networkHandlers = <Object, NativeNetworkHandler>{};
 

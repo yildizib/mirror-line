@@ -12,12 +12,16 @@ final class SourceObservationLeaseGuard {
     required this.lease,
     required this.notAfter,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+    bool Function()? additionalCurrent,
+  }) : _clock = clock ?? DateTime.now,
+       _additionalCurrent = additionalCurrent ?? _alwaysCurrent;
 
   final SourcePurposeConsentService consent;
   final CapturedSourcePurposeLease lease;
   final DateTime notAfter;
   final DateTime Function() _clock;
+  final bool Function() _additionalCurrent;
+  static bool _alwaysCurrent() => true;
   String? _boundMessageId;
 
   /// Pure local fence for SQLite admission; never performs resolver I/O.
@@ -36,6 +40,7 @@ final class SourceObservationLeaseGuard {
       messageId.isNotEmpty &&
       _boundMessageId == messageId &&
       notAfter.isAfter(_clock()) &&
+      _additionalCurrent() &&
       consent.capturedInMemoryCurrent(lease);
 
   Future<bool> authorize({
@@ -53,7 +58,8 @@ final class SourceObservationLeaseGuard {
         messageType == RelaySmsIncomingPayload.messageType,
       _ => false,
     };
-    if (!allowed ||
+    if (!_additionalCurrent() ||
+        !allowed ||
         peerDeviceId != lease.main ||
         !notAfter.isAfter(_clock()) ||
         (messageId != null && messageId.isEmpty) ||
@@ -67,7 +73,8 @@ final class SourceObservationLeaseGuard {
       source: lease.source,
       main: peerDeviceId,
     );
-    if (!current ||
+    if (!_additionalCurrent() ||
+        !current ||
         !notAfter.isAfter(_clock()) ||
         (_boundMessageId != null && messageId != _boundMessageId)) {
       return false;

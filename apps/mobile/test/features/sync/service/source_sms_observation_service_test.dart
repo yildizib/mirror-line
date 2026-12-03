@@ -36,6 +36,7 @@ class _Sms implements SmsFacade {
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
+    bool Function()? beforeSend,
   }) async {
     lan++;
   }
@@ -52,6 +53,7 @@ class _Relay implements EncryptedRelayFacade {
   bool fail = false;
   bool failSend = false;
   bool rowMissing = false;
+  void Function()? afterEnqueue;
   int queued = 0, sent = 0;
   RelaySmsIncomingPayload? payload;
   @override
@@ -71,6 +73,7 @@ class _Relay implements EncryptedRelayFacade {
     if (fail) throw StateError('server unavailable');
     payload = RelaySmsIncomingPayload.decode(plaintext);
     queued++;
+    afterEnqueue?.call();
     return 'queued-id';
   }
 
@@ -204,12 +207,13 @@ void main() {
       final relay = _Relay();
       final now = DateTime.now();
       final route = SourceSmsNativeRouteService(
-        SourceSmsObservationService(
+        (current) => SourceSmsObservationService(
           sms: sms,
           outbox: SourceObservationOutboxService(
             relay: relay,
             consent: consent,
             clock: () => now,
+            additionalCurrent: current,
           ),
         ),
       );
@@ -218,6 +222,7 @@ void main() {
         id: 'one',
         now: now,
         lease: consent.capture(SourcePurpose.smsObservation)!,
+        current: () => true,
       );
       expect((sms.recorded, relay.queued, relay.sent, sms.lan), (1, 1, 1, 0));
       relay.failSend = true;
@@ -227,6 +232,7 @@ void main() {
           id: 'two',
           now: now,
           lease: consent.capture(SourcePurpose.smsObservation)!,
+          current: () => true,
         ),
         throwsStateError,
       );
@@ -239,10 +245,45 @@ void main() {
           id: 'three',
           now: now,
           lease: consent.capture(SourcePurpose.smsObservation)!,
+          current: () => true,
         ),
         throwsStateError,
       );
       expect((sms.recorded, relay.queued, relay.sent, sms.lan), (3, 3, 3, 0));
     },
   );
+  test('epoch loss after enqueue blocks targeted POST', () async {
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+    );
+    addTearDown(consent.dispose);
+    consent.foreground(true);
+    await consent.grant(SourcePurpose.smsObservation);
+    var current = true;
+    final sms = _Sms();
+    final relay = _Relay()..afterEnqueue = () => current = false;
+    final now = DateTime.now();
+    final route = SourceSmsNativeRouteService(
+      (guard) => SourceSmsObservationService(
+        sms: sms,
+        outbox: SourceObservationOutboxService(
+          relay: relay,
+          consent: consent,
+          clock: () => now,
+          additionalCurrent: guard,
+        ),
+      ),
+    );
+    await expectLater(
+      route.send(
+        {},
+        id: 'fenced',
+        now: now,
+        lease: consent.capture(SourcePurpose.smsObservation)!,
+        current: () => current,
+      ),
+      throwsStateError,
+    );
+    expect((sms.recorded, relay.queued, relay.sent, sms.lan), (1, 1, 0, 0));
+  });
 }
