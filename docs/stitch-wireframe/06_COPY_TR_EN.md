@@ -102,7 +102,7 @@ code route. It does not assert that an email was delivered or offer a resend.
 | pairing.compareBody | Her iki telefonda da aynı kodun göründüğünden emin ol. | Make sure the same code appears on both phones. |
 | pairing.matches | Kodlar eşleşiyor | Codes match |
 | pairing.mismatch | Kodlar eşleşmiyor | Codes don’t match |
-| pairing.comparisonProcessing | Bu eşleştirme adımı işleniyor… | Processing this pairing step… |
+| pairing.stepProcessing | Bu eşleştirme adımı işleniyor… | Processing this pairing step… |
 | pairing.success | Kaynak Telefon eklendi | Source Phone added |
 | pairing.failed | Eşleştirme tamamlanamadı. | Pairing couldn’t be completed. |
 | pairing.retry | Tekrar dene | Try again |
