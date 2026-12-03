@@ -181,11 +181,20 @@ passed; no compaction writer or pending deletion creates those proofs yet.
 ACK/cursor, retention, owner purge and production routing remain open, and
 exact-head CI is pending.
 
+An unwired Main compaction Facade validates a single scoped snapshot, folds
+contiguous updates and encrypts checkpoint and consumed proofs before the Base
+CAS transaction. Pending tokens are checked against the callId-derived token.
+The caller supplies async role/trust authorization and a synchronous session
+fence; `compactedPolicyChanged` reports a policy loss observed after commit.
+Remote revocation is not atomic with SQLite. The 1,024-proof owner cap applies
+backpressure without eviction. Delegated QA passed; ACK/cursor, UI/native/LAN,
+production, retention, owner purge and exact-head CI remain open.
+
 An unwired Base compaction transaction now verifies exact captured rows and
 atomically inserts consumed proofs, writes a checkpoint and removes selected
 pending rows. Its 1,024-proof owner cap applies backpressure without eviction.
-Base validates ciphertext format only; a future authenticated Facade must
-validate encrypted metadata and fold first. Delegated QA passed; exact-head CI,
+Base validates ciphertext format only; the unwired Facade above validates
+encrypted metadata and fold first. Delegated QA passed; exact-head CI,
 ACK/cursor, production routing, retention and coordinated owner purge remain open.
 
 The additive v18 schema supplies scoped Main checkpoint and consumed-message

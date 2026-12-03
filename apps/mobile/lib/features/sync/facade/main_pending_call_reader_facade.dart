@@ -76,15 +76,18 @@ final class MainPendingCallReaderFacade {
     required String sourceDeviceId,
     required String callId,
     required bool Function() sessionCurrent,
+    Future<void> Function()? revalidate,
   }) async {
-    void check() {
+    Future<void> check() async {
+      if (!sessionCurrent()) throw StateError('Main session unavailable.');
+      if (revalidate != null) await revalidate();
       if (!sessionCurrent()) throw StateError('Main session unavailable.');
     }
 
-    check();
+    await check();
     if (rows.length > 64) throw StateError('Pending call limit exceeded.');
     final key = await _keyLoader();
-    check();
+    await check();
     if (key == null) throw StateError('Local database key unavailable.');
     final token = await CallScopeToken.deriveMain(
       localKey: key,
@@ -93,7 +96,7 @@ final class MainPendingCallReaderFacade {
       sourceDeviceId: sourceDeviceId,
       callId: callId,
     );
-    check();
+    await check();
     final result = <Object>[];
     var previousSequence = 0;
     for (final row in rows) {
@@ -101,14 +104,16 @@ final class MainPendingCallReaderFacade {
           row['owner_device_id'] != mainDeviceId ||
           row['sender_user_id'] != userId ||
           row['sender_device_id'] != sourceDeviceId ||
+          row['call_token'] is! Uint8List ||
+          !listEquals(row['call_token'] as Uint8List, token) ||
           row['sequence'] is! int ||
           (row['sequence']! as int) <= previousSequence) {
         throw StateError('Pending call scope mismatch.');
       }
       previousSequence = row['sequence']! as int;
-      check();
+      await check();
       final clear = await _decrypt(key, row['encrypted_payload']! as String);
-      check();
+      await check();
       if (clear == null) throw StateError('Pending call decryption failed.');
       final wrapper = StoredMainCallUpdate.decode(clear);
       if (!wrapper.matches(
@@ -147,13 +152,13 @@ final class MainPendingCallReaderFacade {
         sourceDeviceId: sourceDeviceId,
         callId: updateCallId,
       );
-      check();
+      await check();
       if (updateCallId != callId || !listEquals(token, derived)) {
         throw StateError('Pending call scope mismatch.');
       }
       result.add(update);
     }
-    check();
+    await check();
     return List.unmodifiable(result);
   }
 }

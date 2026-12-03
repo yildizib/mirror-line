@@ -539,6 +539,13 @@ or the notification lease as call/SMS authorization.
   Base checks ciphertext format only; authenticated Facade orchestration must
   validate encrypted metadata and fold before invoking it. ACK, cursor,
   retention and coordinated owner purge remain open.
+- [x] Verify unwired Main call compaction Facade over one captured snapshot.
+  It validates incoming/checkpoint/pending ciphertext and scoped token, folds
+  contiguous updates, encrypts checkpoint/proofs and invokes guarded Base CAS.
+  Pending row tokens must equal the callId-derived token. Caller supplies async
+  Main role/trust policy and a captured synchronous session fence; a policy
+  change observed after commit returns `compactedPolicyChanged`. Remote policy
+  revocation is not atomic with SQLite. Base retains its 1,024-proof owner cap.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -879,9 +886,17 @@ or the notification lease as call/SMS authorization.
   A 15-test focused rerun passed after adding guard-denial rollback checks
   after proof insert, checkpoint write and pending deletion. The two-writer
   test uses the same DAO admission coordinator; it does not
-  establish cross-isolate or cross-process writer behavior. Authenticated
-  Facade orchestration and metadata/fold validation, ACK/cursor, production
-  routing, retention and owner purge remain open; exact-head CI is pending.
+  establish cross-isolate or cross-process writer behavior. Production caller
+  authorization, ACK/cursor, routing, retention and owner purge remain open;
+  exact-head CI is pending.
+- [x] Verify unwired Main compaction Facade and pending-token scope check:
+  delegated QA passed 70 focused and 1,675 randomized mobile tests, zero
+  skipped; aggregate coverage 90.8418%, new Facade 71/75 lines (94.6667%) and
+  pending reader 67/71 (94.3662%). Formatting, fatal-info Dart and Flutter
+  analyses, debug APK, graph update and diff check passed. Caller-provided async
+  policy cannot atomically detect remote revocation during SQLite commit.
+  ACK/cursor, UI/native/LAN/production, owner purge, retention and physical
+  parity remain open; exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

@@ -82,14 +82,17 @@ final class MainCallCheckpointReaderFacade {
     required String sourceDeviceId,
     required String callId,
     required bool Function() sessionCurrent,
+    Future<void> Function()? revalidate,
   }) async {
-    void check() {
+    Future<void> check() async {
+      if (!sessionCurrent()) throw StateError('Main session unavailable.');
+      if (revalidate != null) await revalidate();
       if (!sessionCurrent()) throw StateError('Main session unavailable.');
     }
 
-    check();
+    await check();
     final key = await _keyLoader();
-    check();
+    await check();
     if (key == null) throw StateError('Local database key unavailable.');
     final token = await CallScopeToken.deriveMain(
       localKey: key,
@@ -98,7 +101,7 @@ final class MainCallCheckpointReaderFacade {
       sourceDeviceId: sourceDeviceId,
       callId: callId,
     );
-    check();
+    await check();
     final row = snapshot.checkpoint;
     if (row['owner_user_id'] != userId ||
         row['owner_device_id'] != mainDeviceId ||
@@ -113,7 +116,7 @@ final class MainCallCheckpointReaderFacade {
       key,
       history['encrypted_payload']! as String,
     );
-    check();
+    await check();
     if (clearIncoming == null) throw StateError('Incoming decryption failed.');
     final incomingWrapper = StoredRelayObservation.decode(clearIncoming);
     if (incomingWrapper.ownerUserId != userId ||
@@ -138,12 +141,12 @@ final class MainCallCheckpointReaderFacade {
       sourceDeviceId: sourceDeviceId,
       callId: incoming.callId,
     );
-    check();
+    await check();
     if (incoming.callId != callId || !listEquals(token, incomingToken)) {
       throw StateError('Incoming call scope mismatch.');
     }
     final clear = await _decrypt(key, row['encrypted_payload']! as String);
-    check();
+    await check();
     if (clear == null) throw StateError('Checkpoint decryption failed.');
     final stored = StoredMainCallCheckpoint.decode(clear);
     final scope = MainCallCheckpointScope(
@@ -169,7 +172,7 @@ final class MainCallCheckpointReaderFacade {
       sourceDeviceId: sourceDeviceId,
       callId: stored.callId,
     );
-    check();
+    await check();
     if (!listEquals(token, storedToken)) {
       throw StateError('Checkpoint scope mismatch.');
     }
@@ -181,7 +184,7 @@ final class MainCallCheckpointReaderFacade {
       contactName: stored.contactName,
       status: stored.status,
     );
-    check();
+    await check();
     return (checkpoint: checkpoint, revision: stored.revision);
   }
 }

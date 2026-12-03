@@ -168,6 +168,35 @@ void main() {
     );
     await expectLater(read(), throwsStateError);
   });
+  test('snapshot token mismatch is rejected before decrypt', () async {
+    await insert(1);
+    final row = Map<String, Object?>.from(
+      (await db.query('main_call_pending')).single,
+    );
+    row['call_token'] = bytes(32, 8);
+    var decryptCalled = false;
+    reader = MainPendingCallReaderFacade(
+      dao: dao,
+      keyLoader: () async => key,
+      decrypt: (key, value) async {
+        decryptCalled = true;
+        return LocalStorageCrypto.decrypt(key, value);
+      },
+    );
+    await expectLater(
+      reader.decodeSnapshot(
+        rows: [row],
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: call,
+        sessionCurrent: () => true,
+      ),
+      throwsStateError,
+    );
+    expect(decryptCalled, isFalse);
+  });
+
   test('payload call ID must derive the scoped token', () async {
     await insert(2, payloadCall: 'other-call');
     await expectLater(read(), throwsStateError);

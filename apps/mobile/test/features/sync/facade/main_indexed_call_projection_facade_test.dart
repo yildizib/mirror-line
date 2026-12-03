@@ -16,6 +16,7 @@ import 'package:mirrorline/features/sync/domain/stored_main_call_checkpoint.dart
 import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 import 'package:mirrorline/features/sync/facade/main_indexed_call_projection_facade.dart';
 import 'package:mirrorline/features/sync/facade/main_pending_call_reader_facade.dart';
+import 'package:mirrorline/features/sync/facade/main_call_compaction_facade.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 // Test-only proxy pauses after the actual SQLite index query, without changing
@@ -74,6 +75,40 @@ class _PausedTransaction implements Transaction {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PostCommitDao extends SyncPersistenceDao {
+  _PostCommitDao(super.db, this.afterCommit) : super.forDatabase();
+  final void Function() afterCommit;
+  @override
+  Future<bool> compactMainCallPending({
+    required String userId,
+    required String mainDeviceId,
+    required String sourceDeviceId,
+    required Uint8List callToken,
+    required Map<String, Object?> expectedIndex,
+    required Map<String, Object?> expectedHistory,
+    required Map<String, Object?>? expectedCheckpoint,
+    required List<({Map<String, Object?> pending, String encryptedProof})>
+    selected,
+    required String encryptedCheckpoint,
+    required bool Function() admissionCurrent,
+  }) async {
+    final result = await super.compactMainCallPending(
+      userId: userId,
+      mainDeviceId: mainDeviceId,
+      sourceDeviceId: sourceDeviceId,
+      callToken: callToken,
+      expectedIndex: expectedIndex,
+      expectedHistory: expectedHistory,
+      expectedCheckpoint: expectedCheckpoint,
+      selected: selected,
+      encryptedCheckpoint: encryptedCheckpoint,
+      admissionCurrent: admissionCurrent,
+    );
+    if (result) afterCommit();
+    return result;
+  }
 }
 
 void main() {
@@ -551,6 +586,21 @@ void main() {
       });
     }
     await batch.commit(noResult: true);
+    final compactor = MainCallCompactionFacade(
+      dao: dao,
+      keyLoader: () async => key,
+    );
+    expect(
+      await compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async => true,
+      ),
+      MainCallCompactionResult.staleOrBackpressure,
+    );
     expect(
       await dao.compactMainCallPending(
         userId: user,
@@ -569,6 +619,278 @@ void main() {
     expect(await db.query('main_call_consumed_update'), hasLength(1024));
     expect(await db.query('main_call_pending'), hasLength(1));
     expect(await db.query('main_call_checkpoint'), isEmpty);
+  });
+
+  test(
+    'authenticated compaction validates and preserves projected state',
+    () async {
+      await addIncoming();
+      await addUpdate(1);
+      await addUpdate(2);
+      for (final row in await db.query('main_call_pending')) {
+        await db.insert('replay_tombstone', {
+          'sender_user_id': user,
+          'sender_device_id': source,
+          'message_id': row['message_id'],
+          'digest': row['digest'],
+          'accepted_at': 100,
+          'dispatched_to_device_id': main,
+        });
+      }
+      final before = await read();
+      var checks = 0;
+      final compactor = MainCallCompactionFacade(
+        dao: dao,
+        keyLoader: () async => key,
+      );
+      Future<MainCallCompactionResult> compact() => compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async {
+          checks++;
+          return true;
+        },
+      );
+      expect(await compact(), MainCallCompactionResult.compacted);
+      expect(checks, greaterThan(5));
+      final after = await read();
+      expect(
+        (after.number, after.contactName, after.status),
+        (before.number, before.contactName, before.status),
+      );
+      expect(await db.query('main_call_pending'), isEmpty);
+      expect(await db.query('main_call_consumed_update'), hasLength(2));
+      expect(await compact(), MainCallCompactionResult.noUpdates);
+      await addUpdate(3, status: 'ended');
+      final third = (await db.query('main_call_pending')).single;
+      await db.insert('replay_tombstone', {
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': third['message_id'],
+        'digest': third['digest'],
+        'accepted_at': 100,
+        'dispatched_to_device_id': main,
+      });
+      expect(await compact(), MainCallCompactionResult.compacted);
+      expect((await db.query('main_call_checkpoint')).single['revision'], 2);
+      expect((await read()).status, 'ended');
+    },
+  );
+
+  test(
+    'compaction rejects revoked policy, session, gap and bad ciphertext',
+    () async {
+      await addIncoming();
+      await addUpdate(2);
+      final compactor = MainCallCompactionFacade(
+        dao: dao,
+        keyLoader: () async => key,
+      );
+      Future<MainCallCompactionResult> compact({
+        bool Function()? current,
+        Future<bool> Function()? policy,
+      }) => compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: current ?? () => true,
+        authorize: policy ?? () async => true,
+      );
+      await expectLater(compact(policy: () async => false), throwsStateError);
+      await expectLater(compact(current: () => false), throwsStateError);
+      await expectLater(compact(), throwsFormatException);
+      await db.update('main_call_pending', {
+        'encrypted_payload': await LocalStorageCrypto.encrypt(key, 'corrupt'),
+      });
+      await expectLater(compact(), throwsFormatException);
+      expect(await db.query('main_call_checkpoint'), isEmpty);
+      expect(await db.query('main_call_consumed_update'), isEmpty);
+      expect(await db.query('main_call_pending'), hasLength(1));
+    },
+  );
+
+  test('compaction rejects stale captured row and can retry', () async {
+    await addIncoming();
+    await addUpdate(1);
+    final row = (await db.query('main_call_pending')).single;
+    await db.insert('replay_tombstone', {
+      'sender_user_id': user,
+      'sender_device_id': source,
+      'message_id': row['message_id'],
+      'digest': row['digest'],
+      'accepted_at': 100,
+      'dispatched_to_device_id': main,
+    });
+    var changed = false;
+    final compactor = MainCallCompactionFacade(
+      dao: dao,
+      keyLoader: () async => key,
+      encrypt: (key, value) async {
+        if (!changed) {
+          changed = true;
+          await db.update('main_call_pending', {'deadline': 201});
+        }
+        return LocalStorageCrypto.encrypt(key, value);
+      },
+    );
+    Future<MainCallCompactionResult> compact() => compactor.compact(
+      userId: user,
+      mainDeviceId: main,
+      sourceDeviceId: source,
+      callId: 'call',
+      sessionCurrent: () => true,
+      authorize: () async => true,
+    );
+    expect(await compact(), MainCallCompactionResult.staleOrBackpressure);
+    expect(await db.query('main_call_checkpoint'), isEmpty);
+    await db.update('main_call_pending', {'deadline': 200});
+    expect(await compact(), MainCallCompactionResult.compacted);
+  });
+
+  test(
+    'policy withdrawal during encryption leaves all pending untouched',
+    () async {
+      await addIncoming();
+      await addUpdate(1);
+      var authorized = true;
+      final compactor = MainCallCompactionFacade(
+        dao: dao,
+        keyLoader: () async => key,
+        encrypt: (key, value) async {
+          final cipher = await LocalStorageCrypto.encrypt(key, value);
+          authorized = false;
+          return cipher;
+        },
+      );
+      await expectLater(
+        compactor.compact(
+          userId: user,
+          mainDeviceId: main,
+          sourceDeviceId: source,
+          callId: 'call',
+          sessionCurrent: () => true,
+          authorize: () async => authorized,
+        ),
+        throwsStateError,
+      );
+      expect(await db.query('main_call_checkpoint'), isEmpty);
+      expect(await db.query('main_call_consumed_update'), isEmpty);
+      expect(await db.query('main_call_pending'), hasLength(1));
+    },
+  );
+
+  test('late session loss during decrypt fails without writes', () async {
+    await addIncoming();
+    await addUpdate(1);
+    var current = true;
+    final compactor = MainCallCompactionFacade(
+      dao: dao,
+      keyLoader: () async => key,
+      decrypt: (key, value) async {
+        final result = await LocalStorageCrypto.decrypt(key, value);
+        current = false;
+        return result;
+      },
+    );
+    await expectLater(
+      compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => current,
+        authorize: () async => true,
+      ),
+      throwsStateError,
+    );
+    expect(await db.query('main_call_checkpoint'), isEmpty);
+    expect(await db.query('main_call_pending'), hasLength(1));
+  });
+
+  test('compaction rejects late contradictory terminal update', () async {
+    await addIncoming();
+    await addCheckpoint(status: 'missed');
+    await addUpdate(2);
+    await addUpdate(3, status: 'ended');
+    final compactor = MainCallCompactionFacade(
+      dao: dao,
+      keyLoader: () async => key,
+    );
+    await expectLater(
+      compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async => true,
+      ),
+      throwsFormatException,
+    );
+    expect(await db.query('main_call_pending'), hasLength(2));
+    expect(await db.query('main_call_consumed_update'), isEmpty);
+    expect((await db.query('main_call_checkpoint')).single['revision'], 1);
+  });
+
+  test(
+    'policy loss after commit is reported without hiding durable changes',
+    () async {
+      await addIncoming();
+      await addUpdate(1);
+      final row = (await db.query('main_call_pending')).single;
+      await db.insert('replay_tombstone', {
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': row['message_id'],
+        'digest': row['digest'],
+        'accepted_at': 100,
+        'dispatched_to_device_id': main,
+      });
+      var authorized = true;
+      final postCommitDao = _PostCommitDao(db, () => authorized = false);
+      final compactor = MainCallCompactionFacade(
+        dao: postCommitDao,
+        keyLoader: () async => key,
+      );
+      expect(
+        await compactor.compact(
+          userId: user,
+          mainDeviceId: main,
+          sourceDeviceId: source,
+          callId: 'call',
+          sessionCurrent: () => true,
+          authorize: () async => authorized,
+        ),
+        MainCallCompactionResult.compactedPolicyChanged,
+      );
+      expect(await db.query('main_call_checkpoint'), hasLength(1));
+      expect(await db.query('main_call_consumed_update'), hasLength(1));
+      expect(await db.query('main_call_pending'), isEmpty);
+    },
+  );
+
+  test('no incoming returns no eligible work, not authorization', () async {
+    await addUpdate(1);
+    final compactor = MainCallCompactionFacade(
+      dao: dao,
+      keyLoader: () async => key,
+    );
+    expect(
+      await compactor.compact(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async => true,
+      ),
+      MainCallCompactionResult.noUpdates,
+    );
+    expect(await db.query('main_call_pending'), hasLength(1));
   });
 
   test('exact indexed call combines contiguous status and info', () async {
