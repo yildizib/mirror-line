@@ -12,6 +12,9 @@ class SourceSmsTransportService {
   SourceSmsTransportService(this._facade);
   final SourceSmsTransportFacade _facade;
 
+  /// Signals local session mutation, never remote role or trust changes.
+  Stream<void> get sessionChanges => _facade.sessionChanges;
+
   Future<SourceSmsTransport> read() => _facade.read();
   Future<void> select(SourceSmsTransport value) => _facade.select(value);
 }

@@ -26,6 +26,9 @@ class SourceSmsTransportFacade {
   final AccountSessionFacade _account;
   final SourceSmsTransportStore _store;
 
+  /// Invalidation only; it does not establish current authorization.
+  Stream<void> get sessionChanges => _account.sessionChanges;
+
   Future<T> _withScope<T>(Future<T> Function(String, String) operation) async {
     final tokens = await _account.tokenStore.read();
     if (tokens == null || tokens.userId.isEmpty || tokens.deviceId.isEmpty) {

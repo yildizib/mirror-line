@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
@@ -65,6 +67,9 @@ class _Account implements AccountSessionFacade {
   @override
   final _Tokens tokenStore;
   final AccountSessionFacade backing;
+  final changes = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get sessionChanges => changes.stream;
   bool active = true, failList = false;
   String role = 'SOURCE';
   @override
@@ -101,11 +106,17 @@ void main() {
       final tokens = _Tokens();
       final account = _Account(tokens);
       addTearDown(account.backing.dispose);
+      addTearDown(account.changes.close);
       final store = SourceSmsTransportStore(preferences: preferences);
       final service = SourceSmsTransportService(
         SourceSmsTransportFacade(account: account, store: store),
       );
       expect(await service.read(), SourceSmsTransport.legacy);
+      var changes = 0;
+      final subscription = service.sessionChanges.listen((_) => changes++);
+      addTearDown(subscription.cancel);
+      account.changes.add(null);
+      expect(changes, 1);
       await service.select(SourceSmsTransport.server);
       expect(await service.read(), SourceSmsTransport.server);
       tokens.value = _Tokens.token('u', 'other');
