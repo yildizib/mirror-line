@@ -3699,6 +3699,146 @@ void main() {
         cursor: null,
         revision: 0,
       ));
+      // Exercise the existing captured-page and selected-update paths together
+      // with a repacked mailbox after an ACK response is lost.
+      final journeyDao = await dao();
+      final journeyRelay = relay(_recipient, receiverGateway, journeyDao);
+      final journeyLookahead = MainObservationLookaheadService(
+        relay: journeyRelay,
+      );
+      final journeyProcessor = MainMixedObservationPageService(
+        relay: journeyRelay,
+      );
+      final journeyCompactor = MainCallScopedCompactionService(
+        relay: journeyRelay,
+        compactor: MainCallCompactionFacade(
+          dao: journeyDao,
+          keyLoader: KeyStore.ensureLocalDatabaseKey,
+        ),
+      );
+      final journeySelected = MainSelectedCallUpdateService(
+        relay: journeyRelay,
+        compaction: journeyCompactor,
+      );
+      expect(
+        await journeyDao.compareAndSetObservationCursor(
+          userId: _user,
+          deviceId: _recipient,
+          expectedRevision: 0,
+          nextCursor: 'saved',
+          beforeCommit: () async {},
+          admissionCurrent: capturedSession,
+        ),
+        isTrue,
+      );
+      final sequenceOne = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelayCallStatus.messageType,
+        plaintext: RelayCallStatus(
+          callId: 'coordinator',
+          sequence: 1,
+          status: 'answered',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      final journeyRows = <Map<String, Object?>>[encoded(mixedUpdate)];
+      for (var i = 0; i < 49; i++) {
+        final sms = await keys(_sender, senderGateway).encryptForPeer(
+          peerDeviceId: _recipient,
+          messageType: RelaySmsIncomingPayload.messageType,
+          plaintext: RelaySmsIncomingPayload(
+            id: 'journey-$i',
+            address: '',
+            contactName: '',
+            body: 'private',
+            threadId: '',
+            timestamp: now.millisecondsSinceEpoch,
+            notAfter: now.millisecondsSinceEpoch + 600000,
+          ).encode(),
+        );
+        journeyRows.add(encoded(sms));
+      }
+      journeyRows.addAll([encoded(callEnvelope), encoded(sequenceOne)]);
+      final previousJourneyPages = transport.pages;
+      transport.pages = null;
+      transport.repacking = journeyRows;
+      transport.simulateAckPurge = true;
+      transport.acknowledgedReceipts.clear();
+      transport.repackingCursors.clear();
+      transport.loseAck = true;
+      var journey = await journeyLookahead.scan(
+        beforeRequest: guard,
+        sessionCurrent: capturedSession,
+      );
+      expect(journey.pages.map((p) => p.items.length), [50, 2]);
+      expect(
+        journey.pages.first.items.first.kind,
+        UnifiedObservationKind.callStatus,
+      );
+      expect(journey.pages.last.items.map((i) => i.kind), [
+        UnifiedObservationKind.incomingCall,
+        UnifiedObservationKind.callStatus,
+      ]);
+      Future<MainMixedPageResult> processJourney() =>
+          journeyProcessor.processCaptured(
+            captured: journey,
+            beforeRequest: guard,
+            authorizeObservation: allow,
+            authorizeCallUpdate: allow,
+            sessionCurrent: capturedSession,
+          );
+      await expectLater(
+        processJourney(),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      await expectLater(processJourney(), throwsStateError);
+      journey = await journeyLookahead.scan(
+        beforeRequest: guard,
+        sessionCurrent: capturedSession,
+      );
+      expect(journey.pages.map((p) => p.items.length), [50, 1]);
+      final journeyResult = await processJourney();
+      expect(
+        (
+          journeyResult.status,
+          journeyResult.observations,
+          journeyResult.updates,
+        ),
+        (MainMixedPageStatus.blockedCallUpdate, 49, 2),
+      );
+      Future<bool> journeyPolicy({
+        required String ownerUserId,
+        required String mainDeviceId,
+        required String sourceDeviceId,
+      }) async => true;
+      Future<MainSelectedCallUpdateResult> selectFirstUpdate() =>
+          journeySelected.process(
+            select: (items) => items.first,
+            beforeRequest: guard,
+            authorizeUpdate: allow,
+            authorizeCompaction: journeyPolicy,
+            sessionCurrent: capturedSession,
+          );
+      expect(
+        await selectFirstUpdate(),
+        MainSelectedCallUpdateResult.acknowledged,
+      );
+      expect(
+        await selectFirstUpdate(),
+        MainSelectedCallUpdateResult.acknowledged,
+      );
+      expect(await journeyDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'saved',
+        revision: 1,
+      ));
+      expect(
+        transport.repackingCursors.where((cursor) => cursor == 'next'),
+        hasLength(2),
+      );
+      transport.repacking = null;
+      transport.pages = previousJourneyPages;
+      transport.simulateAckPurge = false;
       transport.onPull = null;
       final boundaryDao = await dao();
       final boundaryRelay = relay(_recipient, receiverGateway, boundaryDao);
@@ -5298,7 +5438,9 @@ class _Mailbox implements AccountHttpTransport {
                 !acknowledgedReceipts.contains(receiptFor(value)),
           )
           .toList();
-      final page = visible.take(50).toList();
+      final page = (cursor == null ? visible : visible.skip(50))
+          .take(50)
+          .toList();
       return AccountHttpResponse(
         statusCode: 200,
         body: {
@@ -5306,7 +5448,7 @@ class _Mailbox implements AccountHttpTransport {
             for (final value in page)
               {...receipt, 'envelopeId': receiptFor(value), 'envelope': value},
           ],
-          'nextCursor': visible.length > 50 ? 'next' : null,
+          'nextCursor': cursor == null && visible.length > 50 ? 'next' : null,
         },
       );
     }
