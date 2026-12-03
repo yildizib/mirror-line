@@ -489,6 +489,9 @@ or the notification lease as call/SMS authorization.
   receiving, merge, ACK, UI or native behavior. Pending retention and scoped
   owner purge remain open; no pending rows are automatically evicted. Future
   draining must preserve replay idempotence after removing pending rows.
+- [x] Verify the unwired Main pending-update metadata wrapper and local
+  encryption before SQLite staging. Scope-token derivation, authorization,
+  receive, merge and ACK remain caller responsibilities and are not wired.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -734,6 +737,14 @@ or the notification lease as call/SMS authorization.
   guarded SQLite transaction with call/owner capacity limits. Production
   authentication, Main index/merge, retention/purge, receive/ACK and physical
   proof remain open; exact-head CI for this slice remains open.
+- [x] Verify metadata-bound Main pending encryption: delegated QA passed 29
+  focused DAO tests and 1,628 randomized mobile tests, zero skipped; aggregate
+  coverage 90.603%, sync DAO 93.444%. Formatting, fatal-info Dart/Flutter
+  analysis, debug APK, graph update and diff check passed. Scope, token,
+  message type/ID, sequence and deadline are inside the local ciphertext and
+  checked against row metadata on read. Authenticated token derivation,
+  production receive, merge, ACK, retention and physical proof remain open;
+  exact-head CI for this slice remains open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

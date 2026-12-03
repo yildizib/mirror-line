@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -7,6 +8,8 @@ import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
+import 'package:mirrorline/features/sync/domain/stored_main_call_update.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -60,6 +63,168 @@ void main() {
     acceptedAt: acceptedAt,
     expiresAt: expiresAt,
   );
+
+  test('encrypts bound Main update before fenced SQLite staging', () async {
+    const source = '33333333-3333-4333-8333-333333333333';
+    await dao.saveServerIdentity(user, source);
+    for (final id in [device, source]) {
+      await dao.addPublicKeyVersion(
+        userId: user,
+        deviceId: id,
+        version: 1,
+        signingPublicKey: bytes(32),
+        encryptionPublicKey: bytes(32),
+        fingerprint: bytes(32),
+        status: DeviceKeyStatus.active,
+      );
+    }
+    final localKey = SecretKey(bytes(32, 9));
+    final protectedDao = SyncPersistenceDao.forDatabase(
+      db,
+      clock: () => now,
+      keyLoader: () async => localKey,
+    );
+    final timestamp = now.millisecondsSinceEpoch;
+    RelayEnvelopeRecord makeRow(String id) => RelayEnvelopeRecord(
+      direction: 'inbox',
+      messageId: id,
+      protocolVersion: 1,
+      messageType: RelayCallStatus.messageType,
+      senderUserId: user,
+      senderDeviceId: source,
+      recipientUserId: user,
+      recipientDeviceId: device,
+      senderKeyVersion: 1,
+      recipientKeyVersion: 1,
+      nonce: bytes(12),
+      ciphertext: bytes(16),
+      signature: bytes(64),
+      digest: bytes(32),
+      createdAt: now,
+      acceptedAt: now,
+      expiresAt: now.add(const Duration(days: 7)),
+    );
+    final row = makeRow('aaaaaaaa-aaaa-4aaa-8aaa-000000000091');
+    final payload = utf8.decode(
+      RelayCallStatus(
+        callId: 'private-call-id',
+        sequence: 1,
+        status: 'ended',
+        observedAt: timestamp,
+        notAfter: timestamp + 60000,
+      ).encode(),
+    );
+    final token = bytes(32, 7);
+    await protectedDao.storeEnvelope(row);
+    Future<ReplayDisposition> stage({
+      String? body,
+      int seq = 1,
+      int? deadline,
+      Future<void> Function()? check,
+    }) => protectedDao.encryptAndStageMainCallUpdate(
+      row,
+      callToken: token,
+      sequence: seq,
+      validatedPayload: body ?? payload,
+      observedAt: timestamp,
+      deadline: deadline ?? timestamp + 60000,
+      createdAt: timestamp,
+      beforeCommit: check ?? () async {},
+      admissionCurrent: () => true,
+    );
+    await expectLater(stage(seq: 2), throwsFormatException);
+    await expectLater(stage(deadline: timestamp + 1), throwsFormatException);
+    await expectLater(stage(body: '{}'), throwsFormatException);
+    var checks = 0;
+    await expectLater(
+      stage(
+        check: () async {
+          if (++checks == 2) throw StateError('withdrawn');
+        },
+      ),
+      throwsStateError,
+    );
+    expect(await db.query('main_call_pending'), isEmpty);
+    expect(await db.query('replay_tombstone'), isEmpty);
+    expect(await stage(), ReplayDisposition.accepted);
+    final stored = (await db.query('main_call_pending')).single;
+    expect(stored.toString(), isNot(contains('private-call-id')));
+    final clear = await LocalStorageCrypto.decrypt(
+      localKey,
+      stored['encrypted_payload']! as String,
+    );
+    final wrapper = StoredMainCallUpdate.decode(clear!);
+    expect(wrapper.payload, payload);
+    bool matches({
+      String id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000091',
+      String type = RelayCallStatus.messageType,
+      String owner = user,
+      Uint8List? scope,
+      int seq = 1,
+      int? deadline,
+    }) => wrapper.matches(
+      ownerUserId: owner,
+      ownerDeviceId: device,
+      senderUserId: user,
+      senderDeviceId: source,
+      messageId: id,
+      messageType: type,
+      callToken: scope ?? token,
+      sequence: seq,
+      notAfter: deadline ?? timestamp + 60000,
+    );
+    expect(matches(), isTrue);
+    expect(matches(id: 'swapped'), isFalse);
+    expect(matches(type: RelayCallInfo.messageType), isFalse);
+    expect(matches(owner: 'swapped'), isFalse);
+    expect(matches(scope: bytes(32, 8)), isFalse);
+    expect(matches(seq: 2), isFalse);
+    expect(matches(deadline: timestamp + 1), isFalse);
+    final altered = jsonDecode(clear) as Map<String, dynamic>;
+    for (final change in <String, Object>{
+      'sequence': 2,
+      'messageType': RelayCallInfo.messageType,
+      'ownerUserId': 'different',
+      'ownerDeviceId': source,
+      'observedAt': timestamp + 1,
+      'notAfter': timestamp + 1,
+      'callToken': base64Encode(bytes(31)),
+    }.entries) {
+      final changed = Map<String, dynamic>.from(altered)
+        ..[change.key] = change.value;
+      expect(
+        () => StoredMainCallUpdate.decode(jsonEncode(changed)),
+        throwsFormatException,
+      );
+    }
+    final infoPayload = utf8.decode(
+      RelayCallInfo(
+        callId: 'private-call-id',
+        sequence: 1,
+        number: '123',
+        contactName: null,
+        observedAt: timestamp,
+        notAfter: timestamp + 60000,
+      ).encode(),
+    );
+    final infoWrapper = StoredMainCallUpdate(
+      ownerUserId: user,
+      ownerDeviceId: device,
+      senderUserId: user,
+      senderDeviceId: source,
+      messageId: row.messageId,
+      messageType: RelayCallInfo.messageType,
+      callToken: token,
+      sequence: 1,
+      observedAt: timestamp,
+      notAfter: timestamp + 60000,
+      payload: infoPayload,
+    );
+    expect(
+      StoredMainCallUpdate.decode(infoWrapper.encode()).payload,
+      infoPayload,
+    );
+  });
 
   test('Main pending staging commits replay and fences rollback', () async {
     const source = '33333333-3333-4333-8333-333333333333';

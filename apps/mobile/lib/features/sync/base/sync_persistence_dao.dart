@@ -10,6 +10,7 @@ import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
+import 'package:mirrorline/features/sync/domain/stored_main_call_update.dart';
 import 'package:sqflite/sqflite.dart';
 
 class SyncPersistenceDao {
@@ -1162,6 +1163,49 @@ class SyncPersistenceDao {
         if (beforeCommit != null) await beforeCommit();
         return ReplayDisposition.accepted;
       }),
+    );
+  }
+
+  /// Encrypts a canonical, metadata-bound update before SQLite admission.
+  /// The caller authenticates/authorizes and derives the scoped token. This
+  /// primitive neither receives nor acknowledges a mailbox message.
+  Future<ReplayDisposition> encryptAndStageMainCallUpdate(
+    RelayEnvelopeRecord row, {
+    required Uint8List callToken,
+    required int sequence,
+    required String validatedPayload,
+    required int observedAt,
+    required int deadline,
+    required int createdAt,
+    required Future<void> Function() beforeCommit,
+    required bool Function() admissionCurrent,
+  }) async {
+    final token = Uint8List.fromList(callToken);
+    final wrapped = StoredMainCallUpdate(
+      ownerUserId: row.recipientUserId,
+      ownerDeviceId: row.recipientDeviceId,
+      senderUserId: row.senderUserId,
+      senderDeviceId: row.senderDeviceId,
+      messageId: row.messageId,
+      messageType: row.messageType,
+      callToken: token,
+      sequence: sequence,
+      observedAt: observedAt,
+      notAfter: deadline,
+      payload: validatedPayload,
+    ).encode();
+    await beforeCommit();
+    final encrypted = await _encrypt(await _keyLoader(), wrapped);
+    await beforeCommit();
+    return stageMainCallUpdate(
+      row,
+      callToken: token,
+      sequence: sequence,
+      encryptedPayload: encrypted,
+      observedAt: observedAt,
+      deadline: deadline,
+      createdAt: createdAt,
+      admissionCurrent: admissionCurrent,
     );
   }
 

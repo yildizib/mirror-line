@@ -154,6 +154,11 @@ deterministic per-field/status merge with terminal-state rules, and commit the
 merge and replay evidence together under session fencing before ACK. Verify
 reordering, retries and physical-device behavior before claiming parity.
 
+An unwired local pending-update wrapper binds encrypted call status/info to
+scope, token, message metadata and canonical payload before SQLite staging;
+delegated mobile QA passed. It adds no receive, merge or ACK path. Callers
+must derive the token and validate decrypted metadata against the stored row.
+
 An unwired Main call scope token has been added for a future local index; its
 purpose-separated keyed derivation passed local mobile QA. It adds no index,
 receive path, or call parity. Exact-head CI remains open.
