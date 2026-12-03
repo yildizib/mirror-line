@@ -319,6 +319,13 @@ or the notification lease as call/SMS authorization.
   existing paths. Evidence: mixed outbox and blocked-POST tests in
   `encrypted_relay_facade_test.dart`. Cross-isolate/process coordination and
   production lifecycle integration remain open.
+- [x] Split the native incoming SMS Facade's local recording from transport
+  dispatch without changing the existing native→SQLite→LAN behavior. The new
+  record-only entry returns the saved typed message and sends nothing; the
+  legacy entry still sends exactly one LAN payload after persistence. Evidence:
+  real SQLite ordering, failure and retry tests in `sms_facade_coverage_test.dart`.
+  Explicit server transport selection, captured Source lease and no-fallback
+  production composition remain open.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -392,6 +399,12 @@ or the notification lease as call/SMS authorization.
   ciphertext binding, active Main and captured session checks. Evidence: real
   SQLite/local-crypto parity tests in `main_sms_observation_history_test.dart`.
   It does not join legacy SMS threads or enable reply, UI or polling.
+- [x] Consolidate the duplicate call/SMS projection read guards into one
+  Facade-internal scoped reader while keeping typed public Facades and Services.
+  Preserve owner/session/active-Main fences, ciphertext metadata binding,
+  keyset ordering and all-or-nothing pages. Evidence: both real SQLite/local
+  crypto suites and cross-type wrong-table rejection tests. No UI or receive
+  path is enabled by this refactor.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -546,6 +559,12 @@ or the notification lease as call/SMS authorization.
   relay facade 93.690%, SMS history Facade 98.684% and Service 100%.
   Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
   passed. UI presentation, production receive and physical proof remain open.
+- [x] Verify the behavior-preserving SMS record seam and shared history guard:
+  1,569 mobile tests passed, zero skipped, aggregate coverage 90.331%; changed
+  SMS Facade 95.035%, both typed history Facades 100%, internal reader 100%.
+  Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
+  passed. Explicit transport selection, production receive, UI and physical
+  proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

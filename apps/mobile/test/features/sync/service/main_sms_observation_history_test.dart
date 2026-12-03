@@ -8,6 +8,7 @@ import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
@@ -269,4 +270,36 @@ void main() {
       await expectLater(history.read(), throwsA(anything));
     },
   );
+  test('rejects encrypted call wrapper in sms projection table', () async {
+    const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    await seed(id, 100);
+    final event = const RelayCallObservation(
+      callId: 'call',
+      number: '',
+      contactName: '',
+      observedAt: 100,
+      notAfter: 101,
+    );
+    final wrapped = StoredRelayObservation(
+      ownerUserId: user,
+      ownerDeviceId: mainDevice,
+      senderUserId: user,
+      senderDeviceId: source,
+      messageId: id,
+      observedAt: 100,
+      messageType: RelayCallObservation.messageType,
+      payload: utf8.decode(event.encode()),
+    );
+    await db.update('relay_sms_observation', {
+      'encrypted_payload': await LocalStorageCrypto.encrypt(
+        key,
+        wrapped.encode(),
+      ),
+    });
+    final history = (await service().capture(
+      userId: user,
+      deviceId: mainDevice,
+    ))!;
+    await expectLater(history.read(), throwsStateError);
+  });
 }

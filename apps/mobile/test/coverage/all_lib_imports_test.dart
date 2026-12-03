@@ -494,6 +494,8 @@ import 'package:mirrorline/shared/widgets/date_header.dart' as library_259;
 import 'package:mirrorline/shared/widgets/empty_state.dart' as library_260;
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart'
     as library_261;
+import 'package:mirrorline/src/sync/facade/scoped_observation_reader.dart'
+    as library_262;
 
 void main() {
   test('coverage harness loads every mobile library', () {

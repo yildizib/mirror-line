@@ -61,10 +61,11 @@ retention/clear. Existing notification-only scoped history and legacy global
 history operations do not count or delete projections; their user-facing
 scope has not been expanded. Explicit full-device reset removes projections.
 
-`EncryptedRelayFacade.enqueue` and `flushOutbox` require a supplied call/SMS
-authorization hook for reserved product types, including at the send request
-boundary; a queued row can still have no expiry before server receipt. These
-hooks do not themselves supply real consent, session generation or freshness.
+`EncryptedRelayFacade.enqueue` requires a supplied call/SMS authorization hook;
+`flushOutbox` requires it for the reserved types it sends, including at the
+send request boundary. A queued row can still have no expiry before server
+receipt. These hooks do not themselves supply real consent, session generation
+or freshness.
 A purpose-specific coordinator must bind the current session
 generation, role, target, trusted peer, separate consent and capability, with
 bounded freshness at both admission and every send/retry attempt.
@@ -89,6 +90,10 @@ automatic cleanup and production lifecycle coordination remain open.
 Generic outbox flush now skips the two exact incoming observation types even
 with caller authorization, so these rows use the targeted guarded path. Other
 call/SMS command and status types retain their existing guarded generic path.
+The native incoming SMS Facade now exposes a record-only entry that preserves
+the existing local SQLite history and returns the typed saved event without
+dispatch. Its existing native entry still records and then sends one LAN
+payload. Server transport selection and lifecycle composition are not wired.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
@@ -141,9 +146,11 @@ prove live remote consent. No production mailbox polling is enabled by it.
 
 Unwired read-only Main call and SMS history Facades and Services can page their
 separate owner-scoped projections under opaque session fences and an active
-Main role. They do not merge these records into legacy action-bearing call
-groups or SMS reply threads. The prelaunch local encrypted projection wraps
-each call/SMS payload with its owner,
-Source, message ID, type and observed time; the reader rejects row mismatch or
-swapped ciphertext. This changes no wire DTO or schema and needs no migration.
+Main role. A Facade-internal shared reader applies the common session, role,
+owner and ciphertext checks; public call and SMS types remain separate. These
+records do not join legacy action-bearing call groups or SMS reply threads.
+The prelaunch local encrypted projection wraps each call/SMS payload with its
+owner, Source, message ID, type and observed time; the reader rejects row
+mismatch, wrong-table type or swapped ciphertext. This changes no wire DTO or
+schema and needs no migration.
 UI-service/UI presentation and production receive wiring remain open.
