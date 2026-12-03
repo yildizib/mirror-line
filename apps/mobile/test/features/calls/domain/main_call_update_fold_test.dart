@@ -160,6 +160,93 @@ void main() {
     );
   });
 
+  test('checkpoint batches equal one-shot fold in all update orders', () {
+    final updates = <Object>[
+      status(1, 'answered'),
+      info(2, number: 'new'),
+      status(3, 'ended'),
+      info(4, name: ''),
+    ];
+    final expected = foldMainCallUpdates(incoming, updates);
+    for (var split = 0; split <= updates.length; split++) {
+      for (final first in permutations(updates.sublist(0, split))) {
+        for (final second in permutations(updates.sublist(split))) {
+          final checkpoint = advanceMainCallFold(
+            beginMainCallFold(incoming),
+            first,
+          );
+          final result = advanceMainCallFold(checkpoint, second);
+          expect(result.lastSequence, 4);
+          expect(
+            (
+              result.state.callId,
+              result.state.number,
+              result.state.contactName,
+              result.state.status,
+            ),
+            (
+              expected.callId,
+              expected.number,
+              expected.contactName,
+              expected.status,
+            ),
+          );
+        }
+      }
+    }
+  });
+
+  test(
+    'checkpoint rejects gaps, overlap, foreign scope and contradictions',
+    () {
+      final checkpoint = advanceMainCallFold(beginMainCallFold(incoming), [
+        status(1, 'missed'),
+        info(2, number: '123'),
+      ]);
+      for (final updates in <List<Object>>[
+        [info(4)],
+        [info(2)],
+        [status(3, 'ended')],
+        [info(3, callId: 'other')],
+        [info(3), info(3, number: 'different')],
+        [for (var i = 3; i <= 67; i++) info(i)],
+      ]) {
+        expect(
+          () => advanceMainCallFold(checkpoint, updates),
+          throwsFormatException,
+        );
+      }
+      expect(checkpoint.lastSequence, 2);
+      expect(
+        (checkpoint.state.status, checkpoint.state.number),
+        ('missed', '123'),
+      );
+      final enriched = advanceMainCallFold(checkpoint, [info(3, name: '')]);
+      expect(
+        (
+          enriched.lastSequence,
+          enriched.state.status,
+          enriched.state.contactName,
+        ),
+        (3, 'missed', ''),
+      );
+    },
+  );
+
+  test('checkpoint allows bounded batches beyond one snapshot', () {
+    final first = advanceMainCallFold(beginMainCallFold(incoming), [
+      for (var i = 1; i <= 64; i++) info(i, number: '$i'),
+    ]);
+    final next = advanceMainCallFold(first, [info(65, name: 'later')]);
+    expect((first.lastSequence, first.state.number), (64, '64'));
+    expect(
+      (next.lastSequence, next.state.number, next.state.contactName),
+      (65, '64', 'later'),
+    );
+    final unchanged = advanceMainCallFold(next, []);
+    expect((unchanged.lastSequence, unchanged.state.status), (65, 'ringing'));
+  });
+
   test('conflicting sequence, mismatched call and invalid DTO fail closed', () {
     for (final updates in <List<Object>>[
       [status(1, 'answered'), status(1, 'ended')],

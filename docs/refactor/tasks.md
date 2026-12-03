@@ -508,6 +508,10 @@ or the notification lease as call/SMS authorization.
   does not ACK, advance a cursor or wire production receive. Source consent is
   not proven remotely. Retention, late contradictions and ACK policy remain
   open.
+- [x] Verify the pure, unwired incremental Main call checkpoint fold. It
+  advances contiguous batches from an immutable prior state under the same
+  transition rules as the full fold. It carries no authenticated scope or
+  durable replay evidence; SQLite checkpointing/compaction and ACK remain open.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -804,6 +808,12 @@ or the notification lease as call/SMS authorization.
   update and diff check passed. The separate staging path sends no ACK and
   does not establish production receive or physical-device parity; exact-head
   CI remains pending.
+- [x] Verify pure incremental call checkpoint fold: delegated QA passed 11
+  focused and 1,646 randomized mobile tests, zero skipped; aggregate coverage
+  90.6831%, fold 49/49 lines (100%). Formatting, fatal-info Dart and Flutter
+  analyses, debug APK, graph update and diff check passed. Persistence, scope
+  binding, replay evidence, compaction, ACK and production wiring remain open;
+  exact-head CI remains pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

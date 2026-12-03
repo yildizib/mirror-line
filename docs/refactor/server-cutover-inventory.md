@@ -161,6 +161,11 @@ cursor. Delegated mobile QA passed; exact-head CI, retention, late conflicting
 updates, production receive and physical parity remain open. A Source-signed
 purpose does not prove current remote consent.
 
+An unwired pure incremental call fold can advance an immutable state through
+contiguous bounded batches; delegated mobile QA passed. It does not persist a
+checkpoint or supply authenticated scope, replay evidence, compaction or ACK;
+exact-head CI and production/physical validation remain open.
+
 An unwired read-only Main projection of indexed incoming calls and matching
 pending updates passed delegated mobile QA; exact-head CI remains open. The
 caller owns role/trust checks; this adds no receive, ACK, UI or native wiring.
