@@ -4,16 +4,15 @@ import 'package:mirrorline/features/sync/service/source_sms_transport_service.da
 
 export 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 
-final sourceSmsTransportControllerProvider = FutureProvider<SourceSmsTransport>(
-  (ref) async {
-    final service = ref.read(sourceSmsTransportServiceProvider);
-    final subscription = service.sessionChanges.listen((_) {
-      ref.invalidateSelf();
+final sourceSmsTransportControllerProvider =
+    FutureProvider<SourceSmsTransport?>((ref) async {
+      final service = ref.read(sourceSmsTransportServiceProvider);
+      final subscription = service.sessionChanges.listen((_) {
+        ref.invalidateSelf();
+      });
+      ref.onDispose(subscription.cancel);
+      return service.read();
     });
-    ref.onDispose(subscription.cancel);
-    return service.read();
-  },
-);
 
 final sourceSmsTransportSelectionProvider =
     Provider<Future<void> Function(SourceSmsTransport)>((ref) {

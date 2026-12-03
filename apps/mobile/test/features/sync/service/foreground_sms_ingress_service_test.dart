@@ -38,6 +38,7 @@ class _Selection implements SourceSmsTransportService {
   final sessions = StreamController<void>.broadcast(sync: true);
   bool failAfterStart = false;
   bool failFence = false;
+  SourceSmsTransport? value = SourceSmsTransport.server;
   int reads = 0;
   @override
   bool get isChanging {
@@ -50,10 +51,10 @@ class _Selection implements SourceSmsTransportService {
   @override
   Stream<void> get sessionChanges => sessions.stream;
   @override
-  Future<SourceSmsTransport> read() async {
+  Future<SourceSmsTransport?> read() async {
     reads++;
     if (failAfterStart && reads.isEven) throw StateError('late read');
-    return SourceSmsTransport.server;
+    return value;
   }
 
   @override
@@ -67,6 +68,24 @@ Future<void> settle() async {
 }
 
 void main() {
+  test('unselected transport never starts foreground SMS ingress', () async {
+    final native = _Native();
+    final selection = _Selection()..value = null;
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+    );
+    final service = ForegroundSmsIngressService(native, consent, selection);
+    consent.foreground(true);
+    service.foreground(true);
+    await consent.grant(SourcePurpose.smsObservation);
+    await settle();
+    expect(native.starts, isEmpty);
+    service.dispose();
+    await settle();
+    consent.dispose();
+    await selection.changes.close();
+    await selection.sessions.close();
+  });
   test(
     'production coordinator survives provider container replacement',
     () async {

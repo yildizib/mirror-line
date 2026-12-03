@@ -116,13 +116,14 @@ class NativeProductEventService {
   Future<void> _dispatchSms(Map<dynamic, dynamic> data) async {
     final selection = _ref.read(sourceSmsTransportServiceProvider);
     final generation = selection.generation;
-    SourceSmsTransport transport;
+    SourceSmsTransport? transport;
     try {
       transport = await selection.read();
     } catch (_) {
       // An unreadable selection cannot authorize a legacy send.
       return;
     }
+    if (transport == null) return;
     final id = const Uuid().v4();
     final now = DateTime.now();
     final sms = _ref.read(smsFacadeProvider.notifier);

@@ -65,10 +65,11 @@ class SourceSmsTransportFacade {
     return result;
   }
 
-  Future<SourceSmsTransport> read() => _withScope((user, device) async {
+  Future<SourceSmsTransport?> read() => _withScope((user, device) async {
     final value = await _store.read(user, device);
     return switch (value) {
-      null || 'legacy' => SourceSmsTransport.legacy,
+      null => null,
+      'legacy' => SourceSmsTransport.legacy,
       'server' => SourceSmsTransport.server,
       _ => throw StateError('Invalid SMS transport'),
     };

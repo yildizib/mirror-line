@@ -37,7 +37,7 @@ class SourceSmsTransportService {
   /// Signals local session mutation, never remote role or trust changes.
   Stream<void> get sessionChanges => _facade.sessionChanges;
 
-  Future<SourceSmsTransport> read() => _facade.read();
+  Future<SourceSmsTransport?> read() => _facade.read();
   Future<void> select(SourceSmsTransport value) async {
     if (_changing) throw StateError('SMS selection already changing');
     _generation++;

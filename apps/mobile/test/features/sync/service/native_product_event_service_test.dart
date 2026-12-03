@@ -1,3 +1,11 @@
+import 'package:mirrorline/features/account/base/account_api_gateway.dart';
+import 'package:mirrorline/features/account/domain/account_failure.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_session_facade.dart';
+import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/sync/base/source_sms_transport_store.dart';
+import 'package:mirrorline/features/sync/facade/source_sms_transport_facade.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +29,72 @@ import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 import 'package:mirrorline/features/sync/service/source_sms_native_route_service.dart';
 import 'package:mirrorline/features/sync/service/foreground_sms_ingress_service.dart';
+
+class _AccountTokens implements AccountTokenStore {
+  AccountTokenSet value = token('account-a');
+  static AccountTokenSet token(String user) => AccountTokenSet(
+    userId: user,
+    deviceId: 'source',
+    accessToken: 'a',
+    refreshToken: 'r',
+  );
+  @override
+  Future<AccountTokenSet?> read() async => value;
+  @override
+  Future<void> write(AccountTokenSet token) async => value = token;
+  @override
+  Future<void> clear() async {}
+}
+
+class _AccountGateway implements AccountApiGateway {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ScopedAccount implements AccountSessionFacade {
+  _ScopedAccount(this.tokenStore)
+    : backing = AccountSessionFacade(
+        gateway: _AccountGateway(),
+        tokenStore: tokenStore,
+      );
+  @override
+  final _AccountTokens tokenStore;
+  final AccountSessionFacade backing;
+  final changes = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get sessionChanges => changes.stream;
+  @override
+  Future<AuthenticatedSessionFence?> captureAuthenticatedSession({
+    required String userId,
+    required String deviceId,
+  }) => backing.captureAuthenticatedSession(userId: userId, deviceId: deviceId);
+  @override
+  Future<bool> authenticatedSessionCurrent(AuthenticatedSessionFence fence) =>
+      backing.authenticatedSessionCurrent(fence);
+  @override
+  Future<AccountResult<List<AccountDevice>>> listDevices() async =>
+      AccountSuccess([
+        AccountDevice(
+          deviceId: 'source',
+          role: 'SOURCE',
+          status: 'ACTIVE',
+          displayName: '',
+          createdAt: DateTime.utc(2026),
+        ),
+      ]);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Prefs implements SharedPreferencesAsync {
+  final values = <String, String>{};
+  @override
+  Future<String?> getString(String key) async => values[key];
+  @override
+  Future<void> setString(String key, String value) async => values[key] = value;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _Sync extends StateNotifier<bool> implements SyncFacade {
   _Sync() : super(false);
@@ -105,16 +179,18 @@ class _Sms extends StateNotifier<List<SmsMessage>> implements SmsFacade {
 }
 
 class _Selection implements SourceSmsTransportService {
-  SourceSmsTransport value = SourceSmsTransport.legacy;
+  SourceSmsTransport? value = SourceSmsTransport.legacy;
   bool fail = false;
+  int revision = 0;
+  Completer<SourceSmsTransport?>? pending;
   @override
-  int get generation => 0;
+  int get generation => revision;
   @override
-  bool current(int generation) => true;
+  bool current(int generation) => generation == revision;
   @override
-  Future<SourceSmsTransport> read() async {
+  Future<SourceSmsTransport?> read() async {
     if (fail) throw StateError('selection unavailable');
-    return value;
+    return pending?.future ?? value;
   }
 
   @override
@@ -318,6 +394,52 @@ void main() {
     },
   );
   test(
+    'account switch from legacy choice requires explicit new choice',
+    () async {
+      final events = <String>[];
+      final tokens = _AccountTokens();
+      final account = _ScopedAccount(tokens);
+      final selection = SourceSmsTransportService(
+        SourceSmsTransportFacade(
+          account: account,
+          store: SourceSmsTransportStore(preferences: _Prefs()),
+        ),
+      );
+      final route = _ServerRoute();
+      final container = ProviderContainer(
+        overrides: [
+          sourceSmsTransportServiceProvider.overrideWithValue(selection),
+          sourceSmsNativeRouteServiceProvider.overrideWith(
+            (ref) async => route,
+          ),
+          syncFacadeProvider.overrideWith((ref) => _Sync()),
+          smsFacadeProvider.overrideWith((ref) => _Sms(events)),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        selection.dispose();
+        await account.changes.close();
+        account.backing.dispose();
+      });
+      await selection.select(SourceSmsTransport.legacy);
+      final dispatch = container
+          .read(nativeProductEventServiceProvider)
+          .dispatch;
+      await dispatch('onSms', {'id': 'a'});
+      expect(events, ['sms:a']);
+      tokens.value = _AccountTokens.token('account-b');
+      account.changes.add(null);
+      await dispatch('onSms', {'id': 'b'});
+      expect(events, ['sms:a']);
+      expect(route.sends, 0);
+      await selection.select(SourceSmsTransport.legacy);
+      await dispatch('onSms', {'id': 'b-explicit'});
+      expect(events, ['sms:a', 'sms:b-explicit']);
+    },
+  );
+
+  test(
     'SMS selection fails closed and server requires foreground grant',
     () async {
       final events = <String>[];
@@ -347,6 +469,21 @@ void main() {
       await dispatch('onSms', {'id': 'blocked'});
       expect(events, isEmpty);
       choice.fail = false;
+      choice.value = null;
+      await dispatch('onSms', {'id': 'unselected'});
+      expect(events, isEmpty);
+      expect(route.sends, 0);
+      choice.value = SourceSmsTransport.legacy;
+      choice.pending = Completer<SourceSmsTransport?>();
+      final staleDispatch = dispatch('onSms', {'id': 'selection-race'});
+      await Future<void>.delayed(Duration.zero);
+      choice.revision++;
+      choice.value = SourceSmsTransport.server;
+      choice.pending!.complete(SourceSmsTransport.legacy);
+      await staleDispatch;
+      choice.pending = null;
+      expect(events, isEmpty);
+      expect(route.sends, 0);
       choice.value = SourceSmsTransport.server;
       await dispatch('onSms', {'id': 'no-grant'});
       expect(events, isEmpty);

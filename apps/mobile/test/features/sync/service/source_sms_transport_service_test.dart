@@ -122,7 +122,7 @@ void main() {
       final service = SourceSmsTransportService(
         SourceSmsTransportFacade(account: account, store: store),
       );
-      expect(await service.read(), SourceSmsTransport.legacy);
+      expect(await service.read(), isNull);
       var changes = 0;
       final subscription = service.sessionChanges.listen((_) => changes++);
       addTearDown(subscription.cancel);
@@ -131,9 +131,9 @@ void main() {
       await service.select(SourceSmsTransport.server);
       expect(await service.read(), SourceSmsTransport.server);
       tokens.value = _Tokens.token('u', 'other');
-      expect(await service.read(), SourceSmsTransport.legacy);
+      expect(await service.read(), isNull);
       tokens.value = _Tokens.token('other-user', 's');
-      expect(await service.read(), SourceSmsTransport.legacy);
+      expect(await service.read(), isNull);
       tokens.value = _Tokens.token('u', 's');
       expect(await service.read(), SourceSmsTransport.server);
       preferences.afterRead = () => tokens.value = null;

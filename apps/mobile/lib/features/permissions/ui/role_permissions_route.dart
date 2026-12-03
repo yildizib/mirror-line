@@ -335,6 +335,17 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (selected == null)
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                approvedText(
+                                  context,
+                                  'SMS aktarım yolu seçilmedi. Seçim yapılana kadar aktarım durur.',
+                                  'No SMS transport selected. Forwarding is paused until you choose one.',
+                                ),
+                              ),
+                            ),
                           RadioGroup<SourceSmsTransport>(
                             groupValue: selected,
                             onChanged: _busy

@@ -100,6 +100,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('SMS selection unavailable.'), findsOneWidget);
     expect(find.text('Local connection'), findsNothing);
+    expect(find.text('Server'), findsNothing);
   });
 
   testWidgets('session change clears prior owner selection', (tester) async {
@@ -130,6 +131,62 @@ void main() {
     expect(find.text('SMS selection unavailable.'), findsOneWidget);
     expect(find.text('Server'), findsNothing);
   });
+
+  for (final language in ['en', 'tr']) {
+    for (final target in SourceSmsTransport.values) {
+      testWidgets('unselected SMS transport offers $target ($language)', (
+        tester,
+      ) async {
+        SourceSmsTransport? selection;
+        final consent = SourcePurposeConsentService((_) async => null);
+        addTearDown(consent.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+              permissionStatusProvider(false).overrideWith((ref) async => {}),
+              sourceSmsTransportControllerProvider.overrideWith(
+                (ref) async => selection,
+              ),
+              sourceSmsTransportSelectionProvider.overrideWith(
+                (ref) => (value) async {
+                  selection = value;
+                  ref.invalidate(sourceSmsTransportControllerProvider);
+                },
+              ),
+            ],
+            child: MaterialApp(
+              locale: Locale(language),
+              supportedLocales: const [Locale('en'), Locale('tr')],
+              localizationsDelegates: const [
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              home: const RolePermissionsRoute(isMain: false),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final message = language == 'tr'
+            ? 'SMS aktarım yolu seçilmedi. Seçim yapılana kadar aktarım durur.'
+            : 'No SMS transport selected. Forwarding is paused until you choose one.';
+        expect(find.text(message), findsOneWidget);
+        final legacy = find.text(
+          language == 'tr' ? 'Yerel bağlantı' : 'Local connection',
+        );
+        final server = find.text(language == 'tr' ? 'Sunucu' : 'Server');
+        expect(legacy, findsOneWidget);
+        expect(server, findsOneWidget);
+        final choice = target == SourceSmsTransport.legacy ? legacy : server;
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        expect(selection, target);
+        expect(find.text(message), findsNothing);
+      });
+    }
+  }
 
   for (final language in ['en', 'tr']) {
     testWidgets('Source explicit consent and unavailable state ($language)', (

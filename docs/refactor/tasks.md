@@ -765,8 +765,22 @@ or the notification lease as call/SMS authorization.
   migration is introduced. Retire the obsolete LAN queue safely after the #195
   UI and #196 physical parity gates; do not migrate its queued work. Local
   recording may succeed before a server failure; POST is not Main delivery.
+  If the relay provider is unavailable, the current path fails closed. Do not
+  move recording before relay readiness into the ownerless global `sms_message`
+  table: it lacks an account-switch/withdrawal transaction fence. The no-migration
+  decision covers legacy pairing, records and queues; a new server-only additive
+  table is not categorically prohibited but is outside this narrow slice. QA and
+  #195/#196 acceptance remain open.
   Code head `8d78575` passed 8/8 CI; LAN retirement and product parity remain
   open.
+- [ ] Verify the missing-preference fail-closed Source SMS flow on the exact
+  head. A missing account/device preference is unselected and permits no native
+  record, send or ingress; EN/TR presents two explicit choices, while actual
+  role or storage errors hide the controls. Focused local tests passed 47/47,
+  including account A → B with real preference storage and a fake native
+  boundary; fatal Dart analysis and formatting passed. Explicit legacy selection
+  still carries the ownerless peer risk; #195/#196 parity remains open and
+  exact-head CI is pending.
 - [x] Verify the fail-closed guard for historical owner-unbound
   legacy `sms_incoming` queue rows: reconnect flush must hold them without
   sending to a newly selected peer or explicitly marking/deleting them.
