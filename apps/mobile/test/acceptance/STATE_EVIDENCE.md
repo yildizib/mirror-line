@@ -678,8 +678,10 @@ acceptance is established by these fixtures.
 
 The production search-empty state includes a localized clear-search action and
 live feedback. The focused EN/TR widget test covers clearing without changing
-saved selection; execution is pending. This does not establish physical device
-inventory or complete S05 acceptance.
+saved selection. [Code-head CI run 47137780633](https://github.com/yildizib/mirror-line/actions/runs/47137780633)
+passed 8/8 checks, including 1,516 mobile tests with zero skipped and
+89.919211% aggregate coverage, Android JVM tests and the release APK. This
+does not establish physical device inventory or complete S05 acceptance.
 
 [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) exercises
 Source Settings navigation and Back in English and Turkish.
