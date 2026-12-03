@@ -26,6 +26,13 @@ class CallObservationPage {
 class MainCallObservationHistoryService {
   MainCallObservationHistoryService(this._facade);
   final MainCallObservationHistoryFacade _facade;
+
+  /// Captures the authenticated current Main without exposing owner IDs.
+  Future<MainCallObservationHistory?> captureCurrent() async {
+    final reader = await _facade.captureCurrent();
+    return reader == null ? null : MainCallObservationHistory._(reader);
+  }
+
   Future<MainCallObservationHistory?> capture({
     required String userId,
     required String deviceId,

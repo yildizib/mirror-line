@@ -438,12 +438,20 @@ or the notification lease as call/SMS authorization.
   key dependencies. Reads remain session-bound; disposing a provider does not
   invalidate a captured reader while its authenticated session remains active.
   The provider has no UI consumer and receive wiring remains open.
-- [ ] Verify exact-head CI for the SMS-only read-only UI-service at `f44de18`.
+- [x] Verify exact-head CI for the SMS-only read-only UI-service at `f44de18`.
   Its Facade/Service captures the authenticated current Main owner, reads 50
   items per page and clears on local session invalidation, late results and
   disposal. Local QA passed 12/12 real-SQLite Facade and 6/6 controller tests,
-  full mobile tests, analyzers and debug APK. It has no UI consumer; the actual
+  full mobile tests, analyzers and debug APK. CI run 47097140072 attempt 2 at
+  `8be29198` passed all eight jobs; mobile QA recorded 1,726 passed, zero skipped
+  and 91.119756% aggregate coverage. It has no UI consumer; the actual
   route/screen is #195, and receive, ACK and physical acceptance remain open.
+- [ ] Verify exact-head CI for the call-only authenticated Main read-only
+  Facade → Service → UI-service slice. Local QA passed 1,739/1,739 mobile
+  tests, 18/18 focused architecture tests, formatting (530 unchanged), fatal
+  Dart/Flutter analysis, debug APK and graph update; raw LCOV was 91.1259%
+  (not CI aggregate coverage). It has no #195 UI route or receive/ACK
+  integration and does not establish physical parity.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.
   Preserve owner/session/active-Main fences, ciphertext metadata binding,
