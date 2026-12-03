@@ -158,6 +158,11 @@ class NativeProductEventService {
       return;
     }
     if (!current()) return;
-    await route.send(data, id: id, now: now, lease: lease, current: current);
+    try {
+      await route.send(data, id: id, now: now, lease: lease, current: current);
+    } catch (_) {
+      if (current()) ingress.reportOutcomeUnconfirmed(epoch, lease);
+      rethrow;
+    }
   }
 }

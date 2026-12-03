@@ -210,6 +210,15 @@ class _Ingress implements ForegroundSmsIngressService {
   _Ingress(this.consent);
   final SourcePurposeConsentService consent;
   int warnings = 0;
+  int outcomes = 0;
+  @override
+  void reportOutcomeUnconfirmed(
+    String epoch,
+    CapturedSourcePurposeLease lease,
+  ) {
+    if (eventCurrent(epoch, lease)) outcomes++;
+  }
+
   @override
   void reportPreRecordUnavailable(
     String epoch,
@@ -231,6 +240,7 @@ class _Ingress implements ForegroundSmsIngressService {
 class _ServerRoute implements SourceSmsNativeRouteService {
   int sends = 0;
   bool fail = false;
+  Completer<void>? gate;
   @override
   Future<void> send(
     Map<dynamic, dynamic> data, {
@@ -240,6 +250,7 @@ class _ServerRoute implements SourceSmsNativeRouteService {
     required bool Function() current,
   }) async {
     sends++;
+    await gate?.future;
     if (fail) throw StateError('send failed');
   }
 }
@@ -710,6 +721,105 @@ void main() {
     );
     expect(route.sends, 1);
     expect(ingress.warnings, 0);
+    expect(ingress.outcomes, 1);
+    expect(events, isEmpty);
+  });
+  test('successful send preserves real prior unconfirmed outcome', () async {
+    final events = <String>[];
+    final choice = _Selection()..value = SourceSmsTransport.server;
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('u', 's', 'm', 'session'),
+    );
+    final native = _IngressNative();
+    final ingress = ForegroundSmsIngressService(native, consent, choice);
+    final route = _ServerRoute()..fail = true;
+    final container = ProviderContainer(
+      overrides: [
+        sourceSmsTransportServiceProvider.overrideWithValue(choice),
+        foregroundSmsIngressServiceProvider.overrideWithValue(ingress),
+        sourceSmsNativeRouteServiceProvider.overrideWith((_) async => route),
+        syncFacadeProvider.overrideWith((_) => _Sync()),
+        smsFacadeProvider.overrideWith((_) => _Sms(events)),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      ingress.dispose();
+      consent.dispose();
+      await choice.changes.close();
+      await choice.sessions.close();
+    });
+    consent.foreground(true);
+    ingress.foreground(true);
+    await consent.grant(SourcePurpose.smsObservation);
+    for (var i = 0; i < 10; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final epoch = native.starts.last;
+    final dispatch = container.read(nativeProductEventServiceProvider).dispatch;
+    await expectLater(
+      dispatch('onSms', {'ingressEpoch': epoch}),
+      throwsStateError,
+    );
+    expect(ingress.outcomeUnconfirmed, isTrue);
+    route.fail = false;
+    await dispatch('onSms', {'ingressEpoch': epoch});
+    expect(ingress.outcomeUnconfirmed, isTrue);
+    expect(ingress.preRecordUnavailable, isFalse);
+    expect(events, isEmpty);
+  });
+  test('late send failure cannot warn a replaced foreground lease', () async {
+    final events = <String>[];
+    final choice = _Selection()..value = SourceSmsTransport.server;
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('u', 's', 'm', 'session'),
+    );
+    final native = _IngressNative();
+    final ingress = ForegroundSmsIngressService(native, consent, choice);
+    final route = _ServerRoute()
+      ..fail = true
+      ..gate = Completer<void>();
+    final container = ProviderContainer(
+      overrides: [
+        sourceSmsTransportServiceProvider.overrideWithValue(choice),
+        foregroundSmsIngressServiceProvider.overrideWithValue(ingress),
+        sourceSmsNativeRouteServiceProvider.overrideWith((_) async => route),
+        syncFacadeProvider.overrideWith((_) => _Sync()),
+        smsFacadeProvider.overrideWith((_) => _Sms(events)),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      ingress.dispose();
+      consent.dispose();
+      await choice.changes.close();
+      await choice.sessions.close();
+    });
+    consent.foreground(true);
+    ingress.foreground(true);
+    await consent.grant(SourcePurpose.smsObservation);
+    for (var i = 0; i < 10; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final oldEpoch = native.starts.last;
+    final work = container.read(nativeProductEventServiceProvider).dispatch(
+      'onSms',
+      {'ingressEpoch': oldEpoch},
+    );
+    final assertion = expectLater(work, throwsStateError);
+    for (var i = 0; i < 10 && route.sends == 0; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(route.sends, 1);
+    consent.withdraw(SourcePurpose.smsObservation);
+    await consent.grant(SourcePurpose.smsObservation);
+    for (var i = 0; i < 10; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(native.starts.last, isNot(oldEpoch));
+    route.gate!.complete();
+    await assertion;
+    expect(ingress.outcomeUnconfirmed, isFalse);
     expect(events, isEmpty);
   });
 }

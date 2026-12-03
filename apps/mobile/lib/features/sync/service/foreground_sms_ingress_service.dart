@@ -127,10 +127,23 @@ class ForegroundSmsIngressService {
   String? _epoch;
   CapturedSourcePurposeLease? _lease;
   bool _preRecordUnavailable = false;
+  bool _outcomeUnconfirmed = false;
+  final _outcomeChanges = StreamController<bool>.broadcast(sync: true);
   final _statusChanges = StreamController<bool>.broadcast(sync: true);
 
   bool get preRecordUnavailable => _preRecordUnavailable;
   Stream<bool> get statusChanges => _statusChanges.stream;
+  bool get outcomeUnconfirmed => _outcomeUnconfirmed;
+  Stream<bool> get outcomeChanges => _outcomeChanges.stream;
+
+  void reportOutcomeUnconfirmed(
+    String epoch,
+    CapturedSourcePurposeLease lease,
+  ) {
+    if (!eventCurrent(epoch, lease) || _outcomeUnconfirmed) return;
+    _outcomeUnconfirmed = true;
+    _outcomeChanges.add(true);
+  }
 
   void reportPreRecordUnavailable(
     String epoch,
@@ -151,6 +164,10 @@ class ForegroundSmsIngressService {
     if (_preRecordUnavailable) {
       _preRecordUnavailable = false;
       _statusChanges.add(false);
+    }
+    if (_outcomeUnconfirmed) {
+      _outcomeUnconfirmed = false;
+      _outcomeChanges.add(false);
     }
     _coordinator.cancelWait(_owner);
     _epoch = null;
@@ -247,6 +264,7 @@ class ForegroundSmsIngressService {
     _disposed = true;
     _invalidate();
     _statusChanges.close();
+    _outcomeChanges.close();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }

@@ -26,6 +26,51 @@ class _ChangingTransport implements SourceSmsTransportService {
 
 void main() {
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('unconfirmed outcome is localized and live in $locale', (
+      tester,
+    ) async {
+      final consent = SourcePurposeConsentService((_) async => null);
+      final warning = StreamController<bool>.broadcast();
+      addTearDown(consent.dispose);
+      addTearDown(warning.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+            permissionStatusProvider(false).overrideWith((ref) async => {}),
+            sourceSmsTransportControllerProvider.overrideWith(
+              (ref) async => SourceSmsTransport.server,
+            ),
+            sourceSmsOutcomeUnconfirmedProvider.overrideWith(
+              (ref) => warning.stream,
+            ),
+          ],
+          child: MaterialApp(
+            locale: locale,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: const [Locale('en'), Locale('tr')],
+            home: const RolePermissionsRoute(isMain: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      warning.add(true);
+      await tester.pumpAndSettle();
+      final message = locale.languageCode == 'tr'
+          ? 'Bir SMS aktarımının sonucu doğrulanamadı.'
+          : 'An SMS forwarding result could not be confirmed.';
+      expect(find.text(message), findsOneWidget);
+      final semantics = tester.widget<Semantics>(
+        find
+            .ancestor(of: find.text(message), matching: find.byType(Semantics))
+            .first,
+      );
+      expect(semantics.properties.liveRegion, isTrue);
+      expect(find.textContaining('private SMS body'), findsNothing);
+      warning.add(false);
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsNothing);
+    });
     testWidgets('pre-record warning is localized and live in $locale', (
       tester,
     ) async {

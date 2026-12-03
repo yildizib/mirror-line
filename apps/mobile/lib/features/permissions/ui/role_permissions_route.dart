@@ -309,6 +309,18 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
                 ),
               ),
             ),
+          if (ref.watch(sourceSmsOutcomeUnconfirmedProvider).valueOrNull ==
+              true)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                approvedText(
+                  context,
+                  'Bir SMS aktarımının sonucu doğrulanamadı.',
+                  'An SMS forwarding result could not be confirmed.',
+                ),
+              ),
+            ),
           Text(approvedText(context, 'SMS aktarım yolu', 'SMS transport')),
           ref
               .watch(sourceSmsTransportControllerProvider)

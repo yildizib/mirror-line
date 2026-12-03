@@ -91,16 +91,34 @@ void main() {
       final lease = service.leaseForEvent(epoch)!;
       service.reportPreRecordUnavailable(epoch, lease);
       expect(service.preRecordUnavailable, isTrue);
+      service.reportOutcomeUnconfirmed(epoch, lease);
+      expect(service.outcomeUnconfirmed, isTrue);
       selection.sessions.add(null);
+      expect(service.outcomeUnconfirmed, isFalse);
+      service.reportOutcomeUnconfirmed(epoch, lease);
+      expect(service.outcomeUnconfirmed, isFalse);
       expect(service.preRecordUnavailable, isFalse);
       service.reportPreRecordUnavailable(epoch, lease);
       expect(service.preRecordUnavailable, isFalse);
       await settle();
       final next = native.starts.last;
-      service.reportPreRecordUnavailable(next, service.leaseForEvent(next)!);
+      final nextLease = service.leaseForEvent(next)!;
+      service.reportPreRecordUnavailable(next, nextLease);
+      service.reportOutcomeUnconfirmed(next, nextLease);
       expect(service.preRecordUnavailable, isTrue);
+      expect(service.outcomeUnconfirmed, isTrue);
+      selection.changes.add(null);
+      expect(service.outcomeUnconfirmed, isFalse);
+      await settle();
+      final finalEpoch = native.starts.last;
+      service.reportOutcomeUnconfirmed(
+        finalEpoch,
+        service.leaseForEvent(finalEpoch)!,
+      );
+      expect(service.outcomeUnconfirmed, isTrue);
       service.foreground(false);
       expect(service.preRecordUnavailable, isFalse);
+      expect(service.outcomeUnconfirmed, isFalse);
     },
   );
 

@@ -36,3 +36,12 @@ final sourceSmsPreRecordWarningProvider = StreamProvider<bool>((ref) {
     controller.onCancel = subscription.cancel;
   });
 });
+
+final sourceSmsOutcomeUnconfirmedProvider = StreamProvider<bool>((ref) {
+  final ingress = ref.read(foregroundSmsIngressServiceProvider);
+  return Stream.multi((controller) {
+    final subscription = ingress.outcomeChanges.listen(controller.add);
+    controller.add(ingress.outcomeUnconfirmed);
+    controller.onCancel = subscription.cancel;
+  });
+});
