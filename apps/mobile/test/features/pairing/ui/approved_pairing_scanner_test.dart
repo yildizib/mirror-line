@@ -34,6 +34,15 @@ class _Presenter extends PairingFlowPresenter {
   }
 }
 
+class _DelayedPresenter extends _Presenter {
+  final completed = Completer<void>();
+  @override
+  Future<void> redeemQr(Map<String, Object?> payload) async {
+    received.add(payload);
+    await completed.future;
+  }
+}
+
 const _pairingId = '12345678-1234-4234-8234-123456789abc';
 const _code = 'ABCDEFGHJK';
 final _expiry = DateTime.utc(2030);
@@ -164,7 +173,210 @@ class _CameraGateway implements CameraPermissionGateway {
   }
 }
 
+class _DelayedCameraGateway extends _CameraGateway {
+  final result = Completer<CameraPermissionState>();
+  @override
+  Future<CameraPermissionState> status() => result.future;
+}
+
 void main() {
+  testWidgets(
+    'in-flight old presenter completion cannot alter replacement scanner',
+    (tester) async {
+      final old = _DelayedPresenter();
+      final replacement = _Presenter();
+      addTearDown(old.dispose);
+      addTearDown(replacement.dispose);
+      late ValueChanged<String> detect;
+      Widget app(PairingFlowPresenter presenter) => ProviderScope(
+        child: MaterialApp(
+          home: ApprovedPairingFlow(
+            presenter: presenter,
+            onExit: () {},
+            onCompleted: () {},
+            onManageDevices: () {},
+            scannerBuilder: (_, callback) {
+              detect = callback;
+              return const Text('Fake camera');
+            },
+          ),
+        ),
+      );
+      await tester.pumpWidget(app(old));
+      detect('{}');
+      await tester.pump();
+      expect(old.received, hasLength(1));
+      await tester.pumpWidget(app(replacement));
+      old.completed.complete();
+      await tester.pump();
+      expect(find.text('Fake camera'), findsOneWidget);
+      expect(find.text('Scan again'), findsNothing);
+      detect('{}');
+      await tester.pump();
+      expect(replacement.received, hasLength(1));
+    },
+  );
+
+  testWidgets('in-flight scanner completion after disposal is ignored by UI', (
+    tester,
+  ) async {
+    final presenter = _DelayedPresenter();
+    addTearDown(presenter.dispose);
+    late ValueChanged<String> detect;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ApprovedPairingFlow(
+            presenter: presenter,
+            onExit: () {},
+            onCompleted: () {},
+            onManageDevices: () {},
+            scannerBuilder: (_, callback) {
+              detect = callback;
+              return const Text('Fake camera');
+            },
+          ),
+        ),
+      ),
+    );
+    detect('{}');
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    presenter.completed.complete();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('late camera refresh cannot reset a new scanner error', (
+    tester,
+  ) async {
+    final camera = _DelayedCameraGateway();
+    final presenter = _Presenter();
+    addTearDown(presenter.dispose);
+    late ValueChanged<bool> error;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          cameraPermissionFacadeProvider.overrideWithValue(
+            CameraPermissionFacade(camera),
+          ),
+        ],
+        child: MaterialApp(
+          home: ApprovedPairingFlow(
+            presenter: presenter,
+            onExit: () {},
+            onCompleted: () {},
+            onManageDevices: () {},
+            scannerWithErrorBuilder: (_, detect, onError) {
+              error = onError;
+              return const Text('Fake camera');
+            },
+          ),
+        ),
+      ),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.tap(find.text('Enter code manually'));
+    await tester.pump();
+    await tester.tap(find.text('Scan QR code'));
+    await tester.pump();
+    error(true);
+    await tester.pump();
+    camera.result.complete(CameraPermissionState.granted);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Fake camera'), findsNothing);
+  });
+  for (final locale in ['en', 'tr']) {
+    testWidgets(
+      'stale scanner callbacks cannot affect a later visit ($locale)',
+      (tester) async {
+        final camera = _CameraGateway();
+        final first = _Presenter();
+        final second = _Presenter();
+        addTearDown(first.dispose);
+        addTearDown(second.dispose);
+        final detects = <ValueChanged<String>>[];
+        final errors = <ValueChanged<bool>>[];
+        Widget app(PairingFlowPresenter presenter) => ProviderScope(
+          overrides: [
+            cameraPermissionFacadeProvider.overrideWithValue(
+              CameraPermissionFacade(camera),
+            ),
+          ],
+          child: MaterialApp(
+            locale: Locale(locale),
+            supportedLocales: const [Locale('en'), Locale('tr')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: ApprovedPairingFlow(
+              presenter: presenter,
+              onExit: () {},
+              onCompleted: () {},
+              onManageDevices: () {},
+              scannerWithErrorBuilder: (_, detect, error) {
+                detects.add(detect);
+                errors.add(error);
+                return const Text('Fake camera');
+              },
+            ),
+          ),
+        );
+        await tester.pumpWidget(app(first));
+        final oldDetect = detects.last;
+        final oldError = errors.last;
+        await tester.tap(
+          find.text(locale == 'tr' ? 'Kodu elle gir' : 'Enter code manually'),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.text(locale == 'tr' ? 'QR kodu tara' : 'Scan QR code'),
+        );
+        await tester.pump();
+        oldDetect('{}');
+        oldError(false);
+        await tester.pump();
+        expect(first.received, isEmpty);
+        expect(find.text('Fake camera'), findsOneWidget);
+        final beforeRetryDetect = detects.last;
+        final beforeRetryError = errors.last;
+        beforeRetryError(true);
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(
+          find.text(locale == 'tr' ? 'Kameraya izin ver' : 'Allow camera'),
+        );
+        await tester.pump();
+        beforeRetryDetect('{}');
+        beforeRetryError(false);
+        await tester.pump();
+        expect(first.received, isEmpty);
+        expect(find.text('Fake camera'), findsOneWidget);
+        final replacedDetect = detects.last;
+        final replacedError = errors.last;
+        await tester.pumpWidget(app(second));
+        replacedDetect('{}');
+        replacedError(false);
+        await tester.pump();
+        expect(second.received, isEmpty);
+        expect(find.text('Fake camera'), findsOneWidget);
+        final current = detects.last;
+        current('{}');
+        current('{}');
+        await tester.pump();
+        expect(second.received, hasLength(1));
+        await tester.pumpWidget(const SizedBox.shrink());
+        current('{}');
+        replacedError(false);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   for (final locale in ['en', 'tr']) {
     testWidgets('Main creates, refreshes, expires and cancels code ($locale)', (
       tester,
@@ -298,6 +510,7 @@ void main() {
       ),
     );
     expect(find.text('Fake camera'), findsOneWidget);
+    final oldScanner = detect;
     detect('{"ip":"192.0.2.1","port":1234}');
     await tester.pump();
     expect(facade.calls, isEmpty);
@@ -306,6 +519,11 @@ void main() {
     expect(find.text('Scan again'), findsOneWidget);
     await tester.tap(find.text('Scan again'));
     await tester.pump();
+    oldScanner(
+      '{"pairingId":"$_pairingId","code":"$_code","protocolVersion":1}',
+    );
+    await tester.pump();
+    expect(facade.calls, isEmpty);
     final raw = jsonEncode({
       'pairingId': _pairingId,
       'code': _code,
