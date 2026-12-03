@@ -121,7 +121,10 @@ observation, lost ACK/restart, cursor conflicts and cycles within one run.
 Resetting a cursor retains its revision. A destructive database reset restarts
 revision, so a caller must fence its captured session generation. Cycle checks
 are invocation-local; cycles spanning bounded invocations remain unresolved.
-No production consent source is bound.
+The production Source purpose resolver captures an opaque authenticated-session
+fence and synchronously withdraws leases on local account invalidation. The
+native server event route remains unwired; remote role changes are not instantly
+observed.
 The #256 foreground lease is local to Source; Main cannot treat it as proof of
 remote current consent. Production polling requires an explicit bounded
 Source-purpose assertion and Main's own trust, session and freshness checks.
@@ -131,6 +134,11 @@ decrypt and validate product data, encrypt local fields, and check current
 purpose-specific consent, session, role, trust, capability and freshness before
 the DAO transaction; ACK follows only an accepted or idempotent commit.
 Legacy history and identity stay intact without implicit migration or reset.
+
+The unwired call status and information DTOs also require canonical JSON, a
+Source-signed call-observation purpose and a deadline within 10 minutes of
+observation. No production sender or receiver handles them, so this does not
+establish status or caller-info parity.
 
 The unwired incoming call/SMS observation DTOs carry a Source-signed purpose
 declaration and bounded expiry (10 minutes for calls, 24 hours for SMS).
@@ -176,6 +184,8 @@ mismatch, wrong-table type or swapped ciphertext. This changes no wire DTO or
 schema and needs no migration.
 An unwired UI-service now maps these pages into separate read-only call and
 SMS lists. Its absent Service dependencies fail closed, and explicit clear
-invalidates pending results and clears both lists. The production provider and
-account lifecycle must be wired before use; route, visible status and receive
-wiring remain open. Physical-device acceptance remains a separate gate.
+invalidates pending results and clears both lists. A local account mutation stream
+now automatically clears the lists and invalidates pending results. The provider
+still has no UI consumer, and remote role changes are not instantly observed.
+Route, visible status and receive wiring remain open. Physical-device acceptance
+remains a separate gate.

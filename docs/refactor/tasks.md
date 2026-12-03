@@ -214,7 +214,10 @@ unit-testing the server path (B2–B8).
 - [x] Define unwired v1 call status, information and rejection DTOs with
   bounded strict decoding. Evidence:
   `apps/mobile/test/features/calls/domain/relay_call_updates_test.dart`.
-  The rejection DTO is a proposed command, not execution authorization.
+  Status and information now require canonical JSON, a signed call-observation
+  purpose declaration and a deadline within 10 minutes of observation. They
+  remain unwired and do not establish status or caller-info parity. The
+  rejection DTO is a proposed command, not execution authorization.
 - [x] Add a required signed purpose declaration and bounded `notAfter` to the
   prelaunch call/SMS incoming observation DTOs. Reject duplicate JSON keys,
   wrong purpose, expired observations and Source times too far ahead of server
@@ -253,6 +256,10 @@ or the notification lease as call/SMS authorization.
   notification-specific lease. Evidence: #257 foreground-only lease and
   lifecycle tests. This local Source lease is not remote consent evidence for
   Main.
+- [x] Fence the production Source purpose resolver with an opaque authenticated
+  session capture and synchronously withdraw leases on local account mutation.
+  Native server event routing remains unwired; this does not establish remote
+  role-change detection or production delivery.
 - [ ] Service orchestration must revalidate current purpose consent, role,
   trusted peer, account and relevant OS capability at enqueue, retry and just
   before an external action. Facades receive typed guarded capabilities and
@@ -411,9 +418,12 @@ or the notification lease as call/SMS authorization.
   Explicit clear invalidates pending results and clears both lists; missing
   Service dependencies fail closed. Evidence: real SQLite/crypto pagination,
   transition and UI-service tests, plus the scoped architecture guard. The
-  providers intentionally have no production composition. Account lifecycle
-  must call clear, and routes, visible status and receive wiring remain open;
+  provider still has no UI consumer; routes, visible status and receive wiring
+  remain open;
   the lists do not join legacy action or reply threads.
+- [x] Clear Main observation history synchronously on local account mutation
+  through the account mutation stream, invalidating pending results. Remote
+  role changes are not instantly observed, and the provider has no UI consumer.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.
   Preserve owner/session/active-Main fences, ciphertext metadata binding,
@@ -625,6 +635,13 @@ or the notification lease as call/SMS authorization.
   debug APK and graph update passed. Independent review found that production
   history exposure still requires automatic account/session invalidation;
   production route, status parity, receive wiring and physical proof remain open.
+- [x] Verify call update DTO validity and local account invalidation fencing:
+  1,600 mobile tests passed, zero skipped, aggregate coverage 90.433%; changed
+  call update DTO 100%, Source purpose Service 97.959%, account Facade 97.655%,
+  Main history UI-service 92.929%. Formatting, fatal-info Dart/Flutter analysis,
+  debug APK and graph update passed. Synchronous listener reentry at refresh
+  and token mutation intent is covered. This does not establish call update
+  delivery, UI route exposure, remote role change detection or physical parity.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
