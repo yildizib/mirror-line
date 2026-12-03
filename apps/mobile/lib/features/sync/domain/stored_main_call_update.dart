@@ -14,15 +14,18 @@ final class StoredMainCallUpdate {
     required this.messageId,
     required this.messageType,
     required Uint8List callToken,
+    required Uint8List digest,
+    required this.createdAt,
     required this.sequence,
     required this.observedAt,
     required this.notAfter,
     required this.payload,
-  }) : _callToken = base64Encode(callToken);
+  }) : _callToken = base64Encode(callToken),
+       _digest = base64Encode(digest);
 
   final String ownerUserId, ownerDeviceId, senderUserId, senderDeviceId;
-  final String messageId, messageType, payload, _callToken;
-  final int sequence, observedAt, notAfter;
+  final String messageId, messageType, payload, _callToken, _digest;
+  final int sequence, observedAt, notAfter, createdAt;
   Uint8List get callToken => base64Decode(_callToken);
 
   Map<String, Object> toJson() => {
@@ -34,6 +37,8 @@ final class StoredMainCallUpdate {
     'messageId': messageId,
     'messageType': messageType,
     'callToken': _callToken,
+    'digest': _digest,
+    'createdAt': createdAt,
     'sequence': sequence,
     'observedAt': observedAt,
     'notAfter': notAfter,
@@ -56,6 +61,8 @@ final class StoredMainCallUpdate {
       'messageId',
       'messageType',
       'callToken',
+      'digest',
+      'createdAt',
       'sequence',
       'observedAt',
       'notAfter',
@@ -67,7 +74,12 @@ final class StoredMainCallUpdate {
         jsonEncode(value) != text ||
         value['version'] is! int ||
         value['version'] != 1 ||
-        ['sequence', 'observedAt', 'notAfter'].any((k) => value[k] is! int) ||
+        [
+          'sequence',
+          'observedAt',
+          'notAfter',
+          'createdAt',
+        ].any((k) => value[k] is! int) ||
         [
           'ownerUserId',
           'ownerDeviceId',
@@ -76,6 +88,7 @@ final class StoredMainCallUpdate {
           'messageId',
           'messageType',
           'callToken',
+          'digest',
           'payload',
         ].any((k) => value[k] is! String)) {
       throw const FormatException('Invalid stored call update');
@@ -85,6 +98,11 @@ final class StoredMainCallUpdate {
     if (base64Encode(token) != tokenText) {
       throw const FormatException('Invalid call token');
     }
+    final digestText = value['digest'] as String;
+    final digest = base64Decode(digestText);
+    if (base64Encode(digest) != digestText) {
+      throw const FormatException('Invalid call digest');
+    }
     final result = StoredMainCallUpdate(
       ownerUserId: value['ownerUserId'] as String,
       ownerDeviceId: value['ownerDeviceId'] as String,
@@ -93,6 +111,8 @@ final class StoredMainCallUpdate {
       messageId: value['messageId'] as String,
       messageType: value['messageType'] as String,
       callToken: token,
+      digest: digest,
+      createdAt: value['createdAt'] as int,
       sequence: value['sequence'] as int,
       observedAt: value['observedAt'] as int,
       notAfter: value['notAfter'] as int,
@@ -111,6 +131,8 @@ final class StoredMainCallUpdate {
     required String messageId,
     required String messageType,
     required Uint8List callToken,
+    required Uint8List digest,
+    required int createdAt,
     required int sequence,
     required int notAfter,
   }) =>
@@ -121,6 +143,8 @@ final class StoredMainCallUpdate {
       this.messageId == messageId &&
       this.messageType == messageType &&
       _callToken == base64Encode(callToken) &&
+      _digest == base64Encode(digest) &&
+      this.createdAt == createdAt &&
       this.sequence == sequence &&
       this.notAfter == notAfter;
 
@@ -135,6 +159,9 @@ final class StoredMainCallUpdate {
         ownerUserId != senderUserId ||
         ownerDeviceId == senderDeviceId ||
         callToken.length != 32 ||
+        base64Decode(_digest).length != 32 ||
+        createdAt < 0 ||
+        createdAt >= notAfter ||
         utf8.encode(payload).length > 4096) {
       throw const FormatException('Invalid stored call update scope');
     }

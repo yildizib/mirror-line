@@ -492,6 +492,10 @@ or the notification lease as call/SMS authorization.
 - [x] Verify the unwired Main pending-update metadata wrapper and local
   encryption before SQLite staging. Scope-token derivation, authorization,
   receive, merge and ACK remain caller responsibilities and are not wired.
+- [x] Verify the unwired Main pending-call reader and its extended encrypted
+  row binding (digest and creation time). It derives the token and validates
+  all rows under a captured synchronous session fence; async trust/role
+  authorization and receive, merge, ACK and UI wiring remain open.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -736,7 +740,7 @@ or the notification lease as call/SMS authorization.
   scoped encrypted pending row, replay tombstone and inbox removal share a
   guarded SQLite transaction with call/owner capacity limits. Production
   authentication, Main index/merge, retention/purge, receive/ACK and physical
-  proof remain open; exact-head CI for this slice remains open.
+  proof remain open; exact-head CI on `7002297` passed 8/8.
 - [x] Verify metadata-bound Main pending encryption: delegated QA passed 29
   focused DAO tests and 1,628 randomized mobile tests, zero skipped; aggregate
   coverage 90.603%, sync DAO 93.444%. Formatting, fatal-info Dart/Flutter
@@ -745,6 +749,14 @@ or the notification lease as call/SMS authorization.
   checked against row metadata on read. Authenticated token derivation,
   production receive, merge, ACK, retention and physical proof remain open;
   exact-head CI for this slice remains open.
+- [x] Verify scoped Main pending-call reads: delegated QA passed 34 focused
+  tests and 1,633 randomized mobile tests, zero skipped; aggregate coverage
+  90.625%, new reader 93.750%, sync DAO 93.548%. Formatting, fatal-info
+  Dart/Flutter analysis, debug APK, graph update and diff check passed. The
+  Facade re-derives the token from decrypted call ID, checks every row's
+  encrypted metadata and rejects the whole snapshot on corruption or local
+  session loss. Full async trust/role policy, receive, merge, ACK, retention
+  and physical proof remain open; exact-head CI for this slice remains open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

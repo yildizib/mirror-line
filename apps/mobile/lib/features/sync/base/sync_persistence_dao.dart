@@ -1189,6 +1189,8 @@ class SyncPersistenceDao {
       messageId: row.messageId,
       messageType: row.messageType,
       callToken: token,
+      digest: row.digest,
+      createdAt: createdAt,
       sequence: sequence,
       observedAt: observedAt,
       notAfter: deadline,
@@ -1372,6 +1374,58 @@ class SyncPersistenceDao {
         return ReplayDisposition.accepted;
       }),
     );
+  }
+
+  /// Exact owner/Source/call scope only; ciphertext is returned for a Facade
+  /// to decrypt and bind to independently derived scope metadata.
+  Future<List<Map<String, Object?>>> readMainCallPending({
+    required String userId,
+    required String mainDeviceId,
+    required String sourceDeviceId,
+    required Uint8List callToken,
+  }) async {
+    _identity(userId, mainDeviceId);
+    _identity(userId, sourceDeviceId);
+    _bytes(callToken, 32, 'call token');
+    if (mainDeviceId == sourceDeviceId) throw ArgumentError('Invalid scope.');
+    final rows = await (await _db).query(
+      'main_call_pending',
+      where:
+          'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? '
+          'AND sender_device_id = ? AND call_token = ?',
+      whereArgs: [userId, mainDeviceId, userId, sourceDeviceId, callToken],
+      orderBy: 'sequence ASC',
+      limit: 65,
+    );
+    if (rows.length > 64) throw StateError('Pending call limit exceeded.');
+    var previous = 0;
+    for (final row in rows) {
+      final sequence = row['sequence'];
+      final deadline = row['deadline'];
+      final createdAt = row['created_at'];
+      if (sequence is! int ||
+          sequence <= previous ||
+          sequence > 2147483647 ||
+          deadline is! int ||
+          createdAt is! int ||
+          createdAt < 0 ||
+          deadline <= createdAt ||
+          row['message_id'] is! String ||
+          !_uuid.hasMatch(row['message_id']! as String) ||
+          row['digest'] is! Uint8List ||
+          (row['digest']! as Uint8List).length != 32 ||
+          row['call_token'] is! Uint8List ||
+          !listEquals(row['call_token'] as Uint8List, callToken) ||
+          row['encrypted_payload'] is! String ||
+          (row['encrypted_payload']! as String).length > 16000 ||
+          !LocalStorageCrypto.isEncrypted(
+            row['encrypted_payload']! as String,
+          )) {
+        throw StateError('Invalid pending call row.');
+      }
+      previous = sequence;
+    }
+    return List.unmodifiable(rows);
   }
 
   /// Encrypts a validated payload with the local database key before admission.

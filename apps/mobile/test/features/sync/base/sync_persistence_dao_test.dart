@@ -170,6 +170,8 @@ void main() {
       messageId: id,
       messageType: type,
       callToken: scope ?? token,
+      digest: row.digest,
+      createdAt: timestamp,
       sequence: seq,
       notAfter: deadline ?? timestamp + 60000,
     );
@@ -215,6 +217,8 @@ void main() {
       messageId: row.messageId,
       messageType: RelayCallInfo.messageType,
       callToken: token,
+      digest: row.digest,
+      createdAt: timestamp,
       sequence: 1,
       observedAt: timestamp,
       notAfter: timestamp + 60000,

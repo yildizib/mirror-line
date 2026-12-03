@@ -154,6 +154,12 @@ deterministic per-field/status merge with terminal-state rules, and commit the
 merge and replay evidence together under session fencing before ACK. Verify
 reordering, retries and physical-device behavior before claiming parity.
 
+An unwired scoped pending-call Facade reader and extended digest/creation-time
+ciphertext binding passed delegated mobile QA; exact-head CI remains open. It
+validates the entire snapshot under a synchronous session fence; the caller
+still owns role/trust checks.
+No receive, merge, ACK, UI or native integration is supplied.
+
 An unwired local pending-update wrapper binds encrypted call status/info to
 scope, token, message metadata and canonical payload before SQLite staging;
 delegated mobile QA passed. It adds no receive, merge or ACK path. Callers
@@ -238,4 +244,4 @@ Pending rows are not automatically evicted; retention and scoped owner purge
 are open. Future draining must preserve replay idempotence after pending
 removal. Full reset clears them. This primitive does not wire receive, merge,
 ACK, UI, native behavior, or establish physical-device parity. Exact-head CI
-remains open.
+on `7002297` passed 8/8.
