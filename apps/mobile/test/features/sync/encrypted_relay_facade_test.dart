@@ -118,7 +118,11 @@ void main() {
         ),
       );
       addTearDown(db.close);
-      return SyncPersistenceDao.forDatabase(db, clock: () => persistenceClock);
+      return SyncPersistenceDao.forDatabase(
+        db,
+        clock: () => persistenceClock,
+        keyLoader: () async => SecretKey(List.filled(32, 7)),
+      );
     }
 
     final transport = _Mailbox(now);
@@ -653,16 +657,139 @@ void main() {
     expect(decodedInfo.callId, 'call');
     expect({decodedStatus.sequence, decodedInfo.sequence}, {1, 2});
     transport.pullEnvelopes = [statusEnvelope, infoEnvelope];
-    final inbound = relay(
-      _recipient,
-      _Keys(_recipient, directory),
-      await dao(),
-    );
+    final inboundDao = await dao();
+    final inbound = relay(_recipient, _Keys(_recipient, directory), inboundDao);
     final acksBeforeUpdates = transport.acks;
     final inboundResult = await inbound.pullNext((_, _, _) async {
       throw StateError('Call updates must not reach generic dispatch');
     });
     expect(inboundResult.dispatched, 0);
+    expect(transport.acks, acksBeforeUpdates);
+    final updatePage = await inbound.scanCallUpdatePage(
+      beforeRequest: () async {},
+    );
+    expect(updatePage.observations, hasLength(2));
+    Future<bool> updateAllowed({
+      required ObservationEnvelopeIdentity envelope,
+      required int observedAt,
+      required int notAfter,
+      required ObservationPurpose purpose,
+    }) async =>
+        purpose == ObservationPurpose.callObservation &&
+        envelope.senderDeviceId == _sender;
+    await expectLater(
+      inbound.stageScannedCallUpdate(
+        updatePage.observations.first,
+        admissionCurrent: () => false,
+        authorize: updateAllowed,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    await expectLater(
+      inbound.stageScannedCallUpdate(
+        updatePage.observations.first,
+        admissionCurrent: () => true,
+        authorize:
+            ({
+              required envelope,
+              required observedAt,
+              required notAfter,
+              required purpose,
+            }) async => false,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(
+      await inboundDao.readMainCallPending(
+        userId: _user,
+        mainDeviceId: _recipient,
+        sourceDeviceId: _sender,
+        callToken: await CallScopeToken.deriveMain(
+          localKey: SecretKey(List.filled(32, 7)),
+          ownerUserId: _user,
+          mainDeviceId: _recipient,
+          sourceDeviceId: _sender,
+          callId: 'call',
+        ),
+      ),
+      isEmpty,
+    );
+    for (final update in updatePage.observations) {
+      expect(
+        await inbound.stageScannedCallUpdate(
+          update,
+          admissionCurrent: () => true,
+          authorize: updateAllowed,
+        ),
+        ReplayDisposition.accepted,
+      );
+      expect(
+        await inbound.stageScannedCallUpdate(
+          update,
+          admissionCurrent: () => true,
+          authorize: updateAllowed,
+        ),
+        ReplayDisposition.idempotent,
+      );
+    }
+    Future<ScannedObservation> scanUpdate(SignedEnvelope value) async {
+      transport.pullEnvelopes = [
+        Map<String, Object?>.from(jsonDecode(value.encode()) as Map),
+      ];
+      return (await inbound.scanCallUpdatePage(
+        beforeRequest: () async {},
+      )).observations.single;
+    }
+
+    final competing = await keys(_sender, senderGateway).encryptForPeer(
+      peerDeviceId: _recipient,
+      messageType: RelayCallStatus.messageType,
+      plaintext: RelayCallStatus(
+        callId: 'call',
+        sequence: decodedStatus.sequence,
+        status: 'missed',
+        observedAt: now.millisecondsSinceEpoch,
+        notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+      ).encode(),
+    );
+    expect(
+      await inbound.stageScannedCallUpdate(
+        await scanUpdate(competing),
+        admissionCurrent: () => true,
+        authorize: updateAllowed,
+      ),
+      ReplayDisposition.conflict,
+    );
+    final forged = competing.withSignature(base64Encode(List.filled(64, 0)));
+    await expectLater(
+      inbound.stageScannedCallUpdate(
+        await scanUpdate(forged),
+        admissionCurrent: () => true,
+        authorize: updateAllowed,
+      ),
+      throwsA(isA<Exception>()),
+    );
+    final expired = await keys(_sender, senderGateway).encryptForPeer(
+      peerDeviceId: _recipient,
+      messageType: RelayCallStatus.messageType,
+      plaintext: RelayCallStatus(
+        callId: 'expired-update',
+        sequence: 1,
+        status: 'ended',
+        observedAt: now
+            .subtract(const Duration(seconds: 1))
+            .millisecondsSinceEpoch,
+        notAfter: now.millisecondsSinceEpoch,
+      ).encode(),
+    );
+    await expectLater(
+      inbound.stageScannedCallUpdate(
+        await scanUpdate(expired),
+        admissionCurrent: () => true,
+        authorize: updateAllowed,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
     expect(transport.acks, acksBeforeUpdates);
     transport.pullEnvelopes = null;
     expect(await outboxDao.pendingEnvelopes('outbox'), isEmpty);

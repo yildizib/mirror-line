@@ -4,6 +4,7 @@ import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_composition_provider.dart';
 import 'package:mirrorline/features/key_lifecycle/facade/key_lifecycle_facade.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
@@ -103,7 +104,13 @@ class MainObservationScanPolicy {
     await _devices();
   }
 
-  ObservationAuthorization get authorize =>
+  ObservationAuthorization get authorize => _authorization(callUpdates: false);
+
+  /// Separate unwired policy for status/info staging; no ACK authority.
+  ObservationAuthorization get authorizeCallUpdate =>
+      _authorization(callUpdates: true);
+
+  ObservationAuthorization _authorization({required bool callUpdates}) =>
       ({
         required envelope,
         required observedAt,
@@ -132,8 +139,13 @@ class MainObservationScanPolicy {
                   _clock()
                       .add(const Duration(minutes: 5))
                       .millisecondsSinceEpoch;
+          final allowedType = callUpdates
+              ? purpose == ObservationPurpose.callObservation &&
+                    (envelope.messageType == RelayCallStatus.messageType ||
+                        envelope.messageType == RelayCallInfo.messageType)
+              : envelope.messageType == type;
           if (!validTime() ||
-              envelope.messageType != type ||
+              !allowedType ||
               envelope.senderUserId != _user ||
               envelope.recipientUserId != _user ||
               envelope.recipientDeviceId != _device ||

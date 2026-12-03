@@ -6,6 +6,7 @@ import 'package:mirrorline/features/sync/base/relay_mailbox_gateway.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/facade/relay_mailbox_facade.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
@@ -273,6 +274,59 @@ void main() {
       gateway.sourceStatus = 'ACTIVE';
       gateway.mainStatus = 'REVOKED';
       expect(await check(), false);
+      gateway.mainStatus = 'ACTIVE';
+      keys.plaintext = Uint8List.fromList(
+        RelayCallStatus(
+          callId: 'id',
+          sequence: 1,
+          status: 'ended',
+          observedAt: now,
+          notAfter: now + 10000,
+        ).encode(),
+      );
+      Future<bool> checkUpdate({
+        String sender = 's',
+        String type = RelayCallStatus.messageType,
+      }) async {
+        transport.value = envelope(sender: sender, type: type);
+        final scanned = (await relay.scanCallUpdatePage(
+          beforeRequest: () async {},
+        )).observations.single;
+        bool? allowed;
+        try {
+          await relay.stageScannedCallUpdate(
+            scanned,
+            admissionCurrent: () => true,
+            authorize:
+                ({
+                  required envelope,
+                  required observedAt,
+                  required notAfter,
+                  required purpose,
+                }) async {
+                  allowed = await policy.authorizeCallUpdate(
+                    envelope: envelope,
+                    observedAt: observedAt,
+                    notAfter: notAfter,
+                    purpose: purpose,
+                  );
+                  return false;
+                },
+          );
+        } catch (_) {}
+        return allowed ?? false;
+      }
+
+      expect(await checkUpdate(), isTrue);
+      expect(await checkUpdate(sender: 'other'), isFalse);
+      keys.versionRevoked = true;
+      expect(await checkUpdate(), isFalse);
+      keys.versionRevoked = false;
+      gateway.sourceStatus = 'REVOKED';
+      expect(await checkUpdate(), isFalse);
+      gateway.sourceStatus = 'ACTIVE';
+      gateway.mainStatus = 'REVOKED';
+      expect(await checkUpdate(), isFalse);
       gateway.mainStatus = 'ACTIVE';
       await account.logout();
       store.value = tokens;

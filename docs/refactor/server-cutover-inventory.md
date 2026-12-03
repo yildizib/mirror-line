@@ -154,11 +154,18 @@ deterministic per-field/status merge with terminal-state rules, and commit the
 merge and replay evidence together under session fencing before ACK. Verify
 reordering, retries and physical-device behavior before claiming parity.
 
+An unwired Main status/info scan and staging Facade verifies signed ciphertext,
+canonical payload, caller-provided role/trust policy and session/freshness
+fences before encrypted pending admission. It neither ACKs nor advances a
+cursor. Delegated mobile QA passed; exact-head CI, retention, late conflicting
+updates, production receive and physical parity remain open. A Source-signed
+purpose does not prove current remote consent.
+
 An unwired read-only Main projection of indexed incoming calls and matching
 pending updates passed delegated mobile QA; exact-head CI remains open. The
 caller owns role/trust checks; this adds no receive, ACK, UI or native wiring.
-The index/history and pending rows are separate reads, so a future concurrent
-drain needs a stable snapshot or revision fence before production exposure.
+Index, history and pending rows are now captured in one SQLite transaction;
+remote trust, retention and production drain policy remain separate work.
 
 An unwired scoped pending-call Facade reader and extended digest/creation-time
 ciphertext binding passed delegated mobile QA; exact-head CI remains open. It

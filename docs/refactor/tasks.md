@@ -502,6 +502,12 @@ or the notification lease as call/SMS authorization.
 - [x] Verify unwired read-only Main indexed call projection: validate and
   decrypt scoped incoming history, then fold validated contiguous pending
   updates. Async role/trust authorization and receive/ACK remain caller-owned.
+- [x] Verify the unwired Main status/info scan and authenticated staging path.
+  It checks signature, canonical DTO, caller-provided Main-side role/trust
+  policy and session/freshness fences before encrypted pending admission. It
+  does not ACK, advance a cursor or wire production receive. Source consent is
+  not proven remotely. Retention, late contradictions and ACK policy remain
+  open.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -791,6 +797,13 @@ or the notification lease as call/SMS authorization.
   coverage 90.6399%, projection 91.6667%, pending reader 92.5373% and sync DAO
   93.3278%. Formatting, fatal-info Dart and Flutter analyses, debug APK, graph
   update and diff check passed. Exact-head CI remains pending.
+- [x] Verify unwired Main call-update authenticated staging: delegated QA
+  passed 37 focused and 1,643 randomized full mobile tests, zero skipped;
+  aggregate coverage 90.6775%, encrypted relay Facade 94.3598% and policy
+  97.4684%. Formatting, fatal-info Dart and Flutter analyses, debug APK, graph
+  update and diff check passed. The separate staging path sends no ACK and
+  does not establish production receive or physical-device parity; exact-head
+  CI remains pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
