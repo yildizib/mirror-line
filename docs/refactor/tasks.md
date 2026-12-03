@@ -405,6 +405,14 @@ or the notification lease as call/SMS authorization.
   keyset ordering and all-or-nothing pages. Evidence: both real SQLite/local
   crypto suites and cross-type wrong-table rejection tests. No UI or receive
   path is enabled by this refactor.
+- [x] Compose an explicit, unwired Main observation `checkNow` Service over
+  the existing Facade and Main policy. Capture fresh account authority for each
+  bounded scan, reject concurrent same-owner checks and preserve distinct
+  complete/more/cursor-reset/superseded results. Evidence: provider, session
+  ABA and real SQLite/empty mailbox tests in
+  `main_observation_receive_service_test.dart`. No UI, background polling or
+  LAN fallback is connected. Production receive still requires resolving
+  network policy checks inside SQLite transactions and scoped UI visibility.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -565,6 +573,11 @@ or the notification lease as call/SMS authorization.
   Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
   passed. Explicit transport selection, production receive, UI and physical
   proof remain open.
+- [x] Verify the explicit unwired Main receive Service: 1,573 mobile tests
+  passed, zero skipped, aggregate coverage 90.355%; new Service 100%.
+  Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
+  passed. Transaction network-fence refactor, production caller, scoped UI
+  visibility and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

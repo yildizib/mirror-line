@@ -143,6 +143,15 @@ An unwired Main observation policy now captures an opaque account-session
 fence and rechecks Main/Source device roles and trusted sender before handling
 observations. Its signed purpose is only a Source declaration; it does not
 prove live remote consent. No production mailbox polling is enabled by it.
+An explicit, unwired Main `checkNow` Service now composes the policy with the
+bounded Facade coordinator. It holds the provider lifetime, captures a fresh
+session fence per invocation, rejects concurrent scans for the same owner and
+returns distinct completion/continuation/reset/superseded states. No UI or
+background caller invokes it. The current authorization callback can perform
+network role/key checks inside a SQLite observation transaction; a synchronous
+local fence plus external checks and race tests are required before production
+receive wiring. Call and SMS pages are consumed together, so both scoped
+histories need a truthful presentation path before any user-visible receive.
 
 Unwired read-only Main call and SMS history Facades and Services can page their
 separate owner-scoped projections under opaque session fences and an active

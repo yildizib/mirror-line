@@ -448,54 +448,56 @@ import 'package:mirrorline/features/sync/service/main_call_observation_history_s
     as library_234;
 import 'package:mirrorline/features/sync/service/main_observation_policy_service.dart'
     as library_235;
-import 'package:mirrorline/features/sync/service/main_sms_observation_history_service.dart'
+import 'package:mirrorline/features/sync/service/main_observation_receive_service.dart'
     as library_236;
-import 'package:mirrorline/features/sync/service/native_product_event_service.dart'
+import 'package:mirrorline/features/sync/service/main_sms_observation_history_service.dart'
     as library_237;
-import 'package:mirrorline/features/sync/service/notification_relay_service.dart'
+import 'package:mirrorline/features/sync/service/native_product_event_service.dart'
     as library_238;
-import 'package:mirrorline/features/sync/service/source_observation_lease_guard.dart'
+import 'package:mirrorline/features/sync/service/notification_relay_service.dart'
     as library_239;
-import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart'
+import 'package:mirrorline/features/sync/service/source_observation_lease_guard.dart'
     as library_240;
-import 'package:mirrorline/features/sync/service/verified_product_event_service.dart'
+import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart'
     as library_241;
-import 'package:mirrorline/features/sync/ui/relay_test_route.dart'
+import 'package:mirrorline/features/sync/service/verified_product_event_service.dart'
     as library_242;
-import 'package:mirrorline/features/sync/ui/relay_test_screen.dart'
+import 'package:mirrorline/features/sync/ui/relay_test_route.dart'
     as library_243;
-import 'package:mirrorline/features/sync/ui/widgets/connection_banner.dart'
+import 'package:mirrorline/features/sync/ui/relay_test_screen.dart'
     as library_244;
-import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart'
+import 'package:mirrorline/features/sync/ui/widgets/connection_banner.dart'
     as library_245;
-import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart'
+import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart'
     as library_246;
-import 'package:mirrorline/features/sync/ui_service/replay_retention_provider.dart'
+import 'package:mirrorline/features/sync/ui_service/relay_test_controller.dart'
     as library_247;
-import 'package:mirrorline/l10n/app_localizations.dart' as library_248;
-import 'package:mirrorline/l10n/app_localizations_en.dart' as library_249;
-import 'package:mirrorline/l10n/app_localizations_tr.dart' as library_250;
-import 'package:mirrorline/main.dart' as library_251;
+import 'package:mirrorline/features/sync/ui_service/replay_retention_provider.dart'
+    as library_248;
+import 'package:mirrorline/l10n/app_localizations.dart' as library_249;
+import 'package:mirrorline/l10n/app_localizations_en.dart' as library_250;
+import 'package:mirrorline/l10n/app_localizations_tr.dart' as library_251;
+import 'package:mirrorline/main.dart' as library_252;
 import 'package:mirrorline/shared/pagination/grouped_paginated_notifier.dart'
-    as library_252;
-import 'package:mirrorline/shared/pagination/paginated_list_state.dart'
     as library_253;
-import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart'
+import 'package:mirrorline/shared/pagination/paginated_list_state.dart'
     as library_254;
-import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart'
+import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart'
     as library_255;
-import 'package:mirrorline/shared/widgets/approved_components.dart'
+import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart'
     as library_256;
-import 'package:mirrorline/shared/widgets/approved_feedback.dart'
+import 'package:mirrorline/shared/widgets/approved_components.dart'
     as library_257;
-import 'package:mirrorline/shared/widgets/date_grouped_list.dart'
+import 'package:mirrorline/shared/widgets/approved_feedback.dart'
     as library_258;
-import 'package:mirrorline/shared/widgets/date_header.dart' as library_259;
-import 'package:mirrorline/shared/widgets/empty_state.dart' as library_260;
+import 'package:mirrorline/shared/widgets/date_grouped_list.dart'
+    as library_259;
+import 'package:mirrorline/shared/widgets/date_header.dart' as library_260;
+import 'package:mirrorline/shared/widgets/empty_state.dart' as library_261;
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart'
-    as library_261;
-import 'package:mirrorline/src/sync/facade/scoped_observation_reader.dart'
     as library_262;
+import 'package:mirrorline/src/sync/facade/scoped_observation_reader.dart'
+    as library_263;
 
 void main() {
   test('coverage harness loads every mobile library', () {
