@@ -762,19 +762,20 @@ or the notification lease as call/SMS authorization.
   This fail-closed behavior is intentional while the legacy peer has no
   account/device owner binding. An account switch could otherwise send a new
   account's SMS to the previous account's LAN peer. No legacy-user data
-  migration is introduced. Bind the peer to the current account/device and
-  resolve previously queued legacy work before enabling offline recovery. Local
+  migration is introduced. Retire the obsolete LAN queue safely after the #195
+  UI and #196 physical parity gates; do not migrate its queued work. Local
   recording may succeed before a server failure; POST is not Main delivery.
-  Code head `8d78575` passed 8/8 CI; peer-owner binding, queued legacy work
-  and product parity remain open.
+  Code head `8d78575` passed 8/8 CI; LAN retirement and product parity remain
+  open.
 - [x] Verify the fail-closed guard for historical owner-unbound
   legacy `sms_incoming` queue rows: reconnect flush must hold them without
   sending to a newly selected peer or explicitly marking/deleting them.
   Exact-head CI run
   47115793537 at `6de57906` passed 8/8, including Android JVM and release APK;
   mobile QA recorded 1,782 passed, zero skipped and 91.193999% aggregate
-  coverage. TTL, queue-capacity pressure and owner-bound recovery or disposal
-  policy remain open; holding rows is not offline delivery parity.
+  coverage. TTL and queue-capacity pressure remain open until safe LAN queue
+  retirement after the #195 and #196 gates; holding rows is not offline
+  delivery parity.
 - [x] Verify the Dart native ingress extraction on the exact PR head. Handler
   ownership is now app-lifecycle scoped and independent of legacy `SyncFacade`;
   product events and legacy network-change subscriptions use separate paths.

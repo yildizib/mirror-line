@@ -135,10 +135,10 @@ fallback.
 Unreadable selection or account state intentionally blocks even legacy SMS
 forwarding while the legacy peer has no account/device owner binding. Otherwise
 an account switch could send the new account's SMS to the previous account's LAN
-peer. No legacy-user data migration is introduced. Account-switch peer binding
-and previously queued legacy work remain open before offline recovery. Recording
-can succeed despite failed admission or POST; server acceptance is not Main
-delivery.
+peer. No legacy-user data migration is introduced. The obsolete LAN queue is to
+be retired safely after the #195 UI and #196 physical parity gates, without
+migrating queued work. Recording can succeed despite failed admission or POST;
+server acceptance is not Main delivery.
 CI run 47091785879 passed all eight jobs at `8d78575` for the then-current UI
 and selected route. Run 47095117700 passed 8/8 at `42d97ab`, including the
 cross-instance work.
@@ -157,7 +157,7 @@ aggregate coverage, no missing sources and `collection_complete=true`. At
 `42d97ab`, run 47095117700 passed 8/8, including Android JVM and release APK;
 mobile QA recorded 1,716 passed, zero skipped, 91.113563% aggregate coverage,
 no missing sources and `collection_complete=true`. Recovery from a new Dart
-engine in the same Android process, peer-owner binding and physical proof remain
+engine in the same Android process, LAN retirement and physical proof remain
 open. Foreground consent
 withdrawal, uncertain POSTs, restart/retry authority, Main receive/history UI
 and #196 physical parity remain open. Preference writes and session changes are
