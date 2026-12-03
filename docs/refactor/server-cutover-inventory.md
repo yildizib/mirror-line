@@ -183,6 +183,15 @@ stage, ACK or cursor-commit authority; mailbox membership may change after
 ACK. The byte accounting does not bound a single HTTP response before parsing.
 Delegated QA passed; coordinator and production routing remain open.
 
+An unwired Service can process a complete captured lookahead in raw order
+without another pull: incoming call/SMS use existing durable processing and
+ACK, while call updates are only staged. Captured pages are immutable; their
+single-use processing capability is bound to the exact Facade and original
+policy/session guards. Partial failure requires a fresh scan from the durable
+cursor; no continuation is returned or committed. Delegated QA includes distinct
+receipts and changed server membership after a lost ACK response. Durable
+ACK-intent recovery and unified cursor coordination remain open.
+
 The observation drain now preserves a raw status/info marker and returns
 `blockedCallUpdate` without shared-cursor CAS when either is present; existing
 observations can commit/ACK and retry idempotently. This unwired safety barrier

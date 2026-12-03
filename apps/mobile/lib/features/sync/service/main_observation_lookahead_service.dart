@@ -23,12 +23,42 @@ final class MainLookaheadPage {
   final List<UnifiedObservationItem> items;
 }
 
+/// Captured pages are immutable. The processing capability is single-use and
+/// tied to the exact Facade and guard callbacks used during capture.
 final class MainLookaheadResult {
-  const MainLookaheadResult._(this.status, this.pages);
+  MainLookaheadResult._(
+    this.status,
+    this.pages,
+    this._owner,
+    this._beforeRequest,
+    this._sessionCurrent,
+  );
   final MainLookaheadStatus status;
+  final EncryptedRelayFacade _owner;
+  final Future<void> Function() _beforeRequest;
+  final bool Function() _sessionCurrent;
+  bool _claimed = false;
 
   /// Empty on every incomplete or failed result; never a durable cursor.
   final List<MainLookaheadPage> pages;
+
+  /// One attempt only. A failed attempt requires a fresh durable-cursor scan.
+  bool claimFor({
+    required EncryptedRelayFacade owner,
+    required Future<void> Function() beforeRequest,
+    required bool Function() sessionCurrent,
+  }) {
+    if (_claimed ||
+        status != MainLookaheadStatus.complete ||
+        !identical(owner, _owner) ||
+        !identical(beforeRequest, _beforeRequest) ||
+        !identical(sessionCurrent, _sessionCurrent) ||
+        !_sessionCurrent()) {
+      return false;
+    }
+    _claimed = true;
+    return true;
+  }
 }
 
 final class _SessionLost implements Exception {}
@@ -66,7 +96,13 @@ final class MainObservationLookaheadService {
     if (_busy) throw StateError('Lookahead already running.');
     _busy = true;
     MainLookaheadResult fail(MainLookaheadStatus status) =>
-        MainLookaheadResult._(status, const []);
+        MainLookaheadResult._(
+          status,
+          const [],
+          _relay,
+          beforeRequest,
+          sessionCurrent,
+        );
     try {
       Future<void> check() async {
         if (!sessionCurrent()) throw _SessionLost();
@@ -134,6 +170,9 @@ final class MainObservationLookaheadService {
           return MainLookaheadResult._(
             MainLookaheadStatus.complete,
             List.unmodifiable(pages),
+            _relay,
+            beforeRequest,
+            sessionCurrent,
           );
         }
       }

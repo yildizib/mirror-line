@@ -11,6 +11,7 @@ import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sync/service/main_mixed_observation_page_service.dart';
+import 'package:mirrorline/features/sync/service/main_observation_lookahead_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/core/security/key_store.dart';
@@ -2022,6 +2023,270 @@ void main() {
           notAfter: now.millisecondsSinceEpoch + 600000,
         ).encode(),
       );
+      final capturedDao = await dao();
+      final capturedRelay = relay(_recipient, receiverGateway, capturedDao);
+      final lookahead = MainObservationLookaheadService(relay: capturedRelay);
+      final capturedService = MainMixedObservationPageService(
+        relay: capturedRelay,
+      );
+      Future<void> guard() async {}
+      bool capturedSession() => current;
+      transport.simulateAckPurge = true;
+      transport.ackPaths.clear();
+      transport.pages = {
+        null: (envelopes: [encoded(mixedUpdate)], next: 'lookahead-2'),
+        'lookahead-2': (
+          envelopes: [encoded(callEnvelope), encoded(mixedSms)],
+          next: null,
+        ),
+      };
+      var pulls = 0;
+      transport.onPull = () => pulls++;
+      transport.acks = 0;
+      var captured = await lookahead.scan(
+        beforeRequest: guard,
+        sessionCurrent: capturedSession,
+      );
+      expect(captured.status, MainLookaheadStatus.complete);
+      expect(pulls, 2);
+      final updateReceipt = transport.receiptByMessage[mixedUpdate.messageId]!;
+      final callReceipt = transport.receiptByMessage[callEnvelope.messageId]!;
+      final smsReceipt = transport.receiptByMessage[mixedSms.messageId]!;
+      expect({updateReceipt, callReceipt, smsReceipt}, hasLength(3));
+      final otherFacade = relay(_recipient, receiverGateway, capturedDao);
+      final foreignService = MainMixedObservationPageService(
+        relay: otherFacade,
+      );
+      await expectLater(
+        foreignService.processCaptured(
+          captured: captured,
+          beforeRequest: guard,
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: capturedSession,
+        ),
+        throwsStateError,
+      );
+      await expectLater(
+        capturedService.processCaptured(
+          captured: captured,
+          beforeRequest: () async {},
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: capturedSession,
+        ),
+        throwsStateError,
+      );
+      expect(transport.acks, 0);
+      transport.loseAck = true;
+      await expectLater(
+        capturedService.processCaptured(
+          captured: captured,
+          beforeRequest: guard,
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: capturedSession,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(pulls, 2);
+      expect(await capturedDao.observationMailboxCursor(_user, _recipient), (
+        cursor: null,
+        revision: 0,
+      ));
+      await expectLater(
+        capturedService.processCaptured(
+          captured: captured,
+          beforeRequest: guard,
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: capturedSession,
+        ),
+        throwsStateError,
+      );
+      captured = await lookahead.scan(
+        beforeRequest: guard,
+        sessionCurrent: capturedSession,
+      );
+      expect(pulls, 4);
+      expect(captured.pages.last.items, hasLength(1));
+      expect(
+        captured.pages.last.items.single.kind,
+        UnifiedObservationKind.incomingSms,
+      );
+      final capturedResult = await capturedService.processCaptured(
+        captured: captured,
+        beforeRequest: guard,
+        authorizeObservation: allow,
+        authorizeCallUpdate: allow,
+        sessionCurrent: capturedSession,
+      );
+      expect(
+        (
+          capturedResult.status,
+          capturedResult.observations,
+          capturedResult.updates,
+          capturedResult.nextCursor,
+        ),
+        (MainMixedPageStatus.blockedCallUpdate, 1, 1, null),
+      );
+      expect(pulls, 4);
+      expect(transport.acks, 2);
+      expect(transport.ackPaths, [
+        contains('/$callReceipt/ack'),
+        contains('/$smsReceipt/ack'),
+      ]);
+      expect(
+        transport.ackPaths.any((path) => path.contains('/$updateReceipt/ack')),
+        isFalse,
+      );
+      transport.simulateAckPurge = false;
+      expect(
+        await capturedDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: true,
+        ),
+        hasLength(1),
+      );
+      expect(
+        await capturedDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: false,
+        ),
+        hasLength(1),
+      );
+      expect(await capturedDao.observationMailboxCursor(_user, _recipient), (
+        cursor: null,
+        revision: 0,
+      ));
+      transport.onPull = null;
+      final boundaryDao = await dao();
+      final boundaryRelay = relay(_recipient, receiverGateway, boundaryDao);
+      final boundaryLookahead = MainObservationLookaheadService(
+        relay: boundaryRelay,
+      );
+      final boundaryService = MainMixedObservationPageService(
+        relay: boundaryRelay,
+      );
+      var boundaryAlive = true;
+      Completer<void>? boundaryGate;
+      Completer<void>? boundaryReached;
+      Future<void> boundaryGuard() async {
+        final gate = boundaryGate;
+        if (gate != null) {
+          final reached = boundaryReached!;
+          if (!reached.isCompleted) reached.complete();
+          await gate.future;
+        }
+      }
+
+      bool boundarySession() => boundaryAlive;
+      final initialAckCount = transport.acks;
+      var boundary = await boundaryLookahead.scan(
+        beforeRequest: boundaryGuard,
+        sessionCurrent: boundarySession,
+      );
+      await expectLater(
+        boundaryService.processCaptured(
+          captured: boundary,
+          beforeRequest: boundaryGuard,
+          authorizeObservation: allow,
+          authorizeCallUpdate:
+              ({
+                required envelope,
+                required observedAt,
+                required notAfter,
+                required purpose,
+              }) async => false,
+          sessionCurrent: boundarySession,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      await expectLater(
+        boundaryService.processCaptured(
+          captured: boundary,
+          beforeRequest: boundaryGuard,
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: boundarySession,
+        ),
+        throwsStateError,
+      );
+      expect(transport.acks, initialAckCount);
+      boundary = await boundaryLookahead.scan(
+        beforeRequest: boundaryGuard,
+        sessionCurrent: boundarySession,
+      );
+      receiverClock = now.add(const Duration(days: 8));
+      await expectLater(
+        boundaryService.processCaptured(
+          captured: boundary,
+          beforeRequest: boundaryGuard,
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: boundarySession,
+        ),
+        throwsStateError,
+      );
+      receiverClock = now;
+      expect(transport.acks, initialAckCount);
+      boundary = await boundaryLookahead.scan(
+        beforeRequest: boundaryGuard,
+        sessionCurrent: boundarySession,
+      );
+      boundaryAlive = false;
+      await expectLater(
+        boundaryService.processCaptured(
+          captured: boundary,
+          beforeRequest: boundaryGuard,
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: boundarySession,
+        ),
+        throwsStateError,
+      );
+      boundaryAlive = true;
+      transport.pages = {
+        null: (envelopes: <Map<String, Object?>>[], next: null),
+      };
+      boundary = await boundaryLookahead.scan(
+        beforeRequest: boundaryGuard,
+        sessionCurrent: boundarySession,
+      );
+      boundaryGate = Completer<void>();
+      boundaryReached = Completer<void>();
+      final concurrent = boundaryService.processCaptured(
+        captured: boundary,
+        beforeRequest: boundaryGuard,
+        authorizeObservation: allow,
+        authorizeCallUpdate: allow,
+        sessionCurrent: boundarySession,
+      );
+      await boundaryReached.future;
+      final otherSameOwner = MainMixedObservationPageService(
+        relay: boundaryRelay,
+      );
+      await expectLater(
+        otherSameOwner.processCaptured(
+          captured: boundary,
+          beforeRequest: boundaryGuard,
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: boundarySession,
+        ),
+        throwsStateError,
+      );
+      final gate = boundaryGate;
+      boundaryGate = null;
+      gate.complete();
+      expect((await concurrent).status, MainMixedPageStatus.complete);
+      expect(transport.acks, initialAckCount);
+      expect(await boundaryDao.observationMailboxCursor(_user, _recipient), (
+        cursor: null,
+        revision: 0,
+      ));
       final mixedServiceDao = await dao();
       final mixedService = MainMixedObservationPageService(
         relay: relay(_recipient, receiverGateway, mixedServiceDao),
@@ -2923,6 +3188,9 @@ class _Mailbox implements AccountHttpTransport {
   bool loseSend = false;
   bool loseAck = false;
   bool rejectCursor = false;
+  bool simulateAckPurge = false;
+  final receiptByMessage = <String, String>{};
+  final acknowledgedReceipts = <String>{};
   List<Map<String, Object?>>? pullEnvelopes;
   String? repeatedCursor;
   bool pagedNotifications = false;
@@ -2944,6 +3212,10 @@ class _Mailbox implements AccountHttpTransport {
       await beforeAck?.call();
       ackPaths.add(request.path);
       acks++;
+      if (simulateAckPurge) {
+        final segments = Uri.parse(request.path).pathSegments;
+        acknowledgedReceipts.add(segments[segments.length - 2]);
+      }
       if (loseAck) {
         loseAck = false;
         throw StateError('lost ACK');
@@ -2976,11 +3248,30 @@ class _Mailbox implements AccountHttpTransport {
     if (pages != null) {
       final cursor = Uri.parse(request.path).queryParameters['cursor'];
       final page = pages![cursor]!;
+      String receiptFor(
+        Map<String, Object?> value,
+      ) => receiptByMessage.putIfAbsent(
+        value['messageId']! as String,
+        () =>
+            '66666666-6666-4666-8666-${(receiptByMessage.length + 1).toString().padLeft(12, '0')}',
+      );
+      final visible = simulateAckPurge
+          ? page.envelopes
+                .where(
+                  (value) => !acknowledgedReceipts.contains(receiptFor(value)),
+                )
+                .toList()
+          : page.envelopes;
       return AccountHttpResponse(
         statusCode: 200,
         body: {
           'envelopes': [
-            for (final value in page.envelopes) {...receipt, 'envelope': value},
+            for (final value in visible)
+              {
+                ...receipt,
+                if (simulateAckPurge) 'envelopeId': receiptFor(value),
+                'envelope': value,
+              },
           ],
           'nextCursor': page.next,
         },

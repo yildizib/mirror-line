@@ -571,6 +571,13 @@ or the notification lease as call/SMS authorization.
   conservative byte, cycle, expiry, session and unowned-type failures return
   no partial pages. A result never authorizes stage, ACK or cursor CAS. The
   retained-byte accounting does not bound one HTTP response before parsing.
+- [x] Verify unwired processing of a complete captured lookahead in raw order.
+  The immutable pages carry a single-use processing capability bound to the
+  exact Facade and original policy/session guard callbacks. Incoming call/SMS
+  use existing durable processing and ACK; call updates are staged only. No
+  cursor continuation is returned or committed. After partial failure a fresh
+  scan from the durable cursor is required; compaction and update ACK remain
+  separate operations.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -957,6 +964,15 @@ or the notification lease as call/SMS authorization.
   sequence data, establish delivery or authorize cursor advancement. Production
   coordinator, retention and physical parity remain open; exact-head CI is
   pending.
+- [x] Verify captured-page processing: delegated QA passed 10 focused and
+  1,684 full mobile tests, zero skipped; aggregate coverage 90.8923%. Analyses,
+  debug APK, graph update and diff check passed. The server substitute uses
+  distinct receipts and purges the exact ACKed item even on lost response; the
+  fresh scan observes changed page membership. Update-before-incoming, SMS,
+  single-use/owner/session/policy fences and no processing-time pull or cursor
+  CAS are covered. Durable ACK-intent recovery, unified cursor coordination,
+  retention, production routing and physical parity remain open; exact-head
+  CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
