@@ -21,7 +21,7 @@ class MainObservationCheckResult {
   final int pages, processed;
 }
 
-/// Explicit, unwired operation. It never schedules polling or uses LAN.
+/// Bounded operation. It never schedules polling or uses LAN.
 /// Every bounded pull starts at the mailbox head; no shared cursor is read or
 /// changed. Quiescent describes only one fresh empty pull.
 final mainObservationReceiveServiceProvider =
@@ -51,23 +51,31 @@ class MainObservationReceiveService {
   static bool _alwaysAlive() => true;
   bool _busy = false;
   static final _activeOwners = <(String, String)>{};
-  Future<MainObservationCheckResult> checkNow({int maxPages = 20}) async {
+  Future<MainObservationCheckResult> checkNow({
+    int maxPages = 20,
+    bool Function()? current,
+  }) async {
     if (maxPages < 1 || maxPages > 20) {
       throw ArgumentError('Invalid page budget');
     }
     if (_busy) throw StateError('Observation check already running');
     _busy = true;
     try {
-      return await _checkNow(maxPages);
+      return await _checkNow(maxPages, current ?? _alwaysAlive);
     } finally {
       _busy = false;
     }
   }
 
-  Future<MainObservationCheckResult> _checkNow(int maxPages) async {
-    if (!_alive()) throw StateError('Observation check unavailable');
+  Future<MainObservationCheckResult> _checkNow(
+    int maxPages,
+    bool Function() current,
+  ) async {
+    if (!_alive() || !current()) {
+      throw StateError('Observation check unavailable');
+    }
     final relay = await _relay();
-    if (!_alive() || relay == null) {
+    if (!_alive() || !current() || relay == null) {
       throw StateError('Observation check unavailable');
     }
     final owner = (relay.ownerUserId, relay.ownerDeviceId);
@@ -75,7 +83,7 @@ class MainObservationReceiveService {
       throw StateError('Observation check already running');
     }
     try {
-      return await _checkOwner(relay, maxPages);
+      return await _checkOwner(relay, maxPages, current);
     } finally {
       _activeOwners.remove(owner);
     }
@@ -84,24 +92,29 @@ class MainObservationReceiveService {
   Future<MainObservationCheckResult> _checkOwner(
     EncryptedRelayFacade relay,
     int maxPages,
+    bool Function() current,
   ) async {
     final policy = await _policy.capture(
       ownerUserId: relay.ownerUserId,
       ownerDeviceId: relay.ownerDeviceId,
     );
-    if (!_alive() || policy == null) {
+    if (!_alive() || !current() || policy == null) {
       throw StateError('Observation check unavailable');
     }
     Future<void> beforeRequest() async {
-      if (!_alive()) throw StateError('Observation check unavailable');
+      if (!_alive() || !current()) {
+        throw StateError('Observation check unavailable');
+      }
       await policy.beforeRequest();
-      if (!_alive()) throw StateError('Observation check unavailable');
+      if (!_alive() || !current()) {
+        throw StateError('Observation check unavailable');
+      }
     }
 
     final result = await relay.drainFreshObservationPages(
       beforeRequest: beforeRequest,
       authorize: policy.authorize,
-      admissionCurrent: () => _alive() && policy.localCurrent(),
+      admissionCurrent: () => _alive() && current() && policy.localCurrent(),
       maxPages: maxPages,
     );
     await beforeRequest();

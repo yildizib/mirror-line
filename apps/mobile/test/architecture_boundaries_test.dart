@@ -184,6 +184,7 @@ void main() {
       'lib/features/sync/ui_service/connection_status_provider.dart',
       'lib/features/sync/ui_service/main_observation_history_controller.dart',
       'lib/features/sync/ui_service/main_call_history_controller.dart',
+      'lib/features/sync/ui_service/main_observation_foreground_controller.dart',
       'lib/features/sync/ui_service/main_sms_history_controller.dart',
       'lib/features/settings/ui_service/legacy_settings_controller.dart',
     ];

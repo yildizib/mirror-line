@@ -11,6 +11,7 @@ import 'package:mirrorline/features/settings/ui_service/appearance_preference_co
 import 'package:mirrorline/features/sync/ui_service/replay_retention_provider.dart';
 import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart';
+import 'package:mirrorline/features/sync/service/main_observation_foreground_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Appearance extends AppearancePreferenceFacade {
@@ -27,7 +28,46 @@ class _Appearance extends AppearancePreferenceFacade {
   }
 }
 
+class _Foreground implements MainObservationForegroundService {
+  final states = <bool>[];
+  @override
+  void foreground(bool value) => states.add(value);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  testWidgets(
+    'app forwards resumed and paused lifecycle to Main observation service',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final foreground = _Foreground();
+      final container = ProviderContainer(
+        overrides: [
+          replayRetentionProvider.overrideWith((ref) {}),
+          mainObservationForegroundServiceProvider.overrideWithValue(
+            foreground,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MirrorLineApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(foreground.states, containsAllInOrder([true, false]));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(foreground.states.last, isFalse);
+    },
+  );
+
   testWidgets('app registers native product ingress without legacy facade', (
     tester,
   ) async {

@@ -17,6 +17,9 @@ import 'package:mirrorline/features/sync/service/main_consumed_call_update_ack_s
 import 'package:mirrorline/features/sync/service/main_call_scoped_compaction_service.dart';
 import 'package:mirrorline/features/sync/service/main_selected_call_update_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_lookahead_service.dart';
+import 'package:mirrorline/features/sync/service/main_observation_foreground_service.dart';
+import 'package:mirrorline/features/sync/service/main_observation_receive_service.dart';
+import 'package:mirrorline/features/sync/facade/main_foreground_relay_composition.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/core/security/key_store.dart';
@@ -4147,6 +4150,95 @@ void main() {
         ),
         isTrue,
       );
+      // Exercise foreground lifecycle through the real encrypted relay, SQLite
+      // admission and receipt ACK, including a lost response and fresh retry.
+      final foregroundItem = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelaySmsIncomingPayload.messageType,
+        plaintext: RelaySmsIncomingPayload(
+          id: 'foreground-item',
+          address: '',
+          contactName: '',
+          body: 'foreground-private',
+          threadId: '',
+          timestamp: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      transport.pages = null;
+      transport.repacking = [encoded(foregroundItem)];
+      transport.simulateAckPurge = true;
+      transport.receiptByMessage.clear();
+      transport.acknowledgedReceipts.clear();
+      transport.loseAck = true;
+      final foregroundStore = _TokenStore()
+        ..value = const AccountTokenSet(
+          accessToken: 'test-token',
+          refreshToken: 'test-refresh',
+          userId: _user,
+          deviceId: _recipient,
+        );
+      final foregroundAccount = AccountSessionFacade(
+        gateway: _MainDevices(),
+        tokenStore: foregroundStore,
+      );
+      final foregroundContainer = ProviderContainer(
+        overrides: [
+          accountSessionFacadeProvider.overrideWithValue(foregroundAccount),
+          mainObservationForegroundClockProvider.overrideWithValue(() => now),
+          mainForegroundRelayProvider.overrideWith(
+            (ref, run) async =>
+                (relay: fresh, keys: keys(_recipient, receiverGateway)),
+          ),
+        ],
+      );
+      final foreground = foregroundContainer.read(
+        mainObservationForegroundServiceProvider,
+      );
+      foreground.foreground(true);
+      for (var i = 0; i < 1000 && !foreground.failed; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(foreground.failed, isTrue);
+      expect(
+        await freshDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: false,
+          limit: 100,
+        ),
+        hasLength(1),
+      );
+      expect(transport.acknowledgedReceipts, hasLength(1));
+      foreground.foreground(false);
+      foreground.foreground(true);
+      for (var i = 0; i < 1000 && foreground.lastResult == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(
+        foreground.lastResult?.status,
+        MainObservationCheckStatus.quiescent,
+      );
+      expect(
+        await freshDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: false,
+          limit: 100,
+        ),
+        hasLength(1),
+      );
+      expect(await freshDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'stale-cursor',
+        revision: 1,
+      ));
+      foreground.foreground(false);
+      foregroundContainer.dispose();
+      await freshDao.deleteRelayObservations(
+        userId: _user,
+        deviceId: _recipient,
+        beforeCommit: () async {},
+      );
       final queued = <Map<String, Object?>>[];
       for (var i = 0; i < 51; i++) {
         final item = await keys(_sender, senderGateway).encryptForPeer(
@@ -5203,6 +5295,22 @@ void main() {
       );
     },
   );
+}
+
+class _MainDevices implements AccountApiGateway {
+  @override
+  Future<List<Map<String, Object?>>> devices(String token) async => [
+    for (final (device, role) in [(_recipient, 'MAIN'), (_sender, 'SOURCE')])
+      {
+        'deviceId': device,
+        'role': role,
+        'displayName': 'Phone',
+        'status': 'ACTIVE',
+        'createdAt': '2026-11-29T00:00:00Z',
+      },
+  ];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Devices implements AccountApiGateway {

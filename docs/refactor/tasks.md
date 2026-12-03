@@ -460,11 +460,23 @@ or the notification lease as call/SMS authorization.
   `bb35271`: 1,763 passed, zero skipped, 91.185117% aggregate coverage, no
   missing sources and complete collection. It does not provide a visible Source
   name, UI, receive or ACK integration.
-- [ ] Verify the in-progress Source display label resolver and exact-head CI.
+- [x] Verify the Source display label resolver and exact-head CI.
   Focused local tests passed 62/62, as did formatting and analyzers. An earlier
   full run on the same code passed 1,743 tests; the subsequent full local rerun
-  was blocked by SDK cache sandbox access, so fresh full/APK evidence is pending.
-  No UI, receive or ACK integration is implied.
+  was blocked by SDK cache sandbox access. CI run 47106354234 passed 8/8 at
+  `74227d0e`: 1,766 passed, zero skipped, 91.194969% aggregate coverage, no
+  missing sources and complete collection. No UI, receive or ACK integration
+  is implied.
+- [ ] Verify the in-progress production Main foreground `checkNow` lifecycle,
+  using a fresh owned relay scope and account/session guards at startup and
+  resume. There is no automatic login-completion trigger. Local focused
+  lifecycle/receive/app/architecture tests passed 32/32, and a real two-key
+  encrypted SQLite lost-ACK fixture passed 1/1; format (534 unchanged), fatal
+  Dart/Flutter analysis, debug APK and diff check passed. Full local coverage
+  was blocked by Flutter SDK cache write access outside the project; exact-head
+  CI remains pending. Unknown items remain blockers; this does not establish
+  parity or authorize LAN retirement. #195 UI and #196 physical proof remain
+  open.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.
   Preserve owner/session/active-Main fences, ciphertext metadata binding,
