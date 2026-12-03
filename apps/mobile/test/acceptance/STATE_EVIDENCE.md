@@ -157,6 +157,12 @@ File: [`account_pairing_state_evidence_test.dart`](account_pairing_state_evidenc
 | P16 | default | P15 failed authentication P16 removed P17 verified |
 | P17 | verified | P15 failed authentication P16 removed P17 verified |
 
+P06 production scanner callback fencing has an EN/TR widget regression for
+manual re-entry, retry, presenter replacement and disposal. The focused suite
+passed 12/12 locally; physical scanner acceptance remains open. A network
+request already started by the presenter is not cancelled by the scanner
+callback fence.
+
 ### Permissions, Main and Source
 
 File: [`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart)
