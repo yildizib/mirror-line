@@ -438,6 +438,12 @@ or the notification lease as call/SMS authorization.
   key dependencies. Reads remain session-bound; disposing a provider does not
   invalidate a captured reader while its authenticated session remains active.
   The provider has no UI consumer and receive wiring remains open.
+- [ ] Verify exact-head CI for the SMS-only read-only UI-service at `f44de18`.
+  Its Facade/Service captures the authenticated current Main owner, reads 50
+  items per page and clears on local session invalidation, late results and
+  disposal. Local QA passed 12/12 real-SQLite Facade and 6/6 controller tests,
+  full mobile tests, analyzers and debug APK. It has no UI consumer; the actual
+  route/screen is #195, and receive, ACK and physical acceptance remain open.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.
   Preserve owner/session/active-Main fences, ciphertext metadata binding,
@@ -718,12 +724,14 @@ or the notification lease as call/SMS authorization.
   ownership on the exact PR head. The receiver uses an epoch to reject stale
   server events/stops, and legacy SMS selection guards prevent new legacy sends
   when server transport is selected. Focused local Dart and Android JVM tests
-  cover these boundaries; full exact-head CI and physical evidence remain open.
+  cover these boundaries. Exact-head run 47095117700 at `42d97ab` passed 8/8,
+  including Android JVM and release APK; mobile QA recorded 1,716 passed,
+  zero skipped, 91.113563% aggregate coverage, no missing sources and
+  `collection_complete=true`. Physical evidence remains open.
   Selection changes cannot recall a legacy send or queued work already in
   flight. A failed native stop keeps old events fail-closed; the pending-stop
   token survives Service and ProviderContainer instances within one Dart isolate.
-  Recovery from a new Dart engine in the same Android process remains open and
-  this coordinator still requires exact-head CI.
+  Recovery from a new Dart engine in the same Android process remains open.
   Foreground consent loss, POST uncertainty, process restart and retry
   authority, Main receive/history UI and physical parity remain open.
 - [x] Resolve and verify the mobile-quality collection gate on the exact head.

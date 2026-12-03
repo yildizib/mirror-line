@@ -140,7 +140,8 @@ and previously queued legacy work remain open before offline recovery. Recording
 can succeed despite failed admission or POST; server acceptance is not Main
 delivery.
 CI run 47091785879 passed all eight jobs at `8d78575` for the then-current UI
-and selected route. New cross-instance work still needs exact-head CI.
+and selected route. Run 47095117700 passed 8/8 at `42d97ab`, including the
+cross-instance work.
 
 The in-progress foreground server SMS path has app-lifecycle Dart ingress and
 an Android process receiver with epoch-scoped server acquisition and stale
@@ -152,9 +153,12 @@ reported 1,699 passed, zero skipped and 91.0867% aggregate coverage, but the
 quality gate failed because declaration-only `source_sms_transport.dart` was
 missing from source evidence. Exact-head run 47091785879 at `8d78575` passed
 all eight jobs with 1,710 mobile tests passed, zero skipped, 91.098074%
-aggregate coverage, no missing sources and `collection_complete=true`. New
-cross-instance ingress work still requires exact-head verification;
-physical proof remains open. Foreground consent
+aggregate coverage, no missing sources and `collection_complete=true`. At
+`42d97ab`, run 47095117700 passed 8/8, including Android JVM and release APK;
+mobile QA recorded 1,716 passed, zero skipped, 91.113563% aggregate coverage,
+no missing sources and `collection_complete=true`. Recovery from a new Dart
+engine in the same Android process, peer-owner binding and physical proof remain
+open. Foreground consent
 withdrawal, uncertain POSTs, restart/retry authority, Main receive/history UI
 and #196 physical parity remain open. Preference writes and session changes are
 not atomic. No automatic retry or background consent is implied.
@@ -420,6 +424,12 @@ still has no UI consumer, and remote role changes are not instantly observed.
 The Service composition supplies session-bound readers through Facade providers
 that own DAO and key dependencies. Disposing the provider does not invalidate a
 captured reader while its authenticated session remains active.
+An SMS-only read-only UI-service at `f44de18` captures the authenticated
+current Main owner within its Facade/Service, pages 50 items and clears on
+local session invalidation, late results and disposal. Local focused tests
+(12/12 real-SQLite Facade, 6/6 controller), full mobile QA, analyzers and debug
+APK passed; exact-head CI remains pending. It has no UI consumer; the actual
+route/screen is #195, while receive, ACK and physical acceptance remain open.
 Route, visible status and receive wiring remain open. Physical-device acceptance
 remains a separate gate.
 
