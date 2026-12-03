@@ -96,12 +96,16 @@ final class ObservationScanPage {
     this.observations,
     this.nextCursor, {
     this.hasCallUpdates = false,
+    this.hasUnowned = false,
   });
   final List<ScannedObservation> observations;
   final String? nextCursor;
 
   /// Unverified raw-page type marker; it does not authorize the updates.
   final bool hasCallUpdates;
+
+  /// Untrusted raw type metadata outside this drain's owned message types.
+  final bool hasUnowned;
 }
 
 enum ObservationDrainStatus {
@@ -110,6 +114,7 @@ enum ObservationDrainStatus {
   cursorReset,
   superseded,
   blockedCallUpdate,
+  blockedUnowned,
 }
 
 final class ObservationDrainResult {
@@ -280,6 +285,12 @@ class EncryptedRelayFacade {
             message.envelope.messageType == RelayCallStatus.messageType ||
             message.envelope.messageType == RelayCallInfo.messageType,
       ),
+      hasUnowned: page.envelopes.any((message) {
+        final type = message.envelope.messageType;
+        return !_isObservationType(type) &&
+            type != RelayCallStatus.messageType &&
+            type != RelayCallInfo.messageType;
+      }),
     );
   }
 
@@ -1141,6 +1152,14 @@ class EncryptedRelayFacade {
           throw const RelayMailboxException('ENVELOPE_REPLAYED');
         }
         processed++;
+      }
+      if (page.hasUnowned) {
+        await check();
+        return ObservationDrainResult(
+          ObservationDrainStatus.blockedUnowned,
+          pages + 1,
+          processed,
+        );
       }
       if (page.hasCallUpdates) {
         await check();

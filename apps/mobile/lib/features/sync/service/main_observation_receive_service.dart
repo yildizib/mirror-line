@@ -11,6 +11,7 @@ enum MainObservationCheckStatus {
   cursorReset,
   superseded,
   blockedCallUpdate,
+  blockedUnowned,
 }
 
 class MainObservationCheckResult {
@@ -20,8 +21,8 @@ class MainObservationCheckResult {
 }
 
 /// Explicit, unwired operation. It never schedules polling or uses LAN.
-/// Cursor CAS still runs asynchronous checks inside its SQLite transaction;
-/// production composition requires that separate fence before UI or polling.
+/// Owned observations may be processed before an unowned-page blocker; the
+/// durable cursor stays unchanged and retry must scan the current page again.
 final mainObservationReceiveServiceProvider =
     Provider.autoDispose<MainObservationReceiveService>((ref) {
       final relay = ref.watch(encryptedRelayFacadeProvider.future);
@@ -113,6 +114,8 @@ class MainObservationReceiveService {
           MainObservationCheckStatus.superseded,
         ObservationDrainStatus.blockedCallUpdate =>
           MainObservationCheckStatus.blockedCallUpdate,
+        ObservationDrainStatus.blockedUnowned =>
+          MainObservationCheckStatus.blockedUnowned,
       },
       result.pages,
       result.processed,

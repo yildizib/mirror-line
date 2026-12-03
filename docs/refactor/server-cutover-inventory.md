@@ -273,6 +273,12 @@ saved and fresh cursor traversals. This is evidence for that API lifecycle,
 not a schema-level terminal constraint or proof for all pairing/device states.
 ACK/crash recovery and general cursor completeness remain open.
 
+The observation drain also preserves a raw unowned-type marker. Owned call/SMS
+items can be processed and ACKed before `blockedUnowned`, but that page never
+advances the shared cursor. A fresh retry can continue after independent removal
+of the unowned item. Delegated mobile QA passed; this is not product wiring or
+unified mixed-page coordination.
+
 The observation drain now preserves a raw status/info marker and returns
 `blockedCallUpdate` without shared-cursor CAS when either is present; existing
 observations can commit/ACK and retry idempotently. This unwired safety barrier

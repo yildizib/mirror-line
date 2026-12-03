@@ -649,6 +649,10 @@ or the notification lease as call/SMS authorization.
   change remain explicit; an already consumed selected update may be ACKed
   despite another gap only after exact proof verification. No cursor or page
   completion authority is returned.
+- [x] Block observation cursor advancement on raw unknown or unrelated mailbox
+  items. Owned call/SMS observations may be processed and ACKed first, but the
+  durable cursor stays put. A fresh retry can proceed after the unowned item is
+  independently removed. This barrier does not wire product receive.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1106,6 +1110,11 @@ or the notification lease as call/SMS authorization.
   gaps, proof recovery, capacity, revocation, lost response and unchanged
   cursor are covered. Mixed-page cursor coordination, retention and product
   caller wiring remain open; exact-head CI is pending.
+- [x] Verify unowned raw-page cursor barrier: delegated QA passed 10 focused and
+  1,686 full mobile tests, zero skipped, with quality gates passing. Notification
+  and unknown call/SMS types block CAS across owned ACK purge/retry; recovery
+  after independent unowned purge processes remaining owned data. Unified
+  mixed-page coordination, retention and product wiring remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

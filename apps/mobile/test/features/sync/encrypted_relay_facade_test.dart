@@ -3949,15 +3949,263 @@ void main() {
         }
         expect(transport.acks, 3);
       }
+      // A raw unowned item blocks shared cursor CAS, including after exact
+      // owned ACK purges alter the page on a lost-response retry.
+      for (final type in [
+        RelayNotificationPayload.messageType,
+        'mirrorline.call.unknown.v1',
+        'mirrorline.sms.unknown.v1',
+      ]) {
+        final unowned = await keys(_sender, senderGateway).encryptForPeer(
+          peerDeviceId: _recipient,
+          messageType: type,
+          plaintext: utf8.encode('unowned'),
+        );
+        final blockedDao = await dao();
+        final blockedRelay = relay(_recipient, receiverGateway, blockedDao);
+        transport.simulateAckPurge = true;
+        transport.receiptByMessage.clear();
+        transport.acknowledgedReceipts.clear();
+        transport.acks = 0;
+        transport.pages = {
+          null: (
+            envelopes: [
+              encoded(callEnvelope),
+              encoded(unowned),
+              encoded(mixedSms),
+            ],
+            next: 'later',
+          ),
+        };
+        final scanned = await blockedRelay.scanObservationPage(
+          beforeRequest: () async {},
+        );
+        expect(scanned.hasUnowned, isTrue);
+        expect(scanned.hasCallUpdates, isFalse);
+        expect(scanned.observations, hasLength(2));
+        transport.loseAck = true;
+        await expectLater(
+          blockedRelay.drainObservationPages(
+            admissionCurrent: () => true,
+            beforeRequest: () async {},
+            authorize: allow,
+          ),
+          throwsA(isA<RelayMailboxException>()),
+        );
+        expect(await blockedDao.observationMailboxCursor(_user, _recipient), (
+          cursor: null,
+          revision: 0,
+        ));
+        if (type == RelayNotificationPayload.messageType) {
+          final unownedReceipt = transport.receiptByMessage[unowned.messageId]!;
+          expect(
+            transport.ackPaths.where(
+              (path) => path.contains('/$unownedReceipt/ack'),
+            ),
+            isEmpty,
+          );
+          // Independent owner acknowledges the unowned receipt; the next
+          // scan must process the remaining SMS before advancing.
+          transport.acknowledgedReceipts.add(unownedReceipt);
+          transport.pages = {
+            null: (
+              envelopes: [
+                encoded(callEnvelope),
+                encoded(unowned),
+                encoded(mixedSms),
+              ],
+              next: null,
+            ),
+          };
+          final recovered = await blockedRelay.drainObservationPages(
+            admissionCurrent: () => true,
+            beforeRequest: () async {},
+            authorize: allow,
+          );
+          expect(recovered.status, ObservationDrainStatus.complete);
+          expect(recovered.processed, 1);
+          expect(await blockedDao.observationMailboxCursor(_user, _recipient), (
+            cursor: null,
+            revision: 1,
+          ));
+          expect(
+            await blockedDao.relayObservations(
+              userId: _user,
+              deviceId: _recipient,
+              calls: true,
+            ),
+            hasLength(1),
+          );
+          expect(
+            await blockedDao.relayObservations(
+              userId: _user,
+              deviceId: _recipient,
+              calls: false,
+            ),
+            hasLength(1),
+          );
+          continue;
+        }
+        final retry = await blockedRelay.drainObservationPages(
+          admissionCurrent: () => true,
+          beforeRequest: () async {},
+          authorize: allow,
+        );
+        expect(retry.status, ObservationDrainStatus.blockedUnowned);
+        expect(retry.processed, 1);
+        final again = await blockedRelay.drainObservationPages(
+          admissionCurrent: () => true,
+          beforeRequest: () async {},
+          authorize: allow,
+        );
+        expect(again.status, ObservationDrainStatus.blockedUnowned);
+        expect(again.processed, 0);
+        expect(await blockedDao.observationMailboxCursor(_user, _recipient), (
+          cursor: null,
+          revision: 0,
+        ));
+        expect(
+          await blockedDao.relayObservations(
+            userId: _user,
+            deviceId: _recipient,
+            calls: true,
+          ),
+          hasLength(1),
+        );
+        expect(
+          await blockedDao.relayObservations(
+            userId: _user,
+            deviceId: _recipient,
+            calls: false,
+          ),
+          hasLength(1),
+        );
+        final unownedReceipt = transport.receiptByMessage[unowned.messageId]!;
+        expect(
+          transport.ackPaths.where(
+            (path) => path.contains('/$unownedReceipt/ack'),
+          ),
+          isEmpty,
+        );
+      }
+      transport.simulateAckPurge = false;
+      // Real-key owned rows preserve cursor cycle, bound and CAS race tests.
+      final mechanicsDao = await dao();
+      final mechanics = relay(_recipient, receiverGateway, mechanicsDao);
       transport.pages = {
-        null: (
-          envelopes: List.generate(50, (_) => encoded(unrelatedEnvelope)),
-          next: 'page-2',
+        null: (envelopes: [encoded(mixedSms)], next: 'A'),
+        'A': (envelopes: [encoded(mixedSms)], next: 'B'),
+        'B': (envelopes: [encoded(mixedSms)], next: 'A'),
+      };
+      await expectLater(
+        mechanics.drainObservationPages(
+          admissionCurrent: () => true,
+          beforeRequest: () async {},
+          authorize: allow,
         ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(await mechanicsDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'B',
+        revision: 2,
+      ));
+      transport.rejectCursor = true;
+      final resetMechanics = await mechanics.drainObservationPages(
+        admissionCurrent: () => true,
+        beforeRequest: () async {},
+        authorize: allow,
+      );
+      expect(resetMechanics.status, ObservationDrainStatus.cursorReset);
+      expect(await mechanicsDao.observationMailboxCursor(_user, _recipient), (
+        cursor: null,
+        revision: 3,
+      ));
+      const otherOwner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      expect(
+        await mechanicsDao.compareAndSetObservationCursor(
+          userId: otherOwner,
+          deviceId: _recipient,
+          expectedRevision: 0,
+          nextCursor: 'other',
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        ),
+        isTrue,
+      );
+      expect(
+        await mechanicsDao.compareAndSetObservationCursor(
+          userId: _user,
+          deviceId: _recipient,
+          expectedRevision: 3,
+          nextCursor: 'B',
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        ),
+        isTrue,
+      );
+      transport.beforePull = () async {
+        transport.beforePull = null;
+        await mechanicsDao.compareAndSetObservationCursor(
+          userId: _user,
+          deviceId: _recipient,
+          expectedRevision: 4,
+          nextCursor: 'newer-worker',
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        );
+      };
+      transport.rejectCursor = true;
+      final reset = await mechanics.drainObservationPages(
+        admissionCurrent: () => true,
+        beforeRequest: () async {},
+        authorize: allow,
+      );
+      expect(reset.status, ObservationDrainStatus.superseded);
+      expect(await mechanicsDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'newer-worker',
+        revision: 5,
+      ));
+      expect(
+        await mechanicsDao.observationMailboxCursor(otherOwner, _recipient),
+        (cursor: 'other', revision: 1),
+      );
+      await expectLater(
+        mechanics.drainObservationPages(
+          admissionCurrent: () => true,
+          beforeRequest: () async => throw StateError('withdrawn'),
+          authorize: allow,
+        ),
+        throwsStateError,
+      );
+      final boundedDao = await dao();
+      transport.pages = {
+        null: (envelopes: [encoded(mixedSms)], next: 'A'),
+        'A': (envelopes: [encoded(mixedSms)], next: 'B'),
+      };
+      final bounded = await relay(_recipient, receiverGateway, boundedDao)
+          .drainObservationPages(
+            admissionCurrent: () => true,
+            beforeRequest: () async {},
+            authorize: allow,
+            maxPages: 2,
+          );
+      expect(bounded.status, ObservationDrainStatus.more);
+      expect(await boundedDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'B',
+        revision: 2,
+      ));
+      transport.pages = {
+        null: (envelopes: [encoded(mixedSms)], next: 'page-2'),
         'page-2': (envelopes: [encoded(callEnvelope)], next: null),
       };
       transport.acks = 0;
-      transport.loseAck = true;
+      var coordinatorPulls = 0;
+      transport.onPull = () {
+        if (++coordinatorPulls == 2) {
+          transport.loseAck = true;
+          transport.onPull = null;
+        }
+      };
       final coordinator = relay(_recipient, receiverGateway, coordinatorDao);
       await expectLater(
         coordinator.drainObservationPages(
@@ -3991,16 +4239,21 @@ void main() {
       );
       expect(drained.status, ObservationDrainStatus.complete);
       final racingDao = await dao();
-      transport.beforeAck = () async {
-        transport.beforeAck = null;
-        await racingDao.compareAndSetObservationCursor(
-          userId: _user,
-          deviceId: _recipient,
-          expectedRevision: 1,
-          nextCursor: 'other-worker',
-          beforeCommit: () async {},
-          admissionCurrent: () => true,
-        );
+      var racingPulls = 0;
+      transport.onPull = () {
+        if (++racingPulls != 2) return;
+        transport.onPull = null;
+        transport.beforeAck = () async {
+          transport.beforeAck = null;
+          await racingDao.compareAndSetObservationCursor(
+            userId: _user,
+            deviceId: _recipient,
+            expectedRevision: 1,
+            nextCursor: 'other-worker',
+            beforeCommit: () async {},
+            admissionCurrent: () => true,
+          );
+        };
       };
       final racingResult = await relay(_recipient, receiverGateway, racingDao)
           .drainObservationPages(
@@ -4025,7 +4278,7 @@ void main() {
         ),
         hasLength(1),
       );
-      expect(transport.acks, 3);
+      expect(transport.acks, 5);
       final deniedDao = await dao();
       transport.acks = 0;
       await expectLater(
@@ -4043,8 +4296,8 @@ void main() {
         throwsA(isA<RelayMailboxException>()),
       );
       expect(await deniedDao.observationMailboxCursor(_user, _recipient), (
-        cursor: 'page-2',
-        revision: 1,
+        cursor: null,
+        revision: 0,
       ));
       expect(
         await deniedDao.relayObservations(
@@ -4056,6 +4309,17 @@ void main() {
       );
       expect(transport.acks, 0);
       final conflictDao = await dao();
+      expect(
+        await conflictDao.compareAndSetObservationCursor(
+          userId: _user,
+          deviceId: _recipient,
+          expectedRevision: 0,
+          nextCursor: 'page-2',
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        ),
+        isTrue,
+      );
       await conflictDao.recordReplay(
         _user,
         _sender,
@@ -4688,6 +4952,7 @@ class _Mailbox implements AccountHttpTransport {
   final ackPaths = <String>[];
   void Function()? onSend;
   void Function()? onPull;
+  Future<void> Function()? beforePull;
   Future<void> Function()? beforePost;
   @override
   Future<AccountHttpResponse> send(AccountHttpRequest request) async {
@@ -4724,6 +4989,8 @@ class _Mailbox implements AccountHttpTransport {
         body: {...receipt, 'idempotent': old != null},
       );
     }
+    onPull?.call();
+    await beforePull?.call();
     if (rejectCursor &&
         Uri.parse(request.path).queryParameters['cursor'] != null) {
       rejectCursor = false;
@@ -4732,7 +4999,6 @@ class _Mailbox implements AccountHttpTransport {
         body: {'code': 'MAILBOX_CURSOR_INVALID'},
       );
     }
-    onPull?.call();
     if (pages != null) {
       final cursor = Uri.parse(request.path).queryParameters['cursor'];
       final page = pages![cursor]!;
