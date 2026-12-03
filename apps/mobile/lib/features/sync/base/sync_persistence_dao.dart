@@ -2642,6 +2642,98 @@ class SyncPersistenceDao {
     }, exclusive: false);
   }
 
+  /// Exact incoming-call evidence in one synchronous-fenced snapshot.
+  Future<
+    ({
+      Map<String, Object?> history,
+      Map<String, Object?> tombstone,
+      Map<String, Object?> index,
+    })?
+  >
+  readCallObservationEvidence(
+    RelayEnvelopeRecord row, {
+    required Uint8List callToken,
+    required bool Function() admissionCurrent,
+    ({
+      Map<String, Object?> history,
+      Map<String, Object?> tombstone,
+      Map<String, Object?> index,
+    })?
+    expected,
+  }) async {
+    _identity(row.senderUserId, row.senderDeviceId);
+    _identity(row.recipientUserId, row.recipientDeviceId);
+    _bytes(row.digest, 32, 'digest');
+    _bytes(callToken, 32, 'call token');
+    if (row.direction != 'inbox' ||
+        row.messageType != RelayCallObservation.messageType ||
+        row.senderUserId != row.recipientUserId ||
+        row.senderDeviceId == row.recipientDeviceId ||
+        !_uuid.hasMatch(row.messageId)) {
+      throw ArgumentError('Invalid call evidence scope.');
+    }
+    final token = Uint8List.fromList(callToken);
+    final db = await _db;
+    return db.transaction((txn) async {
+      void check() {
+        if (!admissionCurrent()) throw StateError('Call evidence denied.');
+      }
+
+      check();
+      final ids = [row.senderUserId, row.senderDeviceId, row.messageId];
+      const idWhere =
+          'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+      final tombstones = await txn.query(
+        'replay_tombstone',
+        where: idWhere,
+        whereArgs: ids,
+        limit: 2,
+      );
+      final history = await txn.query(
+        'relay_call_observation',
+        where: 'owner_user_id = ? AND owner_device_id = ? AND $idWhere',
+        whereArgs: [row.recipientUserId, row.recipientDeviceId, ...ids],
+        limit: 2,
+      );
+      final index = await txn.query(
+        'main_call_index',
+        where:
+            'owner_user_id = ? AND owner_device_id = ? AND sender_device_id = ? AND call_token = ?',
+        whereArgs: [
+          row.recipientUserId,
+          row.recipientDeviceId,
+          row.senderDeviceId,
+          token,
+        ],
+        limit: 2,
+      );
+      check();
+      if (tombstones.length != 1 || history.length != 1 || index.length != 1) {
+        return null;
+      }
+      final tombstone = tombstones.single;
+      final saved = history.single;
+      final indexed = index.single;
+      if (tombstone['digest'] is! Uint8List ||
+          !listEquals(tombstone['digest'] as Uint8List, row.digest) ||
+          tombstone['dispatched_to_device_id'] != row.recipientDeviceId ||
+          indexed['incoming_message_id'] != row.messageId) {
+        return null;
+      }
+      if (expected != null &&
+          (!_sameSqlRow(tombstone, expected.tombstone) ||
+              !_sameSqlRow(saved, expected.history) ||
+              !_sameSqlRow(indexed, expected.index))) {
+        return null;
+      }
+      return (
+        history: Map<String, Object?>.unmodifiable(saved),
+        tombstone: Map<String, Object?>.unmodifiable(tombstone),
+        index: Map<String, Object?>.unmodifiable(indexed),
+      );
+    }, exclusive: false);
+  }
+
   /// Returns encrypted projections only for the exact account/device scope.
   Future<List<Map<String, Object?>>> relayObservations({
     required String userId,

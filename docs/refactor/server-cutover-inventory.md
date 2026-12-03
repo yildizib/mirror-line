@@ -208,8 +208,11 @@ SQLite rows and current policy. It neither ACKs nor authorizes cursor progress.
 Incoming-call `processObservation` now uses indexed admission to commit encrypted
 history, the Main call index and replay evidence together before ACK. Existing
 generic call projections are not migrated or backfilled; a replay missing its
-index conflicts. An incoming call evidence verifier remains a separate open
-slice. Delegated mobile QA passed; production coordination remains open.
+index conflicts. An unwired incoming-call evidence inspection validates the
+signed call, indexed encrypted history and replay tombstone in a scoped snapshot,
+then rechecks the captured rows and current policy. It grants no ACK or cursor
+authority. Delegated mobile QA passed; page/cursor and production coordination
+remain open.
 
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted

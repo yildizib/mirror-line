@@ -632,8 +632,11 @@ or the notification lease as call/SMS authorization.
   encrypted history, opaque Main call index and replay evidence commit together
   before ACK. SMS retains its existing admission path. Missing index on an old
   generic call projection causes replay conflict; this slice adds no migration.
-- [ ] Design incoming call evidence inspection separately; indexed admission
-  does not itself grant read-only evidence, cursor or page-completion authority.
+- [x] Verify unwired incoming-call evidence inspection: one scoped snapshot
+  binds the opaque index, encrypted history and replay tombstone to the exact
+  signed call, then rechecks captured rows and current policy after decryption.
+  Missing evidence is unresolved; malformed evidence fails closed. This grants
+  no ACK, cursor or page-completion authority.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1070,8 +1073,13 @@ or the notification lease as call/SMS authorization.
   and relay Facade 795/839 lines. Format, analyses, debug APK, graph and diff
   checks passed. Scope, missing/corrupt/swapped rows, signature, snapshot race,
   post-snapshot policy loss, expiry and no inspection write/ACK are covered.
-  Incoming call evidence, cursor completion, ACK/crash recovery, retention and
-  production remain open; exact-head CI is pending.
+  Cursor completion, ACK/crash recovery, retention and production remain open;
+  exact-head CI is pending.
+- [x] Verify incoming-call evidence inspection: delegated QA passed 35 focused
+  and 1,689 full mobile tests, zero skipped; format, analyses, debug APK, graph
+  and diff checks passed. Missing and corrupt rows, ciphertext swap, scoped
+  policy withdrawal, snapshot race and no inspection writes/ACK are covered.
+  Unified cursor/page completion, retention and production remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

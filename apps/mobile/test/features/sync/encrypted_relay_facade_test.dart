@@ -2153,6 +2153,14 @@ void main() {
         throwsA(isA<RelayMailboxException>()),
       );
       expect(transport.acks, 0);
+      expect(
+        await notificationReceiver.inspectCallObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        CallObservationEvidence.unresolved,
+      );
       var admissionChecks = 0;
       await expectLater(
         notificationReceiver.processObservation(
@@ -2201,6 +2209,136 @@ void main() {
         ),
       );
       expect(await notificationDb!.query('replay_tombstone'), hasLength(1));
+      final callWrites = (await notificationDb!.rawQuery(
+        'SELECT total_changes() AS n',
+      )).single['n'];
+      final callAcks = transport.acks;
+      expect(
+        await notificationReceiver.inspectCallObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        CallObservationEvidence.verifiedLocal,
+      );
+      expect(
+        (await notificationDb!.rawQuery(
+          'SELECT total_changes() AS n',
+        )).single['n'],
+        callWrites,
+      );
+      expect(transport.acks, callAcks);
+      await expectLater(
+        notificationSender.inspectCallObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      final callDb = notificationDb!;
+      final callHistory = (await callDb.query('relay_call_observation')).single;
+      await callDb.update('relay_call_observation', {
+        'encrypted_payload': 'bad',
+      });
+      await expectLater(
+        notificationReceiver.inspectCallObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      await callDb.update('relay_call_observation', {
+        'encrypted_payload': callHistory['encrypted_payload'],
+      });
+      await callDb.update('main_call_index', {
+        'observed_at': (indexed['observed_at']! as int) + 1,
+      });
+      await expectLater(
+        notificationReceiver.inspectCallObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      await callDb.update('main_call_index', {
+        'observed_at': indexed['observed_at'],
+      });
+      final tombstone = (await callDb.query('replay_tombstone')).single;
+      await callDb.delete('replay_tombstone');
+      expect(
+        await notificationReceiver.inspectCallObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        CallObservationEvidence.unresolved,
+      );
+      await callDb.insert('replay_tombstone', tombstone);
+      final raceDao = _CallSnapshotDao(callDb, () async {
+        await callDb.update('main_call_index', {
+          'observed_at': (indexed['observed_at']! as int) + 1,
+        });
+      });
+      final callRaceRelay = EncryptedRelayFacade(
+        keys: keys(_recipient, receiverGateway),
+        mailbox: RelayMailboxFacade(
+          userId: _user,
+          deviceId: _recipient,
+          gateway: RelayMailboxGateway(transport),
+          accessToken: () async => 'qa-token',
+        ),
+        dao: raceDao,
+        sessionCurrent: () async => current,
+        clock: () => receiverClock,
+      );
+      final callRacePage = await callRaceRelay.scanObservationPage(
+        beforeRequest: () async {},
+      );
+      expect(
+        await callRaceRelay.inspectCallObservation(
+          callRacePage.observations.single,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        CallObservationEvidence.unresolved,
+      );
+      await callDb.update('main_call_index', {
+        'observed_at': indexed['observed_at'],
+      });
+
+      var callPolicyCurrent = true;
+      Future<bool> callPolicy({
+        required ObservationEnvelopeIdentity envelope,
+        required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
+      }) async => callPolicyCurrent;
+      final policyDao = _CallSnapshotDao(callDb, () async {
+        callPolicyCurrent = false;
+      });
+      final policyRelay = relay(_recipient, receiverGateway, policyDao);
+      final policyPage = await policyRelay.scanObservationPage(
+        beforeRequest: () async {},
+      );
+      final writesBeforePolicy = (await callDb.rawQuery(
+        'SELECT total_changes() AS n',
+      )).single['n'];
+      await expectLater(
+        policyRelay.inspectCallObservation(
+          policyPage.observations.single,
+          authorize: callPolicy,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(
+        (await callDb.rawQuery('SELECT total_changes() AS n')).single['n'],
+        writesBeforePolicy,
+      );
+      expect(transport.acks, callAcks);
       expect(
         await LocalStorageCrypto.decrypt(
           await KeyStore.ensureLocalDatabaseKey(),
@@ -2218,6 +2356,14 @@ void main() {
       );
       final acksBeforeMissingIndex = transport.acks;
       await notificationDb!.delete('main_call_index');
+      expect(
+        await notificationReceiver.inspectCallObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        CallObservationEvidence.unresolved,
+      );
       expect(
         await notificationReceiver.processObservation(
           call,
@@ -2330,6 +2476,20 @@ void main() {
       );
       expect(transport.acks, acksBeforeSmsInspect);
       final savedSms = (await smsDb.query('relay_sms_observation')).single;
+      await callDb.update('relay_call_observation', {
+        'encrypted_payload': savedSms['encrypted_payload'],
+      });
+      await expectLater(
+        notificationReceiver.inspectCallObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      await callDb.update('relay_call_observation', {
+        'encrypted_payload': callHistory['encrypted_payload'],
+      });
       final savedSmsTombstone = (await smsDb.query(
         'replay_tombstone',
         where: 'message_id = ?',
@@ -4011,6 +4171,40 @@ class _Storage implements SecureKeyValueStore {
   Future<void> write(String key, String value) async => values[key] = value;
   @override
   Future<void> delete(String key) async => values.remove(key);
+}
+
+class _CallSnapshotDao extends SyncPersistenceDao {
+  _CallSnapshotDao(super.db, this.afterFirstRead) : super.forDatabase();
+  final Future<void> Function() afterFirstRead;
+
+  @override
+  Future<
+    ({
+      Map<String, Object?> history,
+      Map<String, Object?> tombstone,
+      Map<String, Object?> index,
+    })?
+  >
+  readCallObservationEvidence(
+    RelayEnvelopeRecord row, {
+    required Uint8List callToken,
+    required bool Function() admissionCurrent,
+    ({
+      Map<String, Object?> history,
+      Map<String, Object?> tombstone,
+      Map<String, Object?> index,
+    })?
+    expected,
+  }) async {
+    final result = await super.readCallObservationEvidence(
+      row,
+      callToken: callToken,
+      admissionCurrent: admissionCurrent,
+      expected: expected,
+    );
+    if (expected == null && result != null) await afterFirstRead();
+    return result;
+  }
 }
 
 class _AfterEvidenceDao extends SyncPersistenceDao {

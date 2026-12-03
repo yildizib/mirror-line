@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:cryptography/cryptography.dart'
     show SecretBoxAuthenticationError, SecretKey;
 import 'package:mirrorline/core/security/key_store.dart';
@@ -61,6 +62,9 @@ enum ConsumedCallUpdateEvidence { verifiedConsumed, unresolved }
 
 /// Local SMS evidence does not authorize an ACK or cursor advance.
 enum SmsObservationEvidence { verifiedLocal, unresolved }
+
+/// Local call evidence is not ACK or cursor authority.
+enum CallObservationEvidence { verifiedLocal, unresolved }
 
 /// Unverified mailbox type metadata. Classification does not authenticate or
 /// authorize the item, and unrelated/unknown items must not be discarded.
@@ -779,6 +783,121 @@ class EncryptedRelayFacade {
     return unchanged == null
         ? SmsObservationEvidence.unresolved
         : SmsObservationEvidence.verifiedLocal;
+  }
+
+  /// Inspects one incoming call projection and replay tombstone without writing or ACKing.
+  /// A positive result is not mailbox completion or cursor authority.
+  Future<CallObservationEvidence> inspectCallObservation(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+  }) async {
+    if (!identical(scanned._owner, this)) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    final message = scanned._message;
+    final envelope = message.envelope;
+    if (envelope.messageType != RelayCallObservation.messageType ||
+        envelope.senderUserId != _mailbox.userId ||
+        envelope.recipientUserId != _mailbox.userId ||
+        envelope.recipientDeviceId != _mailbox.deviceId ||
+        envelope.senderDeviceId == _mailbox.deviceId ||
+        !message.receipt.expiresAt.isAfter(_clock())) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    await _checkSession();
+    envelope.validate();
+    final plaintext = await _keys.decryptFromPeer(envelope);
+    final payload = RelayCallObservation.decode(plaintext);
+    if (payload.observedAt >
+        message.receipt.acceptedAt
+            .add(const Duration(minutes: 5))
+            .millisecondsSinceEpoch) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    final identity = ObservationEnvelopeIdentity._(envelope);
+    bool current() =>
+        admissionCurrent() &&
+        message.receipt.expiresAt.isAfter(_clock()) &&
+        payload.notAfter > _clock().millisecondsSinceEpoch;
+    Future<void> check() async {
+      await _checkSession();
+      if (!current() ||
+          !await authorize(
+            envelope: identity,
+            observedAt: payload.observedAt,
+            notAfter: payload.notAfter,
+            purpose: ObservationPurpose.callObservation,
+          )) {
+        throw const RelayMailboxException('CONSENT_REQUIRED');
+      }
+      await _checkSession();
+      if (!current()) throw const RelayMailboxException('CONSENT_REQUIRED');
+    }
+
+    await check();
+    final row = _record(envelope, 'inbox', receipt: message.receipt);
+    final scopeKey = await _localKeyLoader();
+    await check();
+    final token = await CallScopeToken.deriveMain(
+      localKey: scopeKey,
+      ownerUserId: row.recipientUserId,
+      mainDeviceId: row.recipientDeviceId,
+      sourceDeviceId: row.senderDeviceId,
+      callId: payload.callId,
+    );
+    await check();
+    final evidence = await _dao.readCallObservationEvidence(
+      row,
+      callToken: token,
+      admissionCurrent: current,
+    );
+    await check();
+    if (evidence == null) return CallObservationEvidence.unresolved;
+    final key = await _localKeyLoader();
+    await check();
+    final encrypted = evidence.history['encrypted_payload'];
+    if (encrypted is! String || !LocalStorageCrypto.isEncrypted(encrypted)) {
+      throw StateError('Invalid call evidence ciphertext.');
+    }
+    final decoded = await LocalStorageCrypto.decrypt(key, encrypted);
+    await check();
+    if (decoded == null) throw StateError('Call evidence decryption failed.');
+    final stored = StoredRelayObservation.decode(decoded);
+    if (stored.ownerUserId != row.recipientUserId ||
+        stored.ownerDeviceId != row.recipientDeviceId ||
+        stored.senderUserId != row.senderUserId ||
+        stored.senderDeviceId != row.senderDeviceId ||
+        stored.messageId != row.messageId ||
+        stored.messageType != row.messageType ||
+        stored.observedAt != payload.observedAt ||
+        evidence.history['observed_at'] != payload.observedAt ||
+        evidence.index['observed_at'] != payload.observedAt ||
+        stored.payload != utf8.decode(plaintext)) {
+      throw StateError('Invalid call evidence binding.');
+    }
+    final storedCall = RelayCallObservation.decode(utf8.encode(stored.payload));
+    final derived = await CallScopeToken.deriveMain(
+      localKey: key,
+      ownerUserId: row.recipientUserId,
+      mainDeviceId: row.recipientDeviceId,
+      sourceDeviceId: row.senderDeviceId,
+      callId: storedCall.callId,
+    );
+    await check();
+    if (!listEquals(derived, token)) {
+      throw StateError('Invalid call evidence token.');
+    }
+    final unchanged = await _dao.readCallObservationEvidence(
+      row,
+      callToken: token,
+      admissionCurrent: current,
+      expected: evidence,
+    );
+    await check();
+    return unchanged == null
+        ? CallObservationEvidence.unresolved
+        : CallObservationEvidence.verifiedLocal;
   }
 
   /// Processes one scanned observation; no cursor or production wiring is
