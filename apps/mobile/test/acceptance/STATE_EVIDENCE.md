@@ -103,6 +103,10 @@ The current-scope states are listed as in `apps/mobile/test/fixtures/approved_sc
 
 The audit is intentionally conservative and incomplete: additional tests may cover unverified entries. Review each assertion against the approved screen contract and add state-specific rendered checks before treating a gap as closed.
 
+P05 has a stable localized live warning as the visible countdown approaches
+expiry. The production-presenter transition test is pending execution; physical
+screen-reader and device acceptance remain open.
+
 P11 Source activation now has a localized visible and live processing state.
 The production-shell test covers delayed failure and retry in both languages.
 [Code-head CI run 47136992992](https://github.com/yildizib/mirror-line/actions/runs/47136992992)
