@@ -1844,6 +1844,241 @@ class SyncPersistenceDao {
     return row;
   }
 
+  /// Unwired Base-only compaction primitive. Caller must authenticate scope,
+  /// decrypt/validate/fold the complete supplied contiguous prefix and bind
+  /// each supplied ciphertext to its metadata *before* calling. This method
+  /// does no crypto or network I/O and does not authorize or ACK anything.
+  /// A false result means the captured snapshot conflicted before any writes;
+  /// guard denial or failed writes throw and roll the entire transaction back.
+  Future<bool> compactMainCallPending({
+    required String userId,
+    required String mainDeviceId,
+    required String sourceDeviceId,
+    required Uint8List callToken,
+    required Map<String, Object?> expectedIndex,
+    required Map<String, Object?> expectedHistory,
+    required Map<String, Object?>? expectedCheckpoint,
+    required List<({Map<String, Object?> pending, String encryptedProof})>
+    selected,
+    required String encryptedCheckpoint,
+    required bool Function() admissionCurrent,
+  }) async {
+    _identity(userId, mainDeviceId);
+    _identity(userId, sourceDeviceId);
+    _bytes(callToken, 32, 'call token');
+    if (mainDeviceId == sourceDeviceId ||
+        selected.isEmpty ||
+        selected.length > 64 ||
+        encryptedCheckpoint.length > 16000 ||
+        !LocalStorageCrypto.isEncrypted(encryptedCheckpoint)) {
+      throw ArgumentError('Invalid compaction input.');
+    }
+    Map<String, Object?> copyRow(Map<String, Object?> row) => {
+      for (final entry in row.entries)
+        entry.key: entry.value is Uint8List
+            ? Uint8List.fromList(entry.value! as Uint8List)
+            : entry.value,
+    };
+    final token = Uint8List.fromList(callToken);
+    final index = copyRow(expectedIndex);
+    final history = copyRow(expectedHistory);
+    final prior = expectedCheckpoint == null
+        ? null
+        : copyRow(expectedCheckpoint);
+    final items = [
+      for (final item in selected)
+        (pending: copyRow(item.pending), encryptedProof: item.encryptedProof),
+    ];
+    final incomingId = index['incoming_message_id'];
+    final oldSequence = prior == null ? 0 : prior['last_sequence'];
+    final oldRevision = prior == null ? 0 : prior['revision'];
+    if (incomingId is! String ||
+        !_uuid.hasMatch(incomingId) ||
+        oldSequence is! int ||
+        oldSequence < 0 ||
+        oldSequence > 2147483647 ||
+        oldRevision is! int ||
+        oldRevision < 0 ||
+        oldRevision >= 2147483647 ||
+        oldSequence + items.length > 2147483647) {
+      throw ArgumentError('Invalid checkpoint metadata.');
+    }
+    for (var i = 0; i < items.length; i++) {
+      final row = items[i].pending;
+      if (row['sequence'] != oldSequence + i + 1 ||
+          row['owner_user_id'] != userId ||
+          row['owner_device_id'] != mainDeviceId ||
+          row['sender_user_id'] != userId ||
+          row['sender_device_id'] != sourceDeviceId ||
+          row['call_token'] is! Uint8List ||
+          !listEquals(row['call_token'] as Uint8List, token) ||
+          row['message_id'] is! String ||
+          !_uuid.hasMatch(row['message_id']! as String) ||
+          row['digest'] is! Uint8List ||
+          (row['digest']! as Uint8List).length != 32 ||
+          row['encrypted_payload'] is! String ||
+          row['deadline'] is! int ||
+          row['created_at'] is! int ||
+          items[i].encryptedProof.length > 16000 ||
+          !LocalStorageCrypto.isEncrypted(items[i].encryptedProof)) {
+        throw ArgumentError('Invalid compaction selection.');
+      }
+    }
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        void check() {
+          if (!admissionCurrent()) {
+            throw StateError('Compaction admission denied.');
+          }
+        }
+
+        check();
+        final indexed = await _readIndexedMainCall(
+          txn,
+          userId,
+          mainDeviceId,
+          sourceDeviceId,
+          token,
+        );
+        if (indexed == null ||
+            !_sameSqlRow(index, indexed.index) ||
+            !_sameSqlRow(history, indexed.history)) {
+          return false;
+        }
+        final current = await _readMainCallCheckpointRow(
+          txn,
+          userId,
+          mainDeviceId,
+          sourceDeviceId,
+          token,
+        );
+        if ((prior == null) != (current == null) ||
+            (prior != null &&
+                current != null &&
+                !_sameSqlRow(prior, current))) {
+          return false;
+        }
+        if (current != null && current['incoming_message_id'] != incomingId) {
+          return false;
+        }
+        final scope = [userId, mainDeviceId, userId, sourceDeviceId, token];
+        const scopeWhere =
+            'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND call_token = ?';
+        final newSequence = oldSequence + items.length;
+        final pending = await txn.query(
+          'main_call_pending',
+          where: '$scopeWhere AND sequence <= ?',
+          whereArgs: [...scope, newSequence],
+          orderBy: 'sequence ASC',
+          limit: 65,
+        );
+        if (pending.length != items.length) return false;
+        final count = Sqflite.firstIntValue(
+          await txn.rawQuery(
+            'SELECT COUNT(*) FROM main_call_consumed_update WHERE owner_user_id = ? AND owner_device_id = ?',
+            [userId, mainDeviceId],
+          ),
+        )!;
+        if (count + items.length > 1024) return false;
+        for (var i = 0; i < items.length; i++) {
+          if (!_sameSqlRow(pending[i], items[i].pending)) return false;
+          final id = pending[i]['message_id'];
+          final tombstone = await txn.query(
+            'replay_tombstone',
+            where:
+                'sender_user_id = ? AND sender_device_id = ? AND message_id = ?',
+            whereArgs: [userId, sourceDeviceId, id],
+            limit: 2,
+          );
+          if (tombstone.length != 1 ||
+              tombstone.single['digest'] is! Uint8List ||
+              !listEquals(
+                tombstone.single['digest'] as Uint8List,
+                pending[i]['digest'] as Uint8List,
+              ) ||
+              tombstone.single['dispatched_to_device_id'] != mainDeviceId) {
+            return false;
+          }
+        }
+        check();
+        for (final item in items) {
+          final row = item.pending;
+          await txn.insert('main_call_consumed_update', {
+            'owner_user_id': userId,
+            'owner_device_id': mainDeviceId,
+            'sender_user_id': userId,
+            'sender_device_id': sourceDeviceId,
+            'call_token': token,
+            'incoming_message_id': incomingId,
+            'sequence': row['sequence'],
+            'message_id': row['message_id'],
+            'digest': row['digest'],
+            'encrypted_proof': item.encryptedProof,
+          }, conflictAlgorithm: ConflictAlgorithm.abort);
+          check();
+        }
+        if (prior == null) {
+          await txn.insert('main_call_checkpoint', {
+            'owner_user_id': userId,
+            'owner_device_id': mainDeviceId,
+            'sender_user_id': userId,
+            'sender_device_id': sourceDeviceId,
+            'call_token': token,
+            'incoming_message_id': incomingId,
+            'last_sequence': newSequence,
+            'revision': 1,
+            'encrypted_payload': encryptedCheckpoint,
+          }, conflictAlgorithm: ConflictAlgorithm.abort);
+        } else {
+          final changed = await txn.update(
+            'main_call_checkpoint',
+            {
+              'last_sequence': newSequence,
+              'revision': oldRevision + 1,
+              'encrypted_payload': encryptedCheckpoint,
+            },
+            where:
+                '$scopeWhere AND incoming_message_id = ? AND revision = ? AND last_sequence = ? AND encrypted_payload = ?',
+            whereArgs: [
+              ...scope,
+              incomingId,
+              oldRevision,
+              oldSequence,
+              prior['encrypted_payload'],
+            ],
+          );
+          if (changed != 1) {
+            throw StateError('Checkpoint changed during compaction.');
+          }
+        }
+        check();
+        for (final item in items) {
+          final row = item.pending;
+          final removed = await txn.delete(
+            'main_call_pending',
+            where:
+                '$scopeWhere AND sequence = ? AND message_id = ? AND digest = ? AND encrypted_payload = ? AND deadline = ? AND created_at = ?',
+            whereArgs: [
+              ...scope,
+              row['sequence'],
+              row['message_id'],
+              row['digest'],
+              row['encrypted_payload'],
+              row['deadline'],
+              row['created_at'],
+            ],
+          );
+          if (removed != 1) {
+            throw StateError('Pending changed during compaction.');
+          }
+          check();
+        }
+        return true;
+      }),
+    );
+  }
+
   /// Exact owner/Source/call scope only; ciphertext is returned for a Facade
   /// to decrypt and bind to independently derived scope metadata.
   Future<List<Map<String, Object?>>> readMainCallPending({

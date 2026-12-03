@@ -532,6 +532,13 @@ or the notification lease as call/SMS authorization.
   history and scoped metadata validation, with the captured rows rechecked in
   the guarded admission transaction. Pending plus proof or orphan proof fails
   closed. This adds no compaction writer, pending deletion, ACK or cursor work.
+- [x] Verify the unwired Base Main-call compaction transaction: exact captured
+  index/history, checkpoint CAS, contiguous pending rows and tombstones are
+  checked before proof insert, checkpoint update and exact pending deletion.
+  The 1,024 consumed-proof owner cap applies backpressure without eviction.
+  Base checks ciphertext format only; authenticated Facade orchestration must
+  validate encrypted metadata and fold before invoking it. ACK, cursor,
+  retention and coordinated owner purge remain open.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -863,6 +870,18 @@ or the notification lease as call/SMS authorization.
   are synthetic in this test: compaction writer, pending deletion, ACK/cursor,
   retention, owner purge and production wiring remain open; exact-head CI is
   pending.
+- [x] Verify Base-only atomic Main-call compaction: delegated QA passed 48
+  focused and 1,666 randomized mobile tests, zero skipped; aggregate coverage
+  90.8220%, sync DAO 1,384/1,470 lines (94.1497%). Formatting, fatal-info Dart
+  and Flutter analyses, debug APK, graph update and diff check passed. Valid
+  encrypted fixture projection equivalence, checkpoint create/advance, CAS,
+  rollback, restart, higher pending preservation and cap backpressure passed.
+  A 15-test focused rerun passed after adding guard-denial rollback checks
+  after proof insert, checkpoint write and pending deletion. The two-writer
+  test uses the same DAO admission coordinator; it does not
+  establish cross-isolate or cross-process writer behavior. Authenticated
+  Facade orchestration and metadata/fold validation, ACK/cursor, production
+  routing, retention and owner purge remain open; exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

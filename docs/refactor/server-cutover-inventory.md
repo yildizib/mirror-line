@@ -181,6 +181,13 @@ passed; no compaction writer or pending deletion creates those proofs yet.
 ACK/cursor, retention, owner purge and production routing remain open, and
 exact-head CI is pending.
 
+An unwired Base compaction transaction now verifies exact captured rows and
+atomically inserts consumed proofs, writes a checkpoint and removes selected
+pending rows. Its 1,024-proof owner cap applies backpressure without eviction.
+Base validates ciphertext format only; a future authenticated Facade must
+validate encrypted metadata and fold first. Delegated QA passed; exact-head CI,
+ACK/cursor, production routing, retention and coordinated owner purge remain open.
+
 The additive v18 schema supplies scoped Main checkpoint and consumed-message
 proof tables with separate canonical wrappers; delegated mobile QA passed.
 The schema itself does not enforce encryption; local crypto is tested separately.

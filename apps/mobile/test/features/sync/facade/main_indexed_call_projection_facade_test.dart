@@ -263,6 +263,314 @@ void main() {
     sessionCurrent: current ?? () => true,
   );
 
+  test(
+    'compaction is atomic and preserves projection and later pending',
+    () async {
+      await addIncoming();
+      await addUpdate(1);
+      await addUpdate(2);
+      for (final row in await db.query('main_call_pending')) {
+        await db.insert('replay_tombstone', {
+          'sender_user_id': user,
+          'sender_device_id': source,
+          'message_id': row['message_id'],
+          'digest': row['digest'],
+          'accepted_at': 100,
+          'dispatched_to_device_id': main,
+        });
+      }
+      final initial = (await dao.readMainCallSnapshot(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callToken: token,
+      ))!;
+      // This higher sequence arrives after the captured compaction snapshot.
+      await addUpdate(3, status: 'ended');
+      final later = (await db.query(
+        'main_call_pending',
+        where: 'sequence = ?',
+        whereArgs: [3],
+      )).single;
+      await db.insert('replay_tombstone', {
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': later['message_id'],
+        'digest': later['digest'],
+        'accepted_at': 100,
+        'dispatched_to_device_id': main,
+      });
+      final scope = MainCallCheckpointScope(
+        ownerUserId: user,
+        ownerDeviceId: main,
+        senderUserId: user,
+        senderDeviceId: source,
+        callToken: token,
+        incomingMessageId: incomingId,
+      );
+      Future<({Map<String, Object?> pending, String encryptedProof})> proof(
+        Map<String, Object?> row,
+      ) async {
+        final wrapper = StoredMainCallConsumedProof(
+          scope: scope,
+          sequence: row['sequence']! as int,
+          messageId: row['message_id']! as String,
+          digest: row['digest']! as Uint8List,
+        );
+        return (
+          pending: row,
+          encryptedProof: await LocalStorageCrypto.encrypt(
+            key,
+            wrapper.encode(),
+          ),
+        );
+      }
+
+      Future<String> checkpoint(int sequence, int revision, String status) =>
+          LocalStorageCrypto.encrypt(
+            key,
+            StoredMainCallCheckpoint(
+              scope: scope,
+              lastSequence: sequence,
+              revision: revision,
+              callId: 'call',
+              number: 'new',
+              contactName: 'old',
+              status: status,
+            ).encode(),
+          );
+      final selected = [
+        await proof(initial.pending[0]),
+        await proof(initial.pending[1]),
+      ];
+      final firstCipher = await checkpoint(2, 1, 'answered');
+      Future<bool> commit({bool Function()? current}) =>
+          dao.compactMainCallPending(
+            userId: user,
+            mainDeviceId: main,
+            sourceDeviceId: source,
+            callToken: token,
+            expectedIndex: initial.index,
+            expectedHistory: initial.history,
+            expectedCheckpoint: initial.checkpoint,
+            selected: selected,
+            encryptedCheckpoint: firstCipher,
+            admissionCurrent: current ?? () => true,
+          );
+      final before = await read();
+      // Check 3 follows the first proof insert; 5 follows checkpoint insert;
+      // 6 follows the first pending deletion. Each denial must roll back all.
+      for (final failAt in [3, 5, 6]) {
+        var checks = 0;
+        await expectLater(
+          commit(current: () => ++checks < failAt),
+          throwsStateError,
+        );
+        expect(checks, failAt);
+        expect(await db.query('main_call_checkpoint'), isEmpty);
+        expect(await db.query('main_call_consumed_update'), isEmpty);
+        expect(await db.query('main_call_pending'), hasLength(3));
+        expect(await db.query('replay_tombstone'), hasLength(3));
+      }
+      final race = await Future.wait([commit(), commit()]);
+      expect(race.where((result) => result), hasLength(1));
+      expect(race.where((result) => !result), hasLength(1));
+      expect(await db.query('main_call_consumed_update'), hasLength(2));
+      expect(await db.query('main_call_pending'), hasLength(1));
+      final after = await read();
+      expect(
+        (after.callId, after.number, after.contactName, after.status),
+        (before.callId, before.number, before.contactName, before.status),
+      );
+      final advanced = (await dao.readMainCallSnapshot(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callToken: token,
+      ))!;
+      expect(
+        await dao.compactMainCallPending(
+          userId: user,
+          mainDeviceId: main,
+          sourceDeviceId: source,
+          callToken: token,
+          expectedIndex: advanced.index,
+          expectedHistory: advanced.history,
+          expectedCheckpoint: advanced.checkpoint,
+          selected: [await proof(advanced.pending.single)],
+          encryptedCheckpoint: await checkpoint(3, 2, 'ended'),
+          admissionCurrent: () => true,
+        ),
+        isTrue,
+      );
+      expect(await db.query('main_call_pending'), isEmpty);
+      expect(await db.query('main_call_consumed_update'), hasLength(3));
+      final finalState = await read();
+      expect(
+        (finalState.number, finalState.status),
+        (before.number, before.status),
+      );
+      expect((await db.query('main_call_checkpoint')).single['revision'], 2);
+      final path =
+          '${Directory.current.path}/.compact-reopen-${DateTime.now().microsecondsSinceEpoch}.db';
+      addTearDown(() => databaseFactoryFfi.deleteDatabase(path));
+      final file = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: AppDatabase.schemaVersion,
+          onCreate: AppDatabase.instance.createTables,
+        ),
+      );
+      for (final table in [
+        'main_call_index',
+        'relay_call_observation',
+        'main_call_checkpoint',
+        'main_call_pending',
+        'main_call_consumed_update',
+        'replay_tombstone',
+      ]) {
+        for (final saved in await db.query(table)) {
+          await file.insert(table, saved);
+        }
+      }
+      await file.close();
+      final reopened = await databaseFactoryFfi.openDatabase(path);
+      addTearDown(reopened.close);
+      final reopenedDao = SyncPersistenceDao.forDatabase(reopened);
+      final reopenedFacade = MainIndexedCallProjectionFacade(
+        dao: reopenedDao,
+        pending: MainPendingCallReaderFacade(
+          dao: reopenedDao,
+          keyLoader: () async => key,
+        ),
+        keyLoader: () async => key,
+      );
+      final restored = (await reopenedFacade.read(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callId: 'call',
+        sessionCurrent: () => true,
+      ))!;
+      expect(
+        (restored.number, restored.status),
+        (before.number, before.status),
+      );
+      expect(await reopened.query('main_call_consumed_update'), hasLength(3));
+    },
+  );
+
+  test(
+    'compaction rejects gaps, changed rows and missing tombstones',
+    () async {
+      await addIncoming();
+      await addUpdate(1);
+      await addUpdate(2);
+      final snapshot = (await dao.readMainCallSnapshot(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callToken: token,
+      ))!;
+      final encrypted = await LocalStorageCrypto.encrypt(
+        key,
+        'already-validated-placeholder',
+      );
+      Future<bool> commit(List<Map<String, Object?>> rows) =>
+          dao.compactMainCallPending(
+            userId: user,
+            mainDeviceId: main,
+            sourceDeviceId: source,
+            callToken: token,
+            expectedIndex: snapshot.index,
+            expectedHistory: snapshot.history,
+            expectedCheckpoint: snapshot.checkpoint,
+            selected: [
+              for (final row in rows) (pending: row, encryptedProof: encrypted),
+            ],
+            encryptedCheckpoint: encrypted,
+            admissionCurrent: () => true,
+          );
+      await expectLater(commit([snapshot.pending[1]]), throwsArgumentError);
+      expect(await commit([snapshot.pending[0]]), isFalse);
+      final row = snapshot.pending[0];
+      await db.insert('replay_tombstone', {
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': row['message_id'],
+        'digest': row['digest'],
+        'accepted_at': 100,
+        'dispatched_to_device_id': main,
+      });
+      await db.update(
+        'main_call_pending',
+        {'deadline': 201},
+        where: 'sequence = ?',
+        whereArgs: [1],
+      );
+      expect(await commit([row]), isFalse);
+      expect(await db.query('main_call_checkpoint'), isEmpty);
+      expect(await db.query('main_call_consumed_update'), isEmpty);
+      expect(await db.query('main_call_pending'), hasLength(2));
+    },
+  );
+
+  test('compaction applies owner proof limit without eviction', () async {
+    await addIncoming();
+    await addUpdate(1);
+    final snapshot = (await dao.readMainCallSnapshot(
+      userId: user,
+      mainDeviceId: main,
+      sourceDeviceId: source,
+      callToken: token,
+    ))!;
+    final row = snapshot.pending.single;
+    await db.insert('replay_tombstone', {
+      'sender_user_id': user,
+      'sender_device_id': source,
+      'message_id': row['message_id'],
+      'digest': row['digest'],
+      'accepted_at': 100,
+      'dispatched_to_device_id': main,
+    });
+    final encrypted = await LocalStorageCrypto.encrypt(key, 'placeholder');
+    final batch = db.batch();
+    for (var i = 1; i <= 1024; i++) {
+      batch.insert('main_call_consumed_update', {
+        'owner_user_id': user,
+        'owner_device_id': main,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'call_token': Uint8List.fromList(List.filled(32, 8)),
+        'incoming_message_id': incomingId,
+        'sequence': i,
+        'message_id':
+            'cccccccc-cccc-4ccc-8ccc-${i.toString().padLeft(12, '0')}',
+        'digest': Uint8List.fromList(List.filled(32, 1)),
+        'encrypted_proof': encrypted,
+      });
+    }
+    await batch.commit(noResult: true);
+    expect(
+      await dao.compactMainCallPending(
+        userId: user,
+        mainDeviceId: main,
+        sourceDeviceId: source,
+        callToken: token,
+        expectedIndex: snapshot.index,
+        expectedHistory: snapshot.history,
+        expectedCheckpoint: null,
+        selected: [(pending: row, encryptedProof: encrypted)],
+        encryptedCheckpoint: encrypted,
+        admissionCurrent: () => true,
+      ),
+      isFalse,
+    );
+    expect(await db.query('main_call_consumed_update'), hasLength(1024));
+    expect(await db.query('main_call_pending'), hasLength(1));
+    expect(await db.query('main_call_checkpoint'), isEmpty);
+  });
+
   test('exact indexed call combines contiguous status and info', () async {
     expect(await read(), isNull);
     await addIncoming();
