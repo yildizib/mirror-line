@@ -142,6 +142,24 @@ class SourcePurposeConsentService {
     );
   }
 
+  /// Synchronous, in-memory fencing only. It does not resolve current OS,
+  /// account or trust state and must be paired with the asynchronous check.
+  bool capturedInMemoryCurrent(CapturedSourcePurposeLease lease) {
+    final scope = _leases[lease.purpose];
+    return identical(lease._owner, this) &&
+        !_disposed &&
+        _foreground &&
+        _leaseGenerations[lease.purpose] == lease.generation &&
+        scope != null &&
+        scope.user == lease.user &&
+        scope.source == lease.source &&
+        scope.main == lease.main &&
+        lease.user.isNotEmpty &&
+        lease.source.isNotEmpty &&
+        lease.main.isNotEmpty &&
+        lease.source != lease.main;
+  }
+
   /// Check the exact captured grant and routing target, including after any
   /// asynchronous resolver work. A later regrant never revives an old lease.
   Future<bool> capturedCurrent(

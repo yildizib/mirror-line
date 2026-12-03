@@ -572,6 +572,26 @@ void main() {
     senderGateway.beforeKeys = null;
     expect(await outboxDao.pendingEnvelopes('outbox'), hasLength(2));
     expect(adapterSends, 3);
+    final fencedDao = await dao();
+    final revokingConsent = _RevokingConsent();
+    addTearDown(revokingConsent.dispose);
+    revokingConsent.foreground(true);
+    await revokingConsent.grant(SourcePurpose.callObservation);
+    final fencedOutbox = SourceObservationOutboxService(
+      relay: relay(_sender, senderGateway, fencedDao),
+      consent: revokingConsent,
+      clock: () => now,
+    );
+    await expectLater(
+      fencedOutbox.enqueueCall(
+        callEvent,
+        revokingConsent.capture(SourcePurpose.callObservation)!,
+      ),
+      throwsStateError,
+    );
+    expect(revokingConsent.admissionChecks, 2);
+    expect(await fencedDao.pendingEnvelopes('outbox'), isEmpty);
+    expect(adapterSends, 3);
     transport.onSend = null;
     transport.envelope = null;
   });
@@ -1657,6 +1677,19 @@ class _TokenStore implements AccountTokenStore {
   Future<void> write(AccountTokenSet tokens) async => value = tokens;
   @override
   Future<void> clear() async => value = null;
+}
+
+class _RevokingConsent extends SourcePurposeConsentService {
+  _RevokingConsent()
+    : super(
+        (_) async => const PurposeScope(_user, _sender, _recipient, 'private'),
+      );
+  int admissionChecks = 0;
+  @override
+  bool capturedInMemoryCurrent(CapturedSourcePurposeLease lease) {
+    if (++admissionChecks == 2) withdraw(lease.purpose);
+    return super.capturedInMemoryCurrent(lease);
+  }
 }
 
 class _Keys implements KeyLifecycleGateway {

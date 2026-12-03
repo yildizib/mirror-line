@@ -19,6 +19,22 @@ final class SourceObservationLeaseGuard {
   final DateTime Function() _clock;
   String? _boundMessageId;
 
+  /// Pure local fence for SQLite admission; never performs resolver I/O.
+  bool admissionCurrent({
+    required String messageId,
+    required String messageType,
+    required String peerDeviceId,
+  }) =>
+      (lease.purpose == SourcePurpose.callObservation &&
+              messageType == RelayCallObservation.messageType ||
+          lease.purpose == SourcePurpose.smsObservation &&
+              messageType == RelaySmsIncomingPayload.messageType) &&
+      peerDeviceId == lease.main &&
+      messageId.isNotEmpty &&
+      _boundMessageId == messageId &&
+      notAfter.isAfter(_clock()) &&
+      consent.capturedInMemoryCurrent(lease);
+
   Future<bool> authorize({
     required String messageType,
     required String peerDeviceId,

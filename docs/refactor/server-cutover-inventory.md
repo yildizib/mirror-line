@@ -73,8 +73,10 @@ expiry and the specific captured grant. An unwired exact observation lookup
 and single-row flush now fence account, sender, recipient, type and message ID;
 the caller must provide and maintain its guard. An unwired Source outbox Service
 registers only newly enqueued IDs with their captured lease in memory; restart
-does not attach a new grant to orphaned rows. Transaction-time admission
-fencing and bounded orphan retention remain open. Already server-accepted
+does not attach a new grant to orphaned rows. A synchronous in-memory captured
+lease/deadline fence runs within the outbox transaction; it does not perform
+network, OS or account resolution and does not make consent/session changes
+fully atomic. Bounded orphan retention remains open. Already server-accepted
 envelopes are not recalled.
 
 Before inbound observation wiring, scoped history UI and account-transition

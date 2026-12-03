@@ -190,6 +190,33 @@ void main() {
       expect(await dao.cleanupReplay(), 0);
     },
   );
+  test(
+    'synchronous admission withdrawal after insert rolls back outbox',
+    () async {
+      await dao.addPublicKeyVersion(
+        userId: user,
+        deviceId: device,
+        version: 1,
+        signingPublicKey: bytes(32),
+        encryptionPublicKey: bytes(32, 2),
+        fingerprint: bytes(32, 3),
+        status: DeviceKeyStatus.active,
+      );
+      for (final failAt in [1, 2, 3]) {
+        var checks = 0;
+        await expectLater(
+          dao.storeEnvelope(
+            envelope(messageId: '33333333-3333-4333-8333-333333333333'),
+            admissionCurrent: () => ++checks < failAt,
+          ),
+          throwsStateError,
+        );
+        expect(checks, failAt);
+        expect(await db.query('relay_envelope'), isEmpty);
+        expect(await db.query('replay_tombstone'), isEmpty);
+      }
+    },
+  );
   test('stores ciphertext only and rejects malformed envelope', () async {
     await dao.addPublicKeyVersion(
       userId: user,

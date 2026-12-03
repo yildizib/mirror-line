@@ -275,23 +275,30 @@ or the notification lease as call/SMS authorization.
 - [x] Add an unwired captured Source purpose lease and single-observation
   Service guard for purpose, target Main, captured generation, expiry and first
   message ID. Evidence: captured-lease and observation-guard tests. This is
-  not yet an enqueue/flush adapter: exact row ownership, transaction fencing,
-  targeted retry and old-row retention remain open.
+  the guard primitive used by the adapter below; old-row retention remains
+  open.
 - [x] Add an unwired exact-row observation outbox lookup and targeted facade
   flush for call/SMS incoming types. Match owner, peer, type and message ID;
   recheck pending row and digest after key work and immediately before POST.
   Evidence: real SQLite/two-client key and simulated mailbox tests in
   `encrypted_relay_facade_test.dart`, including lost response and purge race.
-  The Service registry is recorded below; transaction admission fencing and
-  retention remain open. No native product path calls this method.
+  The Service registry and in-memory transaction fence are recorded below;
+  retention remains open. No native product path calls this method.
 - [x] Add an unwired Source observation Service adapter that encodes a
   validated call/SMS DTO, matches the captured lease to the facade owner and
   target, and registers only its own returned message ID with the same
   in-memory guard for targeted retry. Restart or regrant cannot recreate a
   guard for an orphan row through this Service. Evidence: real SQLite,
   two-key and simulated mailbox tests in `encrypted_relay_facade_test.dart`.
-  Transaction admission fencing, bounded orphan retention and native wiring
-  remain open.
+  An in-memory transaction fence is recorded below; bounded orphan retention
+  and native wiring remain open.
+- [x] Fence observation outbox admission inside the SQLite transaction with
+  a synchronous captured lease, purpose, target, bound message ID and deadline
+  check before and after insertion. A failed check rolls back; asynchronous
+  account, OS and trust resolution stays outside the transaction. Evidence:
+  real SQLite rollback and Service withdrawal tests. This narrows races but
+  does not make external session changes and SQLite atomic; orphan retention
+  remains open.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -471,6 +478,11 @@ or the notification lease as call/SMS authorization.
   and relay facade 93.111%. Formatting, fatal-info Dart/Flutter analysis,
   debug APK and graph update passed. Transaction fencing, retention and
   physical proof remain open.
+- [x] Verify synchronous SQLite admission fencing: 1,540 mobile tests
+  passed, zero skipped, aggregate coverage 90.150%; changed consent Service
+  96.212%, sync DAO 91.793%, relay facade 93.182% and lease guard 100%.
+  Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
+  passed. Bounded orphan retention and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

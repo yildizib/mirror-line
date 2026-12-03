@@ -545,6 +545,12 @@ class EncryptedRelayFacade {
     required List<int> plaintext,
     Future<void> Function()? beforeStore,
     CallSmsAuthorization? authorizeCallSms,
+    bool Function({
+      required String messageId,
+      required String messageType,
+      required String peerDeviceId,
+    })?
+    admissionCurrent,
   }) async {
     if (messageType == syntheticTestMessageType) {
       throw const RelayMailboxException('ENVELOPE_TYPE_RESERVED');
@@ -575,7 +581,16 @@ class EncryptedRelayFacade {
       );
       await _checkSession();
     }
-    final stored = await _dao.storeEnvelope(_record(envelope, 'outbox'));
+    final stored = await _dao.storeEnvelope(
+      _record(envelope, 'outbox'),
+      admissionCurrent: admissionCurrent == null
+          ? null
+          : () => admissionCurrent(
+              messageId: envelope.messageId,
+              messageType: envelope.messageType,
+              peerDeviceId: envelope.recipientDeviceId,
+            ),
+    );
     if (stored != ReplayDisposition.accepted) {
       throw const RelayMailboxException('ENVELOPE_REPLAYED');
     }

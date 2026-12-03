@@ -75,6 +75,7 @@ final class SourceObservationOutboxService {
       messageType: type,
       plaintext: payload,
       authorizeCallSms: guard.authorize,
+      admissionCurrent: guard.admissionCurrent,
     );
     if (!await guard.authorize(
       messageType: type,

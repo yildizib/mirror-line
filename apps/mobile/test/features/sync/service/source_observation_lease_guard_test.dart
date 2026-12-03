@@ -33,11 +33,29 @@ void main() {
       expect(await check(type: RelaySmsIncomingPayload.messageType), isFalse);
       expect(await check(peer: 'other'), isFalse);
       expect(await check(id: 'one'), isTrue);
+      bool admission(
+        String id, {
+        String type = RelayCallObservation.messageType,
+        String peer = 'main',
+      }) => guard.admissionCurrent(
+        messageId: id,
+        messageType: type,
+        peerDeviceId: peer,
+      );
+      expect(admission('one'), isTrue);
+      expect(admission('two'), isFalse);
+      expect(
+        admission('one', type: RelaySmsIncomingPayload.messageType),
+        isFalse,
+      );
+      expect(admission('one', peer: 'other'), isFalse);
       expect(await check(id: 'two'), isFalse);
       expect(await check(), isFalse);
       expect(await check(id: 'one'), isTrue);
       consent.withdraw(SourcePurpose.callObservation);
+      expect(admission('one'), isFalse);
       await consent.grant(SourcePurpose.callObservation);
+      expect(admission('one'), isFalse);
       expect(await check(id: 'one'), isFalse);
       final fresh = SourceObservationLeaseGuard(
         consent: consent,

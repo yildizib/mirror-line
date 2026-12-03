@@ -350,6 +350,7 @@ class SyncPersistenceDao {
   Future<ReplayDisposition> storeEnvelope(
     RelayEnvelopeRecord value, {
     bool syntheticTest = false,
+    bool Function()? admissionCurrent,
   }) async {
     if (syntheticTest &&
         (value.direction != 'outbox' ||
@@ -413,6 +414,9 @@ class SyncPersistenceDao {
               ? ReplayDisposition.idempotent
               : ReplayDisposition.conflict;
         }
+        if (admissionCurrent != null && !admissionCurrent()) {
+          throw StateError('Envelope admission no longer current.');
+        }
         final inserted = await txn.insert('relay_envelope', {
           'direction': value.direction,
           'message_id': value.messageId,
@@ -433,6 +437,9 @@ class SyncPersistenceDao {
           'replay_recorded_at': _clock().millisecondsSinceEpoch,
           'created_at': value.createdAt.millisecondsSinceEpoch,
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        if (admissionCurrent != null && !admissionCurrent()) {
+          throw StateError('Envelope admission no longer current.');
+        }
         if (inserted != 0) {
           final replay = await txn.query(
             'replay_tombstone',
@@ -456,6 +463,9 @@ class SyncPersistenceDao {
                 'status': 'queued',
                 'updated_at': _clock().millisecondsSinceEpoch,
               });
+            }
+            if (admissionCurrent != null && !admissionCurrent()) {
+              throw StateError('Envelope admission no longer current.');
             }
             return ReplayDisposition.accepted;
           }
