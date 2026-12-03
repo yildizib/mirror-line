@@ -25,6 +25,8 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -39,7 +41,9 @@ import java.time.ZoneOffset
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @SpringBootTest(
     classes = [MirrorLineServerApplication::class],
@@ -63,6 +67,8 @@ class KeyLifecycleIntegrationTest {
     @Autowired lateinit var mvc: MockMvc
 
     @Autowired lateinit var clock: MutableClock
+
+    @Autowired lateinit var transactions: PlatformTransactionManager
 
     @BeforeEach
     fun resetClock() {
@@ -252,6 +258,159 @@ class KeyLifecycleIntegrationTest {
         assertThat(facade.keys(rotating.actor).keys.map { it.status }).containsExactly("REVOKED", "ACTIVE")
         assertThat(relay.pull(main.actor, savedCursor, 50).envelopes.map { it.envelopeId }).containsExactly(last)
         assertThat(relay.pull(main.actor, null, 50).envelopes.map { it.envelopeId }).containsExactly(higher, last)
+    }
+
+    @Test
+    fun `same account admissions hold advisory lock through commit and preserve cursor order`() {
+        for (rollback in listOf(false, true)) {
+            val main = device()
+            val source = device(main.actor.userId, "SOURCE")
+            pair(main, source)
+
+            fun signed(): SignedEnvelope =
+                ProtocolCrypto.signEnvelope(
+                    SignedEnvelope(
+                        protocolVersion = 1,
+                        senderUserId = source.actor.userId.toString(),
+                        senderDeviceId = source.actor.deviceId.toString(),
+                        recipientUserId = main.actor.userId.toString(),
+                        recipientDeviceId = main.actor.deviceId.toString(),
+                        senderKeyVersion = 1,
+                        recipientKeyVersion = 1,
+                        messageId = UUID.randomUUID().toString(),
+                        messageType = "sync.batch",
+                        createdAt = clock.millis(),
+                        nonce = Base64.getEncoder().encodeToString(ByteArray(12)),
+                        ciphertext = Base64.getEncoder().encodeToString(ByteArray(32)),
+                        signature = "",
+                    ),
+                    source.signing.private.encoded
+                        .takeLast(32)
+                        .toByteArray(),
+                )
+            val a = signed()
+            val b = signed()
+            val held = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val secondStarted = CountDownLatch(1)
+            val pool = Executors.newFixedThreadPool(2)
+            val firstPid =
+                java.util.concurrent.atomic
+                    .AtomicInteger()
+            try {
+                val first =
+                    pool.submit<Pair<Int, Long>> {
+                        TransactionTemplate(transactions).execute { status ->
+                            val pid = jdbc.queryForObject("SELECT pg_backend_pid()", Int::class.java)!!
+                            firstPid.set(pid)
+                            relay.accept(source.actor, a.encode())
+                            val sequence =
+                                jdbc.queryForObject(
+                                    "SELECT mailbox_sequence FROM relay_envelopes WHERE message_id=?",
+                                    Long::class.java,
+                                    UUID.fromString(a.messageId),
+                                )!!
+                            held.countDown()
+                            check(release.await(15, TimeUnit.SECONDS))
+                            if (rollback) status.setRollbackOnly()
+                            pid to sequence
+                        }!!
+                    }
+                assertThat(held.await(15, TimeUnit.SECONDS)).isTrue()
+                assertThat(
+                    jdbc.queryForObject(
+                        "SELECT count(*) FROM relay_envelopes WHERE message_id=?",
+                        Int::class.java,
+                        UUID.fromString(a.messageId),
+                    ),
+                ).isZero()
+                val secondPid =
+                    java.util.concurrent.atomic
+                        .AtomicInteger()
+                val second =
+                    pool.submit<UUID> {
+                        TransactionTemplate(transactions).execute {
+                            secondPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Int::class.java)!!)
+                            secondStarted.countDown()
+                            relay.accept(source.actor, b.encode()).envelopeId
+                        }!!
+                    }
+                assertThat(secondStarted.await(15, TimeUnit.SECONDS)).isTrue()
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                var blocked = false
+                while (!blocked && System.nanoTime() < deadline) {
+                    blocked =
+                        jdbc.queryForObject(
+                            """
+                            SELECT EXISTS (
+                                SELECT 1 FROM pg_locks waiting
+                                JOIN pg_locks held ON held.locktype='advisory' AND held.granted
+                                    AND held.classid=waiting.classid AND held.objid=waiting.objid
+                                    AND held.objsubid=waiting.objsubid
+                                WHERE waiting.pid=? AND waiting.locktype='advisory' AND NOT waiting.granted
+                                  AND held.pid=? AND held.pid = ANY(pg_blocking_pids(waiting.pid))
+                            )
+                            """.trimIndent(),
+                            Boolean::class.java,
+                            secondPid.get(),
+                            firstPid.get(),
+                        )!!
+                    if (!blocked) Thread.sleep(10)
+                }
+                assertThat(blocked).isTrue()
+                assertThat(
+                    jdbc.queryForObject(
+                        "SELECT count(*) FROM relay_envelopes WHERE message_id=?",
+                        Int::class.java,
+                        UUID.fromString(b.messageId),
+                    ),
+                ).isZero()
+                release.countDown()
+                val (_, firstSequence) = first.get(15, TimeUnit.SECONDS)
+                val secondId = second.get(15, TimeUnit.SECONDS)
+                val secondSequence =
+                    jdbc.queryForObject(
+                        "SELECT mailbox_sequence FROM relay_envelopes WHERE message_id=?",
+                        Long::class.java,
+                        UUID.fromString(b.messageId),
+                    )!!
+                assertThat(secondSequence).isGreaterThan(firstSequence)
+                if (rollback) {
+                    assertThat(
+                        jdbc.queryForObject(
+                            "SELECT count(*) FROM relay_envelopes WHERE message_id=?",
+                            Int::class.java,
+                            UUID.fromString(a.messageId),
+                        ),
+                    ).isZero()
+                    assertThat(
+                        relay
+                            .pull(main.actor, null, 1)
+                            .envelopes
+                            .single()
+                            .envelopeId,
+                    ).isEqualTo(secondId)
+                } else {
+                    val page = relay.pull(main.actor, null, 1)
+                    assertThat(
+                        page.envelopes
+                            .single()
+                            .envelope.messageId,
+                    ).isEqualTo(a.messageId)
+                    assertThat(
+                        relay
+                            .pull(main.actor, requireNotNull(page.nextCursor), 1)
+                            .envelopes
+                            .single()
+                            .envelopeId,
+                    ).isEqualTo(secondId)
+                }
+            } finally {
+                release.countDown()
+                pool.shutdownNow()
+                assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue()
+            }
+        }
     }
 
     @Test

@@ -222,8 +222,11 @@ become visible behind it, or if another recovery mechanism handles them. A
 PostgreSQL characterization of supported emergency rotation and signed recovery
 shows an already accepted lower entry remains hidden after its key is revoked,
 for both saved and fresh cursors. It does not establish monotonic visibility for
-pairing/device transitions or admission commit ordering. Those cases and the
-unified cursor policy remain open; no production cursor behavior is changed.
+pairing/device transitions. Separate PostgreSQL tests of same-account signed
+admissions observe the advisory transaction lock held through commit, ordered
+cursor delivery, and a harmless rolled-back sequence gap. This does not claim
+global sequence contiguity or cover other admission paths. Pairing/device
+visibility and unified cursor policy remain open; production behavior is unchanged.
 
 The observation drain now preserves a raw status/info marker and returns
 `blockedCallUpdate` without shared-cursor CAS when either is present; existing

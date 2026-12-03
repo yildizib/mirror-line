@@ -604,10 +604,16 @@ or the notification lease as call/SMS authorization.
   revokes its key, for both a saved higher cursor and a fresh null cursor.
   Focused Testcontainers and full clean server build, ktlint, Docker non-root
   and artifact checks passed. No production cursor behavior changed.
+- [x] Characterize same-account concurrent relay admission against PostgreSQL:
+  independent transactions prove the second signed admission waits on the
+  first account advisory lock through commit; committed rows appear in cursor
+  order, and rollback leaves a harmless sequence gap. Three focused repeats,
+  full clean server build/ktlint/tests and Docker non-root/JAR checks passed.
+  This does not claim global sequence contiguity or lifecycle visibility.
 - [ ] Establish shared-cursor visibility safety for supported pairing/device
-  transitions and admission commit ordering. The emergency case does not prove
-  monotonic visibility generally; a filtered keyset cursor alone is not a proof
-  of completeness.
+  transitions and any admission paths outside the characterized account lock.
+  The emergency case does not prove monotonic visibility generally; a filtered
+  keyset cursor alone is not a proof of completeness.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
