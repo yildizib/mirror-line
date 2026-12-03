@@ -82,7 +82,10 @@ for SMS) and retaining replay digests. New tombstones use local cleanup time
 for the existing eight-day replay retention; this is not a server receipt.
 Clock rollback can delay cleanup. Cleanup is not coordinated atomically with
 an in-flight POST, and already server-accepted envelopes are not recalled.
-Automatic cleanup and production lifecycle coordination remain open.
+Targeted observation flush and cleanup for the same owner are now serialized
+within one Dart isolate, including separate facade instances; same-owner
+callback reentry fails fast. Generic outbox flush, other isolates/processes,
+automatic cleanup and production lifecycle coordination remain open.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
@@ -132,3 +135,12 @@ An unwired Main observation policy now captures an opaque account-session
 fence and rechecks Main/Source device roles and trusted sender before handling
 observations. Its signed purpose is only a Source declaration; it does not
 prove live remote consent. No production mailbox polling is enabled by it.
+
+An unwired read-only Main call history Facade and Service can page the separate
+owner-scoped projection under an opaque session fence and an active Main role.
+They do not merge these records into legacy action-bearing call groups. The
+prelaunch local encrypted projection wraps each call/SMS payload with its owner,
+Source, message ID, type and observed time; the reader rejects row mismatch or
+swapped ciphertext. This changes no wire DTO or schema and needs no migration.
+UI-service/UI presentation, SMS history and production receive wiring remain
+open.

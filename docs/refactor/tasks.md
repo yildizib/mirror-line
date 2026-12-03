@@ -306,6 +306,12 @@ or the notification lease as call/SMS authorization.
   test in `encrypted_relay_facade_test.dart`. Automatic lifecycle integration
   and in-flight POST coordination remain open; cleanup cannot recall a
   server-accepted envelope.
+- [x] Serialize only targeted observation flush and owner-scoped cleanup for
+  the same owner within one Dart isolate, including different facade instances.
+  Reentrant same-owner callbacks fail fast. Evidence: real SQLite and simulated
+  HTTP race tests in `encrypted_relay_facade_test.dart`. Generic `flushOutbox`,
+  other isolates/processes and automatic lifecycle cleanup remain open; server
+  acceptance cannot be recalled.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -366,6 +372,14 @@ or the notification lease as call/SMS authorization.
   `main_observation_policy_service_test.dart` and the real-key facade tests.
   A signed Source purpose is not proof of live remote consent, and production
   polling and scoped history presentation remain open.
+- [x] Add an unwired, read-only Main call observation history Facade and
+  Service. Read bounded owner-scoped encrypted projection pages under an opaque
+  session fence and active Main role; expose typed Source provenance without
+  legacy call actions. Bind local encrypted call/SMS payloads to owner, sender,
+  message ID, type and time before storage, and reject mismatched or swapped
+  ciphertext on read. Evidence: real SQLite/local-crypto history and storage
+  tests. UI-service/UI, SMS history and production receive wiring remain open;
+  the prelaunch local wrapper requires no migration.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -508,6 +522,13 @@ or the notification lease as call/SMS authorization.
   relay facade 93.426% and new Main Service 98.611%. Formatting, fatal-info
   Dart/Flutter analysis, debug APK and graph update passed. Production
   composition, scoped history and physical proof remain open.
+- [x] Verify targeted Source cleanup coordination and read-only Main call
+  history: 1,557 mobile tests passed, zero skipped, aggregate coverage
+  90.294%; changed relay facade 93.678%, sync DAO 92.234%, stored wrapper
+  100%, history Facade 98.667% and Service 100%. Formatting, fatal-info
+  Dart/Flutter analysis, debug APK and graph update passed. General outbox
+  coordination, UI presentation, production receive and physical proof remain
+  open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

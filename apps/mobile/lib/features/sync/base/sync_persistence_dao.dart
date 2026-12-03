@@ -9,6 +9,7 @@ import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
+import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 import 'package:sqflite/sqflite.dart';
 
 class SyncPersistenceDao {
@@ -1027,7 +1028,17 @@ class SyncPersistenceDao {
       throw ArgumentError('Invalid observation payload.');
     }
     await beforeCommit();
-    final encrypted = await _encrypt(await _keyLoader(), validatedPayload);
+    final wrapped = StoredRelayObservation(
+      ownerUserId: row.recipientUserId,
+      ownerDeviceId: row.recipientDeviceId,
+      senderUserId: row.senderUserId,
+      senderDeviceId: row.senderDeviceId,
+      messageId: row.messageId,
+      observedAt: observedAt,
+      messageType: row.messageType,
+      payload: validatedPayload,
+    ).encode();
+    final encrypted = await _encrypt(await _keyLoader(), wrapped);
     await beforeCommit();
     return completeRelayObservation(
       row,

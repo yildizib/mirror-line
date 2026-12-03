@@ -1,4 +1,8 @@
 import 'dart:typed_data';
+import 'dart:convert';
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
+import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,12 +81,21 @@ void main() {
     'real local encryption precedes projection and revocation prevents commit',
     () async {
       final value = row();
+      final payload = utf8.decode(
+        const RelayCallObservation(
+          callId: 'id',
+          number: 'private observation',
+          contactName: '',
+          observedAt: 1,
+          notAfter: 2,
+        ).encode(),
+      );
       await dao.storeEnvelope(value);
       var checks = 0;
       await expectLater(
         dao.encryptAndCompleteRelayObservation(
           value,
-          validatedPayload: 'private observation',
+          validatedPayload: payload,
           observedAt: 1,
           beforeCommit: () async {
             if (++checks == 2) throw StateError('consent withdrawn');
@@ -96,7 +109,7 @@ void main() {
       expect(
         await dao.encryptAndCompleteRelayObservation(
           value,
-          validatedPayload: 'private observation',
+          validatedPayload: payload,
           observedAt: 1,
           beforeCommit: () async {},
         ),
@@ -111,9 +124,54 @@ void main() {
               as String;
       expect(saved, isNot(contains('private observation')));
       expect(
-        await LocalStorageCrypto.decrypt(localKey, saved),
-        'private observation',
+        StoredRelayObservation.decode(
+          (await LocalStorageCrypto.decrypt(localKey, saved))!,
+        ).payload,
+        payload,
       );
+    },
+  );
+  test(
+    'SMS projection wrapper binds owner, sender and message metadata',
+    () async {
+      final value = row(type: RelaySmsIncomingPayload.messageType);
+      final payload = utf8.decode(
+        const RelaySmsIncomingPayload(
+          id: 'sms',
+          address: 'private',
+          contactName: '',
+          body: 'text',
+          threadId: '',
+          timestamp: 1,
+          notAfter: 2,
+        ).encode(),
+      );
+      await dao.storeEnvelope(value);
+      expect(
+        await dao.encryptAndCompleteRelayObservation(
+          value,
+          validatedPayload: payload,
+          observedAt: 1,
+          beforeCommit: () async {},
+        ),
+        ReplayDisposition.accepted,
+      );
+      final encrypted =
+          (await dao.relayObservations(
+                userId: user,
+                deviceId: main,
+                calls: false,
+              )).single['encrypted_payload']
+              as String;
+      final wrapper = StoredRelayObservation.decode(
+        (await LocalStorageCrypto.decrypt(localKey, encrypted))!,
+      );
+      expect(wrapper.ownerUserId, user);
+      expect(wrapper.ownerDeviceId, main);
+      expect(wrapper.senderUserId, user);
+      expect(wrapper.senderDeviceId, source);
+      expect(wrapper.messageId, value.messageId);
+      expect(wrapper.payload, payload);
     },
   );
   test('v12 upgrade adds empty tables without changing legacy rows', () async {
