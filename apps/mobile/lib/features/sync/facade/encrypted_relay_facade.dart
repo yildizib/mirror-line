@@ -863,16 +863,25 @@ class EncryptedRelayFacade {
     final row = _record(envelope, 'inbox', receipt: message.receipt);
     final stored = await _dao.storeEnvelope(row);
     if (stored == ReplayDisposition.conflict) return stored;
-    final result = await _dao.encryptAndCompleteRelayObservation(
-      row,
-      validatedPayload: utf8.decode(plaintext),
-      observedAt: observedAt,
-      beforeCommit: check,
-      admissionCurrent: () =>
-          admissionCurrent() &&
-          message.receipt.expiresAt.isAfter(_clock()) &&
-          notAfter > _clock().millisecondsSinceEpoch,
-    );
+    bool current() =>
+        admissionCurrent() &&
+        message.receipt.expiresAt.isAfter(_clock()) &&
+        notAfter > _clock().millisecondsSinceEpoch;
+    final validatedPayload = utf8.decode(plaintext);
+    final result = envelope.messageType == RelayCallObservation.messageType
+        ? await _dao.encryptAndCompleteIndexedCall(
+            row,
+            validatedPayload: validatedPayload,
+            beforeCommit: check,
+            admissionCurrent: current,
+          )
+        : await _dao.encryptAndCompleteRelayObservation(
+            row,
+            validatedPayload: validatedPayload,
+            observedAt: observedAt,
+            beforeCommit: check,
+            admissionCurrent: current,
+          );
     if (result == ReplayDisposition.conflict) return result;
     await check();
     await _mailbox.acknowledge(

@@ -2171,6 +2171,8 @@ void main() {
         ),
         isEmpty,
       );
+      expect(await notificationDb!.query('main_call_index'), isEmpty);
+      expect(await notificationDb!.query('replay_tombstone'), isEmpty);
       transport.loseAck = true;
       await expectLater(
         notificationReceiver.processObservation(
@@ -2186,6 +2188,19 @@ void main() {
         calls: true,
       );
       expect(storedCalls, hasLength(1));
+      final indexed = (await notificationDb!.query('main_call_index')).single;
+      expect(indexed['incoming_message_id'], storedCalls.single['message_id']);
+      expect(
+        indexed['call_token'],
+        await CallScopeToken.deriveMain(
+          localKey: await KeyStore.ensureLocalDatabaseKey(),
+          ownerUserId: _user,
+          mainDeviceId: _recipient,
+          sourceDeviceId: _sender,
+          callId: 'call',
+        ),
+      );
+      expect(await notificationDb!.query('replay_tombstone'), hasLength(1));
       expect(
         await LocalStorageCrypto.decrypt(
           await KeyStore.ensureLocalDatabaseKey(),
@@ -2201,6 +2216,18 @@ void main() {
         ),
         ReplayDisposition.idempotent,
       );
+      final acksBeforeMissingIndex = transport.acks;
+      await notificationDb!.delete('main_call_index');
+      expect(
+        await notificationReceiver.processObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        ReplayDisposition.conflict,
+      );
+      expect(transport.acks, acksBeforeMissingIndex);
+      await notificationDb!.insert('main_call_index', indexed);
       storedCalls = await recipientDao.relayObservations(
         userId: _user,
         deviceId: _recipient,
@@ -2519,6 +2546,7 @@ void main() {
       );
       receiverClock = now;
       expect(transport.acks, acksBeforeSmsInspect);
+      expect(await notificationDb!.query('main_call_index'), hasLength(1));
       final stale = await observation(
         RelaySmsIncomingPayload.messageType,
         RelaySmsIncomingPayload(

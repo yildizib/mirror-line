@@ -205,9 +205,11 @@ Delegated mobile QA passed; general mixed-page completion remains open.
 An unwired SMS evidence inspection validates one scanned signed DTO against
 its exact encrypted projection and replay tombstone, then rechecks captured
 SQLite rows and current policy. It neither ACKs nor authorizes cursor progress.
-The generic incoming-call `processObservation` path does not create the Main
-call index; an incoming call evidence verifier remains a separate open slice.
-Delegated mobile QA passed; production coordination remains open.
+Incoming-call `processObservation` now uses indexed admission to commit encrypted
+history, the Main call index and replay evidence together before ACK. Existing
+generic call projections are not migrated or backfilled; a replay missing its
+index conflicts. An incoming call evidence verifier remains a separate open
+slice. Delegated mobile QA passed; production coordination remains open.
 
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted

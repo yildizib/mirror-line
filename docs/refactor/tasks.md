@@ -628,9 +628,12 @@ or the notification lease as call/SMS authorization.
   history and replay tombstone are captured, the encrypted wrapper and signed
   canonical payload are checked, then the complete rows and current policy are
   rechecked. This read-only result grants no ACK or cursor authority.
-- [ ] Design incoming call evidence inspection separately. The current generic
-  `processObservation` call path does not create the Main call index; it cannot
-  be treated as indexed-call evidence.
+- [x] Route incoming call observations through the indexed admission DAO:
+  encrypted history, opaque Main call index and replay evidence commit together
+  before ACK. SMS retains its existing admission path. Missing index on an old
+  generic call projection causes replay conflict; this slice adds no migration.
+- [ ] Design incoming call evidence inspection separately; indexed admission
+  does not itself grant read-only evidence, cursor or page-completion authority.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
