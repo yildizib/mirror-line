@@ -773,6 +773,95 @@ void main() {
     expect(container.read(connectionStatusProvider).serverRunning, isFalse);
   });
 
+  test('unscoped queued SMS stays held while other types flush', () async {
+    container.dispose();
+    final port = await _availableLoopbackPort();
+    final clientKey = await Ed25519().newKeyPair();
+    final clientPublic = base64Encode(
+      (await clientKey.extractPublicKey()).bytes,
+    );
+    await KeyStore.setSelfIdentity(
+      id: 'coverage-source-device',
+      deviceName: 'Coverage Source',
+      role: 'source',
+    );
+    final sourcePublic = await KeyStore.ensureDeviceKeyPair();
+    await _storeSourceSession(port: port, publicKey: clientPublic);
+    await QueueService().enqueue(
+      MessageTypes.smsIncoming,
+      '{"id":"private-sms"}',
+    );
+    await QueueService().enqueue(MessageTypes.callIncoming, '{"id":"call"}');
+    await QueueService().enqueue(MessageTypes.smsStatus, '{"id":"status"}');
+    await QueueService().enqueue(
+      MessageTypes.smsIncoming,
+      '{"id":"other-sms"}',
+    );
+    await QueueService().enqueue(MessageTypes.smsOutgoing, '{"id":"outgoing"}');
+    await QueueService().enqueue(
+      MessageTypes.notificationMirrored,
+      '{"id":"notification"}',
+    );
+    container = ProviderContainer();
+    facade = container.read(syncFacadeProvider.notifier);
+    await facade.refresh();
+    final received = <MirrorMessage>[];
+    Future<LegacyLanTransportAdapter> connect() async {
+      final client = LegacyLanTransportAdapter(onMessage: received.add);
+      client
+        ..requireAuthIdentity()
+        ..setAuthIdentity(
+          peerPublicKeyBase64: sourcePublic,
+          localKeyPair: clientKey,
+          localDeviceId: 'coverage-source-peer',
+          peerDeviceId: 'coverage-source-device',
+        );
+      expect(
+        await client.connect(
+          InternetAddress.loopbackIPv4.address,
+          port,
+          SecretKey(List<int>.filled(32, 1)),
+        ),
+        isTrue,
+      );
+      return client;
+    }
+
+    final first = await connect();
+    await _settleFacadeStartup();
+    await facade.waitForQueueIdle();
+    await _settleFacadeStartup();
+    final expected = [
+      MessageTypes.callIncoming,
+      MessageTypes.smsStatus,
+      MessageTypes.smsOutgoing,
+      MessageTypes.notificationMirrored,
+    ];
+    expect(received.map((item) => item.type), expected);
+    final db = await AppDatabase.instance.database;
+    var rows = await db.query('offline_queue');
+    expect(rows, hasLength(2));
+    expect(
+      rows.every((row) => row['type'] == MessageTypes.smsIncoming),
+      isTrue,
+    );
+    expect(rows.every((row) => row['retry_count'] == 0), isTrue);
+    await first.disconnect();
+    await _settleFacadeStartup();
+    final second = await connect();
+    addTearDown(second.disconnect);
+    await _settleFacadeStartup();
+    await facade.waitForQueueIdle();
+    rows = await db.query('offline_queue');
+    expect(rows, hasLength(2));
+    expect(
+      rows.every((row) => row['type'] == MessageTypes.smsIncoming),
+      isTrue,
+    );
+    expect(rows.every((row) => row['retry_count'] == 0), isTrue);
+    expect(received.map((item) => item.type), expected);
+  });
+
   for (final scenario in [
     'dispose',
     'stop',

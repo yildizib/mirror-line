@@ -467,7 +467,7 @@ or the notification lease as call/SMS authorization.
   `74227d0e`: 1,766 passed, zero skipped, 91.194969% aggregate coverage, no
   missing sources and complete collection. No UI, receive or ACK integration
   is implied.
-- [ ] Verify the in-progress production Main foreground `checkNow` lifecycle,
+- [x] Verify the scoped production Main foreground `checkNow` lifecycle,
   using a fresh owned relay scope and account/session guards. A fresh process
   stays disarmed even with persisted tokens; resume can pull only while armed.
   Earlier local focused
@@ -477,10 +477,12 @@ or the notification lease as call/SMS authorization.
   was blocked by Flutter SDK cache write access outside the project. CI run
   47108790120 attempt 2 passed 8/8 at `367268e8`; mobile QA recorded 1,773
   passed, zero skipped, 91.194890% aggregate coverage and complete source
-  collection. The subsequent process-local disarm fix is in progress and needs
-  new exact-head CI. Unknown items remain blockers; restart recovery, parity,
+  collection. The subsequent process-local disarm fix passed exact-head CI run
+  47112979558 at `7e4e5db7` (8/8); mobile QA recorded 1,781 passed, zero
+  skipped, 91.201967% aggregate coverage, no missing sources and complete
+  collection. Unknown items remain blockers; restart recovery, parity,
   LAN retirement, #195 UI and #196 physical proof remain open.
-- [ ] Verify the in-progress payload-free authenticated-session-committed
+- [x] Verify the payload-free authenticated-session-committed
   signal and coalesced foreground Main receive. Only same-process successful
   login or key-installed enrollment arms it; any session mutation, including
   refresh, disarms it. A later resume may pull while armed; pending, failure and
@@ -489,7 +491,9 @@ or the notification lease as call/SMS authorization.
   two-key encrypted SQLite
   lost-ACK fixture passed 1/1, and formatting (534 unchanged), fatal
   Dart/Flutter analysis, debug APK and diff check passed. Full local coverage
-  was blocked by SDK cache access; exact-head CI remains pending. Restart
+  was blocked by SDK cache access. Exact-head CI run 47112979558 at
+  `7e4e5db7` passed 8/8, with 1,781 mobile tests passed, zero skipped,
+  91.201967% aggregate coverage and complete source collection. Restart
   recovery, parity, #195 UI, #196 physical proof and legacy retirement remain
   open.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
@@ -763,6 +767,11 @@ or the notification lease as call/SMS authorization.
   recording may succeed before a server failure; POST is not Main delivery.
   Code head `8d78575` passed 8/8 CI; peer-owner binding, queued legacy work
   and product parity remain open.
+- [ ] Verify the in-progress fail-closed guard for historical owner-unbound
+  legacy `sms_incoming` queue rows: reconnect flush must hold them without
+  sending to a newly selected peer or deleting them. Tests and exact-head CI
+  remain pending. TTL, queue-capacity pressure and an authorized recovery or
+  disposal policy remain open; holding rows is not offline delivery parity.
 - [x] Verify the Dart native ingress extraction on the exact PR head. Handler
   ownership is now app-lifecycle scoped and independent of legacy `SyncFacade`;
   product events and legacy network-change subscriptions use separate paths.
@@ -817,7 +826,9 @@ or the notification lease as call/SMS authorization.
 
 - [ ] Inventory storage readers/writers before removing obsolete tables or
   fields. Preserve account/device identity, keys, trust, consent and history;
-  no legacy data migration or implicit reset.
+  no legacy data migration or implicit reset. Durable session commit and
+  restart recovery remain open: the process-local foreground grant starts
+  disarmed and persisted tokens alone do not authorize automatic receive.
 
 ### B12. Delivery evidence
 

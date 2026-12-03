@@ -1539,6 +1539,11 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
     _logger.i('Flushing ${items.length} queued message(s).');
     for (final item in items) {
       if (!_queueFlushValid(socket, generation, securityGeneration)) return;
+      if (item.type == MessageTypes.smsIncoming) {
+        // No account or peer binding exists: skip delivery and explicit marks.
+        // The queue's existing expiry and capacity policies still apply.
+        continue;
+      }
       Map<String, dynamic>? payload;
       bool sent;
       var threw = false;
