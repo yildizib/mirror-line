@@ -512,6 +512,12 @@ or the notification lease as call/SMS authorization.
   advances contiguous batches from an immutable prior state under the same
   transition rules as the full fold. It carries no authenticated scope or
   durable replay evidence; SQLite checkpointing/compaction and ACK remain open.
+- [x] Verify the additive v18 Main checkpoint and consumed-proof schema and
+  canonical metadata-bound ciphertext wrappers. The schema permits placeholder
+  text and does not enforce encryption; local crypto is tested separately. It
+  does not write checkpoints, compact pending rows, send ACKs or advance
+  cursors. Per-owner purge and replay-proof retention remain open; existing LAN
+  is unchanged.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -814,6 +820,13 @@ or the notification lease as call/SMS authorization.
   analyses, debug APK, graph update and diff check passed. Persistence, scope
   binding, replay evidence, compaction, ACK and production wiring remain open;
   exact-head CI remains pending.
+- [x] Verify v18 checkpoint/proof foundation: delegated QA passed 38 focused
+  and 1,650 randomized mobile tests, zero skipped; aggregate coverage 90.7304%,
+  new wrapper 123/125 lines (98.4%) and database 129/132 lines (97.7273%).
+  Formatting, fatal-info Dart and Flutter analyses, debug APK, graph update and
+  diff check passed. Writer, compaction, replay integration, owner purge,
+  retention, ACK/cursor and production/physical parity remain open; exact-head
+  CI remains pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

@@ -161,6 +161,12 @@ cursor. Delegated mobile QA passed; exact-head CI, retention, late conflicting
 updates, production receive and physical parity remain open. A Source-signed
 purpose does not prove current remote consent.
 
+The additive v18 schema supplies scoped Main checkpoint and consumed-message
+proof tables with separate canonical wrappers; delegated mobile QA passed.
+The schema itself does not enforce encryption; local crypto is tested separately.
+No writer, compaction, replay integration, owner purge, retention, ACK,
+cursor or production/LAN wiring is supplied. Exact-head CI remains pending.
+
 An unwired pure incremental call fold can advance an immutable state through
 contiguous bounded batches; delegated mobile QA passed. It does not persist a
 checkpoint or supply authenticated scope, replay evidence, compaction or ACK;

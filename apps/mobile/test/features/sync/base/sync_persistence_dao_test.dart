@@ -385,13 +385,97 @@ void main() {
       'observed_at': 1,
     });
     await upgraded.close();
-    final reopened = await databaseFactoryFfi.openDatabase(path);
+    final reopened = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: AppDatabase.schemaVersion,
+        onUpgrade: AppDatabase.instance.upgradeTables,
+      ),
+    );
     expect(await reopened.query('main_call_pending'), hasLength(1));
     expect(await reopened.query('main_call_index'), hasLength(1));
     await AppDatabase.instance.resetDatabase(reopened);
     expect(await reopened.query('main_call_index'), isEmpty);
     await reopened.close();
   });
+
+  test(
+    'v17 upgrade adds v18 checkpoint tables without changing existing rows',
+    () async {
+      const source = '33333333-3333-4333-8333-333333333333';
+      final path =
+          '${Directory.current.path}/.checkpoint-${DateTime.now().microsecondsSinceEpoch}.db';
+      addTearDown(() => databaseFactoryFfi.deleteDatabase(path));
+      final old = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 17,
+          onCreate: AppDatabase.instance.createTables,
+        ),
+      );
+      await old.insert('main_call_index', {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_device_id': source,
+        'call_token': bytes(32),
+        'incoming_message_id': 'incoming',
+        'observed_at': 1,
+      });
+      await old.close();
+      final upgraded = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: AppDatabase.schemaVersion,
+          onUpgrade: AppDatabase.instance.upgradeTables,
+        ),
+      );
+      expect(await upgraded.query('main_call_index'), hasLength(1));
+      expect(await upgraded.query('main_call_checkpoint'), isEmpty);
+      expect(await upgraded.query('main_call_consumed_update'), isEmpty);
+      final checkpoint = <String, Object?>{
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'call_token': bytes(32),
+        'incoming_message_id': 'incoming',
+        'last_sequence': 1,
+        'revision': 1,
+        'encrypted_payload': 'ciphertext',
+      };
+      final consumed = <String, Object?>{
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'call_token': bytes(32),
+        'incoming_message_id': 'incoming',
+        'sequence': 1,
+        'message_id': 'message',
+        'digest': bytes(32),
+        'encrypted_proof': 'ciphertext',
+      };
+      await upgraded.insert('main_call_checkpoint', checkpoint);
+      await upgraded.insert('main_call_consumed_update', consumed);
+      await expectLater(
+        upgraded.insert('main_call_consumed_update', consumed),
+        throwsA(isA<DatabaseException>()),
+      );
+      await expectLater(
+        upgraded.insert('main_call_checkpoint', {
+          ...checkpoint,
+          'revision': 0,
+          'call_token': bytes(32, 9),
+          'incoming_message_id': 'other',
+        }),
+        throwsA(isA<DatabaseException>()),
+      );
+      await AppDatabase.instance.resetDatabase(upgraded);
+      expect(await upgraded.query('main_call_checkpoint'), isEmpty);
+      expect(await upgraded.query('main_call_consumed_update'), isEmpty);
+      await upgraded.close();
+    },
+  );
 
   test('Main pending staging commits replay and fences rollback', () async {
     const source = '33333333-3333-4333-8333-333333333333';

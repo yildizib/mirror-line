@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 17;
+  static const int schemaVersion = 18;
 
   AppDatabase._internal();
 
@@ -144,6 +144,9 @@ class AppDatabase {
     if (oldVersion < 17 && newVersion >= 17) {
       await _createMainCallIndexTable(db);
     }
+    if (oldVersion < 18 && newVersion >= 18) {
+      await _createMainCallCheckpointTables(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -226,6 +229,34 @@ class AppDatabase {
     if (version >= 15) await _createCallSequenceTable(db);
     if (version >= 16) await _createMainCallPendingTable(db);
     if (version >= 17) await _createMainCallIndexTable(db);
+    if (version >= 18) await _createMainCallCheckpointTables(db);
+  }
+
+  Future<void> _createMainCallCheckpointTables(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS main_call_checkpoint (
+      owner_user_id TEXT NOT NULL, owner_device_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL, sender_device_id TEXT NOT NULL,
+      call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      incoming_message_id TEXT NOT NULL,
+      last_sequence INTEGER NOT NULL CHECK(last_sequence BETWEEN 0 AND 2147483647),
+      revision INTEGER NOT NULL CHECK(revision BETWEEN 1 AND 2147483647),
+      encrypted_payload TEXT NOT NULL CHECK(length(encrypted_payload) <= 16000),
+      PRIMARY KEY(owner_user_id, owner_device_id, sender_user_id, sender_device_id, call_token),
+      UNIQUE(owner_user_id, owner_device_id, sender_user_id, sender_device_id, incoming_message_id),
+      CHECK(owner_user_id = sender_user_id AND owner_device_id != sender_device_id)
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS main_call_consumed_update (
+      owner_user_id TEXT NOT NULL, owner_device_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL, sender_device_id TEXT NOT NULL,
+      call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      incoming_message_id TEXT NOT NULL,
+      sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 2147483647),
+      message_id TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest) = 32),
+      encrypted_proof TEXT NOT NULL CHECK(length(encrypted_proof) <= 16000),
+      PRIMARY KEY(owner_user_id, owner_device_id, sender_user_id, sender_device_id, call_token, sequence),
+      UNIQUE(sender_user_id, sender_device_id, message_id),
+      CHECK(owner_user_id = sender_user_id AND owner_device_id != sender_device_id)
+    )''');
   }
 
   Future<void> _createMainCallIndexTable(Database db) async {
@@ -411,6 +442,8 @@ class AppDatabase {
     await txn.delete('scoped_history_policy');
     await txn.delete('test_relay_status');
     await txn.delete('test_relay_cursor');
+    await txn.delete('main_call_consumed_update');
+    await txn.delete('main_call_checkpoint');
     await txn.delete('main_call_index');
     await txn.delete('main_call_pending');
     await txn.delete('source_call_sequence');
