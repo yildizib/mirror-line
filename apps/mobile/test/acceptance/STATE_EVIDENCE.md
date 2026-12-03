@@ -55,7 +55,7 @@ The current-scope states are listed as in `apps/mobile/test/fixtures/approved_sc
 | SP08 | — | available, enabled, unavailable |
 | SP09 | — | all active, partial, needs attention |
 | M01 | cached: [main:173](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L173) | loading, populated, empty, failed |
-| M02 | — | all, one Source, no Sources |
+| M02 | Local event types: [widget test](../features/home/home_feed_recovery_test.dart) (execution pending) | one Source, no Sources; server history |
 | M03 | retry: [main:173](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L173) | loading more, end |
 | M04 | — | ringing, answered, missed, ended, stale action |
 | M05 | — | loading, populated, empty, failed |
@@ -727,6 +727,14 @@ reappears on returning to A: [`main_inbox_persisted_route_test.dart`](main_inbox
 This test seeds a stored event and does not claim to exercise network delivery.
 Full M01/M03 visual parity, Source badges, physical-device behavior and other
 approved states remain open.
+
+### M02 local event-type filters
+
+The production Home feed exposes All, Calls, SMS and Apps filters for activity
+saved on this phone. The English and Turkish widget test covers selection,
+reset and the filtered empty state; execution is pending. Source selection,
+the one-Source and no-Sources states, and server history remain unverified.
+This local-only slice does not complete M02.
 
 ### M08 production notification detail follow-up
 

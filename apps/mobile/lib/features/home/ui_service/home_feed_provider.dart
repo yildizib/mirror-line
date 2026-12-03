@@ -78,12 +78,21 @@ final homeFeedProvider = Provider<List<HomeFeedItem>>((ref) {
 /// Paginated home feed: fetches 25 from each source in parallel,
 /// merges by timestamp DESC, truncates to 25. loadMore advances
 /// all 3 offsets and re-merges.
+enum HomeFeedFilter { all, calls, sms, apps }
+
+final homeFeedFilterProvider = StateProvider<HomeFeedFilter>(
+  (ref) => HomeFeedFilter.all,
+);
+
 final homeFeedPaginatedProvider =
     StateNotifierProvider<HomeFeedPaginated, PaginatedListState<HomeFeedItem>>((
       ref,
     ) {
       ref.watch(historyChangeSignalProvider);
-      final notifier = HomeFeedPaginated(ref);
+      final notifier = HomeFeedPaginated(
+        ref,
+        ref.watch(homeFeedFilterProvider),
+      );
       Future.microtask(() => notifier.loadInitial());
       ref.listen(callFacadeProvider, (_, _) {
         Future.microtask(() => notifier.refresh());
@@ -101,8 +110,10 @@ enum _FeedOperation { initial, more, refresh }
 
 class HomeFeedPaginated
     extends StateNotifier<PaginatedListState<HomeFeedItem>> {
-  HomeFeedPaginated(this.ref) : super(PaginatedListState<HomeFeedItem>());
+  HomeFeedPaginated(this.ref, [this.filter = HomeFeedFilter.all])
+    : super(PaginatedListState<HomeFeedItem>());
   final Ref ref;
+  final HomeFeedFilter filter;
   _FeedCursor _cursor = _FeedCursor();
   _FeedOperation? _failedOperation;
   bool _refreshPending = false;
@@ -156,6 +167,10 @@ class HomeFeedPaginated
     final result = <HomeFeedItem>[];
     while (result.length < count) {
       for (var source = 0; source < 3; source++) {
+        if (filter != HomeFeedFilter.all && source != filter.index - 1) {
+          cursor.exhausted[source] = true;
+          continue;
+        }
         if (cursor.buffers[source].isNotEmpty || cursor.exhausted[source]) {
           continue;
         }
