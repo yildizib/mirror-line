@@ -154,6 +154,12 @@ deterministic per-field/status merge with terminal-state rules, and commit the
 merge and replay evidence together under session fencing before ACK. Verify
 reordering, retries and physical-device behavior before claiming parity.
 
+An unwired read-only Main projection of indexed incoming calls and matching
+pending updates passed delegated mobile QA; exact-head CI remains open. The
+caller owns role/trust checks; this adds no receive, ACK, UI or native wiring.
+The index/history and pending rows are separate reads, so a future concurrent
+drain needs a stable snapshot or revision fence before production exposure.
+
 An unwired scoped pending-call Facade reader and extended digest/creation-time
 ciphertext binding passed delegated mobile QA; exact-head CI remains open. It
 validates the entire snapshot under a synchronous session fence; the caller
