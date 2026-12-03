@@ -86,6 +86,9 @@ Targeted observation flush and cleanup for the same owner are now serialized
 within one Dart isolate, including separate facade instances; same-owner
 callback reentry fails fast. Generic outbox flush, other isolates/processes,
 automatic cleanup and production lifecycle coordination remain open.
+Generic outbox flush now skips the two exact incoming observation types even
+with caller authorization, so these rows use the targeted guarded path. Other
+call/SMS command and status types retain their existing guarded generic path.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
@@ -136,11 +139,11 @@ fence and rechecks Main/Source device roles and trusted sender before handling
 observations. Its signed purpose is only a Source declaration; it does not
 prove live remote consent. No production mailbox polling is enabled by it.
 
-An unwired read-only Main call history Facade and Service can page the separate
-owner-scoped projection under an opaque session fence and an active Main role.
-They do not merge these records into legacy action-bearing call groups. The
-prelaunch local encrypted projection wraps each call/SMS payload with its owner,
+Unwired read-only Main call and SMS history Facades and Services can page their
+separate owner-scoped projections under opaque session fences and an active
+Main role. They do not merge these records into legacy action-bearing call
+groups or SMS reply threads. The prelaunch local encrypted projection wraps
+each call/SMS payload with its owner,
 Source, message ID, type and observed time; the reader rejects row mismatch or
 swapped ciphertext. This changes no wire DTO or schema and needs no migration.
-UI-service/UI presentation, SMS history and production receive wiring remain
-open.
+UI-service/UI presentation and production receive wiring remain open.

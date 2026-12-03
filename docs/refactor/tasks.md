@@ -312,6 +312,13 @@ or the notification lease as call/SMS authorization.
   HTTP race tests in `encrypted_relay_facade_test.dart`. Generic `flushOutbox`,
   other isolates/processes and automatic lifecycle cleanup remain open; server
   acceptance cannot be recalled.
+- [x] Keep exact incoming call/SMS observations out of generic `flushOutbox`,
+  even when a generic caller supplies an authorization callback. Those pending
+  rows use only targeted guarded flush, closing this same-isolate cleanup
+  bypass. Other generic call/SMS types and notification behavior retain their
+  existing paths. Evidence: mixed outbox and blocked-POST tests in
+  `encrypted_relay_facade_test.dart`. Cross-isolate/process coordination and
+  production lifecycle integration remain open.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -378,8 +385,13 @@ or the notification lease as call/SMS authorization.
   legacy call actions. Bind local encrypted call/SMS payloads to owner, sender,
   message ID, type and time before storage, and reject mismatched or swapped
   ciphertext on read. Evidence: real SQLite/local-crypto history and storage
-  tests. UI-service/UI, SMS history and production receive wiring remain open;
+  tests. UI-service/UI and production receive wiring remain open;
   the prelaunch local wrapper requires no migration.
+- [x] Add the corresponding unwired, read-only Main SMS observation history
+  Facade and Service with bounded keyset pages, exact owner/Source and local
+  ciphertext binding, active Main and captured session checks. Evidence: real
+  SQLite/local-crypto parity tests in `main_sms_observation_history_test.dart`.
+  It does not join legacy SMS threads or enable reply, UI or polling.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -529,6 +541,11 @@ or the notification lease as call/SMS authorization.
   Dart/Flutter analysis, debug APK and graph update passed. General outbox
   coordination, UI presentation, production receive and physical proof remain
   open.
+- [x] Verify generic observation bypass closure and read-only Main SMS history:
+  1,564 mobile tests passed, zero skipped, aggregate coverage 90.336%; changed
+  relay facade 93.690%, SMS history Facade 98.684% and Service 100%.
+  Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
+  passed. UI presentation, production receive and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
