@@ -1,5 +1,6 @@
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
+import 'package:mirrorline/features/sync/domain/source_sms_capture_policy.dart';
 import 'package:mirrorline/features/sync/facade/source_sms_capture_facade.dart';
 
 /// Unwired foreground-only local capture capability.
@@ -8,7 +9,7 @@ class SourceSmsCaptureService {
   final SourceSmsCaptureFacade _facade;
   final SourcePurposeConsentService _consent;
 
-  Future<bool> capture({
+  Future<SourceSmsCaptureResult> capture({
     required CapturedSourcePurposeLease lease,
     required String eventId,
     required RelaySmsIncomingPayload payload,

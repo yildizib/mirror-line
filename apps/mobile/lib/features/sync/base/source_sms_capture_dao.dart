@@ -7,19 +7,23 @@ import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
+import 'package:mirrorline/features/sync/domain/source_sms_capture_policy.dart';
 import 'package:sqflite/sqflite.dart';
 
 /// Local encrypted Source capture. A successful write grants no delivery right.
 class SourceSmsCaptureDao {
   SourceSmsCaptureDao({
+    required SourceSmsCapturePolicy policy,
     Database? database,
     Future<SecretKey> Function()? keyLoader,
     Future<String> Function(SecretKey, String)? encrypt,
     Future<String?> Function(SecretKey, String)? decrypt,
-  }) : _database = database,
+  }) : _policy = policy,
+       _database = database,
        _keyLoader = keyLoader ?? KeyStore.ensureLocalDatabaseKey,
        _encrypt = encrypt ?? LocalStorageCrypto.encrypt,
        _decrypt = decrypt ?? LocalStorageCrypto.decrypt;
+  final SourceSmsCapturePolicy _policy;
   final Database? _database;
   final Future<SecretKey> Function() _keyLoader;
   final Future<String> Function(SecretKey, String) _encrypt;
@@ -83,7 +87,7 @@ class SourceSmsCaptureDao {
     return payload;
   }
 
-  Future<bool> put({
+  Future<SourceSmsCaptureResult> put({
     required String user,
     required String source,
     required String event,
@@ -115,37 +119,58 @@ class SourceSmsCaptureDao {
       throw StateError('Invalid capture ciphertext');
     }
     final db = await _db;
-    final existing = await db.transaction<Map<String, Object?>?>((txn) async {
-      check();
-      await txn.insert('source_sms_capture', {
-        'owner_user_id': user,
-        'source_device_id': source,
-        'event_id': event,
-        'observed_at': observedAt,
-        'encrypted_payload': cipher,
-      }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      final changed = Sqflite.firstIntValue(
-        await txn.rawQuery('SELECT changes()'),
-      );
-      check();
-      if (changed == 1) return null;
-      final rows = await txn.query(
-        'source_sms_capture',
-        where: 'owner_user_id = ? AND source_device_id = ? AND event_id = ?',
-        whereArgs: [user, source, event],
-      );
-      check();
-      if (rows.length != 1) throw StateError('Capture unavailable');
-      return rows.single;
-    });
-    if (existing == null) return true;
+    final admission = await db
+        .transaction<
+          ({SourceSmsCaptureResult result, Map<String, Object?>? row})
+        >((txn) async {
+          check();
+          final rows = await txn.query(
+            'source_sms_capture',
+            where:
+                'owner_user_id = ? AND source_device_id = ? AND event_id = ?',
+            whereArgs: [user, source, event],
+          );
+          check();
+          if (rows.isNotEmpty) {
+            return (
+              result: SourceSmsCaptureResult.idempotent,
+              row: rows.single,
+            );
+          }
+          final sourceCount = Sqflite.firstIntValue(
+            await txn.rawQuery(
+              'SELECT COUNT(*) FROM source_sms_capture WHERE owner_user_id = ? AND source_device_id = ?',
+              [user, source],
+            ),
+          )!;
+          final deviceCount = Sqflite.firstIntValue(
+            await txn.rawQuery('SELECT COUNT(*) FROM source_sms_capture'),
+          )!;
+          check();
+          if (sourceCount >= _policy.perSource ||
+              deviceCount >= _policy.perDevice) {
+            return (result: SourceSmsCaptureResult.capacityReached, row: null);
+          }
+          await txn.insert('source_sms_capture', {
+            'owner_user_id': user,
+            'source_device_id': source,
+            'event_id': event,
+            'observed_at': observedAt,
+            'encrypted_payload': cipher,
+          });
+          check();
+          return (result: SourceSmsCaptureResult.created, row: null);
+        });
+    check();
+    final existing = admission.row;
+    if (existing == null) return admission.result;
     final saved = await _decode(key, existing);
     check();
     if (saved != payload || existing['observed_at'] != observedAt) {
       throw StateError('Capture conflict');
     }
     await _recheck(db, [existing], check);
-    return false;
+    return SourceSmsCaptureResult.idempotent;
   }
 
   Future<void> _recheck(

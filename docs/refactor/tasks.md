@@ -766,6 +766,12 @@ or the notification lease as call/SMS authorization.
   passed 8/8 with 1,802 mobile tests, zero skipped, 91.249742% aggregate
   coverage, Android JVM and release APK.
 
+- [ ] Verify unwired Source SMS capture capacity admission with explicit
+  per-Source and device-wide limits and typed backpressure without eviction.
+  Callers can supply different limits, so a common enforced policy/version is
+  required before claiming a device-wide bound. No product limits, retention
+  or user-facing recovery are selected.
+
 - [ ] Validate the narrow Source SMS selection and dispatcher foundation. An
   account/device-scoped persistent legacy/server choice is separate from consent
   and exposed in the Source permissions UI. The selected server route captures
