@@ -463,9 +463,12 @@ or the notification lease as call/SMS authorization.
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
   replay.
-- [ ] Establish call status and information parity before launch. Current DTOs
-  lack a sequence: add durable per-call monotonically increasing Source
-  sequence numbers (incoming is 0), an HMAC-scoped encrypted callId index, and
+- [x] Define the prelaunch call DTO sequence schema: incoming is 0, while
+  status/info require explicit values from 1 through 2147483647; decoding is
+  strict and canonical. This does not allocate sequences or establish parity.
+- [ ] Establish call status and information parity before launch. Add durable
+  per-call monotonically increasing Source sequence allocation atomic with
+  outbox admission, an HMAC-scoped encrypted callId index, and
   bounded encrypted pending updates before incoming. Define deterministic
   per-field/status merges and terminal-state rules; commit merge and replay
   evidence atomically under session fencing before ACK. Test reordering,
@@ -664,6 +667,11 @@ or the notification lease as call/SMS authorization.
   retention boundaries, owner isolation, exact encrypted retry, generic
   outbound/inbound exclusion, and Service architecture checks passed. Native
   call updates, Main merge/ACK, UI route and physical proof remain open.
+- [x] Verify prelaunch call sequence DTOs: 1,604 mobile tests passed, zero
+  skipped, aggregate coverage 90.456%; incoming call DTO 97.727% and call
+  status/info DTO 100%. Formatting, fatal-info Dart/Flutter analysis, debug APK
+  and graph update passed. Durable Source allocation and Main update projection
+  remain open; this schema alone does not establish ordering or delivery.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

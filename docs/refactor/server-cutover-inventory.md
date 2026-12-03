@@ -141,9 +141,11 @@ observation. No production sender or receiver handles them, so this does not
 establish status or caller-info parity. The guarded Source outbox accepts status
 and info under the call-observation lease, applies call retention and excludes
 them from generic flush. It does not connect native events or receive updates.
-The current DTOs carry no sequence.
-Before launch, define a durable per-call monotonically increasing Source
-sequence (incoming is 0), an HMAC-scoped encrypted callId index, and bounded
+The prelaunch DTO schema requires incoming sequence 0 and explicit status/info
+sequences from 1 through 2147483647, with strict canonical decoding.
+Before launch, add durable per-call monotonically increasing Source sequence
+allocation atomic with outbox admission, an HMAC-scoped encrypted callId index,
+and bounded
 encrypted pending updates for updates arriving before incoming. Define a
 deterministic per-field/status merge with terminal-state rules, and commit the
 merge and replay evidence together under session fencing before ACK. Verify
