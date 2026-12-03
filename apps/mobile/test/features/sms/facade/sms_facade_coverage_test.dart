@@ -72,7 +72,10 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  ProviderContainer container({bool isSource = false}) {
+  ProviderContainer container({
+    bool isSource = false,
+    Future<bool> Function(String, Map<String, dynamic>)? send,
+  }) {
     final value = ProviderContainer(
       overrides: [
         smsFacadeProvider.overrideWith(
@@ -82,7 +85,7 @@ void main() {
             isSource: () => isSource,
             sendOrQueue: (type, payload) async {
               sent.add(MapEntry(type, payload));
-              return true;
+              return send == null ? true : send(type, payload);
             },
             notify:
                 ({
@@ -98,6 +101,66 @@ void main() {
     addTearDown(value.dispose);
     return value;
   }
+
+  test('native SMS persists before the single default LAN dispatch', () async {
+    late SmsFacade facade;
+    final now = DateTime.utc(2026, 1, 2);
+    facade = container(
+      send: (type, payload) async {
+        expect((await facade.loadRecent(limit: 10)).single.id, 'native');
+        return true;
+      },
+    ).read(smsFacadeProvider.notifier);
+    await facade.handleNativeEvent(
+      {'address': '123', 'contactName': 'A', 'body': 'hi', 'threadId': 't'},
+      id: 'native',
+      now: now,
+    );
+    expect(await facade.loadRecent(limit: 10), hasLength(1));
+    expect(sent, hasLength(1));
+    expect(sent.single.key, MessageTypes.smsIncoming);
+    expect(sent.single.value, {
+      'id': 'native',
+      'address': '123',
+      'contact_name': 'A',
+      'body': 'hi',
+      'thread_id': 't',
+      'timestamp': now.millisecondsSinceEpoch,
+    });
+  });
+
+  test('record-only seam holds dispatch and never falls back to LAN', () async {
+    final facade = container().read(smsFacadeProvider.notifier);
+    final now = DateTime.utc(2026, 1, 2);
+    final message = await facade.recordNativeEvent(
+      {'body': 'held'},
+      id: 'held',
+      now: now,
+    );
+    expect(message.id, 'held');
+    expect(message.body, 'held');
+    expect((await facade.loadRecent(limit: 10)).single.id, 'held');
+    expect(sent, isEmpty);
+  });
+
+  test('LAN dispatch failure preserves history and retry upserts', () async {
+    var attempts = 0;
+    final facade = container(
+      send: (_, _) async {
+        if (++attempts == 1) throw StateError('offline');
+        return true;
+      },
+    ).read(smsFacadeProvider.notifier);
+    final now = DateTime.utc(2026, 1, 2);
+    Future<void> event() =>
+        facade.handleNativeEvent({'body': 'hello'}, id: 'same', now: now);
+    await expectLater(event(), throwsStateError);
+    expect((await facade.loadRecent(limit: 10)).single.id, 'same');
+    await event();
+    expect(await facade.loadRecent(limit: 10), hasLength(1));
+    expect(sent, hasLength(2));
+    expect(sent.first.value, sent.last.value);
+  });
 
   test(
     'reply delivery, status acknowledgement, and thread cleanup are durable',

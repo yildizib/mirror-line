@@ -191,6 +191,23 @@ class SmsFacade extends StateNotifier<List<SmsMessage>> {
     required String id,
     required DateTime now,
   }) async {
+    final message = await recordNativeEvent(data, id: id, now: now);
+    await _sendOrQueue(MessageTypes.smsIncoming, {
+      'id': message.id,
+      'address': message.address,
+      'contact_name': message.contactName,
+      'body': message.body,
+      'thread_id': message.threadId,
+      'timestamp': message.timestamp.millisecondsSinceEpoch,
+    });
+  }
+
+  /// Records a native incoming SMS without choosing a transport.
+  Future<SmsMessage> recordNativeEvent(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+  }) async {
     final address = (data['address'] as String?) ?? '';
     final contactName = (data['contactName'] as String?) ?? '';
     final body = (data['body'] as String?) ?? '';
@@ -208,14 +225,7 @@ class SmsFacade extends StateNotifier<List<SmsMessage>> {
       createdAt: now,
     );
     await add(message);
-    await _sendOrQueue(MessageTypes.smsIncoming, {
-      'id': id,
-      'address': address,
-      'contact_name': contactName,
-      'body': body,
-      'thread_id': threadId,
-      'timestamp': now.millisecondsSinceEpoch,
-    });
+    return message;
   }
 
   // -----------------------------------------------------------------------
