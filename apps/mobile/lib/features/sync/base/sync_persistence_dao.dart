@@ -300,12 +300,14 @@ class SyncPersistenceDao {
   /// Advances only the exact observed revision. A stale caller cannot clear
   /// or overwrite later progress. The caller must first durably process and
   /// ACK every relevant item on the page; this primitive does not do so.
+  /// [admissionCurrent] must be synchronous, in-memory and side-effect-free.
   Future<bool> compareAndSetObservationCursor({
     required String userId,
     required String deviceId,
     required int expectedRevision,
     required String? nextCursor,
     required Future<void> Function() beforeCommit,
+    required bool Function() admissionCurrent,
   }) async {
     _identity(userId, deviceId);
     if (expectedRevision < 0 ||
@@ -314,9 +316,14 @@ class SyncPersistenceDao {
             (nextCursor.isEmpty || nextCursor.length > 512))) {
       throw ArgumentError('Invalid observation cursor.');
     }
-    return _admit(
-      () async => (await _db).transaction((txn) async {
-        await beforeCommit();
+    await beforeCommit();
+    return _admit(() async {
+      void checkAdmission() {
+        if (!admissionCurrent()) throw StateError('Cursor admission denied');
+      }
+
+      return (await _db).transaction((txn) async {
+        checkAdmission();
         final rows = await txn.query(
           'observation_mailbox_cursor',
           where: 'user_id = ? AND device_id = ?',
@@ -342,10 +349,10 @@ class SyncPersistenceDao {
             whereArgs: [userId, deviceId],
           );
         }
-        await beforeCommit();
+        checkAdmission();
         return true;
-      }),
-    );
+      });
+    });
   }
 
   Future<ReplayDisposition> storeEnvelope(

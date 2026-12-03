@@ -179,6 +179,7 @@ void main() {
           expectedRevision: 0,
           nextCursor: 'other',
           beforeCommit: () async {},
+          admissionCurrent: () => true,
         ),
         isTrue,
       );
@@ -241,6 +242,7 @@ void main() {
           expectedRevision: 0,
           nextCursor: 'other-worker',
           beforeCommit: () async {},
+          admissionCurrent: () => true,
         );
       };
       final result = await facade.drainObservationPages(
@@ -264,6 +266,62 @@ void main() {
       expect(await dao.observationMailboxCursor(_user, _main), (
         cursor: 'other-worker',
         revision: 1,
+      ));
+      var generation = 1;
+      const capturedGeneration = 1;
+      var checks = 0;
+      bool current() {
+        if (++checks == 2) generation++;
+        return generation == capturedGeneration;
+      }
+
+      await expectLater(
+        facade.drainObservationPages(
+          admissionCurrent: current,
+          beforeRequest: () async {},
+          authorize: authorize,
+        ),
+        throwsStateError,
+      );
+      expect(await dao.observationMailboxCursor(_user, _main), (
+        cursor: 'other-worker',
+        revision: 1,
+      ));
+      transport.invalid = true;
+      generation = capturedGeneration;
+      checks = 0;
+      await expectLater(
+        facade.drainObservationPages(
+          admissionCurrent: current,
+          beforeRequest: () async {},
+          authorize: authorize,
+        ),
+        throwsStateError,
+      );
+      expect(await dao.observationMailboxCursor(_user, _main), (
+        cursor: 'other-worker',
+        revision: 1,
+      ));
+      transport.onPull = () async {
+        transport.onPull = null;
+        await dao.compareAndSetObservationCursor(
+          userId: _user,
+          deviceId: _main,
+          expectedRevision: 1,
+          nextCursor: 'newer-worker',
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        );
+      };
+      final resetRace = await facade.drainObservationPages(
+        admissionCurrent: () => true,
+        beforeRequest: () async {},
+        authorize: authorize,
+      );
+      expect(resetRace.status, ObservationDrainStatus.superseded);
+      expect(await dao.observationMailboxCursor(_user, _main), (
+        cursor: 'newer-worker',
+        revision: 2,
       ));
       expect(transport.acks, 0);
     },

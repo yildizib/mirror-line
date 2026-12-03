@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
@@ -38,6 +40,7 @@ void main() {
         expectedRevision: expected,
         nextCursor: next,
         beforeCommit: () async {},
+        admissionCurrent: () => true,
       );
       expect(await dao.observationMailboxCursor(user, device), (
         cursor: null,
@@ -65,6 +68,99 @@ void main() {
       ));
     },
   );
+  test('pending async precheck cannot overwrite a newer cursor', () async {
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    final pending = dao.compareAndSetObservationCursor(
+      userId: user,
+      deviceId: device,
+      expectedRevision: 0,
+      nextCursor: 'stale',
+      beforeCommit: () async {
+        await db.query('observation_mailbox_cursor');
+        entered.complete();
+        await release.future;
+      },
+      admissionCurrent: () => true,
+    );
+    await entered.future;
+    // Another admission on this same DAO progresses during the precheck.
+    expect(
+      await dao
+          .compareAndSetObservationCursor(
+            userId: user,
+            deviceId: device,
+            expectedRevision: 0,
+            nextCursor: 'newer',
+            beforeCommit: () async {},
+            admissionCurrent: () => true,
+          )
+          .timeout(const Duration(seconds: 2)),
+      isTrue,
+    );
+    release.complete();
+    expect(await pending, isFalse);
+    expect(await dao.observationMailboxCursor(user, device), (
+      cursor: 'newer',
+      revision: 1,
+    ));
+  });
+  for (final failAt in [1, 2]) {
+    for (final throws in [false, true]) {
+      test('cursor insert guard $failAt throws=$throws rolls back', () async {
+        var checks = 0;
+        await expectLater(
+          dao.compareAndSetObservationCursor(
+            userId: user,
+            deviceId: device,
+            expectedRevision: 0,
+            nextCursor: 'page',
+            beforeCommit: () async {},
+            admissionCurrent: () {
+              if (++checks != failAt) return true;
+              if (throws) throw StateError('session changed');
+              return false;
+            },
+          ),
+          throwsStateError,
+        );
+        expect(await dao.observationMailboxCursor(user, device), (
+          cursor: null,
+          revision: 0,
+        ));
+      });
+      test('cursor reset guard $failAt throws=$throws rolls back', () async {
+        await dao.compareAndSetObservationCursor(
+          userId: user,
+          deviceId: device,
+          expectedRevision: 0,
+          nextCursor: 'page',
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        );
+        var checks = 0;
+        await expectLater(
+          dao.compareAndSetObservationCursor(
+            userId: user,
+            deviceId: device,
+            expectedRevision: 1,
+            nextCursor: null,
+            beforeCommit: () async {},
+            admissionCurrent: () {
+              if (++checks != failAt) return true;
+              if (throws) throw StateError('session changed');
+              return false;
+            },
+          ),
+          throwsStateError,
+        );
+        expect(await dao.observationMailboxCursor(user, device), (
+          cursor: 'page',
+          revision: 1,
+        ));
+      });
+    }
+  }
   test(
     'late session guard rollback and invalid cursors leave state unchanged',
     () async {
@@ -76,8 +172,9 @@ void main() {
           expectedRevision: 0,
           nextCursor: 'page',
           beforeCommit: () async {
-            if (++checks == 2) throw StateError('revoked');
+            await db.query('observation_mailbox_cursor');
           },
+          admissionCurrent: () => ++checks < 2,
         ),
         throwsStateError,
       );
@@ -93,6 +190,7 @@ void main() {
             expectedRevision: 0,
             nextCursor: cursor,
             beforeCommit: () async {},
+            admissionCurrent: () => true,
           ),
           throwsArgumentError,
         );
@@ -142,6 +240,7 @@ void main() {
         expectedRevision: 0,
         nextCursor: 'page',
         beforeCommit: () async {},
+        admissionCurrent: () => true,
       ),
       isTrue,
     );
@@ -160,9 +259,8 @@ void main() {
         deviceId: device,
         expectedRevision: 0,
         nextCursor: 'stale',
-        beforeCommit: () async {
-          if (generation != capturedGeneration) throw StateError('old session');
-        },
+        beforeCommit: () async {},
+        admissionCurrent: () => generation == capturedGeneration,
       ),
       throwsStateError,
     );

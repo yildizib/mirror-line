@@ -151,9 +151,11 @@ background caller invokes it. The current authorization callback can perform
 network role/key checks before and after encrypted projection, while the
 projection SQLite transaction uses only a captured synchronous session and
 deadline fence. This does not atomically detect a remote role/trust revocation.
-The observation cursor CAS/reset still calls network-capable guards inside
-SQLite transactions; its separate synchronous fence refactor is required before
-production receive wiring. Call and SMS pages are consumed together, so both
+The observation cursor CAS/reset performs network-capable authorization before
+DAO admission and repeats it after mutation. Its SQLite transaction uses only
+the captured synchronous session fence, while revision CAS rejects a concurrent
+advance during the precheck. This does not atomically detect remote role/trust
+revocation. Call and SMS pages are consumed together, so both
 scoped histories need a truthful presentation path before user-visible receive.
 
 Unwired read-only Main call and SMS history Facades and Services can page their

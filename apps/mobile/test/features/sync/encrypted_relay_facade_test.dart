@@ -1542,6 +1542,29 @@ void main() {
         authorize: allow,
       );
       expect(drained.status, ObservationDrainStatus.complete);
+      final racingDao = await dao();
+      transport.beforeAck = () async {
+        transport.beforeAck = null;
+        await racingDao.compareAndSetObservationCursor(
+          userId: _user,
+          deviceId: _recipient,
+          expectedRevision: 1,
+          nextCursor: 'other-worker',
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        );
+      };
+      final racingResult = await relay(_recipient, receiverGateway, racingDao)
+          .drainObservationPages(
+            admissionCurrent: () => true,
+            beforeRequest: () async {},
+            authorize: allow,
+          );
+      expect(racingResult.status, ObservationDrainStatus.superseded);
+      expect(await racingDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'other-worker',
+        revision: 2,
+      ));
       expect(await coordinatorDao.observationMailboxCursor(_user, _recipient), (
         cursor: null,
         revision: 2,
@@ -1554,7 +1577,7 @@ void main() {
         ),
         hasLength(1),
       );
-      expect(transport.acks, 2);
+      expect(transport.acks, 3);
       final deniedDao = await dao();
       transport.acks = 0;
       await expectLater(
@@ -2135,6 +2158,7 @@ class _Storage implements SecureKeyValueStore {
 }
 
 class _Mailbox implements AccountHttpTransport {
+  Future<void> Function()? beforeAck;
   _Mailbox(this.now);
   final DateTime now;
   Map<String, Object?>? envelope;
@@ -2158,6 +2182,7 @@ class _Mailbox implements AccountHttpTransport {
       'expiresAt': now.add(const Duration(days: 7)).toIso8601String(),
     };
     if (request.path.endsWith('/ack')) {
+      await beforeAck?.call();
       acks++;
       if (loseAck) {
         loseAck = false;

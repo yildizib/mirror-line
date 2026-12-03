@@ -411,8 +411,7 @@ or the notification lease as call/SMS authorization.
   complete/more/cursor-reset/superseded results. Evidence: provider, session
   ABA and real SQLite/empty mailbox tests in
   `main_observation_receive_service_test.dart`. No UI, background polling or
-  LAN fallback is connected. Production receive still requires resolving
-  cursor CAS network checks inside SQLite transactions and scoped UI visibility.
+  LAN fallback is connected. Scoped UI visibility remains open.
 - [x] Separate full asynchronous Main role, trust, session and freshness checks
   from the observation projection SQLite transaction. A captured account
   session revision and bounded receipt/deadline form a required synchronous
@@ -421,11 +420,13 @@ or the notification lease as call/SMS authorization.
   repeats after commit before ACK. Evidence: account mutation-intent, real
   SQLite rollback/idempotency and Facade lost-ACK tests. This local fence does
   not atomically observe remote role/trust revocation.
-- [ ] Move observation cursor CAS/reset network-capable checks outside the
+- [x] Move observation cursor CAS/reset network-capable checks outside the
   SQLite transaction; retain a required captured synchronous owner/session
   admission fence inside CAS and reset, with rollback and logout/relogin ABA
-  tests. Keep asynchronous authorization before cursor mutation and after
-  relevant observation commit/ACK. Do not claim remote revocation atomicity.
+  tests. Asynchronous authorization runs before DAO admission and again after
+  cursor mutation; revision CAS still rejects a concurrent advance during the
+  precheck. Evidence: real SQLite same-DAO concurrency, rollback and facade
+  generation/ACK tests. Remote role/trust revocation is not atomic with SQLite.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -597,6 +598,11 @@ or the notification lease as call/SMS authorization.
   Dart/Flutter analysis, debug APK and graph update passed. Cursor CAS/reset
   fencing, remote revocation window, production UI and physical proof remain
   open.
+- [x] Verify observation cursor transaction fencing: 1,587 mobile tests passed,
+  zero skipped, aggregate coverage 90.383%; changed sync DAO 92.289% and relay
+  Facade 93.762%. Formatting, fatal-info Dart/Flutter analysis, debug APK and
+  graph update passed. Remote revocation, production UI/receive and physical
+  proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

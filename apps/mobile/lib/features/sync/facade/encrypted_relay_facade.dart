@@ -375,7 +375,9 @@ class EncryptedRelayFacade {
           expectedRevision: state.revision,
           nextCursor: null,
           beforeCommit: check,
+          admissionCurrent: admissionCurrent,
         );
+        await check();
         return ObservationDrainResult(
           reset
               ? ObservationDrainStatus.cursorReset
@@ -404,7 +406,9 @@ class EncryptedRelayFacade {
         expectedRevision: state.revision,
         nextCursor: page.nextCursor,
         beforeCommit: check,
+        admissionCurrent: admissionCurrent,
       );
+      await check();
       if (!advanced) {
         return ObservationDrainResult(
           ObservationDrainStatus.superseded,
