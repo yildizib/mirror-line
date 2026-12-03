@@ -20,6 +20,9 @@ class _Account implements AccountController {
   String? password;
   @override
   int accountGeneration = 0;
+  final transitions = StreamController<int>.broadcast(sync: true);
+  @override
+  Stream<int> get accountTransitions => transitions.stream;
 
   @override
   Future<AccountResult<void>> verifyEmail(String token) {
@@ -147,6 +150,218 @@ void main() {
       );
     }
 
+    for (final change in ['account', 'controller', 'route', 'none']) {
+      testWidgets('reset delayed exception respects $change boundary $locale', (
+        tester,
+      ) async {
+        final first = _Account();
+        final second = _Account();
+        final current = StateProvider<_Account>((ref) => first);
+        final container = ProviderContainer(
+          overrides: [
+            accountControllerProvider.overrideWith((ref) => ref.watch(current)),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildMirrorLineTheme(Brightness.light),
+              locale: locale,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              supportedLocales: const [Locale('en'), Locale('tr')],
+              home: const AccountActionScreen(
+                kind: AccountActionKind.resetPassword,
+                initialToken: 'link-token',
+                onComplete: _noop,
+              ),
+            ),
+          ),
+        );
+        final l = AppLocalizations.of(
+          tester.element(find.byType(AccountActionScreen)),
+        );
+        await tester.enterText(find.byType(TextField).at(0), 'StrongPassword1');
+        await tester.enterText(find.byType(TextField).at(1), 'StrongPassword1');
+        await _tap(tester, l.accountActionConfirmReset);
+        if (change == 'account') {
+          first.accountGeneration++;
+          first.transitions.add(first.accountGeneration);
+          await tester.pump();
+          expect(
+            tester
+                .widget<TextField>(find.byType(TextField).first)
+                .controller!
+                .text,
+            isEmpty,
+          );
+        }
+        if (change == 'controller') {
+          container.read(current.notifier).state = second;
+          await tester.pump();
+        }
+        if (change == 'route') {
+          unawaited(
+            Navigator.of(tester.element(find.byType(AccountActionScreen))).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('Other route')),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        first.result.completeError(StateError('late failure'));
+        await tester.pump();
+        if (change == 'route') {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.text(l.accountActionUnavailable),
+          change == 'none' ? findsOneWidget : findsNothing,
+        );
+        expect(find.text(l.accountActionCongratulations), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, l.accountActionConfirmReset),
+              )
+              .onPressed,
+          isNotNull,
+        );
+      });
+    }
+
+    for (final change in ['controller', 'route']) {
+      testWidgets('reset delayed success respects $change boundary $locale', (
+        tester,
+      ) async {
+        final first = _Account();
+        final second = _Account();
+        final current = StateProvider<_Account>((ref) => first);
+        final container = ProviderContainer(
+          overrides: [
+            accountControllerProvider.overrideWith((ref) => ref.watch(current)),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildMirrorLineTheme(Brightness.light),
+              locale: locale,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              supportedLocales: const [Locale('en'), Locale('tr')],
+              home: const AccountActionScreen(
+                kind: AccountActionKind.resetPassword,
+                initialToken: 'link-token',
+                onComplete: _noop,
+              ),
+            ),
+          ),
+        );
+        final l = AppLocalizations.of(
+          tester.element(find.byType(AccountActionScreen)),
+        );
+        await tester.enterText(find.byType(TextField).at(0), 'StrongPassword1');
+        await tester.enterText(find.byType(TextField).at(1), 'StrongPassword1');
+        await _tap(tester, l.accountActionConfirmReset);
+        if (change == 'controller') {
+          container.read(current.notifier).state = second;
+          await tester.pump();
+        }
+        if (change == 'route') {
+          unawaited(
+            Navigator.of(tester.element(find.byType(AccountActionScreen))).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('Other route')),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        first.result.complete(const AccountSuccess<void>(null));
+        await tester.pump();
+        if (change == 'route') {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        expect(find.text(l.accountActionUnavailable), findsNothing);
+        expect(find.text(l.accountActionCongratulations), findsNothing);
+        expect(find.text(l.resetSuccess), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, l.accountActionConfirmReset),
+              )
+              .onPressed,
+          isNotNull,
+        );
+      });
+    }
+
+    for (final success in [true, false]) {
+      testWidgets(
+        'reset push pop before late ${success ? 'success' : 'error'} $locale',
+        (tester) async {
+          final account = _Account();
+          final l = await _show(
+            tester,
+            account,
+            AccountActionKind.resetPassword,
+            token: 'link-token',
+            locale: locale,
+          );
+          await tester.enterText(
+            find.byType(TextField).at(0),
+            'StrongPassword1',
+          );
+          await tester.enterText(
+            find.byType(TextField).at(1),
+            'StrongPassword1',
+          );
+          await _tap(tester, l.accountActionConfirmReset);
+          unawaited(
+            Navigator.of(tester.element(find.byType(AccountActionScreen))).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('Other route')),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          if (success) {
+            account.result.complete(const AccountSuccess<void>(null));
+          } else {
+            account.result.completeError(StateError('late failure'));
+          }
+          await tester.pumpAndSettle();
+          expect(find.text(l.resetSuccess), findsNothing);
+          expect(find.text(l.accountActionUnavailable), findsNothing);
+          expect(
+            tester
+                .widget<FilledButton>(
+                  find.widgetWithText(
+                    FilledButton,
+                    l.accountActionConfirmReset,
+                  ),
+                )
+                .onPressed,
+            isNotNull,
+          );
+        },
+      );
+    }
+
     testWidgets('verify requires confirmation and real success $locale', (
       tester,
     ) async {
@@ -217,6 +432,60 @@ void main() {
     });
   }
 
+  testWidgets(
+    'account transition replaces discarded link with manual code input',
+    (tester) async {
+      final account = _Account();
+      final l = await _show(
+        tester,
+        account,
+        AccountActionKind.resetPassword,
+        token: 'old-link',
+      );
+      expect(find.byType(TextField), findsNWidgets(2));
+      await tester.enterText(find.byType(TextField).at(0), 'StrongPassword1');
+      await tester.enterText(find.byType(TextField).at(1), 'StrongPassword1');
+      await _tap(tester, l.accountActionConfirmReset);
+      account.accountGeneration++;
+      account.transitions.add(account.accountGeneration);
+      await tester.pump();
+      expect(find.byType(TextField), findsNWidgets(3));
+      for (final field in tester.widgetList<TextField>(
+        find.byType(TextField),
+      )) {
+        expect(field.controller!.text, isEmpty);
+      }
+      account.result.complete(const AccountSuccess<void>(null));
+      await tester.pump();
+      expect(find.text(l.resetSuccess), findsNothing);
+      await tester.enterText(find.byType(TextField).at(0), 'new-code');
+      await tester.enterText(find.byType(TextField).at(1), 'StrongPassword1');
+      await tester.enterText(find.byType(TextField).at(2), 'StrongPassword1');
+      await _tap(tester, l.accountActionConfirmReset);
+      expect(account.token, 'new-code');
+    },
+  );
+
+  testWidgets('account transition clears manual reset secrets immediately', (
+    tester,
+  ) async {
+    final account = _Account();
+    final l = await _show(tester, account, AccountActionKind.resetPassword);
+    await tester.enterText(find.byType(TextField).at(0), 'private-token');
+    await tester.enterText(find.byType(TextField).at(1), 'StrongPassword1');
+    await tester.enterText(find.byType(TextField).at(2), 'StrongPassword1');
+    await _tap(tester, l.accountActionConfirmReset);
+    account.accountGeneration++;
+    account.transitions.add(account.accountGeneration);
+    await tester.pump();
+    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
+      expect(field.controller!.text, isEmpty);
+    }
+    account.result.complete(const AccountSuccess<void>(null));
+    await tester.pump();
+    expect(find.text(l.resetSuccess), findsNothing);
+  });
+
   testWidgets('discard response after account transition', (tester) async {
     final account = _Account();
     final l = await _show(
@@ -266,3 +535,5 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+void _noop() {}
