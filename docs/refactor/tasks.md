@@ -848,6 +848,11 @@ or the notification lease as call/SMS authorization.
   no legacy data migration or implicit reset. Durable session commit and
   restart recovery remain open: the process-local foreground grant starts
   disarmed and persisted tokens alone do not authorize automatic receive.
+  The v1 token, device association and registered keys occupy separate secure
+  records. `SecureKeyValueStore` defines no transaction, compare-and-swap or
+  crash-atomicity contract. Durable eligibility requires all session mutators
+  to share a generation and writer fence; until that is established, retain
+  process-local disarm. Do not attribute ownerless legacy records to a Source.
 
 ### B12. Delivery evidence
 
