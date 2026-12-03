@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
@@ -6,6 +7,25 @@ import 'package:mirrorline/core/security/platform_secure_storage.dart';
 
 class KeyStore {
   static final _storage = platformSecureStorage;
+  static Future<void> _localKeyOperations = Zone.root.run(
+    () => Future<void>.value(),
+  );
+
+  // Keep the shared tail in one zone: widget tests may invoke callers from
+  // both the fake-async zone and runAsync's real-async zone.
+  static Future<T> _withLocalKeyLock<T>(Future<T> Function() action) {
+    final caller = Completer<T>();
+    Zone.root.run(() {
+      _localKeyOperations = _localKeyOperations.then((_) async {
+        try {
+          caller.complete(await action());
+        } catch (error, stack) {
+          caller.completeError(error, stack);
+        }
+      });
+    });
+    return caller.future;
+  }
 
   static const _peerKeyKey = 'peer_aes_key';
   static const _peerIdKey = 'peer_id';
@@ -91,18 +111,22 @@ class KeyStore {
   }
 
   /// Returns the existing local database key or creates it on first use.
-  static Future<SecretKey> ensureLocalDatabaseKey() async {
-    final existing = await getLocalDatabaseKey();
-    if (existing != null) return existing;
+  static Future<SecretKey> ensureLocalDatabaseKey() =>
+      _withLocalKeyLock(() async {
+        final existing = await getLocalDatabaseKey();
+        if (existing != null) return existing;
 
-    final key = CryptoManager.generateKey();
-    final bytes = await key.extractBytes();
-    await _storage.write(key: _localDatabaseKeyKey, value: base64Encode(bytes));
-    return key;
-  }
+        final key = CryptoManager.generateKey();
+        final bytes = await key.extractBytes();
+        await _storage.write(
+          key: _localDatabaseKeyKey,
+          value: base64Encode(bytes),
+        );
+        return key;
+      });
 
   static Future<void> clearLocalDatabaseKey() =>
-      _storage.delete(key: _localDatabaseKeyKey);
+      _withLocalKeyLock(() => _storage.delete(key: _localDatabaseKeyKey));
 
   static Future<String?> getLocalStorageMigrationState() =>
       _storage.read(key: _localStorageMigrationStateKey);

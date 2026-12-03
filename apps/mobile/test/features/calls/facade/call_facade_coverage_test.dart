@@ -38,36 +38,28 @@ class _Relay implements EncryptedRelayFacade {
   bool fail = false;
 
   @override
-  Future<String> enqueue({
+  Future<({String messageId, T guard})> enqueueSequencedCall<T>({
     required String peerDeviceId,
+    required String callId,
     required String messageType,
-    required List<int> plaintext,
-    Future<void> Function()? beforeStore,
-    CallSmsAuthorization? authorizeCallSms,
-    bool Function({
-      required String messageId,
-      required String messageType,
-      required String peerDeviceId,
-    })?
+    required List<int> Function(int sequence) buildPayload,
+    required T Function() newGuard,
+    required CallSmsAuthorization Function(T guard) authorization,
+    required bool Function(T guard, String id, String type, String peer)
     admissionCurrent,
   }) async {
     if (fail) throw StateError('unavailable');
-    if (!await authorizeCallSms!(
-      messageType: messageType,
-      peerDeviceId: peerDeviceId,
-      messageId: 'message',
-    )) {
+    final guard = newGuard();
+    if (!await authorization(guard)(
+          messageType: messageType,
+          peerDeviceId: peerDeviceId,
+          messageId: 'message',
+        ) ||
+        !admissionCurrent(guard, 'message', messageType, peerDeviceId)) {
       throw StateError('denied');
     }
-    if (!admissionCurrent!(
-      messageId: 'message',
-      messageType: messageType,
-      peerDeviceId: peerDeviceId,
-    )) {
-      throw StateError('denied');
-    }
-    saved = RelayCallObservation.decode(plaintext);
-    return 'message';
+    saved = RelayCallObservation.decode(buildPayload(0));
+    return (messageId: 'message', guard: guard);
   }
 
   @override

@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 14;
+  static const int schemaVersion = 15;
 
   AppDatabase._internal();
 
@@ -135,6 +135,9 @@ class AppDatabase {
     if (oldVersion < 14 && newVersion >= 14) {
       await _createObservationCursorTable(db);
     }
+    if (oldVersion < 15 && newVersion >= 15) {
+      await _createCallSequenceTable(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -214,6 +217,16 @@ class AppDatabase {
     if (version >= 12) await _createScopedHistoryPolicy(db);
     if (version >= 13) await _createRelayObservationTables(db);
     if (version >= 14) await _createObservationCursorTable(db);
+    if (version >= 15) await _createCallSequenceTable(db);
+  }
+
+  Future<void> _createCallSequenceTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS source_call_sequence (
+      user_id TEXT NOT NULL, source_device_id TEXT NOT NULL,
+      peer_device_id TEXT NOT NULL, call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      last_sequence INTEGER NOT NULL CHECK(last_sequence BETWEEN 0 AND 2147483647),
+      PRIMARY KEY(user_id, source_device_id, peer_device_id, call_token)
+    )''');
   }
 
   Future<void> _createObservationCursorTable(Database db) async {
@@ -364,6 +377,7 @@ class AppDatabase {
     await txn.delete('scoped_history_policy');
     await txn.delete('test_relay_status');
     await txn.delete('test_relay_cursor');
+    await txn.delete('source_call_sequence');
     await txn.delete('relay_envelope');
     await txn.delete('replay_tombstone');
     await txn.delete('mailbox_cursor');

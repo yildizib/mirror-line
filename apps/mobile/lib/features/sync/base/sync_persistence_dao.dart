@@ -355,11 +355,10 @@ class SyncPersistenceDao {
     });
   }
 
-  Future<ReplayDisposition> storeEnvelope(
+  void _validateEnvelope(
     RelayEnvelopeRecord value, {
     bool syntheticTest = false,
-    bool Function()? admissionCurrent,
-  }) async {
+  }) {
     if (syntheticTest &&
         (value.direction != 'outbox' ||
             value.messageType != syntheticTestMessageType)) {
@@ -400,6 +399,149 @@ class SyncPersistenceDao {
     if (value.ciphertext.length < 16) {
       throw ArgumentError('Invalid ciphertext.');
     }
+  }
+
+  /// Returns null for a new call, or the last admitted sequence.
+  Future<int?> lastCallSequence({
+    required String userId,
+    required String sourceDeviceId,
+    required String peerDeviceId,
+    required Uint8List callToken,
+  }) async {
+    _identity(userId, sourceDeviceId);
+    _identity(userId, peerDeviceId);
+    _bytes(callToken, 32, 'call token');
+    final db = await _db;
+    final rows = await db.query(
+      'source_call_sequence',
+      columns: ['last_sequence'],
+      where:
+          'user_id = ? AND source_device_id = ? AND peer_device_id = ? AND call_token = ?',
+      whereArgs: [userId, sourceDeviceId, peerDeviceId, callToken],
+    );
+    if (rows.isEmpty) return null;
+    return rows.single['last_sequence'] as int;
+  }
+
+  /// Atomically admits one pre-encrypted, signed call envelope and sequence.
+  /// The token must be an opaque, precomputed 32-byte keyed identifier.
+  /// The synchronous predicate must be side-effect-free and must stay current
+  /// throughout this transaction; a denial throws and rolls back all writes.
+  Future<bool> admitCallEnvelope({
+    required RelayEnvelopeRecord envelope,
+    required Uint8List callToken,
+    required int sequence,
+    required bool Function() admissionCurrent,
+  }) async {
+    _validateEnvelope(envelope);
+    _bytes(callToken, 32, 'call token');
+    const incoming = 'mirrorline.call.incoming.v1';
+    const updates = {'mirrorline.call.status.v1', 'mirrorline.call.info.v1'};
+    if (envelope.direction != 'outbox' ||
+        !(envelope.messageType == incoming
+            ? sequence == 0
+            : updates.contains(envelope.messageType) && sequence > 0) ||
+        sequence > 2147483647) {
+      throw ArgumentError('Invalid call envelope admission.');
+    }
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        void check() {
+          if (!admissionCurrent()) throw StateError('Call admission denied.');
+        }
+
+        check();
+        final scope = [
+          envelope.senderUserId,
+          envelope.senderDeviceId,
+          envelope.recipientDeviceId,
+          callToken,
+        ];
+        const where =
+            'user_id = ? AND source_device_id = ? AND peer_device_id = ? AND call_token = ?';
+        final counters = await txn.query(
+          'source_call_sequence',
+          where: where,
+          whereArgs: scope,
+        );
+        final last = counters.isEmpty
+            ? null
+            : counters.single['last_sequence'] as int;
+        if (last == null
+            ? sequence != 0
+            : last == 2147483647 || sequence != last + 1) {
+          return false;
+        }
+        final ids = [
+          envelope.senderUserId,
+          envelope.senderDeviceId,
+          envelope.messageId,
+        ];
+        const idWhere =
+            'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+        if ((await txn.query(
+              'replay_tombstone',
+              where: idWhere,
+              whereArgs: ids,
+            )).isNotEmpty ||
+            (await txn.query(
+              'relay_envelope',
+              where: idWhere,
+              whereArgs: ids,
+            )).isNotEmpty) {
+          return false;
+        }
+        check();
+        await txn.insert('relay_envelope', {
+          'direction': envelope.direction,
+          'message_id': envelope.messageId,
+          'protocol_version': envelope.protocolVersion,
+          'message_type': envelope.messageType,
+          'sender_user_id': envelope.senderUserId,
+          'sender_device_id': envelope.senderDeviceId,
+          'recipient_user_id': envelope.recipientUserId,
+          'recipient_device_id': envelope.recipientDeviceId,
+          'sender_key_version': envelope.senderKeyVersion,
+          'recipient_key_version': envelope.recipientKeyVersion,
+          'nonce': envelope.nonce,
+          'ciphertext': envelope.ciphertext,
+          'signature': envelope.signature,
+          'digest': envelope.digest,
+          'accepted_at': envelope.acceptedAt?.millisecondsSinceEpoch,
+          'expires_at': envelope.expiresAt?.millisecondsSinceEpoch,
+          'replay_recorded_at': _clock().millisecondsSinceEpoch,
+          'created_at': envelope.createdAt.millisecondsSinceEpoch,
+        });
+        check();
+        if (last == null) {
+          await txn.insert('source_call_sequence', {
+            'user_id': scope[0],
+            'source_device_id': scope[1],
+            'peer_device_id': scope[2],
+            'call_token': callToken,
+            'last_sequence': sequence,
+          });
+        } else {
+          await txn.update(
+            'source_call_sequence',
+            {'last_sequence': sequence},
+            where: where,
+            whereArgs: scope,
+          );
+        }
+        check();
+        return true;
+      }),
+    );
+  }
+
+  Future<ReplayDisposition> storeEnvelope(
+    RelayEnvelopeRecord value, {
+    bool syntheticTest = false,
+    bool Function()? admissionCurrent,
+  }) async {
+    _validateEnvelope(value, syntheticTest: syntheticTest);
     final db = await _db;
     return _admit(
       () => db.transaction((txn) async {

@@ -30,33 +30,110 @@ final class SourceObservationOutboxService {
   Future<String> enqueueCall(
     RelayCallObservation event,
     CapturedSourcePurposeLease lease,
-  ) => _enqueue(
+  ) => _enqueueSequencedCall(
     lease: lease,
-    purpose: SourcePurpose.callObservation,
+    callId: event.callId,
     type: RelayCallObservation.messageType,
-    payload: event.encode(),
     notAfter: event.notAfter,
+    payload: (sequence) => RelayCallObservation(
+      callId: event.callId,
+      number: event.number,
+      contactName: event.contactName,
+      observedAt: event.observedAt,
+      notAfter: event.notAfter,
+      sequence: sequence,
+    ).encode(),
   );
-  Future<String> enqueueCallStatus(
-    RelayCallStatus event,
-    CapturedSourcePurposeLease lease,
-  ) => _enqueue(
+
+  /// Assigns the next sequence atomically for this call scope.
+  Future<String> enqueueCallStatus({
+    required String callId,
+    required String status,
+    required int observedAt,
+    required int notAfter,
+    required CapturedSourcePurposeLease lease,
+  }) => _enqueueSequencedCall(
     lease: lease,
-    purpose: SourcePurpose.callObservation,
+    callId: callId,
     type: RelayCallStatus.messageType,
-    payload: event.encode(),
-    notAfter: event.notAfter,
+    notAfter: notAfter,
+    payload: (sequence) => RelayCallStatus(
+      callId: callId,
+      sequence: sequence,
+      status: status,
+      observedAt: observedAt,
+      notAfter: notAfter,
+    ).encode(),
   );
-  Future<String> enqueueCallInfo(
-    RelayCallInfo event,
-    CapturedSourcePurposeLease lease,
-  ) => _enqueue(
+
+  /// Assigns the next sequence atomically for this call scope.
+  Future<String> enqueueCallInfo({
+    required String callId,
+    required String? number,
+    required String? contactName,
+    required int observedAt,
+    required int notAfter,
+    required CapturedSourcePurposeLease lease,
+  }) => _enqueueSequencedCall(
     lease: lease,
-    purpose: SourcePurpose.callObservation,
+    callId: callId,
     type: RelayCallInfo.messageType,
-    payload: event.encode(),
-    notAfter: event.notAfter,
+    notAfter: notAfter,
+    payload: (sequence) => RelayCallInfo(
+      callId: callId,
+      sequence: sequence,
+      number: number,
+      contactName: contactName,
+      observedAt: observedAt,
+      notAfter: notAfter,
+    ).encode(),
   );
+
+  Future<String> _enqueueSequencedCall({
+    required CapturedSourcePurposeLease lease,
+    required String callId,
+    required String type,
+    required int notAfter,
+    required List<int> Function(int) payload,
+  }) async {
+    if (lease.user != _relay.ownerUserId ||
+        lease.source != _relay.ownerDeviceId ||
+        lease.purpose != SourcePurpose.callObservation ||
+        lease.main.isEmpty ||
+        lease.main == lease.source) {
+      throw StateError('Observation scope unavailable.');
+    }
+    final result = await _relay
+        .enqueueSequencedCall<SourceObservationLeaseGuard>(
+          peerDeviceId: lease.main,
+          callId: callId,
+          messageType: type,
+          buildPayload: payload,
+          newGuard: () => SourceObservationLeaseGuard(
+            consent: _consent,
+            lease: lease,
+            notAfter: DateTime.fromMillisecondsSinceEpoch(
+              notAfter,
+              isUtc: true,
+            ),
+            clock: _clock,
+          ),
+          authorization: (guard) => guard.authorize,
+          admissionCurrent: (guard, id, messageType, peer) =>
+              guard.admissionCurrent(
+                messageId: id,
+                messageType: messageType,
+                peerDeviceId: peer,
+              ),
+        );
+    _entries[result.messageId] = (
+      type: type,
+      peer: lease.main,
+      guard: result.guard,
+    );
+    return result.messageId;
+  }
+
   Future<String> enqueueSms(
     RelaySmsIncomingPayload event,
     CapturedSourcePurposeLease lease,

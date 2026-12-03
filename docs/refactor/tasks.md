@@ -343,6 +343,12 @@ or the notification lease as call/SMS authorization.
 - [x] Extend the guarded Source outbox to accept call status and info under the
   call-observation lease, apply call retention and exclude them from generic
   flush. Native event selection and update receive wiring remain open.
+- [x] Verify the unwired Source call sequence admission: a v15
+  owner/peer-scoped counter uses a local-key HMAC call token, and the DAO
+  admits the counter and encrypted outbox row in one guarded transaction.
+  Incoming starts at 0; status/info use the next value, with bounded retries
+  on contention. Generic enqueue rejects these call types. Local mobile QA
+  passed; native events and receive updates are not wired.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -466,10 +472,9 @@ or the notification lease as call/SMS authorization.
 - [x] Define the prelaunch call DTO sequence schema: incoming is 0, while
   status/info require explicit values from 1 through 2147483647; decoding is
   strict and canonical. This does not allocate sequences or establish parity.
-- [ ] Establish call status and information parity before launch. Add durable
-  per-call monotonically increasing Source sequence allocation atomic with
-  outbox admission, an HMAC-scoped encrypted callId index, and
-  bounded encrypted pending updates before incoming. Define deterministic
+- [ ] Establish call status and information parity before launch. Verify the
+  Source sequence admission work above, then add a Main-side scoped call index
+  and bounded encrypted pending updates before incoming. Define deterministic
   per-field/status merges and terminal-state rules; commit merge and replay
   evidence atomically under session fencing before ACK. Test reordering,
   retries and the physical-device gate before claiming parity.
@@ -672,6 +677,14 @@ or the notification lease as call/SMS authorization.
   status/info DTO 100%. Formatting, fatal-info Dart/Flutter analysis, debug APK
   and graph update passed. Durable Source allocation and Main update projection
   remain open; this schema alone does not establish ordering or delivery.
+- [x] Verify unwired Source call sequence admission: 1,614 mobile tests passed,
+  zero skipped, aggregate coverage 90.493%; changed call token 94.737%,
+  KeyStore 80.220%, sync DAO 92.912%, relay Facade 93.675%, outbox Service
+  97.101%. Formatting, fatal-info Dart/Flutter analysis, debug APK and graph
+  update passed. Controlled concurrent key creation, failed-write retry,
+  account-scoped counter admission/rollback, and decoded concurrent update
+  sequence assertions passed. Native status delivery, Main merge/ACK, UI
+  route, independent-device parity and exact-head CI remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

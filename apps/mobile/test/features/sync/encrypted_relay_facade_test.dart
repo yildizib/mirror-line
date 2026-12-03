@@ -14,6 +14,7 @@ import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/signed_envelope.dart';
+import 'package:mirrorline/features/sync/base/call_scope_token.dart';
 import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
 import 'package:mirrorline/features/notifications/domain/relay_notification_payload.dart';
 import 'package:mirrorline/core/data/database.dart';
@@ -137,15 +138,42 @@ void main() {
       dao: dao,
       sessionCurrent: () async => current,
       clock: () => now,
+      localKeyLoader: () async => SecretKey(List.filled(32, 7)),
     );
     await keys(_sender, senderGateway).trustedPeerKey(_recipient);
     // Call/SMS types require caller authorization at admission and every send.
     final productDao = await dao();
     final productRelay = relay(_sender, senderGateway, productDao);
+    for (final type in [
+      RelayCallObservation.messageType,
+      RelayCallStatus.messageType,
+      RelayCallInfo.messageType,
+    ]) {
+      await expectLater(
+        productRelay.enqueue(
+          peerDeviceId: _recipient,
+          messageType: type,
+          plaintext: utf8.encode('private'),
+          authorizeCallSms:
+              ({
+                required messageType,
+                required peerDeviceId,
+                messageId,
+              }) async => true,
+        ),
+        throwsA(
+          isA<RelayMailboxException>().having(
+            (e) => e.code,
+            'code',
+            'CALL_SEQUENCE_REQUIRED',
+          ),
+        ),
+      );
+    }
     final protectedTypes = [
-      'mirrorline.call.incoming.v1',
-      'mirrorline.call.status.v1',
-      'mirrorline.call.info.v1',
+      'mirrorline.sms.incoming.v1',
+      'mirrorline.sms.outgoing.v1',
+      'mirrorline.sms.status.v1',
       'mirrorline.call.rejected.v1',
       'mirrorline.sms.incoming.v1',
       'mirrorline.sms.outgoing.v1',
@@ -302,7 +330,7 @@ void main() {
     }) async => true;
     final genericCall = await genericRelay.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('call'),
       authorizeCallSms: genericGuard,
     );
@@ -343,7 +371,7 @@ void main() {
     }) async => true;
     final callId = await exactRelay.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('call'),
       authorizeCallSms: anyGuard,
     );
@@ -362,7 +390,7 @@ void main() {
     expect(
       () => (exactRelay as dynamic).flushObservation(
         messageId: callId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         peerDeviceId: _recipient,
       ),
       throwsA(isA<NoSuchMethodError>()),
@@ -383,7 +411,7 @@ void main() {
         deviceId: _sender,
         peerDeviceId: _recipient,
         messageId: callId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
       ),
       isNull,
     );
@@ -393,7 +421,7 @@ void main() {
         deviceId: _sender,
         peerDeviceId: other,
         messageId: callId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
       ),
       isNull,
     );
@@ -403,14 +431,14 @@ void main() {
         deviceId: _sender,
         peerDeviceId: _recipient,
         messageId: callId,
-        messageType: 'mirrorline.sms.incoming.v1',
+        messageType: 'mirrorline.call.incoming.v1',
       ),
       isNull,
     );
     expect(
       await exactRelay.flushObservation(
         messageId: callId,
-        messageType: 'mirrorline.sms.incoming.v1',
+        messageType: 'mirrorline.call.incoming.v1',
         peerDeviceId: _recipient,
         authorize: anyGuard,
       ),
@@ -421,7 +449,7 @@ void main() {
     await expectLater(
       exactRelay.flushObservation(
         messageId: callId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         peerDeviceId: _recipient,
         authorize: deny,
       ),
@@ -431,7 +459,7 @@ void main() {
     await expectLater(
       exactRelay.flushObservation(
         messageId: callId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         peerDeviceId: _recipient,
         authorize:
             ({required messageType, required peerDeviceId, messageId}) async =>
@@ -444,7 +472,7 @@ void main() {
     await expectLater(
       exactRelay.flushObservation(
         messageId: callId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         peerDeviceId: _recipient,
         authorize: anyGuard,
       ),
@@ -454,7 +482,7 @@ void main() {
     expect(
       await exactRelay.flushObservation(
         messageId: callId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         peerDeviceId: _recipient,
         authorize: anyGuard,
       ),
@@ -467,7 +495,7 @@ void main() {
     expect(remaining, hasLength(2));
     final purgedId = await exactRelay.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('purged'),
       authorizeCallSms: anyGuard,
     );
@@ -480,7 +508,7 @@ void main() {
     final sendsBeforePurge = exactSends;
     final inFlight = exactRelay.flushObservation(
       messageId: purgedId,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       peerDeviceId: _recipient,
       authorize: anyGuard,
     );
@@ -536,7 +564,7 @@ void main() {
     );
     await expectLater(
       outbox.enqueueCall(expiredCall, callLease),
-      throwsStateError,
+      throwsA(isA<RelayMailboxException>()),
     );
     expect(await outboxDao.pendingEnvelopes('outbox'), isEmpty);
     await expectLater(
@@ -556,27 +584,47 @@ void main() {
       ),
       throwsStateError,
     );
-    final status = RelayCallStatus(
-      sequence: 1,
+    Future<String> status(CapturedSourcePurposeLease lease) =>
+        outbox.enqueueCallStatus(
+          callId: 'call',
+          status: 'ended',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+          lease: lease,
+        );
+    Future<String> info(CapturedSourcePurposeLease lease) =>
+        outbox.enqueueCallInfo(
+          callId: 'call',
+          number: '123',
+          contactName: null,
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+          lease: lease,
+        );
+    await expectLater(status(smsLease), throwsStateError);
+    await expectLater(status(callLease), throwsStateError);
+    final initialId = await outbox.enqueueCall(callEvent, callLease);
+    expect(await outbox.retry(initialId), isTrue);
+    final updateIds = await Future.wait([status(callLease), info(callLease)]);
+    final statusId = updateIds[0];
+    final infoId = updateIds[1];
+    expect(statusId, isNot(infoId));
+    final scopeToken = await CallScopeToken.derive(
+      localKey: SecretKey(List.filled(32, 7)),
+      ownerUserId: _user,
+      ownerDeviceId: _sender,
+      peerDeviceId: _recipient,
       callId: 'call',
-      status: 'ended',
-      observedAt: now.millisecondsSinceEpoch,
-      notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
     );
-    final info = RelayCallInfo(
-      sequence: 1,
-      callId: 'call',
-      number: '123',
-      contactName: null,
-      observedAt: now.millisecondsSinceEpoch,
-      notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+    expect(
+      await outboxDao.lastCallSequence(
+        userId: _user,
+        sourceDeviceId: _sender,
+        peerDeviceId: _recipient,
+        callToken: scopeToken,
+      ),
+      2,
     );
-    await expectLater(
-      outbox.enqueueCallStatus(status, smsLease),
-      throwsStateError,
-    );
-    final statusId = await outbox.enqueueCallStatus(status, callLease);
-    final infoId = await outbox.enqueueCallInfo(info, callLease);
     expect(await outboxRelay.flushOutbox(), 0);
     expect((await outboxDao.pendingEnvelopes('outbox')).length, 2);
     transport.loseSend = true;
@@ -590,6 +638,20 @@ void main() {
     final statusEnvelope = Map<String, Object?>.from(transport.envelope!);
     expect(await outbox.retry(infoId), isTrue);
     final infoEnvelope = Map<String, Object?>.from(transport.envelope!);
+    final recipientKeys = keys(_recipient, _Keys(_recipient, directory));
+    final decodedStatus = RelayCallStatus.decode(
+      await recipientKeys.decryptFromPeer(
+        SignedEnvelope.decode(jsonEncode(statusEnvelope)),
+      ),
+    );
+    final decodedInfo = RelayCallInfo.decode(
+      await recipientKeys.decryptFromPeer(
+        SignedEnvelope.decode(jsonEncode(infoEnvelope)),
+      ),
+    );
+    expect(decodedStatus.callId, 'call');
+    expect(decodedInfo.callId, 'call');
+    expect({decodedStatus.sequence, decodedInfo.sequence}, {1, 2});
     transport.pullEnvelopes = [statusEnvelope, infoEnvelope];
     final inbound = relay(
       _recipient,
@@ -604,7 +666,16 @@ void main() {
     expect(transport.acks, acksBeforeUpdates);
     transport.pullEnvelopes = null;
     expect(await outboxDao.pendingEnvelopes('outbox'), isEmpty);
-    final retainedCall = await outbox.enqueueCall(callEvent, callLease);
+    final retainedCall = await outbox.enqueueCall(
+      RelayCallObservation(
+        callId: 'retained',
+        number: '',
+        contactName: '',
+        observedAt: callEvent.observedAt,
+        notAfter: callEvent.notAfter,
+      ),
+      callLease,
+    );
     final retriedSms = await outbox.enqueueSms(smsEvent, smsLease);
     await outboxRelay.enqueue(
       peerDeviceId: _recipient,
@@ -652,7 +723,13 @@ void main() {
       await releaseAdmission.future;
     };
     final interrupted = outbox.enqueueCall(
-      callEvent,
+      RelayCallObservation(
+        callId: 'interrupted',
+        number: '',
+        contactName: '',
+        observedAt: callEvent.observedAt,
+        notAfter: callEvent.notAfter,
+      ),
       consent.capture(SourcePurpose.callObservation)!,
     );
     await admissionStarted.future;
@@ -681,12 +758,22 @@ void main() {
     );
     expect(revokingConsent.admissionChecks, 2);
     expect(await fencedDao.pendingEnvelopes('outbox'), isEmpty);
+    // Revocation during sequenced SQLite admission rolls back seq0 too.
+    expect(
+      await fencedDao.lastCallSequence(
+        userId: _user,
+        sourceDeviceId: _sender,
+        peerDeviceId: _recipient,
+        callToken: scopeToken,
+      ),
+      isNull,
+    );
     expect(adapterSends, 3);
     final cleanupDao = await dao();
     final cleanupRelay = relay(_sender, senderGateway, cleanupDao);
     final cleanupId = await cleanupRelay.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('accepted'),
       authorizeCallSms: anyGuard,
     );
@@ -694,14 +781,14 @@ void main() {
     await expectLater(
       cleanupRelay.flushObservation(
         messageId: cleanupId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         peerDeviceId: _recipient,
         authorize: anyGuard,
       ),
       throwsA(isA<RelayMailboxException>()),
     );
     final acceptedOnServer = jsonEncode(transport.envelope);
-    persistenceClock = now.add(const Duration(minutes: 10));
+    persistenceClock = now.add(const Duration(hours: 24));
     expect(
       await cleanupRelay.cleanupObservationOutbox(ownerCurrent: () => true),
       1,
@@ -711,7 +798,7 @@ void main() {
     expect(
       await cleanupRelay.flushObservation(
         messageId: cleanupId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         peerDeviceId: _recipient,
         authorize: anyGuard,
       ),
@@ -728,7 +815,7 @@ void main() {
     final gateCleaner = relay(_sender, senderGateway, gateDao);
     final gateId = await gateSender.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('gate'),
       authorizeCallSms: anyGuard,
     );
@@ -743,7 +830,7 @@ void main() {
     transport.onSend = () => postsDuringGate++;
     final sending = gateSender.flushObservation(
       messageId: gateId,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       peerDeviceId: _recipient,
       authorize: anyGuard,
     );
@@ -757,7 +844,7 @@ void main() {
       0,
     );
     expect(postsDuringGate, 1);
-    persistenceClock = now.add(const Duration(minutes: 10));
+    persistenceClock = now.add(const Duration(hours: 24));
     var cleaned = false;
     final cleaning = gateCleaner
         .cleanupObservationOutbox(ownerCurrent: () => true)
@@ -786,11 +873,11 @@ void main() {
     // A cleanup already queued before a send removes the expired row first.
     final cleanupFirstId = await gateSender.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('old'),
       authorizeCallSms: anyGuard,
     );
-    persistenceClock = now.add(const Duration(minutes: 10));
+    persistenceClock = now.add(const Duration(hours: 24));
     var posts = 0;
     transport.onSend = () => posts++;
     final firstCleanup = gateCleaner.cleanupObservationOutbox(
@@ -798,7 +885,7 @@ void main() {
     );
     final afterCleanup = gateSender.flushObservation(
       messageId: cleanupFirstId,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       peerDeviceId: _recipient,
       authorize: anyGuard,
     );
@@ -810,13 +897,13 @@ void main() {
     // A queued send rechecks authorization after the first POST releases.
     final firstId = await gateSender.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('first'),
       authorizeCallSms: anyGuard,
     );
     final secondId = await gateSender.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('second'),
       authorizeCallSms: anyGuard,
     );
@@ -828,7 +915,7 @@ void main() {
     };
     final firstSend = gateSender.flushObservation(
       messageId: firstId,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       peerDeviceId: _recipient,
       authorize: anyGuard,
     );
@@ -836,7 +923,7 @@ void main() {
     var leaseCurrent = true;
     final waitingSend = gateCleaner.flushObservation(
       messageId: secondId,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       peerDeviceId: _recipient,
       authorize:
           ({required messageType, required peerDeviceId, messageId}) async =>
@@ -855,7 +942,7 @@ void main() {
     transport.beforePost = null;
     final thirdId = await gateSender.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('third'),
       authorizeCallSms: anyGuard,
     );
@@ -867,7 +954,7 @@ void main() {
     };
     final thirdSend = gateSender.flushObservation(
       messageId: thirdId,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       peerDeviceId: _recipient,
       authorize: anyGuard,
     );
@@ -890,14 +977,14 @@ void main() {
     for (final nestedCleanup in [true, false]) {
       final reentryId = await gateSender.enqueue(
         peerDeviceId: _recipient,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         plaintext: utf8.encode('reentry'),
         authorizeCallSms: anyGuard,
       );
       Object? reentryFailure;
       final action = gateSender.flushObservation(
         messageId: reentryId,
-        messageType: 'mirrorline.call.incoming.v1',
+        messageType: 'mirrorline.sms.incoming.v1',
         peerDeviceId: _recipient,
         authorize:
             ({required messageType, required peerDeviceId, messageId}) async {
@@ -933,7 +1020,7 @@ void main() {
     }
     final crossOwnerId = await gateSender.enqueue(
       peerDeviceId: _recipient,
-      messageType: 'mirrorline.call.incoming.v1',
+      messageType: 'mirrorline.sms.incoming.v1',
       plaintext: utf8.encode('cross-owner'),
       authorizeCallSms: anyGuard,
     );
@@ -942,7 +1029,7 @@ void main() {
       gateSender
           .flushObservation(
             messageId: crossOwnerId,
-            messageType: 'mirrorline.call.incoming.v1',
+            messageType: 'mirrorline.sms.incoming.v1',
             peerDeviceId: _recipient,
             authorize:
                 ({

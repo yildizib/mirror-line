@@ -35,6 +35,7 @@ void main() {
   RelayEnvelopeRecord envelope({
     required String messageId,
     int digest = 1,
+    String messageType = 'event',
     int protocolVersion = 1,
     String? recipientUserId,
     DateTime? createdAt,
@@ -44,7 +45,7 @@ void main() {
     direction: 'outbox',
     messageId: messageId,
     protocolVersion: protocolVersion,
-    messageType: 'event',
+    messageType: messageType,
     senderUserId: user,
     senderDeviceId: device,
     recipientUserId: recipientUserId ?? user,
@@ -58,6 +59,163 @@ void main() {
     createdAt: createdAt ?? now,
     acceptedAt: acceptedAt,
     expiresAt: expiresAt,
+  );
+
+  test(
+    'call sequence admission is atomic and survives outbox cleanup',
+    () async {
+      await dao.addPublicKeyVersion(
+        userId: user,
+        deviceId: device,
+        version: 1,
+        signingPublicKey: bytes(32),
+        encryptionPublicKey: bytes(32),
+        fingerprint: bytes(32),
+        status: DeviceKeyStatus.active,
+      );
+      const incoming = 'mirrorline.call.incoming.v1';
+      const update = 'mirrorline.call.status.v1';
+      final token = bytes(32, 7);
+      RelayEnvelopeRecord row(int id, String type) => envelope(
+        messageId: 'aaaaaaaa-aaaa-4aaa-8aaa-${id.toString().padLeft(12, '0')}',
+        messageType: type,
+      );
+      Future<bool> admit(
+        int id,
+        int seq,
+        String type, {
+        bool Function()? current,
+      }) => dao.admitCallEnvelope(
+        envelope: row(id, type),
+        callToken: token,
+        sequence: seq,
+        admissionCurrent: current ?? () => true,
+      );
+      expect(await admit(1, 0, incoming), isTrue);
+      expect(await admit(2, 0, incoming), isFalse);
+      final results = await Future.wait([
+        admit(3, 1, update),
+        admit(4, 1, update),
+      ]);
+      expect(results.where((x) => x), hasLength(1));
+      var checks = 0;
+      await expectLater(
+        admit(5, 2, update, current: () => ++checks < 3),
+        throwsStateError,
+      );
+      expect(await db.query('relay_envelope'), hasLength(2));
+      expect(
+        (await db.query('source_call_sequence')).single['last_sequence'],
+        1,
+      );
+      await db.delete('relay_envelope');
+      expect(await admit(6, 0, incoming), isFalse);
+      expect(await admit(7, 2, update), isTrue);
+      await expectLater(admit(8, 3, 'event'), throwsArgumentError);
+    },
+  );
+
+  test(
+    'call counter persists on reopen and upgrade preserves v14 data',
+    () async {
+      final path =
+          '${Directory.systemTemp.path}/mirrorline-counter-${DateTime.now().microsecondsSinceEpoch}.db';
+      final old = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 14,
+          onConfigure: AppDatabase.instance.configureDatabase,
+          onCreate: AppDatabase.instance.createTables,
+        ),
+      );
+      await old.insert('peer', {
+        'id': 'preserved',
+        'role': 'source',
+        'ip': '0',
+        'port': 1,
+        'key': 'key',
+        'created_at': 1,
+      });
+      await old.close();
+      final upgraded = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 15,
+          onConfigure: AppDatabase.instance.configureDatabase,
+          onUpgrade: AppDatabase.instance.upgradeTables,
+        ),
+      );
+      expect(await upgraded.query('peer'), hasLength(1));
+      final scoped = {
+        'user_id': user,
+        'source_device_id': device,
+        'peer_device_id': device,
+        'call_token': bytes(32, 7),
+        'last_sequence': 2,
+      };
+      await upgraded.insert('source_call_sequence', scoped);
+      await upgraded.close();
+      final reopened = await databaseFactoryFfi.openDatabase(path);
+      expect(
+        (await reopened.query('source_call_sequence')).single['last_sequence'],
+        2,
+      );
+      await AppDatabase.instance.resetDatabase(reopened);
+      expect(await reopened.query('source_call_sequence'), isEmpty);
+      await reopened.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    },
+  );
+
+  test(
+    'call scope isolates owner, source, peer and handles overflow',
+    () async {
+      final token = bytes(32, 9);
+      const other = '33333333-3333-4333-8333-333333333333';
+      for (final scope in [
+        [user, device, device],
+        [other, device, device],
+        [user, other, device],
+        [user, device, other],
+      ]) {
+        await db.insert('source_call_sequence', {
+          'user_id': scope[0],
+          'source_device_id': scope[1],
+          'peer_device_id': scope[2],
+          'call_token': token,
+          'last_sequence': 0,
+        });
+      }
+      expect(await db.query('source_call_sequence'), hasLength(4));
+      await dao.addPublicKeyVersion(
+        userId: user,
+        deviceId: device,
+        version: 1,
+        signingPublicKey: bytes(32),
+        encryptionPublicKey: bytes(32),
+        fingerprint: bytes(32),
+        status: DeviceKeyStatus.active,
+      );
+      await db.update(
+        'source_call_sequence',
+        {'last_sequence': 2147483647},
+        where: 'user_id = ? AND source_device_id = ? AND peer_device_id = ?',
+        whereArgs: [user, device, device],
+      );
+      expect(
+        await dao.admitCallEnvelope(
+          envelope: envelope(
+            messageId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010',
+            messageType: 'mirrorline.call.status.v1',
+          ),
+          callToken: token,
+          sequence: 2147483647,
+          admissionCurrent: () => true,
+        ),
+        isFalse,
+      );
+      expect(await db.query('relay_envelope'), isEmpty);
+    },
   );
 
   test(

@@ -4,7 +4,10 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart'
-    show SecretBoxAuthenticationError;
+    show SecretBoxAuthenticationError, SecretKey;
+import 'package:mirrorline/core/security/key_store.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
+import 'package:mirrorline/features/sync/base/call_scope_token.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/features/key_lifecycle/base/key_rotation_crypto.dart';
@@ -135,13 +138,16 @@ class EncryptedRelayFacade {
     required this._dao,
     required this._sessionCurrent,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+    Future<SecretKey> Function()? localKeyLoader,
+  }) : _clock = clock ?? DateTime.now,
+       _localKeyLoader = localKeyLoader ?? KeyStore.ensureLocalDatabaseKey;
 
   final KeyLifecycleFacade _keys;
   final RelayMailboxFacade _mailbox;
   final SyncPersistenceDao _dao;
   final Future<bool> Function() _sessionCurrent;
   final DateTime Function() _clock;
+  final Future<SecretKey> Function() _localKeyLoader;
 
   Future<T> _withObservationOwner<T>(Future<T> Function() action) async {
     final owner = (_mailbox.userId, _mailbox.deviceId);
@@ -615,6 +621,11 @@ class EncryptedRelayFacade {
     })?
     admissionCurrent,
   }) async {
+    if (messageType == RelayCallObservation.messageType ||
+        messageType == RelayCallStatus.messageType ||
+        messageType == RelayCallInfo.messageType) {
+      throw const RelayMailboxException('CALL_SEQUENCE_REQUIRED');
+    }
     if (messageType == syntheticTestMessageType) {
       throw const RelayMailboxException('ENVELOPE_TYPE_RESERVED');
     }
@@ -658,6 +669,102 @@ class EncryptedRelayFacade {
       throw const RelayMailboxException('ENVELOPE_REPLAYED');
     }
     return envelope.messageId;
+  }
+
+  /// Atomically admits one Source call event and its per-scope sequence.
+  /// Each failed CAS discards its envelope and attempt-specific guard.
+  Future<({String messageId, T guard})> enqueueSequencedCall<T>({
+    required String peerDeviceId,
+    required String callId,
+    required String messageType,
+    required List<int> Function(int sequence) buildPayload,
+    required T Function() newGuard,
+    required CallSmsAuthorization Function(T guard) authorization,
+    required bool Function(T guard, String id, String type, String peer)
+    admissionCurrent,
+  }) async {
+    final incoming = messageType == RelayCallObservation.messageType;
+    if (!incoming &&
+        messageType != RelayCallStatus.messageType &&
+        messageType != RelayCallInfo.messageType) {
+      throw ArgumentError('Invalid sequenced call type.');
+    }
+    await _checkSession();
+    final token = await CallScopeToken.derive(
+      localKey: await _localKeyLoader(),
+      ownerUserId: ownerUserId,
+      ownerDeviceId: ownerDeviceId,
+      peerDeviceId: peerDeviceId,
+      callId: callId,
+    );
+    for (var attempt = 0; attempt < 8; attempt++) {
+      await _checkSession();
+      final last = await _dao.lastCallSequence(
+        userId: ownerUserId,
+        sourceDeviceId: ownerDeviceId,
+        peerDeviceId: peerDeviceId,
+        callToken: token,
+      );
+      if ((incoming && last != null) || (!incoming && last == null)) {
+        throw StateError('Call sequence scope unavailable.');
+      }
+      if (last == maxCallUpdateSequence) {
+        throw StateError('Call sequence exhausted.');
+      }
+      final sequence = incoming ? 0 : last! + 1;
+      final payload = buildPayload(sequence);
+      final (payloadId, payloadSequence) = switch (messageType) {
+        RelayCallObservation.messageType => (() {
+          final value = RelayCallObservation.decode(payload);
+          return (value.callId, value.sequence);
+        })(),
+        RelayCallStatus.messageType => (() {
+          final value = RelayCallStatus.decode(payload);
+          return (value.callId, value.sequence);
+        })(),
+        _ => (() {
+          final value = RelayCallInfo.decode(payload);
+          return (value.callId, value.sequence);
+        })(),
+      };
+      if (payloadId != callId || payloadSequence != sequence) {
+        throw StateError('Call payload scope mismatch.');
+      }
+      final guard = newGuard();
+      final authorize = authorization(guard);
+      await _requireCallSmsAuthorization(
+        authorize,
+        messageType: messageType,
+        peerDeviceId: peerDeviceId,
+      );
+      final envelope = await _keys.encryptForPeer(
+        peerDeviceId: peerDeviceId,
+        messageType: messageType,
+        plaintext: payload,
+      );
+      await _checkSession();
+      await _rememberKeys(envelope);
+      await _requireCallSmsAuthorization(
+        authorize,
+        messageType: messageType,
+        peerDeviceId: peerDeviceId,
+        messageId: envelope.messageId,
+      );
+      await _checkSession();
+      final accepted = await _dao.admitCallEnvelope(
+        envelope: _record(envelope, 'outbox'),
+        callToken: token,
+        sequence: sequence,
+        admissionCurrent: () => admissionCurrent(
+          guard,
+          envelope.messageId,
+          envelope.messageType,
+          envelope.recipientDeviceId,
+        ),
+      );
+      if (accepted) return (messageId: envelope.messageId, guard: guard);
+    }
+    throw StateError('Call sequence contention exceeded.');
   }
 
   /// Unwired local cleanup; [ownerCurrent] must be a synchronous in-memory

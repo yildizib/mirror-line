@@ -143,10 +143,13 @@ and info under the call-observation lease, applies call retention and excludes
 them from generic flush. It does not connect native events or receive updates.
 The prelaunch DTO schema requires incoming sequence 0 and explicit status/info
 sequences from 1 through 2147483647, with strict canonical decoding.
-Before launch, add durable per-call monotonically increasing Source sequence
-allocation atomic with outbox admission, an HMAC-scoped encrypted callId index,
-and bounded
-encrypted pending updates for updates arriving before incoming. Define a
+Locally verified, unwired Source admission adds a v15 per-owner/Source/peer counter
+keyed by a local-key HMAC of the call scope. It admits the counter and encrypted
+outbox row in one synchronously guarded SQLite transaction, with bounded
+contention retries; generic enqueue rejects these call types. Production
+lifecycle integration and exact-head CI remain open. Before
+launch, add a Main-side scoped call index and bounded encrypted pending updates
+for updates arriving before incoming. Define a
 deterministic per-field/status merge with terminal-state rules, and commit the
 merge and replay evidence together under session fencing before ACK. Verify
 reordering, retries and physical-device behavior before claiming parity.
