@@ -758,19 +758,25 @@ or the notification lease as call/SMS authorization.
   rows are not copied or attributed. The table is encrypted at insertion and is
   not part of the one-time legacy plaintext migration; its checkpoint indices
   remain unchanged. Explicit full-device reset removes these captures before
-  local key clearing. Native event identity, storage cap/backpressure, retention
-  and restart retry policy remain open before production wiring. Local QA:
+  local key clearing. Native event identity, production capacity policy,
+  retention and restart retry policy remain open before production wiring.
+  Local QA:
   19 focused and 1,773 full mobile tests passed; Dart formatting, fatal-info
   Dart/Flutter analysis and debug APK passed. Exact code-head CI `43fe8ce`:
   [run 47150306032](https://github.com/yildizib/mirror-line/actions/runs/47150306032)
   passed 8/8 with 1,802 mobile tests, zero skipped, 91.249742% aggregate
   coverage, Android JVM and release APK.
 
-- [ ] Verify unwired Source SMS capture capacity admission with explicit
+- [x] Verify unwired Source SMS capture capacity admission with explicit
   per-Source and device-wide limits and typed backpressure without eviction.
   Callers can supply different limits, so a common enforced policy/version is
   required before claiming a device-wide bound. No product limits, retention
-  or user-facing recovery are selected.
+  or user-facing recovery are selected. Local QA: 13 focused and 1,779 full
+  mobile tests passed, with clean formatting, fatal-info Dart/Flutter analysis
+  and debug APK. Exact code-head CI `98a7f052`:
+  [run 47154872562](https://github.com/yildizib/mirror-line/actions/runs/47154872562)
+  passed 8/8 with 1,808 mobile tests, zero skipped, 91.249587% aggregate
+  coverage, Android JVM and release APK.
 
 - [ ] Validate the narrow Source SMS selection and dispatcher foundation. An
   account/device-scoped persistent legacy/server choice is separate from consent
