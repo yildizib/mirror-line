@@ -753,6 +753,14 @@ or the notification lease as call/SMS authorization.
 
 ### B7. No silent LAN fallback
 
+- [ ] Verify the additive v19 Source-scoped encrypted SMS capture foundation.
+  It is not wired to native events, delivery, retry or retention. Legacy SMS
+  rows are not copied or attributed. The table is encrypted at insertion and is
+  not part of the one-time legacy plaintext migration; its checkpoint indices
+  remain unchanged. Explicit full-device reset removes these captures before
+  local key clearing. Native event identity, storage cap/backpressure, retention
+  and restart retry policy remain open before production wiring.
+
 - [ ] Validate the narrow Source SMS selection and dispatcher foundation. An
   account/device-scoped persistent legacy/server choice is separate from consent
   and exposed in the Source permissions UI. The selected server route captures

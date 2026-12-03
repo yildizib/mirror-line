@@ -3262,6 +3262,7 @@ class SyncPersistenceDao {
     () async => (await _db).transaction((txn) async {
       var removed = await _resetAllDeviceHistory(txn);
       for (final table in [
+        'source_sms_capture',
         'test_relay_status',
         'test_relay_cursor',
         'main_call_consumed_update',

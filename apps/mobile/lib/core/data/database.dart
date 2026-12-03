@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 18;
+  static const int schemaVersion = 19;
 
   AppDatabase._internal();
 
@@ -147,6 +147,9 @@ class AppDatabase {
     if (oldVersion < 18 && newVersion >= 18) {
       await _createMainCallCheckpointTables(db);
     }
+    if (oldVersion < 19 && newVersion >= 19) {
+      await _createSourceSmsCaptureTable(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -230,6 +233,20 @@ class AppDatabase {
     if (version >= 16) await _createMainCallPendingTable(db);
     if (version >= 17) await _createMainCallIndexTable(db);
     if (version >= 18) await _createMainCallCheckpointTables(db);
+    if (version >= 19) await _createSourceSmsCaptureTable(db);
+  }
+
+  Future<void> _createSourceSmsCaptureTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS source_sms_capture (
+      owner_user_id TEXT NOT NULL, source_device_id TEXT NOT NULL,
+      event_id TEXT NOT NULL, encrypted_payload TEXT NOT NULL,
+      observed_at INTEGER NOT NULL,
+      PRIMARY KEY(owner_user_id, source_device_id, event_id)
+    )''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS source_sms_capture_order '
+      'ON source_sms_capture(owner_user_id, source_device_id, observed_at DESC, event_id DESC)',
+    );
   }
 
   Future<void> _createMainCallCheckpointTables(Database db) async {
@@ -441,6 +458,7 @@ class AppDatabase {
   Future<void> resetDatabase(Database db) => db.transaction((txn) async {
     await txn.delete('relay_call_observation');
     await txn.delete('relay_sms_observation');
+    await txn.delete('source_sms_capture');
     await txn.delete('scoped_history_policy');
     await txn.delete('test_relay_status');
     await txn.delete('test_relay_cursor');

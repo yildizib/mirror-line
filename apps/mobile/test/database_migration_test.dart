@@ -305,6 +305,17 @@ void main() {
         'status': 'ringing',
         'created_at': 1700000000000,
       });
+      await db.insert('sms_message', {
+        'id': 'legacy-sms',
+        'thread_id': '',
+        'address': 'old-address',
+        'body': 'old-body',
+        'encrypted': '',
+        'direction': 'incoming',
+        'status': 'received',
+        'timestamp': 1,
+        'created_at': 1,
+      });
 
       // Now run the app's real upgrade path, v1 -> current.
       await AppDatabase.instance.upgradeTables(
@@ -312,6 +323,9 @@ void main() {
         1,
         AppDatabase.schemaVersion,
       );
+
+      expect((await db.query('sms_message')).single['body'], 'old-body');
+      expect(await db.query('source_sms_capture'), isEmpty);
 
       final peers = await db.query('peer');
       expect(peers, hasLength(1));
