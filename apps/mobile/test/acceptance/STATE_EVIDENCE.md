@@ -55,7 +55,7 @@ The current-scope states are listed as in `apps/mobile/test/fixtures/approved_sc
 | SP08 | — | available, enabled, unavailable |
 | SP09 | — | all active, partial, needs attention |
 | M01 | cached: [main:173](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L173) | loading, populated, empty, failed |
-| M02 | Local event types: [widget test](../features/home/home_feed_recovery_test.dart) (execution pending) | one Source, no Sources; server history |
+| M02 | Local event types: [widget test](../features/home/home_feed_recovery_test.dart), [CI run 47135033897](https://github.com/yildizib/mirror-line/actions/runs/47135033897) | one Source, no Sources; server history |
 | M03 | retry: [main:173](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L173) | loading more, end |
 | M04 | — | ringing, answered, missed, ended, stale action |
 | M05 | — | loading, populated, empty, failed |
@@ -732,7 +732,9 @@ approved states remain open.
 
 The production Home feed exposes All, Calls, SMS and Apps filters for activity
 saved on this phone. The English and Turkish widget test covers selection,
-reset and the filtered empty state; execution is pending. Source selection,
+reset and the filtered empty state. Exact code-head CI run 47135033897 passed
+8/8 checks, including 1,518 mobile tests with zero skipped and 89.930467%
+aggregate coverage, Android JVM tests and the release APK. Source selection,
 the one-Source and no-Sources states, and server history remain unverified.
 This local-only slice does not complete M02.
 
