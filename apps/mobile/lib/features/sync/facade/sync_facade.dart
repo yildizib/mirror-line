@@ -1,3 +1,4 @@
+import 'package:mirrorline/features/sync/facade/native_event_ingress_facade.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -26,7 +27,6 @@ import 'package:mirrorline/features/sync/base/outbox/queue_service.dart';
 import 'package:mirrorline/core/telephony/telephony_channel.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:mirrorline/features/sync/facade/connection_status_facade.dart';
-import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
 import 'package:mirrorline/features/sync/facade/verified_product_event.dart';
 import 'package:mirrorline/features/sync/facade/legacy_queue_failure_event.dart';
 import 'package:mirrorline/features/sync/base/connection_endpoint_guard.dart';
@@ -113,7 +113,7 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   bool _refreshing = false;
   Completer<void>? _refreshDone;
   bool _scanning = false;
-  bool _telephonyHandlerRegistered = false;
+  void Function()? _unsubscribeNativeNetwork;
   String? _lastDiscoveredIp;
   // Resolved once (KeyStore reads are async) and cached for
   // PeerDiscoveryCoordinator's sync getPeerId/getDeviceName callbacks --
@@ -384,13 +384,9 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   void _init() async {
     WidgetsBinding.instance.addObserver(this);
 
-    // Registered here (role-agnostic, before any peer/role is even loaded)
-    // rather than only from _startAsSource(): the native onNetworkChanged
-    // event (see _handleNetworkChangedEvent) needs to reach Main too, since
-    // Main is the device that dials out and most needs to react quickly to
-    // having roamed (see _maybeRunFallbackScan's "only Main ever dials
-    // out"). Idempotent via _telephonyHandlerRegistered.
-    _registerTelephonyHandler();
+    _unsubscribeNativeNetwork = _ref
+        .read(nativeEventIngressFacadeProvider)
+        .subscribeNetwork(_handleNetworkChangedEvent);
 
     _connectivity.onChanged = (isOnline) {
       if (isOnline) {
@@ -1384,19 +1380,6 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   // Telephony events (source device only)
   // ---------------------------------------------------------------------
 
-  void _registerTelephonyHandler() {
-    if (_telephonyHandlerRegistered) return;
-    _telephonyHandlerRegistered = true;
-
-    TelephonyChannel.setEventHandler((type, data) async {
-      if (type == 'onNetworkChanged') {
-        _handleNetworkChangedEvent(data);
-        return;
-      }
-      await _ref.read(nativeProductEventDispatcherProvider)(type, data);
-    });
-  }
-
   // ---------------------------------------------------------------------
   // Incoming peer messages
   // ---------------------------------------------------------------------
@@ -1692,6 +1675,8 @@ class SyncFacade extends StateNotifier<bool> with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _unsubscribeNativeNetwork?.call();
+    _unsubscribeNativeNetwork = null;
     _queueGeneration++;
     _securityGeneration++;
     _pendingConnectedSocket = null;

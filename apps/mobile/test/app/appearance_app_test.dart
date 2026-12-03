@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +9,8 @@ import 'package:mirrorline/app/primary_app_shell.dart';
 import 'package:mirrorline/features/settings/facade/appearance_preference_facade.dart';
 import 'package:mirrorline/features/settings/ui_service/appearance_preference_controller.dart';
 import 'package:mirrorline/features/sync/ui_service/replay_retention_provider.dart';
+import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
+import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Appearance extends AppearancePreferenceFacade {
@@ -23,6 +28,44 @@ class _Appearance extends AppearancePreferenceFacade {
 }
 
 void main() {
+  testWidgets('app registers native product ingress without legacy facade', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final events = <String>[];
+    final container = ProviderContainer(
+      overrides: [
+        replayRetentionProvider.overrideWith((ref) {}),
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => (type, data) async {
+            events.add(type);
+          },
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MirrorLineApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(container.exists(syncFacadeProvider), isFalse);
+    const codec = StandardMethodCodec();
+    final reply = Completer<ByteData?>();
+    tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'io.github.yildizib.mirrorline/telephony',
+      codec.encodeMethodCall(const MethodCall('onSms', {})),
+      reply.complete,
+    );
+    await tester.pump();
+    expect(codec.decodeEnvelope((await reply.future)!), isNull);
+    expect(events, ['onSms']);
+    expect(container.exists(syncFacadeProvider), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('fresh app restores persisted dark appearance', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;

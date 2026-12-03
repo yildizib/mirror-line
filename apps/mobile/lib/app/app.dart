@@ -1,3 +1,4 @@
+import 'package:mirrorline/features/sync/ui_service/native_event_ingress_controller.dart';
 import 'dart:async';
 
 import 'package:mirrorline/features/permissions/ui_service/source_purpose_consent_controller.dart';
@@ -38,6 +39,8 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp>
     with WidgetsBindingObserver {
   StreamSubscription<int>? _consentSessionSubscription;
   late final SourcePurposeConsentController _purposeConsent;
+  late final NativeEventIngressController _nativeIngress;
+  late final Object _nativeIngressOwner;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -67,6 +70,8 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _nativeIngress = ref.read(nativeEventIngressControllerProvider);
+    _nativeIngressOwner = _nativeIngress.start();
     _purposeConsent = ref.read(sourcePurposeConsentControllerProvider);
     _purposeConsent.foreground(
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
@@ -187,6 +192,7 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _nativeIngress.stop(_nativeIngressOwner);
     _consentSessionSubscription?.cancel();
     _purposeConsent.foreground(false);
     unawaited(_uriSubscription?.cancel());
