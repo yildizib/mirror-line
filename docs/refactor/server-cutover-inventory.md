@@ -148,10 +148,13 @@ bounded Facade coordinator. It holds the provider lifetime, captures a fresh
 session fence per invocation, rejects concurrent scans for the same owner and
 returns distinct completion/continuation/reset/superseded states. No UI or
 background caller invokes it. The current authorization callback can perform
-network role/key checks inside a SQLite observation transaction; a synchronous
-local fence plus external checks and race tests are required before production
-receive wiring. Call and SMS pages are consumed together, so both scoped
-histories need a truthful presentation path before any user-visible receive.
+network role/key checks before and after encrypted projection, while the
+projection SQLite transaction uses only a captured synchronous session and
+deadline fence. This does not atomically detect a remote role/trust revocation.
+The observation cursor CAS/reset still calls network-capable guards inside
+SQLite transactions; its separate synchronous fence refactor is required before
+production receive wiring. Call and SMS pages are consumed together, so both
+scoped histories need a truthful presentation path before user-visible receive.
 
 Unwired read-only Main call and SMS history Facades and Services can page their
 separate owner-scoped projections under opaque session fences and an active

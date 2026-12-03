@@ -1022,6 +1022,7 @@ class SyncPersistenceDao {
     required String validatedPayload,
     required int observedAt,
     required Future<void> Function() beforeCommit,
+    required bool Function() admissionCurrent,
   }) async {
     if (validatedPayload.isEmpty ||
         utf8.encode(validatedPayload).length > 6000) {
@@ -1044,17 +1045,19 @@ class SyncPersistenceDao {
       row,
       encryptedPayload: encrypted,
       observedAt: observedAt,
-      beforeCommit: beforeCommit,
+      admissionCurrent: admissionCurrent,
     );
   }
 
   /// Unwired projection primitive: callers must authenticate, authorize, and
   /// validate product data before invoking it. It never sends a mailbox ACK.
+  /// [admissionCurrent] must be synchronous, in-memory and side-effect-free;
+  /// it runs inside the SQLite transaction and cannot perform I/O.
   Future<ReplayDisposition> completeRelayObservation(
     RelayEnvelopeRecord row, {
     required String encryptedPayload,
     required int observedAt,
-    required Future<void> Function() beforeCommit,
+    required bool Function() admissionCurrent,
   }) async {
     _identity(row.senderUserId, row.senderDeviceId);
     _identity(row.recipientUserId, row.recipientDeviceId);
@@ -1073,9 +1076,14 @@ class SyncPersistenceDao {
         !LocalStorageCrypto.isEncrypted(encryptedPayload)) {
       throw ArgumentError('Invalid observation.');
     }
+    void checkAdmission() {
+      if (!admissionCurrent()) throw StateError('Observation admission denied');
+    }
+
     final db = await _db;
     return _admit(
       () => db.transaction((txn) async {
+        checkAdmission();
         final args = [row.senderUserId, row.senderDeviceId, row.messageId];
         const where =
             'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
@@ -1085,7 +1093,7 @@ class SyncPersistenceDao {
           whereArgs: args,
         );
         if (tombstones.isNotEmpty) {
-          await beforeCommit();
+          checkAdmission();
           final saved = tombstones.single;
           return listEquals(saved['digest'] as Uint8List, row.digest) &&
                   saved['dispatched_to_device_id'] == row.recipientDeviceId
@@ -1110,7 +1118,7 @@ class SyncPersistenceDao {
             !listEquals(saved['digest'] as Uint8List, row.digest)) {
           return ReplayDisposition.conflict;
         }
-        await beforeCommit();
+        checkAdmission();
         await txn.insert(table, {
           'owner_user_id': row.recipientUserId,
           'owner_device_id': row.recipientDeviceId,
@@ -1120,7 +1128,7 @@ class SyncPersistenceDao {
           'encrypted_payload': encryptedPayload,
           'observed_at': observedAt,
         }, conflictAlgorithm: ConflictAlgorithm.abort);
-        await beforeCommit();
+        checkAdmission();
         await txn.insert('replay_tombstone', {
           'sender_user_id': row.senderUserId,
           'sender_device_id': row.senderDeviceId,
@@ -1130,7 +1138,7 @@ class SyncPersistenceDao {
           'dispatched_to_device_id': row.recipientDeviceId,
         }, conflictAlgorithm: ConflictAlgorithm.abort);
         await txn.delete('relay_envelope', where: where, whereArgs: args);
-        await beforeCommit();
+        checkAdmission();
         return ReplayDisposition.accepted;
       }),
     );

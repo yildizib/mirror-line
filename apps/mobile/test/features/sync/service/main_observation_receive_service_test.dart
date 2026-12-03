@@ -70,6 +70,7 @@ class _Relay implements EncryptedRelayFacade {
   Future<ObservationDrainResult> drainObservationPages({
     required Future<void> Function() beforeRequest,
     required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
     int maxPages = 20,
   }) async {
     calls++;

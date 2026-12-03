@@ -78,6 +78,7 @@ class MainObservationScanPolicy {
   final DateTime Function() _clock;
   final String _user, _device;
   final AuthenticatedSessionFence _session;
+  bool localCurrent() => _account.authenticatedSessionInMemoryCurrent(_session);
   Future<void> _checkSession() async {
     if (!await _account.authenticatedSessionCurrent(_session)) {
       throw StateError('Main session unavailable');

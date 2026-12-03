@@ -212,6 +212,7 @@ class EncryptedRelayFacade {
   Future<ReplayDisposition> processObservation(
     ScannedObservation scanned, {
     required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
   }) async {
     if (!identical(scanned._owner, this)) {
       throw const RelayMailboxException('ENVELOPE_INVALID');
@@ -290,6 +291,10 @@ class EncryptedRelayFacade {
       validatedPayload: utf8.decode(plaintext),
       observedAt: observedAt,
       beforeCommit: check,
+      admissionCurrent: () =>
+          admissionCurrent() &&
+          message.receipt.expiresAt.isAfter(_clock()) &&
+          notAfter > _clock().millisecondsSinceEpoch,
     );
     if (result == ReplayDisposition.conflict) return result;
     await check();
@@ -309,6 +314,7 @@ class EncryptedRelayFacade {
   Future<ObservationDrainResult> drainObservationPages({
     required Future<void> Function() beforeRequest,
     required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
     int maxPages = 20,
   }) async {
     if (maxPages < 1 || maxPages > 20) {
@@ -385,6 +391,7 @@ class EncryptedRelayFacade {
         final result = await processObservation(
           observation,
           authorize: guardedAuthorization,
+          admissionCurrent: admissionCurrent,
         );
         if (result == ReplayDisposition.conflict) {
           throw const RelayMailboxException('ENVELOPE_REPLAYED');

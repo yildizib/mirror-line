@@ -1081,6 +1081,7 @@ void main() {
       );
       expect(
         () => (notificationReceiver as dynamic).processObservation(
+          admissionCurrent: () => true,
           RelayMessage(
             RelayReceipt(
               envelopeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -1094,13 +1095,39 @@ void main() {
         throwsA(isA<TypeError>()),
       );
       await expectLater(
-        notificationSender.processObservation(call, authorize: allow),
+        notificationSender.processObservation(
+          admissionCurrent: () => true,
+          call,
+          authorize: allow,
+        ),
         throwsA(isA<RelayMailboxException>()),
       );
       expect(transport.acks, 0);
+      var admissionChecks = 0;
+      await expectLater(
+        notificationReceiver.processObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => ++admissionChecks < 2,
+        ),
+        throwsStateError,
+      );
+      expect(transport.acks, 0);
+      expect(
+        await recipientDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: true,
+        ),
+        isEmpty,
+      );
       transport.loseAck = true;
       await expectLater(
-        notificationReceiver.processObservation(call, authorize: allow),
+        notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          call,
+          authorize: allow,
+        ),
         throwsA(isA<RelayMailboxException>()),
       );
       var storedCalls = await recipientDao.relayObservations(
@@ -1117,7 +1144,11 @@ void main() {
         contains('private number'),
       );
       expect(
-        await notificationReceiver.processObservation(call, authorize: allow),
+        await notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          call,
+          authorize: allow,
+        ),
         ReplayDisposition.idempotent,
       );
       storedCalls = await recipientDao.relayObservations(
@@ -1155,7 +1186,11 @@ void main() {
       }) async => ++observationChecks < 5;
       final ackBefore = transport.acks;
       await expectLater(
-        notificationReceiver.processObservation(sms, authorize: withdrawn),
+        notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          sms,
+          authorize: withdrawn,
+        ),
         throwsA(isA<RelayMailboxException>()),
       );
       expect(
@@ -1168,7 +1203,11 @@ void main() {
       );
       expect(transport.acks, ackBefore);
       expect(
-        await notificationReceiver.processObservation(sms, authorize: allow),
+        await notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          sms,
+          authorize: allow,
+        ),
         ReplayDisposition.accepted,
       );
       expect(
@@ -1195,7 +1234,11 @@ void main() {
       );
       final beforeStale = transport.acks;
       await expectLater(
-        notificationReceiver.processObservation(stale, authorize: allow),
+        notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          stale,
+          authorize: allow,
+        ),
         throwsA(isA<RelayMailboxException>()),
       );
       expect(transport.acks, beforeStale);
@@ -1212,6 +1255,7 @@ void main() {
       final beforePurpose = transport.acks;
       await expectLater(
         notificationReceiver.processObservation(
+          admissionCurrent: () => true,
           deniedPurpose,
           authorize:
               ({
@@ -1241,6 +1285,7 @@ void main() {
       );
       await expectLater(
         notificationReceiver.processObservation(
+          admissionCurrent: () => true,
           forgedPurpose,
           authorize: allow,
         ),
@@ -1274,7 +1319,11 @@ void main() {
 
       final beforeRace = transport.acks;
       await expectLater(
-        notificationReceiver.processObservation(race, authorize: raceGuard),
+        notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          race,
+          authorize: raceGuard,
+        ),
         throwsA(isA<RelayMailboxException>()),
       );
       onSessionRead = null;
@@ -1295,19 +1344,24 @@ void main() {
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,
-      }) async => ++lateChecks < 18;
+      }) async => ++lateChecks < 9;
       final beforeLate = transport.acks;
       await expectLater(
         notificationReceiver.processObservation(
+          admissionCurrent: () => true,
           late,
           authorize: withdrawBeforeAck,
         ),
         throwsA(isA<RelayMailboxException>()),
       );
-      expect(lateChecks, 18);
+      expect(lateChecks, 9);
       expect(transport.acks, beforeLate);
       expect(
-        await notificationReceiver.processObservation(late, authorize: allow),
+        await notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          late,
+          authorize: allow,
+        ),
         ReplayDisposition.idempotent,
       );
       final expiresBeforeAck = await observation(
@@ -1327,7 +1381,7 @@ void main() {
         required int notAfter,
         required ObservationPurpose purpose,
       }) async {
-        if (++expiryChecks == 18) {
+        if (++expiryChecks == 9) {
           receiverClock = now.add(const Duration(seconds: 1));
         }
         return true;
@@ -1336,6 +1390,7 @@ void main() {
       final beforeExpiry = transport.acks;
       await expectLater(
         notificationReceiver.processObservation(
+          admissionCurrent: () => true,
           expiresBeforeAck,
           authorize: expireAfterCommit,
         ),
@@ -1356,7 +1411,11 @@ void main() {
         ).encode(),
       );
       await expectLater(
-        notificationReceiver.processObservation(future, authorize: allow),
+        notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          future,
+          authorize: allow,
+        ),
         throwsA(isA<RelayMailboxException>()),
       );
       expect(transport.acks, beforeExpiry);
@@ -1372,7 +1431,11 @@ void main() {
       final beforeInvalidObservation = transport.acks;
       final policyCallsBeforeInvalid = verifiedPolicyCalls;
       await expectLater(
-        notificationReceiver.processObservation(malformed, authorize: allow),
+        notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          malformed,
+          authorize: allow,
+        ),
         throwsFormatException,
       );
       transport.envelope = Map<String, Object?>.from(
@@ -1409,7 +1472,11 @@ void main() {
         signed.withSignature(base64Encode(List.filled(64, 0))),
       );
       await expectLater(
-        notificationReceiver.processObservation(badSignature, authorize: allow),
+        notificationReceiver.processObservation(
+          admissionCurrent: () => true,
+          badSignature,
+          authorize: allow,
+        ),
         throwsA(isA<Exception>()),
       );
       expect(transport.acks, beforeInvalidObservation);
@@ -1446,6 +1513,7 @@ void main() {
       final coordinator = relay(_recipient, receiverGateway, coordinatorDao);
       await expectLater(
         coordinator.drainObservationPages(
+          admissionCurrent: () => true,
           beforeRequest: () async {},
           authorize: allow,
         ),
@@ -1469,6 +1537,7 @@ void main() {
         coordinatorDao,
       );
       final drained = await restartedCoordinator.drainObservationPages(
+        admissionCurrent: () => true,
         beforeRequest: () async {},
         authorize: allow,
       );
@@ -1490,6 +1559,7 @@ void main() {
       transport.acks = 0;
       await expectLater(
         relay(_recipient, receiverGateway, deniedDao).drainObservationPages(
+          admissionCurrent: () => true,
           beforeRequest: () async {},
           authorize:
               ({
@@ -1522,11 +1592,11 @@ void main() {
         Uint8List(32),
       );
       await expectLater(
-        relay(
-          _recipient,
-          receiverGateway,
-          conflictDao,
-        ).drainObservationPages(beforeRequest: () async {}, authorize: allow),
+        relay(_recipient, receiverGateway, conflictDao).drainObservationPages(
+          admissionCurrent: () => true,
+          beforeRequest: () async {},
+          authorize: allow,
+        ),
         throwsA(isA<RelayMailboxException>()),
       );
       expect(await conflictDao.observationMailboxCursor(_user, _recipient), (

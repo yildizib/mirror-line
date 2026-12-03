@@ -14,9 +14,8 @@ class MainObservationCheckResult {
 }
 
 /// Explicit, unwired operation. It never schedules polling or uses LAN.
-/// Policy callbacks currently perform network checks during the facade's
-/// SQLite transaction. Production composition requires a separate fence
-/// design before exposing this operation in UI or background polling.
+/// Cursor CAS still runs asynchronous checks inside its SQLite transaction;
+/// production composition requires that separate fence before UI or polling.
 final mainObservationReceiveServiceProvider =
     Provider.autoDispose<MainObservationReceiveService>((ref) {
       final relay = ref.watch(encryptedRelayFacadeProvider.future);
@@ -94,6 +93,7 @@ class MainObservationReceiveService {
     final result = await relay.drainObservationPages(
       beforeRequest: beforeRequest,
       authorize: policy.authorize,
+      admissionCurrent: () => _alive() && policy.localCurrent(),
       maxPages: maxPages,
     );
     await beforeRequest();

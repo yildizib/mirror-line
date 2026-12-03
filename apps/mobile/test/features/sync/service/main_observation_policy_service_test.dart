@@ -232,6 +232,7 @@ void main() {
         bool? result;
         try {
           await relay.processObservation(
+            admissionCurrent: () => true,
             scanned,
             authorize:
                 ({

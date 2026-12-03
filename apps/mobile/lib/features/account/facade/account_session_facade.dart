@@ -30,6 +30,8 @@ class AccountSessionFacade {
   _RevokedAssociationEvidence? _revokedAssociation;
   int _authEpoch = 0;
   int _tokenGeneration = 0;
+  int _sessionFenceRevision = 0;
+  int _tokenMutationsPending = 0;
   Future<void> _tokenQueue = Future.value();
   Future<AccountResult<AccountTokenSet>>? _refreshInFlight;
   Future<_SignOutResult>? _signOutInFlight;
@@ -281,7 +283,9 @@ class AccountSessionFacade {
   }
 
   Future<AccountResult<AccountTokenSet>> refresh() {
-    return _refreshInFlight ??= _refreshImpl().whenComplete(
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    _sessionFenceRevision++;
+    return _refreshInFlight = _refreshImpl().whenComplete(
       () => _refreshInFlight = null,
     );
   }
@@ -405,7 +409,7 @@ class AccountSessionFacade {
   /// fails. The UI cannot use this primitive directly.
   Future<void> clearLocalSession() async {
     ++_authEpoch;
-    await _withTokenLock(() async {
+    await _withTokenMutation(() async {
       _tokenGeneration++;
       await tokenStore.clear();
     });
@@ -419,27 +423,45 @@ class AccountSessionFacade {
   }) => _withTokenLock(() async {
     final epoch = _authEpoch;
     final generation = _tokenGeneration;
+    final revision = _sessionFenceRevision;
+    if (_tokenMutationsPending != 0 || _refreshInFlight != null) return null;
     final tokens = await tokenStore.read();
     if (epoch != _authEpoch ||
         generation != _tokenGeneration ||
+        revision != _sessionFenceRevision ||
+        _tokenMutationsPending != 0 ||
+        _refreshInFlight != null ||
         tokens == null ||
         tokens.userId != userId ||
         tokens.deviceId != deviceId) {
       return null;
     }
-    return AuthenticatedSessionFence._(this, tokens, epoch, generation);
+    return AuthenticatedSessionFence._(
+      this,
+      tokens,
+      epoch,
+      generation,
+      revision,
+    );
   });
+
+  /// In-memory fence only: no storage, network, or token-lock access.
+  /// External token-store changes and remote revocation are not observable.
+  bool authenticatedSessionInMemoryCurrent(AuthenticatedSessionFence fence) =>
+      identical(fence._owner, this) &&
+      fence._epoch == _authEpoch &&
+      fence._generation == _tokenGeneration &&
+      fence._revision == _sessionFenceRevision &&
+      _tokenMutationsPending == 0 &&
+      _refreshInFlight == null;
 
   Future<bool> authenticatedSessionCurrent(AuthenticatedSessionFence fence) =>
       _withTokenLock(() async {
-        if (!identical(fence._owner, this) ||
-            fence._epoch != _authEpoch ||
-            fence._generation != _tokenGeneration) {
+        if (!authenticatedSessionInMemoryCurrent(fence)) {
           return false;
         }
         final current = await tokenStore.read();
-        return fence._epoch == _authEpoch &&
-            fence._generation == _tokenGeneration &&
+        return authenticatedSessionInMemoryCurrent(fence) &&
             _sameTokens(current, fence._tokens);
       });
 
@@ -483,7 +505,7 @@ class AccountSessionFacade {
   /// Clears only the session written by the enrollment that owns [lease].
   /// A later login/refresh must retain its newer credentials.
   Future<void> clearLocalSessionIfLeaseCurrent(AccountSessionLease lease) =>
-      _withTokenLock(() async {
+      _withTokenMutation(() async {
         if (lease._generation != _tokenGeneration ||
             !_sameTokens(await tokenStore.read(), lease._tokens)) {
           return;
@@ -495,7 +517,7 @@ class AccountSessionFacade {
   /// Used by authenticated feature facades after an expired response.
   /// Share the account token lock so a later login cannot be cleared.
   Future<void> clearLocalSessionIfCurrent(AccountTokenSet tokens) =>
-      _withTokenLock(() async {
+      _withTokenMutation(() async {
         if (!_sameTokens(await tokenStore.read(), tokens)) return;
         await tokenStore.clear();
         _tokenGeneration++;
@@ -857,7 +879,7 @@ class AccountSessionFacade {
     if (confirmed == null) return SourceSelfUnpairOutcome.unavailable;
     final epoch = confirmed.epoch;
     try {
-      final outcome = await _withTokenLock(() async {
+      final outcome = await _withTokenMutation(() async {
         final current = await tokenStore.read();
         if (epoch != _authEpoch ||
             current?.userId != confirmed.userId ||
@@ -1172,7 +1194,7 @@ class AccountSessionFacade {
     int epoch,
     AccountTokenSet tokens, {
     int? expectedTokenGeneration,
-  }) => _withTokenLock(() async {
+  }) => _withTokenMutation(() async {
     if (epoch != _authEpoch ||
         (expectedTokenGeneration != null &&
             expectedTokenGeneration != _tokenGeneration)) {
@@ -1188,11 +1210,12 @@ class AccountSessionFacade {
     }
   });
 
-  Future<void> _clearIfGeneration(int generation) => _withTokenLock(() async {
-    if (generation != _tokenGeneration) return;
-    await tokenStore.clear();
-    _tokenGeneration++;
-  });
+  Future<void> _clearIfGeneration(int generation) =>
+      _withTokenMutation(() async {
+        if (generation != _tokenGeneration) return;
+        await tokenStore.clear();
+        _tokenGeneration++;
+      });
 
   Future<void> _saveAssociationIfCurrent(
     int epoch,
@@ -1226,7 +1249,7 @@ class AccountSessionFacade {
   }
 
   Future<void> _clearRevokedDevice(AccountTokenSet revoked, int epoch) =>
-      _withTokenLock(() async {
+      _withTokenMutation(() async {
         if (epoch != _authEpoch) return;
         final current = await tokenStore.read();
         // Refresh changes the token generation, but it cannot restore access
@@ -1243,7 +1266,7 @@ class AccountSessionFacade {
   Future<_TakenTokens> _takeTokensForLogout(
     int epoch,
     _RevocationLineage lineage,
-  ) => _withTokenLock(() async {
+  ) => _withTokenMutation(() async {
     if (epoch != _authEpoch) return const _TakenTokens(false, null);
     final tokens = await tokenStore.read();
     if (epoch != _authEpoch) return const _TakenTokens(false, null);
@@ -1257,6 +1280,12 @@ class AccountSessionFacade {
     _tokenGeneration++;
     return _TakenTokens(epoch == _authEpoch, tokens);
   });
+
+  Future<T> _withTokenMutation<T>(Future<T> Function() action) {
+    _sessionFenceRevision++;
+    _tokenMutationsPending++;
+    return _withTokenLock(action).whenComplete(() => _tokenMutationsPending--);
+  }
 
   Future<T> _withTokenLock<T>(Future<T> Function() action) {
     final future = _tokenQueue.then((_) => action());
@@ -1278,10 +1307,11 @@ final class AuthenticatedSessionFence {
     this._tokens,
     this._epoch,
     this._generation,
+    this._revision,
   );
   final AccountSessionFacade _owner;
   final AccountTokenSet _tokens;
-  final int _epoch, _generation;
+  final int _epoch, _generation, _revision;
 }
 
 /// Opaque ownership marker for a specific persisted account session.

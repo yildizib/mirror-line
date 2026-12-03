@@ -160,6 +160,7 @@ void main() {
       }) async => false;
       await expectLater(
         facade.drainObservationPages(
+          admissionCurrent: () => true,
           beforeRequest: () async {},
           authorize: authorize,
         ),
@@ -183,6 +184,7 @@ void main() {
       );
       transport.invalid = true;
       final reset = await facade.drainObservationPages(
+        admissionCurrent: () => true,
         beforeRequest: () async {},
         authorize: authorize,
       );
@@ -242,6 +244,7 @@ void main() {
         );
       };
       final result = await facade.drainObservationPages(
+        admissionCurrent: () => true,
         beforeRequest: () async {},
         authorize: authorize,
       );
@@ -252,6 +255,7 @@ void main() {
       ));
       await expectLater(
         facade.drainObservationPages(
+          admissionCurrent: () => true,
           beforeRequest: () async => throw StateError('withdrawn'),
           authorize: authorize,
         ),
@@ -297,6 +301,7 @@ void main() {
         required ObservationPurpose purpose,
       }) async => false;
       final result = await facade.drainObservationPages(
+        admissionCurrent: () => true,
         beforeRequest: () async {},
         authorize: authorize,
         maxPages: 2,

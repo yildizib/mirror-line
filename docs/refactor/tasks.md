@@ -412,7 +412,20 @@ or the notification lease as call/SMS authorization.
   ABA and real SQLite/empty mailbox tests in
   `main_observation_receive_service_test.dart`. No UI, background polling or
   LAN fallback is connected. Production receive still requires resolving
-  network policy checks inside SQLite transactions and scoped UI visibility.
+  cursor CAS network checks inside SQLite transactions and scoped UI visibility.
+- [x] Separate full asynchronous Main role, trust, session and freshness checks
+  from the observation projection SQLite transaction. A captured account
+  session revision and bounded receipt/deadline form a required synchronous
+  in-memory admission guard at transaction entry and each write boundary;
+  denial rolls back projection and replay evidence, and full authorization
+  repeats after commit before ACK. Evidence: account mutation-intent, real
+  SQLite rollback/idempotency and Facade lost-ACK tests. This local fence does
+  not atomically observe remote role/trust revocation.
+- [ ] Move observation cursor CAS/reset network-capable checks outside the
+  SQLite transaction; retain a required captured synchronous owner/session
+  admission fence inside CAS and reset, with rollback and logout/relogin ABA
+  tests. Keep asynchronous authorization before cursor mutation and after
+  relevant observation commit/ACK. Do not claim remote revocation atomicity.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -576,8 +589,14 @@ or the notification lease as call/SMS authorization.
 - [x] Verify the explicit unwired Main receive Service: 1,573 mobile tests
   passed, zero skipped, aggregate coverage 90.355%; new Service 100%.
   Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
-  passed. Transaction network-fence refactor, production caller, scoped UI
-  visibility and physical proof remain open.
+  passed. Projection/cursor transaction fencing, production caller, scoped
+  UI visibility and physical proof remained open at that checkpoint.
+- [x] Verify observation projection transaction fencing: 1,578 mobile tests
+  passed, zero skipped, aggregate coverage 90.361%; changed account Facade
+  97.619%, sync DAO 92.262% and relay Facade 93.738%. Formatting, fatal-info
+  Dart/Flutter analysis, debug APK and graph update passed. Cursor CAS/reset
+  fencing, remote revocation window, production UI and physical proof remain
+  open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

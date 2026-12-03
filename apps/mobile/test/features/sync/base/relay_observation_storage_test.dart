@@ -97,6 +97,7 @@ void main() {
           value,
           validatedPayload: payload,
           observedAt: 1,
+          admissionCurrent: () => true,
           beforeCommit: () async {
             if (++checks == 2) throw StateError('consent withdrawn');
           },
@@ -111,7 +112,10 @@ void main() {
           value,
           validatedPayload: payload,
           observedAt: 1,
-          beforeCommit: () async {},
+          beforeCommit: () async {
+            await db.query('relay_envelope');
+          },
+          admissionCurrent: () => true,
         ),
         ReplayDisposition.accepted,
       );
@@ -153,6 +157,7 @@ void main() {
           validatedPayload: payload,
           observedAt: 1,
           beforeCommit: () async {},
+          admissionCurrent: () => true,
         ),
         ReplayDisposition.accepted,
       );
@@ -226,8 +231,9 @@ void main() {
       final value = row(type: type);
       expect(await dao.storeEnvelope(value), ReplayDisposition.accepted);
       var checks = 0;
-      Future<void> guard() async {
+      bool guard() {
         checks++;
+        return true;
       }
 
       expect(
@@ -235,11 +241,11 @@ void main() {
           value,
           encryptedPayload: 'v1:opaque',
           observedAt: 1,
-          beforeCommit: guard,
+          admissionCurrent: guard,
         ),
         ReplayDisposition.accepted,
       );
-      expect(checks, 3);
+      expect(checks, 4);
       final rows = await dao.relayObservations(
         userId: user,
         deviceId: main,
@@ -262,22 +268,31 @@ void main() {
           value,
           encryptedPayload: 'v1:opaque',
           observedAt: 1,
-          beforeCommit: guard,
+          admissionCurrent: guard,
         ),
         ReplayDisposition.idempotent,
+      );
+      await expectLater(
+        dao.completeRelayObservation(
+          value,
+          encryptedPayload: 'v1:opaque',
+          observedAt: 1,
+          admissionCurrent: () => false,
+        ),
+        throwsStateError,
       );
       expect(
         await dao.completeRelayObservation(
           row(type: type, digest: 2),
           encryptedPayload: 'v1:opaque',
           observedAt: 1,
-          beforeCommit: guard,
+          admissionCurrent: guard,
         ),
         ReplayDisposition.conflict,
       );
     });
   }
-  for (final failAt in [1, 2, 3]) {
+  for (final failAt in [1, 2, 3, 4]) {
     test('guard failure at $failAt rolls back and retains envelope', () async {
       final value = row();
       await dao.storeEnvelope(value);
@@ -287,9 +302,7 @@ void main() {
           value,
           encryptedPayload: 'v1:opaque',
           observedAt: 1,
-          beforeCommit: () async {
-            if (++checks == failAt) throw StateError('session changed');
-          },
+          admissionCurrent: () => ++checks != failAt,
         ),
         throwsStateError,
       );
@@ -298,6 +311,26 @@ void main() {
       expect(await db.query('relay_envelope'), hasLength(1));
     });
   }
+  test('throwing admission guard rolls back a projection insert', () async {
+    final value = row();
+    await dao.storeEnvelope(value);
+    var checks = 0;
+    await expectLater(
+      dao.completeRelayObservation(
+        value,
+        encryptedPayload: 'v1:opaque',
+        observedAt: 1,
+        admissionCurrent: () {
+          if (++checks == 3) throw StateError('session changed');
+          return true;
+        },
+      ),
+      throwsStateError,
+    );
+    expect(await db.query('relay_call_observation'), isEmpty);
+    expect(await db.query('replay_tombstone'), isEmpty);
+    expect(await db.query('relay_envelope'), hasLength(1));
+  });
   test('rejects plaintext and conflicting target or expired inbox', () async {
     final value = row();
     await dao.storeEnvelope(value);
@@ -306,7 +339,7 @@ void main() {
         value,
         encryptedPayload: 'plaintext',
         observedAt: 1,
-        beforeCommit: () async {},
+        admissionCurrent: () => true,
       ),
       throwsArgumentError,
     );
@@ -315,7 +348,7 @@ void main() {
         value,
         encryptedPayload: 'v1:opaque',
         observedAt: 8640000000000001,
-        beforeCommit: () async {},
+        admissionCurrent: () => true,
       ),
       throwsArgumentError,
     );
@@ -324,7 +357,7 @@ void main() {
         row(recipient: source),
         encryptedPayload: 'v1:opaque',
         observedAt: 1,
-        beforeCommit: () async {},
+        admissionCurrent: () => true,
       ),
       throwsArgumentError,
     );
@@ -334,7 +367,7 @@ void main() {
         value,
         encryptedPayload: 'v1:opaque',
         observedAt: 1,
-        beforeCommit: () async {},
+        admissionCurrent: () => true,
       ),
       ReplayDisposition.conflict,
     );
