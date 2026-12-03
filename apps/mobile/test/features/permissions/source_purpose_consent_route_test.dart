@@ -64,6 +64,7 @@ void main() {
       findsOneWidget,
     );
     fail = true;
+    await tester.ensureVisible(find.text('Local connection'));
     await tester.tap(find.text('Local connection'));
     await tester.pumpAndSettle();
     expect(
@@ -118,6 +119,7 @@ void main() {
     expect(find.text('Server'), findsOneWidget);
     transport.next = Completer<SourceSmsTransport>();
     transport.changes.add(null);
+    await tester.pump();
     await tester.pump();
     expect(find.text('Loading selection…'), findsOneWidget);
     expect(find.text('Server'), findsNothing);
