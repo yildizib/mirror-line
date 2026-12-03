@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mirrorline/features/pairing/domain/server_pairing_models.dart';
 import 'package:mirrorline/features/pairing/facade/camera_permission_facade.dart';
 import 'package:mirrorline/features/pairing/ui_service/camera_permission_controller.dart';
@@ -93,6 +94,11 @@ class _MainFacade extends _Facade {
   final DateTime Function() clock;
   int creates = 0;
   int cancellations = 0;
+
+  @override
+  Future<ServerPairingResult<ServerPairingTransaction>> refresh(
+    ServerPairingTransaction transaction,
+  ) async => ServerPairingSuccess(transaction);
 
   @override
   Future<ServerPairingResult<PairingEligibility>> eligibility() async =>
@@ -216,10 +222,41 @@ void main() {
       await tester.pump();
       expect(facade.cancellations, 1);
       expect(facade.creates, 2);
-      now = now.add(const Duration(minutes: 6));
+      now = now.add(const Duration(minutes: 3, seconds: 59));
+      await tester.pump(const Duration(seconds: 1));
+      final warning = tr
+          ? 'Kodun süresi yakında dolacak.'
+          : 'The code expires soon.';
+      expect(find.text(warning), findsNothing);
+      now = now.add(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(warning), findsOneWidget);
+      expect(
+        find.text(tr ? 'Kod 1:00 içinde sona erecek' : 'Code expires in 1:00'),
+        findsOneWidget,
+      );
+      final live = find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.liveRegion == true &&
+            widget.properties.label == warning,
+      );
+      expect(live, findsOneWidget);
+      now = now.add(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(live, findsOneWidget);
+      expect(
+        find.text(tr ? 'Kod 0:59 içinde sona erecek' : 'Code expires in 0:59'),
+        findsOneWidget,
+      );
+      now = now.add(const Duration(seconds: 59));
       await tester.pump(const Duration(seconds: 1));
       expect(presenter.expired, isTrue);
       expect(presenter.transferCode, isNull);
+      expect(find.text(warning), findsNothing);
+      expect(presenter.qrPayload, isNull);
+      expect(find.byType(QrImageView), findsNothing);
+      expect(find.text('ABCDE FGHJK'), findsNothing);
       await tester.tap(
         find.text(tr ? 'Yeni kod oluştur' : 'Generate new code'),
       );

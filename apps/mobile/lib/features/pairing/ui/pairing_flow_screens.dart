@@ -377,9 +377,15 @@ class MainPairingCodeScreen extends StatelessWidget {
             ),
           ),
         if (!expired && !refreshing) const SizedBox(height: 8),
-        if (phase == PairingPhase.expiring)
-          PairingMessage(text: c.expires(remaining), warning: true)
-        else if (expired || refreshing)
+        if (phase == PairingPhase.expiring) ...[
+          PairingMessage(
+            text: c.tr
+                ? 'Kodun süresi yakında dolacak.'
+                : 'The code expires soon.',
+            warning: true,
+          ),
+          Text(c.expires(remaining), textAlign: TextAlign.center),
+        ] else if (expired || refreshing)
           const SizedBox.shrink()
         else
           Text(c.expires(remaining), textAlign: TextAlign.center),
