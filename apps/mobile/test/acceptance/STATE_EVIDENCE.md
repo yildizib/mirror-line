@@ -252,7 +252,11 @@ tests. These additions address the widget-level qualifications above:
 | X07 | Default, submitting, failed inside a test-created modal | settings/feedback: X07 modal sheet default submitting failed reauthentication |
 | X08 | Distinct device skeleton geometry | settings/feedback: X08 skeleton form event device and conversation geometry |
 
-P07 intentionally retains the approved combined invalid-or-expired copy.
+P07 previously used combined invalid-or-expired copy; the current manual
+route uses distinct localized inline invalid, expired and used feedback.
+The production-route and fixture focused suites passed 39/39 locally, including
+editing and retry; the full mobile suite passed 1,533 tests. Physical-device
+acceptance remains open.
 P13 uses the generic Main label in live pairing when a trusted name is absent.
 The capability tests establish presentation and interactions; they
 do not establish manufacturer-specific auto-start state or persisted live

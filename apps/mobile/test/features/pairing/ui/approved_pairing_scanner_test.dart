@@ -98,6 +98,18 @@ class _ServerFacade extends _Facade {
   }
 }
 
+class _ManualFacade extends _ServerFacade {
+  final requests = <Completer<ServerPairingResult<ServerPairingTransaction>>>[];
+  @override
+  Future<ServerPairingResult<ServerPairingTransaction>> redeemCode(
+    String code,
+  ) {
+    final request = Completer<ServerPairingResult<ServerPairingTransaction>>();
+    requests.add(request);
+    return request.future;
+  }
+}
+
 class _MainFacade extends _Facade {
   _MainFacade(this.clock);
   final DateTime Function() clock;
@@ -180,6 +192,160 @@ class _DelayedCameraGateway extends _CameraGateway {
 }
 
 void main() {
+  testWidgets('late manual failure after disposal does not update UI', (
+    tester,
+  ) async {
+    final facade = _ManualFacade();
+    final presenter = PairingFlowPresenter(
+      controller: ServerPairingController(facade),
+      isMain: false,
+    );
+    addTearDown(presenter.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ApprovedPairingFlow(
+            presenter: presenter,
+            onExit: () {},
+            onCompleted: () {},
+            onManageDevices: () {},
+            scannerBuilder: (_, _) => const Text('Fake camera'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Enter code manually'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), _code);
+    await tester.pump();
+    await tester.tap(find.text('Confirm'));
+    await tester.pump();
+    expect(facade.requests, hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+    facade.requests.single.complete(
+      const ServerPairingFailureResult(
+        ServerPairingFailure(ServerPairingFailureCode.codeInvalid),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+  for (final locale in ['en', 'tr']) {
+    for (final failure in [
+      ServerPairingFailureCode.codeInvalid,
+      ServerPairingFailureCode.codeExpired,
+      ServerPairingFailureCode.codeUsed,
+    ]) {
+      testWidgets('manual code $failure inline recovery ($locale)', (
+        tester,
+      ) async {
+        final facade = _ManualFacade();
+        final presenter = PairingFlowPresenter(
+          controller: ServerPairingController(facade),
+          isMain: false,
+          clock: () => DateTime.utc(2026),
+        );
+        addTearDown(presenter.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              locale: Locale(locale),
+              supportedLocales: const [Locale('en'), Locale('tr')],
+              localizationsDelegates: const [
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              home: ApprovedPairingFlow(
+                presenter: presenter,
+                onExit: () {},
+                onCompleted: () {},
+                onManageDevices: () {},
+                scannerBuilder: (_, _) => const Text('Fake camera'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(
+          find.text(locale == 'tr' ? 'Kodu elle gir' : 'Enter code manually'),
+        );
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), _code);
+        await tester.pump();
+        final editable = tester.widget<EditableText>(find.byType(EditableText));
+        expect(editable.focusNode.hasFocus, isTrue);
+        await tester.tap(find.text(locale == 'tr' ? 'Onayla' : 'Confirm'));
+        await tester.pump();
+        expect(facade.requests, hasLength(1));
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).readOnly,
+          isTrue,
+        );
+        facade.requests.first.complete(
+          ServerPairingFailureResult(ServerPairingFailure(failure)),
+        );
+        await tester.pump();
+        await tester.pump();
+        final message = switch (failure) {
+          ServerPairingFailureCode.codeExpired =>
+            locale == 'tr'
+                ? 'Kodun süresi doldu. Ana Telefonda yeni bir kod oluşturulmasını iste.'
+                : 'This code has expired. Ask the Main Phone to generate a new code.',
+          ServerPairingFailureCode.codeUsed =>
+            locale == 'tr'
+                ? 'Bu kod zaten kullanıldı. Ana Telefonda yeni bir kod oluşturulmasını iste.'
+                : 'This code has already been used. Ask the Main Phone to generate a new code.',
+          _ =>
+            locale == 'tr'
+                ? 'Kod geçersiz. Kodu kontrol edip tekrar dene.'
+                : 'This code is invalid. Check it and try again.',
+        };
+        expect(find.text(message), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text(message)).dy,
+          greaterThan(tester.getBottomLeft(find.byType(TextField)).dy),
+        );
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                w.properties.liveRegion == true &&
+                w.properties.label == message,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          _code,
+        );
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+        await tester.enterText(find.byType(TextField), 'ABCDEFGHJM');
+        await tester.pump();
+        expect(find.text(message), findsNothing);
+        expect(facade.requests, hasLength(1));
+        await tester.tap(find.text(locale == 'tr' ? 'Onayla' : 'Confirm'));
+        await tester.pump();
+        expect(facade.requests, hasLength(2));
+        facade.requests.last.complete(
+          ServerPairingSuccess(_transaction(ServerPairingState.redeemed)),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.text(
+            locale == 'tr' ? 'Kodları karşılaştır' : 'Compare the codes',
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+  }
   testWidgets(
     'in-flight old presenter completion cannot alter replacement scanner',
     (tester) async {

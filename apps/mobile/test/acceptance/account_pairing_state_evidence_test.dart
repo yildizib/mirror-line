@@ -379,18 +379,19 @@ void main() {
   testWidgets('P07 invalid expired and submitting manual code', (tester) async {
     Widget screen(PairingPhase phase) =>
         app(ManualCodeScreen(phase: phase, onSubmit: (_) {}, onBack: () {}));
-    for (final phase in [PairingPhase.invalid, PairingPhase.expired]) {
-      await tester.pumpWidget(screen(phase));
-      expect(
-        find.text(
-          'This code is invalid or expired. Generate a new code on the Main Phone.',
-        ),
-        findsOneWidget,
-      );
+    for (final entry in {
+      PairingPhase.invalid: 'This code is invalid. Check it and try again.',
+      PairingPhase.expired:
+          'This code has expired. Ask the Main Phone to generate a new code.',
+      PairingPhase.codeUsed:
+          'This code has already been used. Ask the Main Phone to generate a new code.',
+    }.entries) {
+      await tester.pumpWidget(screen(entry.key));
+      expect(find.text(entry.value), findsOneWidget);
     }
     await tester.pumpWidget(screen(PairingPhase.submitting));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNull,

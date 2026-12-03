@@ -68,6 +68,15 @@ class PairingCopy {
   String get invalid => tr
       ? 'Kod geçersiz veya süresi dolmuş. Ana Telefonda yeni bir kod oluştur.'
       : 'This code is invalid or expired. Generate a new code on the Main Phone.';
+  String get manualInvalid => tr
+      ? 'Kod geçersiz. Kodu kontrol edip tekrar dene.'
+      : 'This code is invalid. Check it and try again.';
+  String get manualExpired => tr
+      ? 'Kodun süresi doldu. Ana Telefonda yeni bir kod oluşturulmasını iste.'
+      : 'This code has expired. Ask the Main Phone to generate a new code.';
+  String get manualUsed => tr
+      ? 'Bu kod zaten kullanıldı. Ana Telefonda yeni bir kod oluşturulmasını iste.'
+      : 'This code has already been used. Ask the Main Phone to generate a new code.';
   String get compare => tr ? 'Kodları karşılaştır' : 'Compare the codes';
   String get compareBody => tr
       ? 'Her iki telefonda da aynı kodun göründüğünden emin ol.'
@@ -511,12 +520,14 @@ class ManualCodeScreen extends StatefulWidget {
     required this.onSubmit,
     required this.onBack,
     this.onScan,
+    this.onEdited,
     super.key,
   });
   final PairingPhase phase;
   final ValueChanged<String> onSubmit;
   final VoidCallback onBack;
   final VoidCallback? onScan;
+  final VoidCallback? onEdited;
   @override
   State<ManualCodeScreen> createState() => _ManualCodeScreenState();
 }
@@ -538,9 +549,6 @@ class _ManualCodeScreenState extends State<ManualCodeScreen> {
     return PairingPage(
       title: c.manual,
       children: [
-        if (widget.phase == PairingPhase.invalid ||
-            widget.phase == PairingPhase.expired)
-          PairingMessage(text: c.invalid, warning: true),
         const SizedBox(height: 12),
         Text(c.pairingCode),
         const SizedBox(height: 4),
@@ -581,14 +589,17 @@ class _ManualCodeScreenState extends State<ManualCodeScreen> {
               ),
               TextField(
                 controller: controller,
-                enabled: !busy,
+                readOnly: busy,
                 keyboardType: TextInputType.text,
                 textCapitalization: TextCapitalization.characters,
                 inputFormatters: [
                   const _TransferCodeFormatter(),
                   LengthLimitingTextInputFormatter(_codeLength),
                 ],
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) {
+                  setState(() {});
+                  widget.onEdited?.call();
+                },
                 textInputAction: TextInputAction.done,
                 style: const TextStyle(color: Colors.transparent),
                 cursorColor: Colors.transparent,
@@ -600,6 +611,19 @@ class _ManualCodeScreenState extends State<ManualCodeScreen> {
             ],
           ),
         ),
+        if (widget.phase == PairingPhase.invalid ||
+            widget.phase == PairingPhase.expired ||
+            widget.phase == PairingPhase.codeUsed) ...[
+          const SizedBox(height: 8),
+          PairingMessage(
+            text: switch (widget.phase) {
+              PairingPhase.expired => c.manualExpired,
+              PairingPhase.codeUsed => c.manualUsed,
+              _ => c.manualInvalid,
+            },
+            warning: true,
+          ),
+        ],
         const SizedBox(height: 16),
         FilledButton(
           onPressed: busy || !ready
