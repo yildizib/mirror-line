@@ -103,6 +103,13 @@ The current-scope states are listed as in `apps/mobile/test/fixtures/approved_sc
 
 The audit is intentionally conservative and incomplete: additional tests may cover unverified entries. Review each assertion against the approved screen contract and add state-specific rendered checks before treating a gap as closed.
 
+P11 Source activation now has a localized visible and live processing state.
+The production-shell test covers delayed failure and retry in both languages.
+[Code-head CI run 47136992992](https://github.com/yildizib/mirror-line/actions/runs/47136992992)
+passed 8/8 checks, including 1,515 mobile tests with zero skipped and
+89.932920% aggregate coverage, Android JVM tests and the release APK. This
+does not establish complete pairing success or physical-device acceptance.
+
 ## Supplementary rendered assertions
 
 The following suites address the original audit gaps. The original matrix above
