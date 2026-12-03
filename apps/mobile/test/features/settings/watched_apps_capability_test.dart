@@ -134,7 +134,73 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No installed apps found.'), findsOneWidget);
     expect(find.text('No apps match your search.'), findsNothing);
+    expect(find.text('Clear search'), findsNothing);
   });
+
+  for (final language in ['en', 'tr']) {
+    testWidgets('$language clear search preserves saved selection', (
+      tester,
+    ) async {
+      final controller = FakeController(
+        const WatchedAppsLoadResult(WatchedAppsLoadStatus.loaded, [
+          SettingsInstalledApp(
+            packageName: 'org.example.selected',
+            appName: 'Selected app',
+          ),
+        ]),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsControllerProvider.overrideWithValue(controller)],
+          child: MaterialApp(
+            locale: Locale(language),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const WatchedAppsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'missing');
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          language == 'en'
+              ? 'No apps match your search.'
+              : 'Aramanızla eşleşen uygulama yok.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.liveRegion == true &&
+              w.child is Column,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.text(language == 'en' ? 'Clear search' : 'Aramayı temizle'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        isTrue,
+      );
+      expect(controller.saves, 0);
+      expect(
+        (await SharedPreferences.getInstance()).getStringList(
+          'watched_packages',
+        ),
+        ['org.example.selected'],
+      );
+    });
+  }
 
   testWidgets('search empty and failed save preserve confirmed selection', (
     tester,

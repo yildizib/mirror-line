@@ -19,12 +19,19 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
   bool _loading = true;
   WatchedAppsLoadStatus? _status;
   String _query = '';
+  final _search = TextEditingController();
   final Set<String> _busy = {};
   final Map<String, bool> _failed = {};
   @override
   void initState() {
     super.initState();
     _loadApps();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   Future<void> _loadApps() async {
@@ -104,6 +111,7 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: TextField(
+                controller: _search,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search_rounded),
                   labelText: l.watchedAppsSearchHint,
@@ -173,18 +181,40 @@ class _WatchedAppsScreenState extends ConsumerState<WatchedAppsScreen> {
                   )
                 : filtered.isEmpty
                 ? Center(
-                    child: Text(
-                      _apps.isEmpty
-                          ? approvedText(
-                              context,
-                              'Yüklü uygulama bulunamadı.',
-                              'No installed apps found.',
-                            )
-                          : approvedText(
-                              context,
-                              'Aramanızla eşleşen uygulama yok.',
-                              'No apps match your search.',
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _apps.isEmpty
+                                ? approvedText(
+                                    context,
+                                    'Yüklü uygulama bulunamadı.',
+                                    'No installed apps found.',
+                                  )
+                                : approvedText(
+                                    context,
+                                    'Aramanızla eşleşen uygulama yok.',
+                                    'No apps match your search.',
+                                  ),
+                          ),
+                          if (_apps.isNotEmpty)
+                            TextButton(
+                              onPressed: () {
+                                _search.clear();
+                                setState(() => _query = '');
+                              },
+                              child: Text(
+                                approvedText(
+                                  context,
+                                  'Aramayı temizle',
+                                  'Clear search',
+                                ),
+                              ),
                             ),
+                        ],
+                      ),
                     ),
                   )
                 : ListView.builder(
