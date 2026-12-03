@@ -2364,4 +2364,207 @@ void main() {
     expect(await db.query('known_network'), [legacyNetwork]);
     expect(await db.query('notification_event'), hasLength(1));
   });
+  test('device data reset atomically clears all owners relay state', () async {
+    const otherUser = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const source = '33333333-3333-4333-8333-333333333333';
+    final encrypted = await LocalStorageCrypto.encrypt(
+      SecretKey(bytes(32)),
+      'private',
+    );
+    final tracked = <String>[
+      'relay_call_observation',
+      'relay_sms_observation',
+      'main_call_index',
+      'main_call_pending',
+      'main_call_checkpoint',
+      'main_call_consumed_update',
+      'source_call_sequence',
+      'relay_envelope',
+      'replay_tombstone',
+      'observation_mailbox_cursor',
+      'mailbox_cursor',
+      'test_relay_cursor',
+      'test_relay_status',
+      'device_key_version',
+      'server_identity',
+    ];
+    for (final (n, owner) in [user, otherUser].indexed) {
+      await dao.saveServerIdentity(owner, device);
+      await dao.saveServerIdentity(owner, source);
+      for (final id in [device, source]) {
+        await dao.addPublicKeyVersion(
+          userId: owner,
+          deviceId: id,
+          version: 1,
+          signingPublicKey: bytes(32),
+          encryptionPublicKey: bytes(32),
+          fingerprint: bytes(32),
+          status: DeviceKeyStatus.active,
+        );
+      }
+      final id =
+          'aaaaaaaa-aaaa-4aaa-8aaa-${(n + 1).toString().padLeft(12, '0')}';
+      final token = bytes(32, n + 1);
+      for (final table in ['relay_call_observation', 'relay_sms_observation']) {
+        await db.insert(table, {
+          'owner_user_id': owner,
+          'owner_device_id': device,
+          'sender_user_id': owner,
+          'sender_device_id': source,
+          'message_id': id,
+          'encrypted_payload': encrypted,
+          'observed_at': 1,
+        });
+      }
+      final scope = {
+        'owner_user_id': owner,
+        'owner_device_id': device,
+        'sender_user_id': owner,
+        'sender_device_id': source,
+        'call_token': token,
+      };
+      await db.insert('main_call_index', {
+        'owner_user_id': owner,
+        'owner_device_id': device,
+        'sender_device_id': source,
+        'call_token': token,
+        'incoming_message_id': id,
+        'observed_at': 1,
+      });
+      await db.insert('main_call_pending', {
+        ...scope,
+        'sequence': 2,
+        'message_id': '$id-pending',
+        'digest': bytes(32),
+        'encrypted_payload': encrypted,
+        'deadline': 10,
+        'created_at': 1,
+      });
+      await db.insert('main_call_checkpoint', {
+        ...scope,
+        'incoming_message_id': id,
+        'last_sequence': 1,
+        'revision': 1,
+        'encrypted_payload': encrypted,
+      });
+      await db.insert('main_call_consumed_update', {
+        ...scope,
+        'incoming_message_id': id,
+        'sequence': 1,
+        'message_id': '$id-consumed',
+        'digest': bytes(32),
+        'encrypted_proof': encrypted,
+      });
+      await db.insert('source_call_sequence', {
+        'user_id': owner,
+        'source_device_id': source,
+        'peer_device_id': device,
+        'call_token': token,
+        'last_sequence': 2,
+      });
+      await db.insert('replay_tombstone', {
+        'sender_user_id': owner,
+        'sender_device_id': source,
+        'message_id': '$id-consumed',
+        'digest': bytes(32),
+        'accepted_at': 1,
+        'dispatched_to_device_id': device,
+      });
+      await db.insert('relay_envelope', {
+        'direction': 'inbox',
+        'message_id': id,
+        'protocol_version': 1,
+        'message_type': 'mirrorline.sms.incoming.v1',
+        'sender_user_id': owner,
+        'sender_device_id': source,
+        'recipient_user_id': owner,
+        'recipient_device_id': device,
+        'sender_key_version': 1,
+        'recipient_key_version': 1,
+        'nonce': bytes(12),
+        'ciphertext': bytes(16),
+        'signature': bytes(64),
+        'digest': bytes(32),
+        'replay_recorded_at': 1,
+        'created_at': 1,
+      });
+      await db.insert('observation_mailbox_cursor', {
+        'user_id': owner,
+        'device_id': device,
+        'cursor': 'cursor',
+        'revision': 1,
+      });
+      await db.insert('mailbox_cursor', {
+        'user_id': owner,
+        'device_id': device,
+        'cursor': 'cursor',
+        'sequence': 1,
+        'updated_at': 1,
+      });
+      await db.insert('test_relay_cursor', {
+        'user_id': owner,
+        'device_id': device,
+        'peer_device_id': source,
+        'cursor': 'cursor',
+        'updated_at': 1,
+      });
+      await db.insert('test_relay_status', {
+        'user_id': owner,
+        'device_id': device,
+        'peer_device_id': source,
+        'sender_device_id': source,
+        'message_id': id,
+        'status': 'received',
+        'updated_at': 1,
+      });
+      await db.insert('notification_event', {
+        'id': 'notification-$n',
+        'native_id': 'native',
+        'package_name': 'test',
+        'encrypted': encrypted,
+        'timestamp': 1,
+        'created_at': 1,
+        'owner_user_id': owner,
+        'owner_device_id': device,
+      });
+    }
+    await dao.clearScopedHistory(user, device);
+    for (final table in tracked) {
+      expect(await db.query(table), isNotEmpty, reason: table);
+    }
+    expect(await db.query('notification_event'), hasLength(1));
+    await db.execute(
+      """CREATE TRIGGER fail_runtime_reset BEFORE DELETE ON main_call_pending
+      BEGIN SELECT RAISE(ABORT, 'reset failure'); END""",
+    );
+    await expectLater(
+      dao.resetAllDeviceData(),
+      throwsA(isA<DatabaseException>()),
+    );
+    for (final table in tracked) {
+      expect(await db.query(table), isNotEmpty, reason: table);
+    }
+    expect(await db.query('notification_event'), hasLength(1));
+    await db.execute('DROP TRIGGER fail_runtime_reset');
+    expect(await dao.resetAllDeviceData(), greaterThan(0));
+    for (final table in tracked) {
+      expect(await db.query(table), isEmpty, reason: table);
+    }
+    expect(await db.query('notification_event'), isEmpty);
+    expect(await dao.historyPolicy(), LocalHistoryRetention.days30);
+    for (final table in ['relay_call_observation', 'relay_sms_observation']) {
+      await db.insert(table, {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': 'test-helper',
+        'encrypted_payload': encrypted,
+        'observed_at': 1,
+      });
+    }
+    await AppDatabase.instance.resetDatabase(db);
+    expect(await db.query('relay_call_observation'), isEmpty);
+    expect(await db.query('relay_sms_observation'), isEmpty);
+  });
 }

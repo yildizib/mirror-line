@@ -439,6 +439,8 @@ class AppDatabase {
   /// Clears user data and restores the default local-history retention.
   @visibleForTesting
   Future<void> resetDatabase(Database db) => db.transaction((txn) async {
+    await txn.delete('relay_call_observation');
+    await txn.delete('relay_sms_observation');
     await txn.delete('scoped_history_policy');
     await txn.delete('test_relay_status');
     await txn.delete('test_relay_cursor');

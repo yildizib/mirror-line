@@ -103,7 +103,7 @@ class LocalHistoryFacade {
 
   /// Explicit full-device reset; no account session is required.
   Future<void> resetForDevice() async {
-    if (await _dao.resetAllDeviceHistory() > 0) await _onChanged();
+    if (await _dao.resetAllDeviceData() > 0) await _onChanged();
   }
 
   Future<void> sweep() async {

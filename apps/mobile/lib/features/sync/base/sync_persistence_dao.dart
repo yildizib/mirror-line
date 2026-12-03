@@ -3240,21 +3240,47 @@ class SyncPersistenceDao {
     ],
   );
 
-  /// Explicit full-device reset: clears all history and both policy stores.
-  Future<int> resetAllDeviceHistory() async {
-    return _admit(
-      () async => (await _db).transaction((txn) async {
-        final removed = await _deleteHistory(txn);
-        final callObservations = await txn.delete('relay_call_observation');
-        final smsObservations = await txn.delete('relay_sms_observation');
-        await txn.delete('scoped_history_policy');
-        await txn.update('local_history_policy', {
-          'retention_days': 30,
-        }, where: 'id = 1');
-        return removed + callObservations + smsObservations;
-      }),
-    );
+  /// Clears histories and policies while preserving relay transport, replay
+  /// and identity metadata.
+  Future<int> resetAllDeviceHistory() =>
+      _admit(() async => (await _db).transaction(_resetAllDeviceHistory));
+
+  Future<int> _resetAllDeviceHistory(Transaction txn) async {
+    var removed = await _deleteHistory(txn);
+    removed += await txn.delete('relay_call_observation');
+    removed += await txn.delete('relay_sms_observation');
+    await txn.delete('scoped_history_policy');
+    await txn.update('local_history_policy', {
+      'retention_days': 30,
+    }, where: 'id = 1');
+    return removed;
   }
+
+  /// Explicit full-device reset: all local history and relay metadata are
+  /// removed in one transaction before the caller clears secure keys.
+  Future<int> resetAllDeviceData() => _admit(
+    () async => (await _db).transaction((txn) async {
+      var removed = await _resetAllDeviceHistory(txn);
+      for (final table in [
+        'test_relay_status',
+        'test_relay_cursor',
+        'main_call_consumed_update',
+        'main_call_checkpoint',
+        'main_call_index',
+        'main_call_pending',
+        'source_call_sequence',
+        'relay_envelope',
+        'replay_tombstone',
+        'mailbox_cursor',
+        'observation_mailbox_cursor',
+        'device_key_version',
+        'server_identity',
+      ]) {
+        removed += await txn.delete(table);
+      }
+      return removed;
+    }),
+  );
 
   /// Counts the records cleared by local history without loading their contents.
   Future<int> historyRecordCount() async {

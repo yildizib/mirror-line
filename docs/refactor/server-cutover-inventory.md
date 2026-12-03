@@ -239,6 +239,13 @@ corrupt or swapped local evidence and withdrawn authority fail closed. Remote
 ACK outcome can remain uncertain after a lost response or post-request denial;
 this change does not add cursor recovery or product wiring.
 
+The explicit full-device reset now clears local history and relay state,
+including linked call structures and local relay identity metadata, in one
+SQLite transaction before secure keys are cleared. The separate history-only
+DAO reset preserves relay transport/replay and identity metadata. This does
+not change logout or ordinary owner retention, recall server in-flight messages,
+or make SQLite and secure-key clearing one atomic operation.
+
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted
 type metadata within the 50-item page bound. It does not stage, ACK or CAS a

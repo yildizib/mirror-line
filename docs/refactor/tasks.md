@@ -662,6 +662,11 @@ or the notification lease as call/SMS authorization.
   repull the mailbox head without reading or changing the shared cursor. Empty
   means quiescent at that instant; unowned or call-update items block. The older
   cursor-based Facade drain remains a separate characterization path.
+- [x] Clear local relay state and history in one SQLite transaction for the
+  explicit full-device reset before secure-key clearing. The separate history-only
+  DAO reset retains relay transport/replay and identity metadata. Logout and
+  ordinary owner history cleanup are unchanged. Server in-flight messages and
+  cross-store key-clear failure are outside this transaction.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1134,6 +1139,12 @@ or the notification lease as call/SMS authorization.
   51-item purge/repack, lost ACK and restart, unchanged preexisting cursor,
   no-progress, blockers and policy/session loss are covered. Product wiring,
   update gap resolution, retention and physical acceptance remain open.
+- [x] Verify explicit device data reset: delegated QA passed 60 focused and
+  1,688 full mobile tests. Two-owner SQLite data, transactional rollback,
+  history-only preservation and runtime Facade wiring are covered. One prior
+  randomized run hit an unrelated LAN listener failure; its isolated file and
+  the subsequent full run passed. Retention, server in-flight handling and
+  cross-store key-clear recovery remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
