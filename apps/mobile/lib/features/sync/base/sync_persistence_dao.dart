@@ -1165,6 +1165,171 @@ class SyncPersistenceDao {
     );
   }
 
+  /// Stages an authenticated call update without dispatching or acknowledging it.
+  /// Authorization, canonical validation and local encryption happen before this
+  /// call. The encrypted wrapper must bind the scope, token, sequence, message
+  /// identity and deadline. The caller verifies authenticated payload freshness
+  /// and that its observedAt/notAfter match these parameters. The guard may
+  /// not perform I/O.
+  /// Pending entries are never automatically evicted; retention is undecided.
+  Future<ReplayDisposition> stageMainCallUpdate(
+    RelayEnvelopeRecord row, {
+    required Uint8List callToken,
+    required int sequence,
+    required String encryptedPayload,
+    required int observedAt,
+    required int deadline,
+    required int createdAt,
+    required bool Function() admissionCurrent,
+  }) async {
+    _identity(row.senderUserId, row.senderDeviceId);
+    _identity(row.recipientUserId, row.recipientDeviceId);
+    _bytes(row.digest, 32, 'digest');
+    _bytes(callToken, 32, 'call token');
+    if (row.direction != 'inbox' ||
+        row.senderUserId != row.recipientUserId ||
+        row.senderDeviceId == row.recipientDeviceId ||
+        !_uuid.hasMatch(row.messageId) ||
+        (row.messageType != 'mirrorline.call.status.v1' &&
+            row.messageType != 'mirrorline.call.info.v1') ||
+        sequence < 1 ||
+        sequence > 2147483647 ||
+        createdAt < 0 ||
+        observedAt < 0 ||
+        deadline <= observedAt ||
+        deadline - observedAt > 600000 ||
+        deadline <= createdAt ||
+        encryptedPayload.length > 16000 ||
+        !LocalStorageCrypto.isEncrypted(encryptedPayload)) {
+      throw ArgumentError('Invalid pending call update.');
+    }
+    final token = Uint8List.fromList(callToken);
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        void check() {
+          if (!admissionCurrent()) {
+            throw StateError('Call update admission denied');
+          }
+        }
+
+        check();
+        final now = _clock().millisecondsSinceEpoch;
+        if (createdAt > now || deadline <= now) {
+          return ReplayDisposition.conflict;
+        }
+        final ids = [row.senderUserId, row.senderDeviceId, row.messageId];
+        const idWhere =
+            'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+        final tombstones = await txn.query(
+          'replay_tombstone',
+          where: idWhere,
+          whereArgs: ids,
+        );
+        if (tombstones.isNotEmpty) {
+          final pending = await txn.query(
+            'main_call_pending',
+            where: idWhere,
+            whereArgs: ids,
+          );
+          check();
+          final tombstone = tombstones.single;
+          if (pending.length != 1) return ReplayDisposition.conflict;
+          final saved = pending.single;
+          return listEquals(tombstone['digest'] as Uint8List, row.digest) &&
+                  tombstone['dispatched_to_device_id'] ==
+                      row.recipientDeviceId &&
+                  saved['owner_user_id'] == row.recipientUserId &&
+                  saved['owner_device_id'] == row.recipientDeviceId &&
+                  listEquals(saved['call_token'] as Uint8List, token) &&
+                  saved['sequence'] == sequence &&
+                  saved['deadline'] == deadline &&
+                  saved['created_at'] == createdAt &&
+                  listEquals(saved['digest'] as Uint8List, row.digest)
+              ? ReplayDisposition.idempotent
+              : ReplayDisposition.conflict;
+        }
+        final records = await txn.query(
+          'relay_envelope',
+          where: idWhere,
+          whereArgs: ids,
+        );
+        if (records.length != 1) return ReplayDisposition.conflict;
+        final saved = records.single;
+        final expiry = saved['expires_at'] as int?;
+        if (saved['direction'] != 'inbox' ||
+            saved['message_type'] != row.messageType ||
+            saved['recipient_user_id'] != row.recipientUserId ||
+            saved['recipient_device_id'] != row.recipientDeviceId ||
+            saved['dispatch_claimed_at'] != null ||
+            saved['acked_at'] != null ||
+            expiry == null ||
+            expiry <= now ||
+            deadline > expiry ||
+            !listEquals(saved['digest'] as Uint8List, row.digest)) {
+          return ReplayDisposition.conflict;
+        }
+        final owner = [row.recipientUserId, row.recipientDeviceId];
+        final scope = [...owner, row.senderUserId, row.senderDeviceId, token];
+        const ownerWhere = 'owner_user_id = ? AND owner_device_id = ?';
+        const scopeWhere =
+            '$ownerWhere AND sender_user_id = ? AND sender_device_id = ? AND call_token = ?';
+        final sameSequence = await txn.query(
+          'main_call_pending',
+          where: '$scopeWhere AND sequence = ?',
+          whereArgs: [...scope, sequence],
+        );
+        final ownerCount = Sqflite.firstIntValue(
+          await txn.rawQuery(
+            'SELECT COUNT(*) FROM main_call_pending WHERE $ownerWhere',
+            owner,
+          ),
+        )!;
+        final callCount = Sqflite.firstIntValue(
+          await txn.rawQuery(
+            'SELECT COUNT(*) FROM main_call_pending WHERE $scopeWhere',
+            scope,
+          ),
+        )!;
+        if (sameSequence.isNotEmpty || ownerCount >= 1024 || callCount >= 64) {
+          return ReplayDisposition.conflict;
+        }
+        check();
+        await txn.insert('main_call_pending', {
+          'owner_user_id': owner[0],
+          'owner_device_id': owner[1],
+          'sender_user_id': row.senderUserId,
+          'sender_device_id': row.senderDeviceId,
+          'call_token': token,
+          'sequence': sequence,
+          'message_id': row.messageId,
+          'digest': row.digest,
+          'encrypted_payload': encryptedPayload,
+          'deadline': deadline,
+          'created_at': createdAt,
+        });
+        check();
+        await txn.insert('replay_tombstone', {
+          'sender_user_id': row.senderUserId,
+          'sender_device_id': row.senderDeviceId,
+          'message_id': row.messageId,
+          'digest': row.digest,
+          'accepted_at': saved['replay_recorded_at'],
+          'dispatched_to_device_id': row.recipientDeviceId,
+        });
+        check();
+        final removed = await txn.delete(
+          'relay_envelope',
+          where: idWhere,
+          whereArgs: ids,
+        );
+        if (removed != 1) throw StateError('Inbox changed during admission.');
+        check();
+        return ReplayDisposition.accepted;
+      }),
+    );
+  }
+
   /// Encrypts a validated payload with the local database key before admission.
   /// The caller must authenticate, authorize and validate the plaintext first.
   /// This does not acknowledge a mailbox message.

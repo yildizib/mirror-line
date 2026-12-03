@@ -484,6 +484,11 @@ or the notification lease as call/SMS authorization.
 - [x] Verify the pure Main call fold rejects snapshots with sequence gaps:
   updates must be a contiguous prefix from 1. This does not implement a
   durable pending queue or determine when mailbox updates may be ACKed.
+- [x] Verify the unwired v16 Main pending-update staging foundation: bounded
+  encrypted rows and replay evidence share a transaction. This does not wire
+  receiving, merge, ACK, UI or native behavior. Pending retention and scoped
+  owner purge remain open; no pending rows are automatically evicted. Future
+  draining must preserve replay idempotence after removing pending rows.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -720,7 +725,15 @@ or the notification lease as call/SMS authorization.
   coverage. Formatting, fatal-info Dart/Flutter analysis, debug APK, graph
   update and diff check passed. Gaps are rejected before status/info apply;
   durable pending, late contradictions and ACK policy remain open. Exact-head
-  CI for this slice remains open.
+  CI on `43f1bb6` passed 8/8.
+- [x] Verify unwired v16 Main pending staging: delegated QA passed 31 focused
+  tests and 1,627 randomized mobile tests, zero skipped; aggregate coverage
+  90.572%, database 97.458% and sync DAO 93.353%. Formatting, fatal-info
+  Dart/Flutter analysis, debug APK, graph update and diff check passed. The
+  scoped encrypted pending row, replay tombstone and inbox removal share a
+  guarded SQLite transaction with call/owner capacity limits. Production
+  authentication, Main index/merge, retention/purge, receive/ACK and physical
+  proof remain open; exact-head CI for this slice remains open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

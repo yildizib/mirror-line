@@ -61,6 +61,231 @@ void main() {
     expiresAt: expiresAt,
   );
 
+  test('Main pending staging commits replay and fences rollback', () async {
+    const source = '33333333-3333-4333-8333-333333333333';
+    await dao.saveServerIdentity(user, source);
+    for (final id in [device, source]) {
+      await dao.addPublicKeyVersion(
+        userId: user,
+        deviceId: id,
+        version: 1,
+        signingPublicKey: bytes(32),
+        encryptionPublicKey: bytes(32),
+        fingerprint: bytes(32),
+        status: DeviceKeyStatus.active,
+      );
+    }
+    RelayEnvelopeRecord row(
+      int id, {
+      String sender = source,
+      String owner = user,
+      String target = device,
+    }) => RelayEnvelopeRecord(
+      direction: 'inbox',
+      messageId: 'aaaaaaaa-aaaa-4aaa-8aaa-${id.toString().padLeft(12, '0')}',
+      protocolVersion: 1,
+      messageType: 'mirrorline.call.status.v1',
+      senderUserId: owner,
+      senderDeviceId: sender,
+      recipientUserId: owner,
+      recipientDeviceId: target,
+      senderKeyVersion: 1,
+      recipientKeyVersion: 1,
+      nonce: bytes(12),
+      ciphertext: bytes(16),
+      signature: bytes(64),
+      digest: bytes(32, id),
+      createdAt: now,
+      acceptedAt: now,
+      expiresAt: now.add(const Duration(days: 7)),
+    );
+    final encrypted = await LocalStorageCrypto.encrypt(
+      SecretKey(bytes(32)),
+      'private call id',
+    );
+    final timestamp = now.millisecondsSinceEpoch;
+    Future<ReplayDisposition> stage(
+      RelayEnvelopeRecord value,
+      int sequence, {
+      bool Function()? guard,
+      Uint8List? token,
+    }) => dao.stageMainCallUpdate(
+      value,
+      callToken: token ?? bytes(32, 7),
+      sequence: sequence,
+      encryptedPayload: encrypted,
+      observedAt: timestamp,
+      deadline: timestamp + 60000,
+      createdAt: timestamp,
+      admissionCurrent: guard ?? () => true,
+    );
+    final first = row(1);
+    expect(await dao.storeEnvelope(first), ReplayDisposition.accepted);
+    expect(await stage(first, 1), ReplayDisposition.accepted);
+    expect(await stage(first, 1), ReplayDisposition.idempotent);
+    expect(
+      await stage(first, 1, token: bytes(32, 8)),
+      ReplayDisposition.conflict,
+    );
+    final pending = await db.query('main_call_pending');
+    expect(pending, hasLength(1));
+    expect(pending.single.toString(), isNot(contains('private call id')));
+    expect(await db.query('relay_envelope'), isEmpty);
+    final second = row(2);
+    await dao.storeEnvelope(second);
+    const otherUser = '44444444-4444-4444-8444-444444444444';
+    const otherDevice = '55555555-5555-4555-8555-555555555555';
+    expect(
+      await stage(row(2, owner: otherUser), 2),
+      ReplayDisposition.conflict,
+    );
+    expect(
+      await stage(row(2, sender: otherDevice), 2),
+      ReplayDisposition.conflict,
+    );
+    expect(
+      await stage(row(2, target: otherDevice), 2),
+      ReplayDisposition.conflict,
+    );
+    await db.update(
+      'relay_envelope',
+      {'dispatch_claimed_at': timestamp},
+      where: 'message_id = ?',
+      whereArgs: [second.messageId],
+    );
+    expect(await stage(second, 2), ReplayDisposition.conflict);
+    await db.update(
+      'relay_envelope',
+      {'dispatch_claimed_at': null},
+      where: 'message_id = ?',
+      whereArgs: [second.messageId],
+    );
+    now = now.add(const Duration(days: 8));
+    expect(await stage(second, 2), ReplayDisposition.conflict);
+    now = now.subtract(const Duration(days: 8));
+    expect(await db.query('main_call_pending'), hasLength(1));
+    expect(await db.query('replay_tombstone'), hasLength(1));
+    expect(await db.query('relay_envelope'), hasLength(1));
+    var checks = 0;
+    await expectLater(
+      stage(second, 2, guard: () => ++checks < 3),
+      throwsStateError,
+    );
+    expect(await db.query('main_call_pending'), hasLength(1));
+    expect(await db.query('relay_envelope'), hasLength(1));
+    expect(await db.query('replay_tombstone'), hasLength(1));
+    expect(await stage(second, 1), ReplayDisposition.conflict);
+    expect(await stage(second, 2), ReplayDisposition.accepted);
+    final third = row(3);
+    await dao.storeEnvelope(third);
+    for (var i = 3; i <= 64; i++) {
+      await db.insert('main_call_pending', {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'call_token': bytes(32, 7),
+        'sequence': i,
+        'message_id':
+            'bbbbbbbb-bbbb-4bbb-8bbb-${i.toString().padLeft(12, '0')}',
+        'digest': bytes(32),
+        'encrypted_payload': encrypted,
+        'deadline': timestamp + 60000,
+        'created_at': timestamp,
+      });
+    }
+    expect(await stage(third, 65), ReplayDisposition.conflict);
+    expect(await db.query('relay_envelope'), hasLength(1));
+    expect(await db.query('main_call_pending'), hasLength(64));
+    const secondSource = '66666666-6666-4666-8666-666666666666';
+    await dao.saveServerIdentity(user, secondSource);
+    await dao.addPublicKeyVersion(
+      userId: user,
+      deviceId: secondSource,
+      version: 1,
+      signingPublicKey: bytes(32),
+      encryptionPublicKey: bytes(32),
+      fingerprint: bytes(32),
+      status: DeviceKeyStatus.active,
+    );
+    final independent = row(4, sender: secondSource);
+    expect(await dao.storeEnvelope(independent), ReplayDisposition.accepted);
+    expect(await stage(independent, 1), ReplayDisposition.accepted);
+    expect(await db.query('main_call_pending'), hasLength(65));
+    for (var i = 1; i <= 959; i++) {
+      await db.insert('main_call_pending', {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'call_token': bytes(32, 8 + (i - 1) ~/ 64),
+        'sequence': 1 + (i - 1) % 64,
+        'message_id':
+            'cccccccc-cccc-4ccc-8ccc-${i.toString().padLeft(12, '0')}',
+        'digest': bytes(32),
+        'encrypted_payload': encrypted,
+        'deadline': timestamp + 60000,
+        'created_at': timestamp,
+      });
+    }
+    expect(
+      await stage(third, 1, token: bytes(32, 30)),
+      ReplayDisposition.conflict,
+    );
+    expect(await db.query('relay_envelope'), hasLength(1));
+  });
+
+  test('v15 upgrade and reopen preserve existing and pending rows', () async {
+    final path =
+        '${Directory.current.path}/.main-pending-${DateTime.now().microsecondsSinceEpoch}.db';
+    addTearDown(() => databaseFactoryFfi.deleteDatabase(path));
+    final old = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 15,
+        onCreate: AppDatabase.instance.createTables,
+      ),
+    );
+    await old.insert('peer', {
+      'id': 'legacy',
+      'role': 'source',
+      'ip': '0',
+      'port': 1,
+      'key': 'legacy',
+      'created_at': 1,
+    });
+    await old.close();
+    final upgraded = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 16,
+        onUpgrade: AppDatabase.instance.upgradeTables,
+      ),
+    );
+    expect(await upgraded.query('peer'), hasLength(1));
+    await upgraded.insert('main_call_pending', {
+      'owner_user_id': user,
+      'owner_device_id': device,
+      'sender_user_id': user,
+      'sender_device_id': '33333333-3333-4333-8333-333333333333',
+      'call_token': bytes(32),
+      'sequence': 1,
+      'message_id': 'message',
+      'digest': bytes(32),
+      'encrypted_payload': 'encrypted',
+      'deadline': 2,
+      'created_at': 1,
+    });
+    await upgraded.close();
+    final reopened = await databaseFactoryFfi.openDatabase(path);
+    expect(await reopened.query('main_call_pending'), hasLength(1));
+    expect(await reopened.query('peer'), hasLength(1));
+    await AppDatabase.instance.resetDatabase(reopened);
+    expect(await reopened.query('main_call_pending'), isEmpty);
+    await reopened.close();
+    await databaseFactoryFfi.deleteDatabase(path);
+  });
+
   test(
     'call sequence admission is atomic and survives outbox cleanup',
     () async {
@@ -119,7 +344,8 @@ void main() {
     'call counter persists on reopen and upgrade preserves v14 data',
     () async {
       final path =
-          '${Directory.systemTemp.path}/mirrorline-counter-${DateTime.now().microsecondsSinceEpoch}.db';
+          '${Directory.current.path}/.mirrorline-counter-${DateTime.now().microsecondsSinceEpoch}.db';
+      addTearDown(() => databaseFactoryFfi.deleteDatabase(path));
       final old = await databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
@@ -155,7 +381,13 @@ void main() {
       };
       await upgraded.insert('source_call_sequence', scoped);
       await upgraded.close();
-      final reopened = await databaseFactoryFfi.openDatabase(path);
+      final reopened = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: AppDatabase.schemaVersion,
+          onUpgrade: AppDatabase.instance.upgradeTables,
+        ),
+      );
       expect(
         (await reopened.query('source_call_sequence')).single['last_sequence'],
         2,

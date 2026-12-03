@@ -224,3 +224,13 @@ that own DAO and key dependencies. Disposing the provider does not invalidate a
 captured reader while its authenticated session remains active.
 Route, visible status and receive wiring remain open. Physical-device acceptance
 remains a separate gate.
+
+The unwired v16 Main pending-update primitive locally passed QA and stages
+encrypted updates
+with replay evidence atomically, limited to 64 per call and 1024 per owner.
+Authenticated freshness and encrypted-wrapper binding remain caller duties.
+Pending rows are not automatically evicted; retention and scoped owner purge
+are open. Future draining must preserve replay idempotence after pending
+removal. Full reset clears them. This primitive does not wire receive, merge,
+ACK, UI, native behavior, or establish physical-device parity. Exact-head CI
+remains open.

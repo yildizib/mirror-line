@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 15;
+  static const int schemaVersion = 16;
 
   AppDatabase._internal();
 
@@ -138,6 +138,9 @@ class AppDatabase {
     if (oldVersion < 15 && newVersion >= 15) {
       await _createCallSequenceTable(db);
     }
+    if (oldVersion < 16 && newVersion >= 16) {
+      await _createMainCallPendingTable(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -218,6 +221,22 @@ class AppDatabase {
     if (version >= 13) await _createRelayObservationTables(db);
     if (version >= 14) await _createObservationCursorTable(db);
     if (version >= 15) await _createCallSequenceTable(db);
+    if (version >= 16) await _createMainCallPendingTable(db);
+  }
+
+  Future<void> _createMainCallPendingTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS main_call_pending (
+      owner_user_id TEXT NOT NULL, owner_device_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL, sender_device_id TEXT NOT NULL,
+      call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 2147483647),
+      message_id TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest) = 32),
+      encrypted_payload TEXT NOT NULL, deadline INTEGER NOT NULL,
+      created_at INTEGER NOT NULL CHECK(created_at >= 0 AND deadline > created_at),
+      PRIMARY KEY(owner_user_id, owner_device_id, sender_user_id,
+                  sender_device_id, call_token, sequence),
+      UNIQUE(sender_user_id, sender_device_id, message_id)
+    )''');
   }
 
   Future<void> _createCallSequenceTable(Database db) async {
@@ -377,6 +396,7 @@ class AppDatabase {
     await txn.delete('scoped_history_policy');
     await txn.delete('test_relay_status');
     await txn.delete('test_relay_cursor');
+    await txn.delete('main_call_pending');
     await txn.delete('source_call_sequence');
     await txn.delete('relay_envelope');
     await txn.delete('replay_tombstone');
