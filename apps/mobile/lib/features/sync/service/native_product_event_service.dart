@@ -8,6 +8,10 @@ import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
 import 'package:mirrorline/features/sync/service/foreground_notification_consent_service.dart';
 import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
+import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
+import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
+import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
+import 'package:mirrorline/features/sync/service/source_sms_native_route_service.dart';
 
 final nativeProductEventServiceProvider = Provider<NativeProductEventService>(
   NativeProductEventService.new,
@@ -17,6 +21,10 @@ class NativeProductEventService {
   NativeProductEventService(this._ref);
   final Ref _ref;
   Future<void> dispatch(String type, Map<dynamic, dynamic> data) async {
+    if (type == 'onSms') {
+      await _dispatchSms(data);
+      return;
+    }
     final consent = _ref.read(foregroundNotificationConsentProvider);
     final foregroundRelay =
         type == 'onNotification' &&
@@ -32,10 +40,6 @@ class NativeProductEventService {
     if (type == 'onCall') {
       await _ref
           .read(callFacadeProvider.notifier)
-          .handleNativeEvent(data, id: id, now: now);
-    } else if (type == 'onSms') {
-      await _ref
-          .read(smsFacadeProvider.notifier)
           .handleNativeEvent(data, id: id, now: now);
     } else if (type == 'onNotification') {
       final selected = foregroundRelay;
@@ -107,5 +111,42 @@ class NativeProductEventService {
           .read(notificationFacadeProvider.notifier)
           .handleNativeRemoval(data);
     }
+  }
+
+  Future<void> _dispatchSms(Map<dynamic, dynamic> data) async {
+    SourceSmsTransport transport;
+    try {
+      transport = await _ref.read(sourceSmsTransportServiceProvider).read();
+    } catch (_) {
+      // An unreadable selection cannot authorize a legacy send.
+      return;
+    }
+    final id = const Uuid().v4();
+    final now = DateTime.now();
+    final sms = _ref.read(smsFacadeProvider.notifier);
+    if (transport == SourceSmsTransport.legacy) {
+      if (_ref.read(syncFacadeProvider.notifier).isSource) {
+        await sms.handleNativeEvent(data, id: id, now: now);
+      }
+      return;
+    }
+    final lease = _ref
+        .read(sourcePurposeConsentServiceProvider)
+        .capture(SourcePurpose.smsObservation);
+    if (lease == null) {
+      await sms.recordNativeEvent(data, id: id, now: now);
+      return;
+    }
+    SourceSmsNativeRouteService? route;
+    try {
+      route = await _ref.read(sourceSmsNativeRouteServiceProvider.future);
+    } catch (_) {
+      // A missing relay is not permission to fall back to LAN.
+    }
+    if (route == null) {
+      await sms.recordNativeEvent(data, id: id, now: now);
+      return;
+    }
+    await route.send(data, id: id, now: now, lease: lease);
   }
 }

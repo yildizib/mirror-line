@@ -6,6 +6,7 @@ import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sync/service/source_sms_observation_service.dart';
+import 'package:mirrorline/features/sync/service/source_sms_native_route_service.dart';
 
 class _Sms implements SmsFacade {
   int recorded = 0;
@@ -50,6 +51,7 @@ class _Relay implements EncryptedRelayFacade {
   String get ownerDeviceId => 'source';
   bool fail = false;
   bool failSend = false;
+  bool rowMissing = false;
   int queued = 0, sent = 0;
   RelaySmsIncomingPayload? payload;
   @override
@@ -88,7 +90,7 @@ class _Relay implements EncryptedRelayFacade {
     }
     sent++;
     if (failSend) throw StateError('POST failed');
-    return true;
+    return !rowMissing;
   }
 
   @override
@@ -189,4 +191,58 @@ void main() {
     expect(relay.sent, 0);
     expect(sms.lan, 0);
   });
+  test(
+    'native server route records and targets one post without LAN fallback',
+    () async {
+      final consent = SourcePurposeConsentService(
+        (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+      );
+      addTearDown(consent.dispose);
+      consent.foreground(true);
+      await consent.grant(SourcePurpose.smsObservation);
+      final sms = _Sms();
+      final relay = _Relay();
+      final now = DateTime.now();
+      final route = SourceSmsNativeRouteService(
+        SourceSmsObservationService(
+          sms: sms,
+          outbox: SourceObservationOutboxService(
+            relay: relay,
+            consent: consent,
+            clock: () => now,
+          ),
+        ),
+      );
+      await route.send(
+        {},
+        id: 'one',
+        now: now,
+        lease: consent.capture(SourcePurpose.smsObservation)!,
+      );
+      expect((sms.recorded, relay.queued, relay.sent, sms.lan), (1, 1, 1, 0));
+      relay.failSend = true;
+      await expectLater(
+        route.send(
+          {},
+          id: 'two',
+          now: now,
+          lease: consent.capture(SourcePurpose.smsObservation)!,
+        ),
+        throwsStateError,
+      );
+      expect((sms.recorded, relay.queued, relay.sent, sms.lan), (2, 2, 2, 0));
+      relay.failSend = false;
+      relay.rowMissing = true;
+      await expectLater(
+        route.send(
+          {},
+          id: 'three',
+          now: now,
+          lease: consent.capture(SourcePurpose.smsObservation)!,
+        ),
+        throwsStateError,
+      );
+      expect((sms.recorded, relay.queued, relay.sent, sms.lan), (3, 3, 3, 0));
+    },
+  );
 }
