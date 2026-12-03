@@ -226,6 +226,13 @@ before the request. A no-selection result does not prove a previous ACK; lost
 responses remain uncertain. It returns no cursor or page-completion authority.
 Delegated mobile QA passed; mixed-page coordination remains open.
 
+An unwired one-selected-update operation combines fresh-page staging, scoped
+compaction and exact consumed-proof ACK. Gap, backpressure and post-commit
+policy changes remain explicit; a previously consumed selected item can be
+ACKed despite another gap only after its own proof is verified. The operation
+returns no cursor or page-completion authority. Delegated mobile QA passed;
+mixed-page coordination, retention and product caller wiring remain open.
+
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted
 type metadata within the 50-item page bound. It does not stage, ACK or CAS a

@@ -644,6 +644,11 @@ or the notification lease as call/SMS authorization.
   or SMS selection. Durable evidence and current policy are rechecked at the
   request boundary; no selection does not establish a prior ACK. No cursor or
   page-completion authority is returned, and a lost response remains uncertain.
+- [x] Verify an unwired one-selected-update stage, scoped compaction and exact
+  ACK operation from a fresh page. Gap, backpressure and post-commit policy
+  change remain explicit; an already consumed selected update may be ACKed
+  despite another gap only after exact proof verification. No cursor or page
+  completion authority is returned.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1096,6 +1101,11 @@ or the notification lease as call/SMS authorization.
   receipt selection, missing or changed evidence, policy loss and retained or
   purged lost-ACK retry are covered. Cursor/page completion, retention and
   production remain open; exact-head CI is pending.
+- [x] Verify selected update integration: delegated QA passed 35 focused and
+  1,689 full mobile tests, zero skipped, with quality gates passing. Prefix
+  gaps, proof recovery, capacity, revocation, lost response and unchanged
+  cursor are covered. Mixed-page cursor coordination, retention and product
+  caller wiring remain open; exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

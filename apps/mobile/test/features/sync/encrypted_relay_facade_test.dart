@@ -15,6 +15,7 @@ import 'package:mirrorline/features/sync/service/main_mixed_observation_evidence
 import 'package:mirrorline/features/sync/service/main_stored_observation_ack_service.dart';
 import 'package:mirrorline/features/sync/service/main_consumed_call_update_ack_service.dart';
 import 'package:mirrorline/features/sync/service/main_call_scoped_compaction_service.dart';
+import 'package:mirrorline/features/sync/service/main_selected_call_update_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_lookahead_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
@@ -1354,6 +1355,63 @@ void main() {
       sessionCurrent: scopeFence,
       authorize: scopedPolicy,
     );
+    final selectedUpdates = MainSelectedCallUpdateService(
+      relay: ackRelay,
+      compaction: scopedCompactor,
+    );
+    Future<MainSelectedCallUpdateResult> processSelected(
+      UnifiedObservationItem? Function(List<UnifiedObservationItem>) select,
+    ) => selectedUpdates.process(
+      select: select,
+      beforeRequest: () async {},
+      authorizeUpdate: updateAllowed,
+      authorizeCompaction: scopedPolicy,
+      sessionCurrent: scopeFence,
+    );
+    final selectedAcks = transport.acks;
+    expect(
+      await processSelected((_) => null),
+      MainSelectedCallUpdateResult.noSelection,
+    );
+    expect(
+      await processSelected((items) => items.first),
+      MainSelectedCallUpdateResult.unresolved,
+    );
+    expect(transport.acks, selectedAcks);
+    final wrongPage = await inbound.scanUnifiedObservationPage(
+      beforeRequest: () async {},
+    );
+    await expectLater(
+      processSelected((_) => wrongPage.items.first),
+      throwsStateError,
+    );
+    transport.pages = {
+      null: (
+        envelopes: [
+          {...gapMap, 'messageType': 'mirrorline.call.unknown.v1'},
+          consumedMap,
+        ],
+        next: null,
+      ),
+    };
+    expect(
+      await processSelected((items) => items.last),
+      MainSelectedCallUpdateResult.blockedUnowned,
+    );
+    transport.pages = null;
+    compactPolicy = false;
+    await expectLater(
+      processSelected((items) => items.first),
+      throwsStateError,
+    );
+    compactPolicy = true;
+    recipientClock = now.add(const Duration(minutes: 2));
+    await expectLater(
+      processSelected((items) => items.first),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    recipientClock = now;
+    expect(transport.acks, selectedAcks);
     expect(await compactScoped(), MainCallCompactionResult.noUpdates);
     compactPolicy = false;
     await expectLater(compactScoped(), throwsStateError);
@@ -1439,6 +1497,12 @@ void main() {
     }
     await capBatch.commit(noResult: true);
     expect(await compactScoped(), MainCallCompactionResult.staleOrBackpressure);
+    expect(
+      await processSelected((items) => items.first),
+      MainSelectedCallUpdateResult.staleOrBackpressure,
+    );
+    expect(transport.acks, selectedAcks);
+
     expect(await ackServiceDb.query('main_call_pending'), hasLength(2));
     expect(
       await ackServiceDb.query('main_call_consumed_update'),
@@ -1449,7 +1513,49 @@ void main() {
       where: 'call_token = ?',
       whereArgs: [otherCallToken],
     );
-    expect(await compactScoped(), MainCallCompactionResult.compactedWithGap);
+    expect(
+      await processSelected((items) => items.first),
+      MainSelectedCallUpdateResult.acknowledged,
+    );
+    expect(
+      (await ackServiceDb.query('main_call_pending')).single['sequence'],
+      3,
+    );
+    expect(
+      await processSelected((items) => items.last),
+      MainSelectedCallUpdateResult.blockedGap,
+    );
+    // The selected already-consumed first update remains ACKable even when
+    // another pending update blocks compaction on a gap.
+    expect(
+      await processSelected((items) => items.first),
+      MainSelectedCallUpdateResult.acknowledged,
+    );
+
+    final selectedProof = (await ackServiceDb.query(
+      'main_call_consumed_update',
+    )).single;
+    await ackServiceDb.update('main_call_consumed_update', {
+      'encrypted_proof': 'corrupt',
+    });
+    final beforeCorruptAck = transport.acks;
+    await expectLater(
+      processSelected((items) => items.first),
+      throwsA(anything),
+    );
+    expect(transport.acks, beforeCorruptAck);
+    await ackServiceDb.update('main_call_consumed_update', {
+      'encrypted_proof': selectedProof['encrypted_proof'],
+    });
+    transport.loseAck = true;
+    await expectLater(
+      processSelected((items) => items.first),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(
+      await processSelected((items) => items.first),
+      MainSelectedCallUpdateResult.acknowledged,
+    );
     final updateCensus = MainMixedObservationEvidenceService(relay: ackRelay);
     final updateCensusAcks = transport.acks;
     final updateCensusWrites = (await ackServiceDb.rawQuery(
@@ -1582,11 +1688,12 @@ void main() {
       authorize: updateAllowed,
     );
     expect(secondStage.disposition, ReplayDisposition.accepted);
-    final changedAfterCommit = await scopedCompactor.compact(
-      scope: compactionScope,
-      ownerUserId: _user,
+    final changedAfterCommit = await selectedUpdates.process(
+      select: (items) => items.single,
+      beforeRequest: () async {},
+      authorizeUpdate: updateAllowed,
       sessionCurrent: scopeFence,
-      authorize:
+      authorizeCompaction:
           ({
             required ownerUserId,
             required mainDeviceId,
@@ -1598,10 +1705,22 @@ void main() {
             return (checkpoints.single['last_sequence']! as int) < 3;
           },
     );
-    expect(changedAfterCommit, MainCallCompactionResult.compactedPolicyChanged);
+    expect(
+      changedAfterCommit,
+      MainSelectedCallUpdateResult.compactedPolicyChanged,
+    );
     expect(await ackServiceDb.query('main_call_pending'), isEmpty);
     expect(await compactScoped(), MainCallCompactionResult.noUpdates);
     expect(transport.acks, ackCount + 1);
+    expect(
+      (await ackServiceDao.observationMailboxCursor(_user, _recipient)).cursor,
+      isNull,
+    );
+    transport.pullEnvelopes = [gapMap];
+    expect(
+      await processSelected((items) => items.single),
+      MainSelectedCallUpdateResult.acknowledged,
+    );
     expect(
       (await ackServiceDao.observationMailboxCursor(_user, _recipient)).cursor,
       isNull,
