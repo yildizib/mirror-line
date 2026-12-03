@@ -105,6 +105,76 @@ class SmsReceiverOwnerTest {
     }
 
     @Test
+    fun `identical deliveries coalesce within quiet period but separate after it`() {
+        data class Scheduled(val task: Runnable, val due: Long)
+        data class Emission(val address: String, val body: String, val epoch: String?, val at: Long)
+        var now = 0L
+        val scheduled = mutableListOf<Scheduled>()
+        val sent = mutableListOf<Emission>()
+        val owner = SmsReceiverOwner(
+            {}, {}, { task, delay -> scheduled.add(Scheduled(task, now + delay)) },
+            { task -> scheduled.removeAll { it.task === task } }, { "contact:$it" },
+            { address, _, body, epoch -> sent.add(Emission(address, body, epoch, now)) }, 700,
+        )
+        fun advanceTo(time: Long) {
+            while (true) {
+                val next = scheduled.minByOrNull { it.due } ?: break
+                if (next.due > time) break
+                scheduled.remove(next)
+                now = next.due
+                next.task.run()
+            }
+            now = time
+        }
+
+        owner.startServer("epoch")
+        owner.receive("sender", "hello")
+        advanceTo(699)
+        owner.receive("sender", "hello")
+        advanceTo(700)
+        assertEquals(emptyList<Emission>(), sent)
+        advanceTo(1398)
+        assertEquals(emptyList<Emission>(), sent)
+        advanceTo(1399)
+        assertEquals(listOf(Emission("sender", "hellohello", "epoch", 1399)), sent)
+        owner.receive("sender", "hello")
+        advanceTo(2099)
+        owner.receive("sender", "hello")
+        advanceTo(2799)
+        assertEquals(listOf(
+            Emission("sender", "hellohello", "epoch", 1399),
+            Emission("sender", "hello", "epoch", 2099),
+            Emission("sender", "hello", "epoch", 2799),
+        ), sent)
+    }
+
+    @Test
+    fun `different senders stay separate and withdrawal invalidates stale callback`() {
+        val tasks = mutableListOf<Runnable>()
+        val sent = mutableListOf<Triple<String, String, String?>>()
+        val owner = SmsReceiverOwner(
+            {}, {}, { task, delay -> assertEquals(700L, delay); tasks.add(task) },
+            { tasks.remove(it) }, { "" },
+            { address, _, body, epoch -> sent.add(Triple(address, body, epoch)) }, 700,
+        )
+        owner.startServer("old")
+        owner.receive("one", "hello")
+        owner.receive("two", "hello")
+        val stale = tasks.toList()
+        owner.stopServer("old")
+        owner.startServer("new")
+        owner.receive("one", "hello")
+        owner.receive("two", "hello")
+        stale.forEach { it.run() }
+        assertEquals(emptyList<Triple<String, String, String?>>(), sent)
+        assertEquals(2, tasks.size)
+        tasks.removeAt(0).run()
+        assertEquals(listOf(Triple("one", "hello", "new")), sent)
+        tasks.removeAt(0).run()
+        assertEquals(listOf(Triple("one", "hello", "new"), Triple("two", "hello", "new")), sent)
+    }
+
+    @Test
     fun `failed registration permits retry and different active epoch conflicts`() {
         var fail = true
         val owner = SmsReceiverOwner(

@@ -753,6 +753,20 @@ or the notification lease as call/SMS authorization.
 
 ### B7. No silent LAN fallback
 
+- [x] Characterize native SMS aggregation before choosing event identity. The
+  owner JVM test shows two identical same-sender deliveries at 0 and 699 ms
+  become one concatenated `hellohello` emission at 1399 ms; deliveries after
+  each 700 ms quiet flush produce separate emissions. Different senders have
+  separate pending buffers. Withdrawing an old epoch cancels its pending work
+  and its stale callbacks cannot emit into the new epoch. This is a synthetic
+  owner-level characterization, not proof of Android broadcast identity,
+  physical-device parity, stable IDs or idempotency. Event cardinality is
+  already lost within the quiet window; identity and safe production handling
+  remain open. Local QA: focused `SmsReceiverOwnerTest` and full Android JVM
+  tests passed; Dart formatting checked 539 files with no changes, fatal-info
+  Dart and Flutter analysis passed, all 1,792 Flutter tests passed, and the
+  debug APK built. Exact-head CI remains pending.
+
 - [x] Verify the additive v19 Source-scoped encrypted SMS capture foundation.
   It is not wired to native events, delivery, retry or retention. Legacy SMS
   rows are not copied or attributed. The table is encrypted at insertion and is
