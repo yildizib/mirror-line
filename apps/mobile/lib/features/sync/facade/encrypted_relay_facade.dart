@@ -900,6 +900,43 @@ class EncryptedRelayFacade {
         : CallObservationEvidence.verifiedLocal;
   }
 
+  /// ACKs one exact scanned incoming observation after local durable evidence
+  /// and current policy are checked again at the HTTP request boundary. A lost
+  /// response or post-request denial leaves the remote ACK outcome uncertain.
+  Future<void> acknowledgeStoredObservation(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+  }) async {
+    Future<void> requireEvidence() async {
+      final valid = switch (scanned.messageType) {
+        RelayCallObservation.messageType =>
+          await inspectCallObservation(
+                scanned,
+                authorize: authorize,
+                admissionCurrent: admissionCurrent,
+              ) ==
+              CallObservationEvidence.verifiedLocal,
+        RelaySmsIncomingPayload.messageType =>
+          await inspectSmsObservation(
+                scanned,
+                authorize: authorize,
+                admissionCurrent: admissionCurrent,
+              ) ==
+              SmsObservationEvidence.verifiedLocal,
+        _ => throw const RelayMailboxException('ENVELOPE_INVALID'),
+      };
+      if (!valid) throw const RelayMailboxException('ENVELOPE_STATE_INVALID');
+    }
+
+    await requireEvidence();
+    await _mailbox.acknowledge(
+      scanned._message.receipt.envelopeId,
+      beforeRequest: requireEvidence,
+    );
+    await requireEvidence();
+  }
+
   /// Processes one scanned observation; no cursor or production wiring is
   /// implied. The policy validates the receiver's current session and trust;
   /// Source's signed assertion does not prove live consent or recall an envelope

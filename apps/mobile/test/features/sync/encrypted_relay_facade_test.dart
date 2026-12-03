@@ -12,6 +12,7 @@ import 'package:mirrorline/features/permissions/service/source_purpose_consent_s
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sync/service/main_mixed_observation_page_service.dart';
 import 'package:mirrorline/features/sync/service/main_mixed_observation_evidence_service.dart';
+import 'package:mirrorline/features/sync/service/main_stored_observation_ack_service.dart';
 import 'package:mirrorline/features/sync/service/main_consumed_call_update_ack_service.dart';
 import 'package:mirrorline/features/sync/service/main_call_scoped_compaction_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_lookahead_service.dart';
@@ -2600,6 +2601,174 @@ void main() {
       receiverClock = now.add(const Duration(days: 2));
       await expectLater(runCensus(), throwsA(isA<RelayMailboxException>()));
       receiverClock = now;
+      transport.simulateAckPurge = true;
+      transport.receiptByMessage.clear();
+      transport.acknowledgedReceipts.clear();
+      transport.pages = {
+        null: (envelopes: [censusCall, censusSms, censusUpdateMap], next: null),
+      };
+      Future<void> Function()? tokenHook;
+      var ackPolicyCurrent = true;
+      final ackRelay = EncryptedRelayFacade(
+        keys: keys(_recipient, receiverGateway),
+        mailbox: RelayMailboxFacade(
+          userId: _user,
+          deviceId: _recipient,
+          gateway: RelayMailboxGateway(transport),
+          accessToken: () async {
+            await tokenHook?.call();
+            return 'qa-token';
+          },
+        ),
+        dao: recipientDao,
+        sessionCurrent: () async => current,
+        clock: () => receiverClock,
+      );
+      final storedAck = MainStoredObservationAckService(relay: ackRelay);
+      Future<bool> ackPolicy({
+        required ObservationEnvelopeIdentity envelope,
+        required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
+      }) async => ackPolicyCurrent;
+      Future<MainStoredObservationAckResult> ackSelected(
+        UnifiedObservationItem? Function(List<UnifiedObservationItem>) select,
+      ) => storedAck.acknowledge(
+        select: select,
+        beforeRequest: () async {},
+        authorizeObservation: ackPolicy,
+        sessionCurrent: () => current,
+      );
+      final ackDb = notificationDb!;
+      final ackWrites = (await ackDb.rawQuery(
+        'SELECT total_changes() AS n',
+      )).single['n'];
+      expect(ackWrites, isNotNull);
+      final storedAcks = transport.acks;
+      expect(
+        await ackSelected((_) => null),
+        MainStoredObservationAckResult.noSelection,
+      );
+      await expectLater(ackSelected((items) => items.last), throwsStateError);
+      transport.pages = {
+        null: (envelopes: [censusUnknown, censusCall], next: null),
+      };
+      await expectLater(ackSelected((items) => items.first), throwsStateError);
+      transport.pages = {
+        null: (envelopes: [censusCall, censusSms, censusUpdateMap], next: null),
+      };
+      final foreignPage = await notificationReceiver.scanUnifiedObservationPage(
+        beforeRequest: () async {},
+      );
+      await expectLater(
+        ackSelected((_) => foreignPage.items.first),
+        throwsStateError,
+      );
+      ackPolicyCurrent = false;
+      await expectLater(
+        ackSelected((items) => items.first),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      ackPolicyCurrent = true;
+      current = false;
+      await expectLater(ackSelected((items) => items.first), throwsStateError);
+      current = true;
+      expect(transport.acks, storedAcks);
+      expect(
+        (await ackDb.rawQuery('SELECT total_changes() AS n')).single['n'],
+        ackWrites,
+      );
+      await expectLater(
+        ackSelected((items) {
+          tokenHook = () async {
+            ackPolicyCurrent = false;
+            tokenHook = null;
+          };
+          return items.first;
+        }),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      ackPolicyCurrent = true;
+      expect(transport.acks, storedAcks);
+      final ackTombstone = (await ackDb.query(
+        'replay_tombstone',
+        where: 'message_id = ?',
+        whereArgs: [censusCall['messageId']],
+      )).single;
+      await expectLater(
+        ackSelected((items) {
+          tokenHook = () async {
+            tokenHook = null;
+            await ackDb.update(
+              'replay_tombstone',
+              {'digest': Uint8List(32)},
+              where: 'message_id = ?',
+              whereArgs: [censusCall['messageId']],
+            );
+          };
+          return items.first;
+        }),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, storedAcks);
+      await ackDb.update(
+        'replay_tombstone',
+        {'digest': ackTombstone['digest']},
+        where: 'message_id = ?',
+        whereArgs: [censusCall['messageId']],
+      );
+      final ackWritesAfterRace = (await ackDb.rawQuery(
+        'SELECT total_changes() AS n',
+      )).single['n'];
+      transport.simulateAckPurge = false;
+      transport.beforeAck = () async => ackPolicyCurrent = false;
+      await expectLater(
+        ackSelected((items) => items.first),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      transport.beforeAck = null;
+      ackPolicyCurrent = true;
+      transport.loseAck = true;
+      await expectLater(
+        ackSelected((items) => items.first),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(
+        await ackSelected((items) => items.first),
+        MainStoredObservationAckResult.acknowledged,
+      );
+      transport.simulateAckPurge = true;
+      expect(
+        await ackSelected((items) => items.first),
+        MainStoredObservationAckResult.acknowledged,
+      );
+      final storedCallReceipt =
+          transport.receiptByMessage[censusCall['messageId']]!;
+      expect(transport.ackPaths.last, contains('/$storedCallReceipt/ack'));
+      transport.loseAck = true;
+      await expectLater(
+        ackSelected((items) => items.first),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      final storedSmsReceipt =
+          transport.receiptByMessage[censusSms['messageId']]!;
+      expect(transport.ackPaths.last, contains('/$storedSmsReceipt/ack'));
+      expect(
+        await ackSelected((items) {
+          expect(items, hasLength(1));
+          return null;
+        }),
+        MainStoredObservationAckResult.noSelection,
+      );
+      expect(
+        (await ackDb.rawQuery('SELECT total_changes() AS n')).single['n'],
+        ackWritesAfterRace,
+      );
+      expect(
+        (await recipientDao.observationMailboxCursor(_user, _recipient)).cursor,
+        isNull,
+      );
+      transport.simulateAckPurge = false;
       transport.pages = null;
       final smsDb = notificationDb!;
       final writesBeforeSmsInspect = (await smsDb.rawQuery(
