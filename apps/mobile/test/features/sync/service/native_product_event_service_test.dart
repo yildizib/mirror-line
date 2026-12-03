@@ -18,6 +18,7 @@ import 'package:mirrorline/features/notifications/domain/notification_event.dart
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart';
 import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
+import 'package:mirrorline/features/sync/facade/native_event_ingress_facade.dart';
 import 'package:mirrorline/features/sync/facade/verified_product_event.dart';
 import 'package:mirrorline/features/sync/service/verified_product_event_service.dart';
 import 'package:mirrorline/features/sync/facade/notification_relay_coordinator.dart';
@@ -183,6 +184,14 @@ class _Selection implements SourceSmsTransportService {
   bool fail = false;
   int revision = 0;
   Completer<SourceSmsTransport?>? pending;
+  final changes = StreamController<void>.broadcast(sync: true);
+  final sessions = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get selectionChanges => changes.stream;
+  @override
+  Stream<void> get sessionChanges => sessions.stream;
+  @override
+  bool get isChanging => false;
   @override
   int get generation => revision;
   @override
@@ -200,6 +209,15 @@ class _Selection implements SourceSmsTransportService {
 class _Ingress implements ForegroundSmsIngressService {
   _Ingress(this.consent);
   final SourcePurposeConsentService consent;
+  int warnings = 0;
+  @override
+  void reportPreRecordUnavailable(
+    String epoch,
+    CapturedSourcePurposeLease lease,
+  ) {
+    if (eventCurrent(epoch, lease)) warnings++;
+  }
+
   @override
   CapturedSourcePurposeLease? leaseForEvent(Object? epoch) =>
       epoch == 'active' ? consent.capture(SourcePurpose.smsObservation) : null;
@@ -212,6 +230,7 @@ class _Ingress implements ForegroundSmsIngressService {
 
 class _ServerRoute implements SourceSmsNativeRouteService {
   int sends = 0;
+  bool fail = false;
   @override
   Future<void> send(
     Map<dynamic, dynamic> data, {
@@ -221,7 +240,22 @@ class _ServerRoute implements SourceSmsNativeRouteService {
     required bool Function() current,
   }) async {
     sends++;
+    if (fail) throw StateError('send failed');
   }
+}
+
+class _IngressNative implements NativeEventIngressFacade {
+  final starts = <String>[];
+  @override
+  Future<bool> startForegroundSms(String epoch) async {
+    starts.add(epoch);
+    return true;
+  }
+
+  @override
+  Future<void> stopForegroundSms(String epoch) async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Notifications extends StateNotifier<List<NotificationEvent>>
@@ -499,4 +533,183 @@ void main() {
       expect(route.sends, 1);
     },
   );
+  for (final throws in [false, true]) {
+    test(
+      'unavailable route reports only current pre-record loss (throws: $throws)',
+      () async {
+        final events = <String>[];
+        final choice = _Selection()..value = SourceSmsTransport.server;
+        final consent = SourcePurposeConsentService(
+          (_) async => const PurposeScope('u', 's', 'm', 'session'),
+        );
+        consent.foreground(true);
+        expect(await consent.grant(SourcePurpose.smsObservation), isTrue);
+        final ingress = _Ingress(consent);
+        final pending = Completer<SourceSmsNativeRouteService?>();
+        final container = ProviderContainer(
+          overrides: [
+            sourceSmsTransportServiceProvider.overrideWithValue(choice),
+            foregroundSmsIngressServiceProvider.overrideWithValue(ingress),
+            sourceSmsNativeRouteServiceProvider.overrideWith(
+              (_) => pending.future,
+            ),
+            syncFacadeProvider.overrideWith((_) => _Sync()),
+            smsFacadeProvider.overrideWith((_) => _Sms(events)),
+          ],
+        );
+        addTearDown(() {
+          container.dispose();
+          consent.dispose();
+        });
+        final dispatch = container
+            .read(nativeProductEventServiceProvider)
+            .dispatch;
+        await dispatch('onSms', {'ingressEpoch': 'stale'});
+        expect(ingress.warnings, 0);
+        final work = dispatch('onSms', {
+          'ingressEpoch': 'active',
+          'body': 'private',
+        });
+        await Future<void>.delayed(Duration.zero);
+        if (throws) {
+          pending.completeError(StateError('unavailable'));
+        } else {
+          pending.complete(null);
+        }
+        await work;
+        expect(ingress.warnings, 1);
+        expect(events, isEmpty);
+        choice.revision++;
+        consent.foreground(false);
+        await dispatch('onSms', {'ingressEpoch': 'active'});
+        expect(ingress.warnings, 1);
+      },
+    );
+  }
+  test('late unavailable route cannot report to a changed owner', () async {
+    final events = <String>[];
+    final choice = _Selection()..value = SourceSmsTransport.server;
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('u', 's', 'm', 'session'),
+    );
+    consent.foreground(true);
+    await consent.grant(SourcePurpose.smsObservation);
+    final ingress = _Ingress(consent);
+    final pending = Completer<SourceSmsNativeRouteService?>();
+    final container = ProviderContainer(
+      overrides: [
+        sourceSmsTransportServiceProvider.overrideWithValue(choice),
+        foregroundSmsIngressServiceProvider.overrideWithValue(ingress),
+        sourceSmsNativeRouteServiceProvider.overrideWith((_) => pending.future),
+        syncFacadeProvider.overrideWith((_) => _Sync()),
+        smsFacadeProvider.overrideWith((_) => _Sms(events)),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      consent.dispose();
+    });
+    final work = container.read(nativeProductEventServiceProvider).dispatch(
+      'onSms',
+      {'ingressEpoch': 'active', 'body': 'private'},
+    );
+    await Future<void>.delayed(Duration.zero);
+    choice.revision++;
+    pending.complete(null);
+    await work;
+    expect(ingress.warnings, 0);
+    expect(events, isEmpty);
+  });
+  for (final throws in [false, true]) {
+    test(
+      'late route resolution after real lease replacement is silent (throws: $throws)',
+      () async {
+        final events = <String>[];
+        final choice = _Selection()..value = SourceSmsTransport.server;
+        final consent = SourcePurposeConsentService(
+          (_) async => const PurposeScope('u', 's', 'm', 'session'),
+        );
+        final native = _IngressNative();
+        final ingress = ForegroundSmsIngressService(native, consent, choice);
+        final pending = Completer<SourceSmsNativeRouteService?>();
+        final container = ProviderContainer(
+          overrides: [
+            sourceSmsTransportServiceProvider.overrideWithValue(choice),
+            foregroundSmsIngressServiceProvider.overrideWithValue(ingress),
+            sourceSmsNativeRouteServiceProvider.overrideWith(
+              (_) => pending.future,
+            ),
+            syncFacadeProvider.overrideWith((_) => _Sync()),
+            smsFacadeProvider.overrideWith((_) => _Sms(events)),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          ingress.dispose();
+          consent.dispose();
+          await choice.changes.close();
+          await choice.sessions.close();
+        });
+        consent.foreground(true);
+        ingress.foreground(true);
+        await consent.grant(SourcePurpose.smsObservation);
+        for (var i = 0; i < 10; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        final oldEpoch = native.starts.single;
+        final work = container.read(nativeProductEventServiceProvider).dispatch(
+          'onSms',
+          {'ingressEpoch': oldEpoch},
+        );
+        await Future<void>.delayed(Duration.zero);
+        consent.withdraw(SourcePurpose.smsObservation);
+        await consent.grant(SourcePurpose.smsObservation);
+        for (var i = 0; i < 10; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(native.starts.last, isNot(oldEpoch));
+        if (throws) {
+          pending.completeError(StateError('unavailable'));
+        } else {
+          pending.complete(null);
+        }
+        await work;
+        expect(ingress.preRecordUnavailable, isFalse);
+        expect(events, isEmpty);
+      },
+    );
+  }
+  test('route send failure is not classified as pre-record loss', () async {
+    final events = <String>[];
+    final choice = _Selection()..value = SourceSmsTransport.server;
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('u', 's', 'm', 'session'),
+    );
+    consent.foreground(true);
+    await consent.grant(SourcePurpose.smsObservation);
+    final ingress = _Ingress(consent);
+    final route = _ServerRoute()..fail = true;
+    final container = ProviderContainer(
+      overrides: [
+        sourceSmsTransportServiceProvider.overrideWithValue(choice),
+        foregroundSmsIngressServiceProvider.overrideWithValue(ingress),
+        sourceSmsNativeRouteServiceProvider.overrideWith((_) async => route),
+        syncFacadeProvider.overrideWith((_) => _Sync()),
+        smsFacadeProvider.overrideWith((_) => _Sms(events)),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      consent.dispose();
+    });
+    await expectLater(
+      container.read(nativeProductEventServiceProvider).dispatch('onSms', {
+        'ingressEpoch': 'active',
+      }),
+      throwsStateError,
+    );
+    expect(route.sends, 1);
+    expect(ingress.warnings, 0);
+    expect(events, isEmpty);
+  });
 }

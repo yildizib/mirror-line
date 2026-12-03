@@ -123,7 +123,7 @@ class NativeProductEventService {
       // An unreadable selection cannot authorize a legacy send.
       return;
     }
-    if (transport == null) return;
+    if (transport == null || !selection.current(generation)) return;
     final id = const Uuid().v4();
     final now = DateTime.now();
     final sms = _ref.read(smsFacadeProvider.notifier);
@@ -145,14 +145,19 @@ class NativeProductEventService {
     final ingress = _ref.read(foregroundSmsIngressServiceProvider);
     final lease = ingress.leaseForEvent(epoch);
     if (lease == null || epoch is! String) return;
-    bool current() => ingress.eventCurrent(epoch, lease);
+    bool current() =>
+        selection.current(generation) && ingress.eventCurrent(epoch, lease);
     SourceSmsNativeRouteService? route;
     try {
       route = await _ref.read(sourceSmsNativeRouteServiceProvider.future);
     } catch (_) {
       // A missing relay is not permission to fall back to LAN.
     }
-    if (route == null || !current()) return;
+    if (route == null) {
+      if (current()) ingress.reportPreRecordUnavailable(epoch, lease);
+      return;
+    }
+    if (!current()) return;
     await route.send(data, id: id, now: now, lease: lease, current: current);
   }
 }

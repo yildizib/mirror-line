@@ -778,7 +778,13 @@ or the notification lease as call/SMS authorization.
   passed 8/8 with 1,808 mobile tests, zero skipped, 91.249587% aggregate
   coverage, Android JVM and release APK.
 
-- [ ] Validate the narrow Source SMS selection and dispatcher foundation. An
+- [ ] Validate the narrow Source SMS selection and dispatcher foundation. A
+  foreground-scoped, content-free warning now reports a missing server route
+  before recording; it expires on ingress invalidation. This does not cover
+  enqueue or POST failures, delivery, or physical-device parity. Local QA passed:
+  36 focused and 1,788 full tests (zero failures), formatting (539 files, zero
+  changes), fatal-info Dart and Flutter analysis, and a debug APK build.
+  Exact-head CI remains pending. An
   account/device-scoped persistent legacy/server choice is separate from consent
   and exposed in the Source permissions UI. The selected server route captures
   a foreground SMS-purpose lease and uses one record, encrypted enqueue and

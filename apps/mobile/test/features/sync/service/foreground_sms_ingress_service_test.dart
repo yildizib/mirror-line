@@ -68,6 +68,42 @@ Future<void> settle() async {
 }
 
 void main() {
+  test(
+    'pre-record warning expires with its foreground and session owner',
+    () async {
+      final native = _Native();
+      final selection = _Selection();
+      final consent = SourcePurposeConsentService(
+        (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+      );
+      final service = ForegroundSmsIngressService(native, consent, selection);
+      addTearDown(() async {
+        service.dispose();
+        consent.dispose();
+        await selection.changes.close();
+        await selection.sessions.close();
+      });
+      consent.foreground(true);
+      service.foreground(true);
+      await consent.grant(SourcePurpose.smsObservation);
+      await settle();
+      final epoch = native.starts.last;
+      final lease = service.leaseForEvent(epoch)!;
+      service.reportPreRecordUnavailable(epoch, lease);
+      expect(service.preRecordUnavailable, isTrue);
+      selection.sessions.add(null);
+      expect(service.preRecordUnavailable, isFalse);
+      service.reportPreRecordUnavailable(epoch, lease);
+      expect(service.preRecordUnavailable, isFalse);
+      await settle();
+      final next = native.starts.last;
+      service.reportPreRecordUnavailable(next, service.leaseForEvent(next)!);
+      expect(service.preRecordUnavailable, isTrue);
+      service.foreground(false);
+      expect(service.preRecordUnavailable, isFalse);
+    },
+  );
+
   test('unselected transport never starts foreground SMS ingress', () async {
     final native = _Native();
     final selection = _Selection()..value = null;

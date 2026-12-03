@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/sync/service/foreground_sms_ingress_service.dart';
 import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 
@@ -24,3 +27,12 @@ final sourceSmsTransportSelectionProvider =
         }
       };
     });
+
+final sourceSmsPreRecordWarningProvider = StreamProvider<bool>((ref) {
+  final ingress = ref.read(foregroundSmsIngressServiceProvider);
+  return Stream.multi((controller) {
+    final subscription = ingress.statusChanges.listen(controller.add);
+    controller.add(ingress.preRecordUnavailable);
+    controller.onCancel = subscription.cancel;
+  });
+});

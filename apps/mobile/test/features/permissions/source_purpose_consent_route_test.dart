@@ -25,6 +25,54 @@ class _ChangingTransport implements SourceSmsTransportService {
 }
 
 void main() {
+  for (final locale in [const Locale('en'), const Locale('tr')]) {
+    testWidgets('pre-record warning is localized and live in $locale', (
+      tester,
+    ) async {
+      final consent = SourcePurposeConsentService((_) async => null);
+      final warning = StreamController<bool>.broadcast();
+      addTearDown(consent.dispose);
+      addTearDown(warning.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+            permissionStatusProvider(false).overrideWith((ref) async => {}),
+            sourceSmsTransportControllerProvider.overrideWith(
+              (ref) async => SourceSmsTransport.server,
+            ),
+            sourceSmsPreRecordWarningProvider.overrideWith(
+              (ref) => warning.stream,
+            ),
+          ],
+          child: MaterialApp(
+            locale: locale,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: const [Locale('en'), Locale('tr')],
+            home: const RolePermissionsRoute(isMain: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      warning.add(true);
+      await tester.pumpAndSettle();
+      final message = locale.languageCode == 'tr'
+          ? 'En az bir gelen SMS sunucu üzerinden aktarım için kaydedilemedi. Sunucu SMS aktarım yolu seçimini ve onayını kontrol edin; gerekirse gönderenden yeniden göndermesini isteyin.'
+          : 'At least one incoming SMS could not be recorded for server forwarding. Check the current server SMS transport and consent; ask the sender to resend if needed.';
+      expect(find.text(message), findsOneWidget);
+      final semantics = tester.widget<Semantics>(
+        find
+            .ancestor(of: find.text(message), matching: find.byType(Semantics))
+            .first,
+      );
+      expect(semantics.properties.liveRegion, isTrue);
+      expect(find.textContaining('private SMS body'), findsNothing);
+      warning.add(false);
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsNothing);
+    });
+  }
+
   testWidgets('SMS choice is separate from consent and handles write failure', (
     tester,
   ) async {

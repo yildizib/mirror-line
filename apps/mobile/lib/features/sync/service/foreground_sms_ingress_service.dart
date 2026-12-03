@@ -126,6 +126,20 @@ class ForegroundSmsIngressService {
   int _generation = 0;
   String? _epoch;
   CapturedSourcePurposeLease? _lease;
+  bool _preRecordUnavailable = false;
+  final _statusChanges = StreamController<bool>.broadcast(sync: true);
+
+  bool get preRecordUnavailable => _preRecordUnavailable;
+  Stream<bool> get statusChanges => _statusChanges.stream;
+
+  void reportPreRecordUnavailable(
+    String epoch,
+    CapturedSourcePurposeLease lease,
+  ) {
+    if (!eventCurrent(epoch, lease) || _preRecordUnavailable) return;
+    _preRecordUnavailable = true;
+    _statusChanges.add(true);
+  }
 
   void foreground(bool value) {
     _foreground = value;
@@ -134,6 +148,10 @@ class ForegroundSmsIngressService {
 
   void _invalidate() {
     final generation = ++_generation;
+    if (_preRecordUnavailable) {
+      _preRecordUnavailable = false;
+      _statusChanges.add(false);
+    }
     _coordinator.cancelWait(_owner);
     _epoch = null;
     _lease = null;
@@ -228,6 +246,7 @@ class ForegroundSmsIngressService {
   void dispose() {
     _disposed = true;
     _invalidate();
+    _statusChanges.close();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }

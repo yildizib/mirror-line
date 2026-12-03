@@ -298,6 +298,17 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
             ),
           ),
           const SizedBox(height: 12),
+          if (ref.watch(sourceSmsPreRecordWarningProvider).valueOrNull == true)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                approvedText(
+                  context,
+                  'En az bir gelen SMS sunucu üzerinden aktarım için kaydedilemedi. Sunucu SMS aktarım yolu seçimini ve onayını kontrol edin; gerekirse gönderenden yeniden göndermesini isteyin.',
+                  'At least one incoming SMS could not be recorded for server forwarding. Check the current server SMS transport and consent; ask the sender to resend if needed.',
+                ),
+              ),
+            ),
           Text(approvedText(context, 'SMS aktarım yolu', 'SMS transport')),
           ref
               .watch(sourceSmsTransportControllerProvider)
