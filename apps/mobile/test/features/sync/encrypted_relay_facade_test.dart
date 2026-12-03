@@ -2227,6 +2227,22 @@ void main() {
           notAfter: (now.millisecondsSinceEpoch) + 86400000,
         ).encode(),
       );
+      expect(
+        await notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        SmsObservationEvidence.unresolved,
+      );
+      await expectLater(
+        notificationSender.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
       var observationChecks = 0;
       Future<bool> withdrawn({
         required ObservationEnvelopeIdentity envelope,
@@ -2268,6 +2284,241 @@ void main() {
         ),
         hasLength(1),
       );
+      final smsDb = notificationDb!;
+      final writesBeforeSmsInspect = (await smsDb.rawQuery(
+        'SELECT total_changes() AS n',
+      )).single['n'];
+      final acksBeforeSmsInspect = transport.acks;
+      expect(
+        await notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        SmsObservationEvidence.verifiedLocal,
+      );
+      expect(
+        (await smsDb.rawQuery('SELECT total_changes() AS n')).single['n'],
+        writesBeforeSmsInspect,
+      );
+      expect(transport.acks, acksBeforeSmsInspect);
+      final savedSms = (await smsDb.query('relay_sms_observation')).single;
+      final savedSmsTombstone = (await smsDb.query(
+        'replay_tombstone',
+        where: 'message_id = ?',
+        whereArgs: [savedSms['message_id']],
+      )).single;
+      await smsDb.delete(
+        'replay_tombstone',
+        where: 'message_id = ?',
+        whereArgs: [savedSms['message_id']],
+      );
+      expect(
+        await notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        SmsObservationEvidence.unresolved,
+      );
+      await smsDb.insert('replay_tombstone', savedSmsTombstone);
+      await smsDb.update('relay_sms_observation', {'encrypted_payload': 'bad'});
+      await expectLater(
+        notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      await smsDb.update('relay_sms_observation', {
+        'encrypted_payload': savedSms['encrypted_payload'],
+      });
+      await smsDb.update(
+        'replay_tombstone',
+        {'digest': Uint8List(32)},
+        where: 'message_id = ?',
+        whereArgs: [savedSms['message_id']],
+      );
+      expect(
+        await notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        SmsObservationEvidence.unresolved,
+      );
+      await smsDb.update(
+        'replay_tombstone',
+        {'digest': savedSmsTombstone['digest']},
+        where: 'message_id = ?',
+        whereArgs: [savedSms['message_id']],
+      );
+      await smsDb.update(
+        'replay_tombstone',
+        {'dispatched_to_device_id': _sender},
+        where: 'message_id = ?',
+        whereArgs: [savedSms['message_id']],
+      );
+      expect(
+        await notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        SmsObservationEvidence.unresolved,
+      );
+      await smsDb.update(
+        'replay_tombstone',
+        {
+          'dispatched_to_device_id':
+              savedSmsTombstone['dispatched_to_device_id'],
+        },
+        where: 'message_id = ?',
+        whereArgs: [savedSms['message_id']],
+      );
+      final callCipher = (await smsDb.query(
+        'relay_call_observation',
+      )).single['encrypted_payload'];
+      await smsDb.update('relay_sms_observation', {
+        'encrypted_payload': callCipher,
+      });
+      await expectLater(
+        notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      await smsDb.update('relay_sms_observation', {
+        'encrypted_payload': savedSms['encrypted_payload'],
+      });
+      final originalEnvelope = Map<String, Object?>.from(transport.envelope!);
+      final invalidSignature = SignedEnvelope.decode(
+        jsonEncode(originalEnvelope),
+      ).withSignature(base64Encode(List.filled(64, 0)));
+      final forgedSms = await scanSigned(invalidSignature);
+      await expectLater(
+        notificationReceiver.inspectSmsObservation(
+          forgedSms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<Exception>()),
+      );
+      transport.envelope = originalEnvelope;
+      var smsPolicyCurrent = true;
+      Future<bool> smsPolicy({
+        required ObservationEnvelopeIdentity envelope,
+        required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
+      }) async => smsPolicyCurrent;
+      final withdrawnRelay = EncryptedRelayFacade(
+        keys: keys(_recipient, receiverGateway),
+        mailbox: RelayMailboxFacade(
+          userId: _user,
+          deviceId: _recipient,
+          gateway: RelayMailboxGateway(transport),
+          accessToken: () async => 'qa-token',
+        ),
+        dao: recipientDao,
+        sessionCurrent: () async => current,
+        clock: () => receiverClock,
+        localKeyLoader: () async {
+          smsPolicyCurrent = false;
+          return KeyStore.ensureLocalDatabaseKey();
+        },
+      );
+      final withdrawnPage = await withdrawnRelay.scanObservationPage(
+        beforeRequest: () async {},
+      );
+      final writesBeforePolicyLoss = (await smsDb.rawQuery(
+        'SELECT total_changes() AS n',
+      )).single['n'];
+      await expectLater(
+        withdrawnRelay.inspectSmsObservation(
+          withdrawnPage.observations.single,
+          authorize: smsPolicy,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(
+        (await smsDb.rawQuery('SELECT total_changes() AS n')).single['n'],
+        writesBeforePolicyLoss,
+      );
+      expect(transport.acks, acksBeforeSmsInspect);
+      final raceRelay = EncryptedRelayFacade(
+        keys: keys(_recipient, receiverGateway),
+        mailbox: RelayMailboxFacade(
+          userId: _user,
+          deviceId: _recipient,
+          gateway: RelayMailboxGateway(transport),
+          accessToken: () async => 'qa-token',
+        ),
+        dao: recipientDao,
+        sessionCurrent: () async => current,
+        clock: () => receiverClock,
+        localKeyLoader: () async {
+          await smsDb.update('relay_sms_observation', {
+            'observed_at': (savedSms['observed_at']! as int) + 1,
+          });
+          return KeyStore.ensureLocalDatabaseKey();
+        },
+      );
+      final racePage = await raceRelay.scanObservationPage(
+        beforeRequest: () async {},
+      );
+      expect(
+        await raceRelay.inspectSmsObservation(
+          racePage.observations.single,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        SmsObservationEvidence.unresolved,
+      );
+      await smsDb.update('relay_sms_observation', {
+        'observed_at': savedSms['observed_at'],
+      });
+      final restartedSmsRelay = relay(
+        _recipient,
+        receiverGateway,
+        recipientDao,
+      );
+      final restartedSmsPage = await restartedSmsRelay.scanObservationPage(
+        beforeRequest: () async {},
+      );
+      expect(
+        await restartedSmsRelay.inspectSmsObservation(
+          restartedSmsPage.observations.single,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        SmsObservationEvidence.verifiedLocal,
+      );
+      current = false;
+      await expectLater(
+        notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      current = true;
+      receiverClock = now.add(const Duration(days: 2));
+      await expectLater(
+        notificationReceiver.inspectSmsObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      receiverClock = now;
+      expect(transport.acks, acksBeforeSmsInspect);
       final stale = await observation(
         RelaySmsIncomingPayload.messageType,
         RelaySmsIncomingPayload(

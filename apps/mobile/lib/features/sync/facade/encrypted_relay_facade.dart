@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart'
     show SecretBoxAuthenticationError, SecretKey;
 import 'package:mirrorline/core/security/key_store.dart';
+import 'package:mirrorline/core/security/local_storage_crypto.dart';
+import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/sync/base/call_scope_token.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
@@ -56,6 +58,9 @@ final class VerifiedMainCallScope {
 
 /// A local evidence observation, not an ACK or cursor-advancement grant.
 enum ConsumedCallUpdateEvidence { verifiedConsumed, unresolved }
+
+/// Local SMS evidence does not authorize an ACK or cursor advance.
+enum SmsObservationEvidence { verifiedLocal, unresolved }
 
 /// Unverified mailbox type metadata. Classification does not authenticate or
 /// authorize the item, and unrelated/unknown items must not be discarded.
@@ -684,6 +689,96 @@ class EncryptedRelayFacade {
     }
 
     return (verify: verify, check: check);
+  }
+
+  /// Inspects one SMS projection and replay tombstone without writing or ACKing.
+  /// A positive result is not mailbox completion or cursor authority.
+  Future<SmsObservationEvidence> inspectSmsObservation(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+  }) async {
+    if (!identical(scanned._owner, this)) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    final message = scanned._message;
+    final envelope = message.envelope;
+    if (envelope.messageType != RelaySmsIncomingPayload.messageType ||
+        envelope.senderUserId != _mailbox.userId ||
+        envelope.recipientUserId != _mailbox.userId ||
+        envelope.recipientDeviceId != _mailbox.deviceId ||
+        envelope.senderDeviceId == _mailbox.deviceId ||
+        !message.receipt.expiresAt.isAfter(_clock())) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    await _checkSession();
+    envelope.validate();
+    final plaintext = await _keys.decryptFromPeer(envelope);
+    final payload = RelaySmsIncomingPayload.decode(plaintext);
+    if (payload.timestamp >
+        message.receipt.acceptedAt
+            .add(const Duration(minutes: 5))
+            .millisecondsSinceEpoch) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    final identity = ObservationEnvelopeIdentity._(envelope);
+    bool current() =>
+        admissionCurrent() &&
+        message.receipt.expiresAt.isAfter(_clock()) &&
+        payload.notAfter > _clock().millisecondsSinceEpoch;
+    Future<void> check() async {
+      await _checkSession();
+      if (!current() ||
+          !await authorize(
+            envelope: identity,
+            observedAt: payload.timestamp,
+            notAfter: payload.notAfter,
+            purpose: ObservationPurpose.smsObservation,
+          )) {
+        throw const RelayMailboxException('CONSENT_REQUIRED');
+      }
+      await _checkSession();
+      if (!current()) throw const RelayMailboxException('CONSENT_REQUIRED');
+    }
+
+    await check();
+    final row = _record(envelope, 'inbox', receipt: message.receipt);
+    final evidence = await _dao.readSmsObservationEvidence(
+      row,
+      admissionCurrent: current,
+    );
+    await check();
+    if (evidence == null) return SmsObservationEvidence.unresolved;
+    final key = await _localKeyLoader();
+    await check();
+    final encrypted = evidence.history['encrypted_payload'];
+    if (encrypted is! String || !LocalStorageCrypto.isEncrypted(encrypted)) {
+      throw StateError('Invalid SMS evidence ciphertext.');
+    }
+    final decoded = await LocalStorageCrypto.decrypt(key, encrypted);
+    await check();
+    if (decoded == null) throw StateError('SMS evidence decryption failed.');
+    final stored = StoredRelayObservation.decode(decoded);
+    if (stored.ownerUserId != row.recipientUserId ||
+        stored.ownerDeviceId != row.recipientDeviceId ||
+        stored.senderUserId != row.senderUserId ||
+        stored.senderDeviceId != row.senderDeviceId ||
+        stored.messageId != row.messageId ||
+        stored.messageType != row.messageType ||
+        stored.observedAt != payload.timestamp ||
+        evidence.history['observed_at'] != payload.timestamp ||
+        stored.payload != utf8.decode(plaintext)) {
+      throw StateError('Invalid SMS evidence binding.');
+    }
+    final unchanged = await _dao.readSmsObservationEvidence(
+      row,
+      admissionCurrent: current,
+      expected: evidence,
+    );
+    await check();
+    return unchanged == null
+        ? SmsObservationEvidence.unresolved
+        : SmsObservationEvidence.verifiedLocal;
   }
 
   /// Processes one scanned observation; no cursor or production wiring is

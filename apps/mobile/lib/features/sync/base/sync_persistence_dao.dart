@@ -2581,6 +2581,67 @@ class SyncPersistenceDao {
     );
   }
 
+  /// Captures exact SMS evidence in one synchronous-fenced SQLite snapshot.
+  /// A later caller must compare the complete captured rows after decrypting.
+  Future<({Map<String, Object?> history, Map<String, Object?> tombstone})?>
+  readSmsObservationEvidence(
+    RelayEnvelopeRecord row, {
+    required bool Function() admissionCurrent,
+    ({Map<String, Object?> history, Map<String, Object?> tombstone})? expected,
+  }) async {
+    _identity(row.senderUserId, row.senderDeviceId);
+    _identity(row.recipientUserId, row.recipientDeviceId);
+    _bytes(row.digest, 32, 'digest');
+    if (row.direction != 'inbox' ||
+        row.messageType != 'mirrorline.sms.incoming.v1' ||
+        row.senderUserId != row.recipientUserId ||
+        row.senderDeviceId == row.recipientDeviceId ||
+        !_uuid.hasMatch(row.messageId)) {
+      throw ArgumentError('Invalid SMS evidence scope.');
+    }
+    final db = await _db;
+    return db.transaction((txn) async {
+      void check() {
+        if (!admissionCurrent()) throw StateError('SMS evidence denied.');
+      }
+
+      check();
+      final ids = [row.senderUserId, row.senderDeviceId, row.messageId];
+      const idWhere =
+          'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+      final tombstones = await txn.query(
+        'replay_tombstone',
+        where: idWhere,
+        whereArgs: ids,
+        limit: 2,
+      );
+      final history = await txn.query(
+        'relay_sms_observation',
+        where: 'owner_user_id = ? AND owner_device_id = ? AND $idWhere',
+        whereArgs: [row.recipientUserId, row.recipientDeviceId, ...ids],
+        limit: 2,
+      );
+      check();
+      if (tombstones.length != 1 || history.length != 1) return null;
+      final tombstone = tombstones.single;
+      final saved = history.single;
+      if (tombstone['digest'] is! Uint8List ||
+          !listEquals(tombstone['digest'] as Uint8List, row.digest) ||
+          tombstone['dispatched_to_device_id'] != row.recipientDeviceId) {
+        return null;
+      }
+      if (expected != null &&
+          (!_sameSqlRow(tombstone, expected.tombstone) ||
+              !_sameSqlRow(saved, expected.history))) {
+        return null;
+      }
+      return (
+        history: Map<String, Object?>.unmodifiable(saved),
+        tombstone: Map<String, Object?>.unmodifiable(tombstone),
+      );
+    }, exclusive: false);
+  }
+
   /// Returns encrypted projections only for the exact account/device scope.
   Future<List<Map<String, Object?>>> relayObservations({
     required String userId,

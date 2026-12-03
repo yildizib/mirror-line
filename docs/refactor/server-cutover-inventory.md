@@ -202,6 +202,13 @@ throwing. Current policy and session are checked after evidence verification.
 A verified local result grants neither remote ACK nor cursor authority.
 Delegated mobile QA passed; general mixed-page completion remains open.
 
+An unwired SMS evidence inspection validates one scanned signed DTO against
+its exact encrypted projection and replay tombstone, then rechecks captured
+SQLite rows and current policy. It neither ACKs nor authorizes cursor progress.
+The generic incoming-call `processObservation` path does not create the Main
+call index; an incoming call evidence verifier remains a separate open slice.
+Delegated mobile QA passed; production coordination remains open.
+
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted
 type metadata within the 50-item page bound. It does not stage, ACK or CAS a

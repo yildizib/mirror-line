@@ -624,6 +624,13 @@ or the notification lease as call/SMS authorization.
   scanned status/info update. Current policy/session and durable proof are
   rechecked; missing evidence is unresolved and malformed rows may throw. A
   verified result does not ACK the receipt or authorize cursor advancement.
+- [x] Verify unwired one-item SMS durable evidence inspection. Exact scoped
+  history and replay tombstone are captured, the encrypted wrapper and signed
+  canonical payload are checked, then the complete rows and current policy are
+  rechecked. This read-only result grants no ACK or cursor authority.
+- [ ] Design incoming call evidence inspection separately. The current generic
+  `processObservation` call path does not create the Main call index; it cannot
+  be treated as indexed-call evidence.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1055,6 +1062,13 @@ or the notification lease as call/SMS authorization.
   policy withdrawal and no inspection ACK/SQLite write are covered. General
   cursor completion, ACK/crash recovery, retention and production remain open;
   exact-head CI is pending.
+- [x] Verify SMS evidence inspection: delegated QA passed 35 focused and 1,689
+  full mobile tests, zero skipped; aggregate coverage 90.9599%, DAO 1481/1569
+  and relay Facade 795/839 lines. Format, analyses, debug APK, graph and diff
+  checks passed. Scope, missing/corrupt/swapped rows, signature, snapshot race,
+  post-snapshot policy loss, expiry and no inspection write/ACK are covered.
+  Incoming call evidence, cursor completion, ACK/crash recovery, retention and
+  production remain open; exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
