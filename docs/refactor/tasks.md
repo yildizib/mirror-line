@@ -331,15 +331,16 @@ or the notification lease as call/SMS authorization.
   record-only entry returns the saved typed message and sends nothing; the
   legacy entry still sends exactly one LAN payload after persistence. Evidence:
   real SQLite ordering, failure and retry tests in `sms_facade_coverage_test.dart`.
-  Explicit server transport selection, captured Source lease and no-fallback
-  production composition remain open.
+  The selected Source SMS route now uses this seam; native ingress and
+  lifecycle integration remain open as described under B7.
 - [x] Add unwired server-only Source incoming call and SMS Service adapters.
   Each records the local event, then enqueues a typed observation under the
   captured purpose lease; retry targets only that admitted message and failures
   never select LAN. Local recording can succeed when enqueue fails. Call scope
   is ringing only; subsequent status and caller-info parity remains open.
-  Evidence: Source SMS adapter and call Facade focused tests. Native event
-  selection, production composition and lifecycle integration remain open.
+  Evidence: Source SMS adapter and call Facade focused tests. The selected SMS
+  dispatcher now composes this adapter; call event selection and native
+  ingress and lifecycle integration remain open.
 - [x] Extend the guarded Source outbox to accept call status and info under the
   call-observation lease, apply call retention and exclude them from generic
   flush. Native event selection and update receive wiring remain open.
@@ -693,6 +694,25 @@ or the notification lease as call/SMS authorization.
   them late, and test at the actual facade boundary.
 
 ### B7. No silent LAN fallback
+
+- [ ] Validate the narrow Source SMS selection and dispatcher foundation. An
+  account/device-scoped persistent legacy/server choice is separate from consent
+  and exposed in the Source permissions UI. The selected server route captures
+  a foreground SMS-purpose lease and uses one record, encrypted enqueue and
+  targeted POST; selection or server errors do not fall back to LAN. If the
+  selection or account cannot be read, even legacy SMS forwarding is blocked.
+  This staged offline legacy regression needs a product decision. Local recording
+  may succeed before a server failure, and a POST acceptance is not Main delivery.
+  Exact-head mobile QA and CI are pending; this is not product parity.
+- [ ] Move Dart native event-handler ownership out of legacy `SyncFacade` into
+  a single lifecycle-owned ingress composition. Preserve call, notification and
+  legacy network-change behavior, and test registration, disposal and delivery
+  without instantiating the LAN facade.
+- [ ] Separately define and test Android SMS receiver start/stop and permission
+  ownership for the selected server path. The existing receiver is started by
+  the legacy foreground service; moving the Dart handler alone cannot start it.
+  Foreground consent loss, POST uncertainty, process restart and retry authority
+  remain unresolved. Main receive/history UI and physical parity remain open.
 
 - [x] Exercise selected foreground notification offline, lost-response and retry
   without LAN queue admission in the two-client test. Evidence: focused

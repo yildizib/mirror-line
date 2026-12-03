@@ -8,7 +8,7 @@ B1's #196 independent-network physical parity and #195 UI gates are met.
 | --- | --- | --- |
 | `call_incoming`, `call_status`, `call_info`: Source → Main | `features/calls/facade/call_facade.dart` and `features/sync/facade/message_router.dart` | Encrypted mailbox transport exists and strict v1 observation/status/info DTOs are unwired foundations. No production call payload integration, call-specific consent or delivery exists. |
 | `call_rejected`: Main → Source | Call actions service → sync facade → call facade/native telephony | An unwired proposed command DTO exists, but no authorized server command or safe external-action execution. Freshness, role, consent, target and durable uncertain-result handling remain necessary. |
-| `sms_incoming`, `sms_status`: Source → Main | SMS facade and legacy router | No typed server SMS event/status or authorized production integration. |
+| `sms_incoming`, `sms_status`: Source → Main | SMS facade and legacy router | Typed SMS observations and a selected Source server dispatcher exist; native ingress and Main receive/UI integration remain open. This is not delivery or physical parity. |
 | `sms_outgoing`: Main → Source | SMS actions service → legacy router → SMS facade/native send | An unwired DTO and pure admission policy check explicit trusted context and caller-supplied freshness; no real consent source, server command integration or durable external-action claim/recovery exists. Never silently send twice after uncertain outcome. |
 | `notification_mirrored`: Source → Main | Notification facade and legacy router | `RelayNotificationPayload` and explicitly consented foreground `NotificationRelayCoordinator` support a selected-app encrypted path. It is not background/full-parity evidence. |
 | `notification_removed`: legacy Source → Main | The native listener only clears its local dedup cache and does not forward removals; the legacy router still accepts this type, and both native and received removal handlers intentionally keep history. See `android/app/src/main/kotlin/io/github/yildizib/mirrorline/notifications/MirrorLineNotificationListener.kt`, `features/sync/facade/message_router.dart` and `features/notifications/facade/notification_facade.dart` (issue #59). | No active product equivalent is needed: preserve history. Remove the obsolete no-op LAN route with legacy transport in B9; no server removal DTO or deletion behavior is implied. |
@@ -93,14 +93,15 @@ call/SMS command and status types retain their existing guarded generic path.
 The native incoming SMS Facade now exposes a record-only entry that preserves
 the existing local SQLite history and returns the typed saved event without
 dispatch. Its existing native entry still records and then sends one LAN
-payload. Server transport selection and lifecycle composition are not wired.
+payload. The selected server dispatcher uses the record-only seam, but native
+ingress still depends on the legacy lifecycle as described below.
 
-Unwired Source call and SMS observation Services now provide explicit
-server-only record-then-enqueue paths using the captured purpose lease, with
+Source call and SMS observation Services provide explicit server-only
+record-then-enqueue paths using the captured purpose lease, with
 exact-message retry and no LAN fallback on failure. Local recording may already
-have succeeded if enqueue fails. Call support is ringing only; status and
-caller-info parity, native event selection and production lifecycle/provider
-composition remain open. These adapters do not establish physical delivery.
+have succeeded if enqueue fails. Call support is ringing only; call status and
+caller-info parity and production lifecycle integration remain open. These
+adapters do not establish physical delivery.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
@@ -123,8 +124,27 @@ revision, so a caller must fence its captured session generation. Cycle checks
 are invocation-local; cycles spanning bounded invocations remain unresolved.
 The production Source purpose resolver captures an opaque authenticated-session
 fence and synchronously withdraws leases on local account invalidation. The
-native server event route remains unwired; remote role changes are not instantly
-observed.
+selected Source SMS event branch is composed, but actual native ingress
+remains dependent on the legacy facade and service as described below; remote
+role changes are not instantly observed.
+The Source permissions UI now exposes an account/device-scoped persistent
+legacy/server SMS choice separately from the foreground SMS-purpose grant. The
+selected server dispatcher, when a current lease is available, records once,
+admits an encrypted outbox envelope and attempts its targeted POST without LAN
+fallback.
+Unreadable selection or account state blocks even legacy SMS forwarding; the
+resulting offline legacy regression needs a product decision. Recording can
+succeed despite failed admission or POST; server acceptance is not Main delivery.
+Exact-head mobile QA and CI for the UI and selected route are pending.
+
+This branch is not an independent native product path yet. The Dart telephony
+handler is registered by legacy `SyncFacade`; separately, Android's dynamic SMS
+receiver starts with the legacy foreground service. Moving the handler will not
+start the receiver. Both require distinct lifecycle work. Foreground consent
+withdrawal, uncertain POSTs, restart/retry authority, Main receive/history UI
+and #196 physical parity remain open. Preference writes and session changes are
+not atomic. No automatic retry or background consent is implied.
+
 The #256 foreground lease is local to Source; Main cannot treat it as proof of
 remote current consent. Production polling requires an explicit bounded
 Source-purpose assertion and Main's own trust, session and freshness checks.
