@@ -103,6 +103,11 @@ The current-scope states are listed as in `apps/mobile/test/fixtures/approved_sc
 
 The audit is intentionally conservative and incomplete: additional tests may cover unverified entries. Review each assertion against the approved screen contract and add state-specific rendered checks before treating a gap as closed.
 
+P11 Source activation now has a localized visible and live processing state.
+The production-shell test covers delayed failure and retry in both languages;
+test execution is pending. This does not establish complete pairing success or
+physical-device acceptance.
+
 ## Supplementary rendered assertions
 
 The following suites address the original audit gaps. The original matrix above
