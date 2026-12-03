@@ -326,6 +326,13 @@ or the notification lease as call/SMS authorization.
   real SQLite ordering, failure and retry tests in `sms_facade_coverage_test.dart`.
   Explicit server transport selection, captured Source lease and no-fallback
   production composition remain open.
+- [x] Add unwired server-only Source incoming call and SMS Service adapters.
+  Each records the local event, then enqueues a typed observation under the
+  captured purpose lease; retry targets only that admitted message and failures
+  never select LAN. Local recording can succeed when enqueue fails. Call scope
+  is ringing only; subsequent status and caller-info parity remains open.
+  Evidence: Source SMS adapter and call Facade focused tests. Native event
+  selection, production composition and lifecycle integration remain open.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -392,13 +399,21 @@ or the notification lease as call/SMS authorization.
   legacy call actions. Bind local encrypted call/SMS payloads to owner, sender,
   message ID, type and time before storage, and reject mismatched or swapped
   ciphertext on read. Evidence: real SQLite/local-crypto history and storage
-  tests. UI-service/UI and production receive wiring remain open;
+  tests. Production UI and receive wiring remain open;
   the prelaunch local wrapper requires no migration.
 - [x] Add the corresponding unwired, read-only Main SMS observation history
   Facade and Service with bounded keyset pages, exact owner/Source and local
   ciphertext binding, active Main and captured session checks. Evidence: real
   SQLite/local-crypto parity tests in `main_sms_observation_history_test.dart`.
   It does not join legacy SMS threads or enable reply, UI or polling.
+- [x] Add an unwired read-only Main history UI-service with separate call and
+  SMS presentation lists and bounded continuation through their Services.
+  Explicit clear invalidates pending results and clears both lists; missing
+  Service dependencies fail closed. Evidence: real SQLite/crypto pagination,
+  transition and UI-service tests, plus the scoped architecture guard. The
+  providers intentionally have no production composition. Account lifecycle
+  must call clear, and routes, visible status and receive wiring remain open;
+  the lists do not join legacy action or reply threads.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.
   Preserve owner/session/active-Main fences, ciphertext metadata binding,
@@ -601,8 +616,15 @@ or the notification lease as call/SMS authorization.
 - [x] Verify observation cursor transaction fencing: 1,587 mobile tests passed,
   zero skipped, aggregate coverage 90.383%; changed sync DAO 92.289% and relay
   Facade 93.762%. Formatting, fatal-info Dart/Flutter analysis, debug APK and
-  graph update passed. Remote revocation, production UI/receive and physical
-  proof remain open.
+  graph update passed; exact-head CI was 8/8 green. Remote revocation,
+  production UI/receive and physical proof remain open.
+- [x] Verify the unwired Source call/SMS adapters and Main history UI-service:
+  1,594 mobile tests passed, zero skipped, aggregate coverage 90.400%; new
+  call/SMS Services and fail-closed provider dependencies reached 100% line
+  coverage, UI-service 92.708%. Formatting, fatal-info Dart/Flutter analysis,
+  debug APK and graph update passed. Independent review found that production
+  history exposure still requires automatic account/session invalidation;
+  production route, status parity, receive wiring and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

@@ -165,6 +165,7 @@ void main() {
       'lib/features/settings/ui_service/foreground_notification_consent_controller.dart',
       'lib/features/settings/ui_service/foreground_notification_relay_controller.dart',
       'lib/features/sync/ui_service/connection_status_provider.dart',
+      'lib/features/sync/ui_service/main_observation_history_controller.dart',
       'lib/features/settings/ui_service/legacy_settings_controller.dart',
     ];
     final sources = {

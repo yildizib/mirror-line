@@ -13,6 +13,9 @@ import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 import 'package:mirrorline/features/sync/facade/main_call_observation_history_facade.dart';
+import 'package:mirrorline/features/sync/facade/main_sms_observation_history_facade.dart';
+import 'package:mirrorline/features/sync/service/main_sms_observation_history_service.dart';
+import 'package:mirrorline/features/sync/ui_service/main_observation_history_controller.dart';
 import 'package:mirrorline/features/sync/service/main_call_observation_history_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -130,6 +133,78 @@ void main() {
       dao: SyncPersistenceDao.forDatabase(db),
       keyLoader: loader ?? () async => key,
     ),
+  );
+  test(
+    'presentation reads separate pages and clears on account transition',
+    () async {
+      for (var i = 0; i < 51; i++) {
+        final id = 'aaaaaaaa-aaaa-4aaa-8aaa-${i.toString().padLeft(12, '0')}';
+        await seed(id, 100 + i);
+        final event = RelaySmsIncomingPayload(
+          id: id,
+          address: 'number',
+          body: 'body $i',
+          threadId: '',
+          contactName: '',
+          timestamp: 100 + i,
+          notAfter: 1100 + i,
+        );
+        final wrapped = StoredRelayObservation(
+          ownerUserId: user,
+          ownerDeviceId: mainDevice,
+          senderUserId: user,
+          senderDeviceId: source,
+          messageId: id,
+          observedAt: 100 + i,
+          messageType: RelaySmsIncomingPayload.messageType,
+          payload: utf8.decode(event.encode()),
+        );
+        await db.insert('relay_sms_observation', {
+          'owner_user_id': user,
+          'owner_device_id': mainDevice,
+          'sender_user_id': user,
+          'sender_device_id': source,
+          'message_id': id,
+          'observed_at': 100 + i,
+          'encrypted_payload': await LocalStorageCrypto.encrypt(
+            key,
+            wrapped.encode(),
+          ),
+        });
+      }
+      final controller = MainObservationHistoryController(
+        calls: service(),
+        sms: MainSmsObservationHistoryService(
+          MainSmsObservationHistoryFacade(
+            account: account,
+            dao: SyncPersistenceDao.forDatabase(db),
+            keyLoader: () async => key,
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.open(userId: user, deviceId: mainDevice);
+      expect(controller.unavailable, false);
+      expect(controller.calls.length, 50);
+      expect(controller.messages.length, 50);
+      expect(controller.messages.first.body, 'body 50');
+      expect(controller.moreCalls, true);
+      expect(controller.moreMessages, true);
+      await controller.loadMoreCalls();
+      await controller.loadMoreMessages();
+      expect(controller.calls.length, 51);
+      expect(controller.messages.length, 51);
+      expect(controller.messages.last.body, 'body 0');
+      expect(controller.moreCalls, false);
+      expect(controller.moreMessages, false);
+      await account.logout();
+      controller.clear();
+      tokensStore.value = tokens;
+      expect(controller.calls, isEmpty);
+      expect(controller.messages, isEmpty);
+      await controller.open(userId: user, deviceId: mainDevice);
+      expect(controller.calls.length, 50);
+    },
   );
   test('encrypted pages stay scoped and keyset ordered', () async {
     const one = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

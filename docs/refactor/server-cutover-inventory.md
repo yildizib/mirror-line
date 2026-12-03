@@ -95,6 +95,13 @@ the existing local SQLite history and returns the typed saved event without
 dispatch. Its existing native entry still records and then sends one LAN
 payload. Server transport selection and lifecycle composition are not wired.
 
+Unwired Source call and SMS observation Services now provide explicit
+server-only record-then-enqueue paths using the captured purpose lease, with
+exact-message retry and no LAN fallback on failure. Local recording may already
+have succeeded if enqueue fails. Call support is ringing only; status and
+caller-info parity, native event selection and production lifecycle/provider
+composition remain open. These adapters do not establish physical delivery.
+
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.
 An unwired single-message typed observation processor verifies/decrypts,
@@ -167,4 +174,8 @@ The prelaunch local encrypted projection wraps each call/SMS payload with its
 owner, Source, message ID, type and observed time; the reader rejects row
 mismatch, wrong-table type or swapped ciphertext. This changes no wire DTO or
 schema and needs no migration.
-UI-service/UI presentation and production receive wiring remain open.
+An unwired UI-service now maps these pages into separate read-only call and
+SMS lists. Its absent Service dependencies fail closed, and explicit clear
+invalidates pending results and clears both lists. The production provider and
+account lifecycle must be wired before use; route, visible status and receive
+wiring remain open. Physical-device acceptance remains a separate gate.
