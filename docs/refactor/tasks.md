@@ -468,14 +468,29 @@ or the notification lease as call/SMS authorization.
   missing sources and complete collection. No UI, receive or ACK integration
   is implied.
 - [ ] Verify the in-progress production Main foreground `checkNow` lifecycle,
-  using a fresh owned relay scope and account/session guards at startup and
-  resume. There is no automatic login-completion trigger. Local focused
+  using a fresh owned relay scope and account/session guards. A fresh process
+  stays disarmed even with persisted tokens; resume can pull only while armed.
+  Earlier local focused
   lifecycle/receive/app/architecture tests passed 32/32, and a real two-key
   encrypted SQLite lost-ACK fixture passed 1/1; format (534 unchanged), fatal
   Dart/Flutter analysis, debug APK and diff check passed. Full local coverage
-  was blocked by Flutter SDK cache write access outside the project; exact-head
-  CI remains pending. Unknown items remain blockers; this does not establish
-  parity or authorize LAN retirement. #195 UI and #196 physical proof remain
+  was blocked by Flutter SDK cache write access outside the project. CI run
+  47108790120 attempt 2 passed 8/8 at `367268e8`; mobile QA recorded 1,773
+  passed, zero skipped, 91.194890% aggregate coverage and complete source
+  collection. The subsequent process-local disarm fix is in progress and needs
+  new exact-head CI. Unknown items remain blockers; restart recovery, parity,
+  LAN retirement, #195 UI and #196 physical proof remain open.
+- [ ] Verify the in-progress payload-free authenticated-session-committed
+  signal and coalesced foreground Main receive. Only same-process successful
+  login or key-installed enrollment arms it; any session mutation, including
+  refresh, disarms it. A later resume may pull while armed; pending, failure and
+  logout do not arm it, and duplicate enrollment is guarded. Focused account,
+  foreground and receive tests passed 64/64 across four files serially, the real
+  two-key encrypted SQLite
+  lost-ACK fixture passed 1/1, and formatting (534 unchanged), fatal
+  Dart/Flutter analysis, debug APK and diff check passed. Full local coverage
+  was blocked by SDK cache access; exact-head CI remains pending. Restart
+  recovery, parity, #195 UI, #196 physical proof and legacy retirement remain
   open.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.

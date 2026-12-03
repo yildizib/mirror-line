@@ -17,6 +17,7 @@ final mainObservationForegroundServiceProvider =
       final account = ref.read(accountSessionFacadeProvider);
       final service = MainObservationForegroundService(
         changes: account.sessionChanges,
+        committed: account.authenticatedSessionCommitted,
         run: (current) async {
           final run = Object();
           final provider = mainForegroundRelayProvider(run);
@@ -49,18 +50,36 @@ class MainObservationForegroundService {
   MainObservationForegroundService({
     required Future<MainObservationCheckResult> Function(bool Function()) run,
     required Stream<void> changes,
+    Stream<void>? committed,
   }) : _run = run {
     _subscription = changes.listen((_) {
       _generation++;
+      _armed = false;
+      _pending = false;
+      lastResult = null;
+      failed = false;
+    });
+    _committedSubscription = committed?.listen((_) {
+      if (_disposed || _armed) return;
+      _armed = true;
+      if (!_foreground) return;
+      if (_running) {
+        if (_runningGeneration != _generation) _pending = true;
+      } else {
+        unawaited(_start());
+      }
     });
   }
   final Future<MainObservationCheckResult> Function(bool Function()) _run;
   late final StreamSubscription<void> _subscription;
+  StreamSubscription<void>? _committedSubscription;
   bool _foreground = false,
       _disposed = false,
       _running = false,
-      _pending = false;
+      _pending = false,
+      _armed = false;
   int _generation = 0;
+  int? _runningGeneration;
   MainObservationCheckResult? lastResult;
   bool failed = false;
 
@@ -72,6 +91,7 @@ class MainObservationForegroundService {
       _pending = false;
       return;
     }
+    if (!_armed) return;
     if (_running) {
       _pending = true;
       return;
@@ -80,11 +100,13 @@ class MainObservationForegroundService {
   }
 
   Future<void> _start() async {
-    if (_disposed || !_foreground || _running) return;
+    if (_disposed || !_foreground || !_armed || _running) return;
     _running = true;
     _pending = false;
     final generation = _generation;
-    bool current() => !_disposed && _foreground && generation == _generation;
+    _runningGeneration = generation;
+    bool current() =>
+        !_disposed && _foreground && _armed && generation == _generation;
     try {
       final result = await _run(current);
       if (current()) {
@@ -98,14 +120,17 @@ class MainObservationForegroundService {
       }
     } finally {
       _running = false;
-      if (!_disposed && _foreground && _pending) unawaited(_start());
+      _runningGeneration = null;
+      if (!_disposed && _foreground && _armed && _pending) unawaited(_start());
     }
   }
 
   void dispose() {
     _disposed = true;
+    _armed = false;
     _generation++;
     _pending = false;
     unawaited(_subscription.cancel());
+    unawaited(_committedSubscription?.cancel());
   }
 }

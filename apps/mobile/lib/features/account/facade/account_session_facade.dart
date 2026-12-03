@@ -31,10 +31,29 @@ class AccountSessionFacade {
   _ConfirmedSelfUnpair? _confirmedSelfUnpair;
   _RevokedAssociationEvidence? _revokedAssociation;
   final _sessionChanges = StreamController<void>.broadcast(sync: true);
+  final _authenticatedSessionCommitted = StreamController<void>.broadcast(
+    sync: true,
+  );
+  int? _committedEnrollmentEpoch;
+  int? _committedEnrollmentGeneration;
 
   /// Signals local authentication or token-mutation intent, not remote roles.
   Stream<void> get sessionChanges => _sessionChanges.stream;
-  void dispose() => _sessionChanges.close();
+
+  /// A completed login or key-installed enrollment; carries no credentials.
+  Stream<void> get authenticatedSessionCommitted =>
+      _authenticatedSessionCommitted.stream;
+  void dispose() {
+    _sessionChanges.close();
+    _authenticatedSessionCommitted.close();
+  }
+
+  void _signalAuthenticatedSessionCommitted() {
+    if (!_authenticatedSessionCommitted.isClosed) {
+      _authenticatedSessionCommitted.add(null);
+    }
+  }
+
   void _signalSessionChange() {
     if (!_sessionChanges.isClosed) _sessionChanges.add(null);
   }
@@ -176,6 +195,15 @@ class AccountSessionFacade {
             epoch,
             AccountDeviceAssociation(email, tokenSet.userId, tokenSet.deviceId),
           );
+        }
+        final fence = await captureAuthenticatedSession(
+          userId: tokenSet.userId,
+          deviceId: tokenSet.deviceId,
+        );
+        if (fence != null &&
+            epoch == _authEpoch &&
+            authenticatedSessionInMemoryCurrent(fence)) {
+          _signalAuthenticatedSessionCommitted();
         }
         return AuthenticatedLogin(tokenSet);
       }
@@ -498,28 +526,43 @@ class AccountSessionFacade {
         );
       });
 
-  Future<void> completeEnrollment(AccountSessionLease lease) =>
-      _withTokenLock(() async {
-        if (lease._epoch != _authEpoch ||
-            lease._generation != _tokenGeneration ||
-            !_sameTokens(await tokenStore.read(), lease._tokens)) {
-          throw const AccountApiException('AUTH_SESSION_EXPIRED');
-        }
-        final email = lease._email;
-        if (email != null) {
-          await _writeAssociation(
-            lease._epoch,
-            AccountDeviceAssociation(
-              email,
-              lease._tokens.userId,
-              lease._tokens.deviceId,
-            ),
-          );
-        }
-        if (lease._epoch != _authEpoch) {
-          throw const AccountApiException('AUTH_SESSION_EXPIRED');
-        }
-      });
+  Future<void> completeEnrollment(AccountSessionLease lease) async {
+    await _withTokenLock(() async {
+      if (lease._epoch != _authEpoch ||
+          lease._generation != _tokenGeneration ||
+          !_sameTokens(await tokenStore.read(), lease._tokens)) {
+        throw const AccountApiException('AUTH_SESSION_EXPIRED');
+      }
+      final email = lease._email;
+      if (email != null) {
+        await _writeAssociation(
+          lease._epoch,
+          AccountDeviceAssociation(
+            email,
+            lease._tokens.userId,
+            lease._tokens.deviceId,
+          ),
+        );
+      }
+      if (lease._epoch != _authEpoch) {
+        throw const AccountApiException('AUTH_SESSION_EXPIRED');
+      }
+    });
+    final fence = await captureAuthenticatedSession(
+      userId: lease._tokens.userId,
+      deviceId: lease._tokens.deviceId,
+    );
+    if (fence != null &&
+        lease._epoch == _authEpoch &&
+        lease._generation == _tokenGeneration &&
+        (_committedEnrollmentEpoch != lease._epoch ||
+            _committedEnrollmentGeneration != lease._generation) &&
+        authenticatedSessionInMemoryCurrent(fence)) {
+      _committedEnrollmentEpoch = lease._epoch;
+      _committedEnrollmentGeneration = lease._generation;
+      _signalAuthenticatedSessionCommitted();
+    }
+  }
 
   /// Clears only the session written by the enrollment that owns [lease].
   /// A later login/refresh must retain its newer credentials.

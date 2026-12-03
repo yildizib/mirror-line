@@ -8,6 +8,7 @@ import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
+import 'package:mirrorline/features/account/facade/account_device_association_store.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 
@@ -408,6 +409,136 @@ void main() {
     expect(restored?.deviceId, 'server-device');
     expect(storage.values.values.single, isNot(contains('password')));
   });
+
+  test(
+    'committed signal follows successful login and completed enrollment only',
+    () async {
+      final gateway = _FakeGateway();
+      final store = _MemoryTokenStore();
+      final facade = AccountSessionFacade(gateway: gateway, tokenStore: store);
+      addTearDown(facade.dispose);
+      var events = 0;
+      final fences = <Future<AuthenticatedSessionFence?>>[];
+      final sub = facade.authenticatedSessionCommitted.listen((_) {
+        events++;
+        fences.add(
+          facade.captureAuthenticatedSession(
+            userId: 'server-user',
+            deviceId: 'server-device',
+          ),
+        );
+      });
+      addTearDown(sub.cancel);
+      const credentials = AccountCredentials(
+        email: 'person@example.com',
+        password: 'password',
+      );
+      gateway.loginError = const AccountApiException(
+        'AUTH_INVALID_CREDENTIALS',
+      );
+      await facade.login(credentials);
+      expect(events, 0);
+      gateway.loginError = null;
+      gateway.loginCompleter = Completer<Map<String, Object?>>();
+      final pending = facade.login(credentials);
+      expect(events, 0);
+      gateway.loginCompleter!.complete({
+        'enrollment': {
+          'enrollmentToken': 'enrollment-token',
+          'enrollmentChallenge': 'challenge',
+        },
+      });
+      expect(await pending, isA<AccountSuccess<LoginOutcome>>());
+      expect(events, 0);
+      final enrollment = await facade.enroll(
+        const DeviceEnrollmentRequest(
+          enrollmentToken: 'enrollment-token',
+          role: 'MAIN',
+          platform: 'android',
+          appVersion: '1',
+          displayName: 'Phone',
+          signingPublicKey: 's',
+          encryptionPublicKey: 'e',
+          proofSignature: 'p',
+        ),
+      );
+      expect(events, 0);
+      final lease = await facade.leaseFor(
+        (enrollment as AccountSuccess<AccountTokenSet>).value,
+      );
+      final duplicateLease = await facade.leaseFor(store.value!);
+      await Future.wait([
+        facade.completeEnrollment(lease!),
+        facade.completeEnrollment(duplicateLease!),
+      ]);
+      expect(events, 1);
+      expect(await fences.single, isNotNull);
+      await facade.completeEnrollment(duplicateLease);
+      expect(events, 1);
+      await facade.logout();
+      expect(events, 1);
+      gateway.loginCompleter = null;
+      await facade.login(credentials);
+      expect(events, 2);
+      expect(await fences.last, isNotNull);
+    },
+  );
+
+  test('association write failure emits no committed session', () async {
+    final store = _MemoryTokenStore();
+    final facade = AccountSessionFacade(
+      gateway: _FakeGateway(),
+      tokenStore: store,
+      associationStore: _FailingAssociation(),
+    );
+    addTearDown(facade.dispose);
+    var events = 0;
+    final sub = facade.authenticatedSessionCommitted.listen((_) => events++);
+    addTearDown(sub.cancel);
+    final result = await facade.login(
+      const AccountCredentials(email: 'person@example.com', password: 'secret'),
+      deviceId: 'server-device',
+    );
+    expect(result, isA<AccountFailureResult<LoginOutcome>>());
+    expect(store.value?.deviceId, 'server-device');
+    expect(events, 0);
+  });
+
+  test(
+    'delayed login after logout and same-token restoration emits no stale signal',
+    () async {
+      final response = Completer<Map<String, Object?>>();
+      final started = Completer<void>();
+      final store = _MemoryTokenStore(_tokens());
+      final gateway = _FakeGateway()
+        ..loginCompleter = response
+        ..loginStarted = started;
+      final facade = AccountSessionFacade(gateway: gateway, tokenStore: store);
+      addTearDown(facade.dispose);
+      var events = 0;
+      final sub = facade.authenticatedSessionCommitted.listen((_) => events++);
+      addTearDown(sub.cancel);
+      final pending = facade.login(
+        const AccountCredentials(
+          email: 'person@example.com',
+          password: 'secret',
+        ),
+      );
+      await started.future;
+      await facade.logout();
+      await store.write(_tokens());
+      response.complete({
+        'tokens': {
+          'accessToken': 'access-token',
+          'refreshToken': 'refresh-token',
+          'userId': 'server-user',
+          'deviceId': 'server-device',
+        },
+      });
+      expect(await pending, isA<AccountFailureResult<LoginOutcome>>());
+      expect(events, 0);
+    },
+  );
 
   test('enrollment stores server-issued device identifier', () async {
     final store = _MemoryTokenStore();
@@ -1167,6 +1298,16 @@ AccountSession _session(String id) => AccountSession(
   status: 'ACTIVE',
 );
 
+class _FailingAssociation implements AccountDeviceAssociationStore {
+  @override
+  Future<AccountDeviceAssociation?> read() async => null;
+  @override
+  Future<void> write(AccountDeviceAssociation association) async =>
+      throw StateError('write failed');
+  @override
+  Future<void> clear() async {}
+}
+
 class _MemoryTokenStore implements AccountTokenStore {
   _MemoryTokenStore([this.value]);
 
@@ -1284,6 +1425,7 @@ class _FakeGateway implements AccountApiGateway {
   Completer<List<Map<String, Object?>>>? sessionsCompleter;
   List<Completer<List<Map<String, Object?>>>> sessionCompleters = [];
   Completer<Map<String, Object?>>? loginCompleter;
+  Completer<void>? loginStarted;
 
   @override
   Future<List<Map<String, Object?>>> devices(String accessToken) async {
@@ -1303,6 +1445,9 @@ class _FakeGateway implements AccountApiGateway {
   @override
   Future<Map<String, Object?>> login(Map<String, Object?> request) async {
     if (loginError != null) throw loginError!;
+    if (loginStarted != null && !loginStarted!.isCompleted) {
+      loginStarted!.complete();
+    }
     if (loginCompleter != null) return loginCompleter!.future;
     return const {
       'tokens': {

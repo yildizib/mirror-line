@@ -10,8 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
+import 'package:mirrorline/features/account/facade/account_device_association_store.dart';
 import 'package:mirrorline/features/account/facade/account_token_store.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart';
 import 'package:mirrorline/features/sync/facade/main_foreground_relay_composition.dart';
@@ -42,9 +44,48 @@ class _Tokens implements AccountTokenStore {
   }
 }
 
+class _FailAssociation implements AccountDeviceAssociationStore {
+  @override
+  Future<AccountDeviceAssociation?> read() async => null;
+  @override
+  Future<void> write(AccountDeviceAssociation association) async =>
+      throw StateError('failed');
+  @override
+  Future<void> clear() async {}
+}
+
 class _Gateway implements AccountApiGateway {
   String status = 'ACTIVE';
   String role = 'MAIN';
+  Map<String, Object?> loginResult = {
+    'tokens': {
+      'userId': 'u',
+      'deviceId': 'm',
+      'accessToken': 'a',
+      'refreshToken': 'r',
+    },
+  };
+  bool failLogin = false;
+  @override
+  Future<Map<String, Object?>> login(Map<String, Object?> request) async {
+    if (failLogin) throw StateError('offline');
+    return loginResult;
+  }
+
+  @override
+  Future<Map<String, Object?>> enroll(Map<String, Object?> request) async => {
+    'userId': 'u',
+    'deviceId': 'm',
+    'accessToken': 'a',
+    'refreshToken': 'r',
+  };
+  @override
+  Future<Map<String, Object?>> refresh(String token) async => {
+    'userId': 'u',
+    'deviceId': 'm',
+    'accessToken': 'a2',
+    'refreshToken': 'r2',
+  };
   @override
   Future<List<Map<String, Object?>>> devices(String token) async => [
     {
@@ -91,6 +132,15 @@ class _UuidGateway implements AccountApiGateway {
   _UuidGateway(this.device);
   final String device;
   String role = 'MAIN';
+  @override
+  Future<Map<String, Object?>> login(Map<String, Object?> request) async => {
+    'tokens': {
+      'userId': '11111111-1111-4111-8111-111111111111',
+      'deviceId': device,
+      'accessToken': 'a',
+      'refreshToken': 'r',
+    },
+  };
   @override
   Future<List<Map<String, Object?>>> devices(String token) async => [
     {
@@ -236,15 +286,180 @@ void main() {
       foreground.foreground(false);
       foreground.foreground(true);
       await settle();
+      expect(relay.calls, 0);
+      expect(builds, 0);
+      await account.login(
+        const AccountCredentials(email: 'a@example.com', password: 'secret'),
+      );
+      await settle();
       expect(relay.calls, 1);
+      foreground.foreground(false);
+      foreground.foreground(true);
+      await settle();
+      expect(relay.calls, 2);
       gateway.role = 'SOURCE';
       foreground.foreground(false);
       foreground.foreground(true);
       await settle();
-      expect(relay.calls, 1);
+      expect(relay.calls, 2);
       expect(builds, 3);
     },
   );
+
+  test(
+    'foreground login and completed enrollment trigger bounded Main check',
+    () async {
+      final store = _Tokens()..value = null;
+      final gateway = _Gateway();
+      final account = AccountSessionFacade(gateway: gateway, tokenStore: store);
+      final relay = _Relay();
+      final container = ProviderContainer(
+        overrides: [
+          accountSessionFacadeProvider.overrideWithValue(account),
+          mainForegroundRelayProvider.overrideWith(
+            (ref, run) async =>
+                store.value == null ? null : (relay: relay, keys: _Keys()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final foreground = container.read(
+        mainObservationForegroundServiceProvider,
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 30; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      const credentials = AccountCredentials(
+        email: 'a@example.com',
+        password: 'secret',
+      );
+      foreground.foreground(true);
+      await settle();
+      expect(relay.calls, 0);
+      gateway.failLogin = true;
+      await account.login(credentials);
+      await settle();
+      expect(relay.calls, 0);
+      gateway.failLogin = false;
+      gateway.loginResult = {
+        'enrollment': {
+          'enrollmentToken': 'enroll',
+          'enrollmentChallenge': 'challenge',
+        },
+      };
+      await account.login(credentials);
+      await settle();
+      expect(relay.calls, 0);
+      final enrolled = await account.enroll(
+        const DeviceEnrollmentRequest(
+          enrollmentToken: 'enroll',
+          role: 'MAIN',
+          platform: 'android',
+          appVersion: '1',
+          displayName: 'Main',
+          signingPublicKey: 's',
+          encryptionPublicKey: 'e',
+          proofSignature: 'p',
+        ),
+      );
+      await settle();
+      expect(relay.calls, 0);
+      final lease = await account.leaseFor(
+        (enrolled as AccountSuccess<AccountTokenSet>).value,
+      );
+      await account.completeEnrollment(lease!);
+      await settle();
+      expect(relay.calls, 1);
+      await account.logout();
+      gateway.role = 'SOURCE';
+      gateway.loginResult = {
+        'tokens': {
+          'userId': 'u',
+          'deviceId': 'm',
+          'accessToken': 'a',
+          'refreshToken': 'r',
+        },
+      };
+      await account.login(credentials);
+      await settle();
+      expect(relay.calls, 1);
+      await account.logout();
+      gateway.role = 'MAIN';
+      await account.login(credentials);
+      await settle();
+      expect(relay.calls, 2);
+      await account.refresh();
+      foreground.foreground(false);
+      foreground.foreground(true);
+      await settle();
+      expect(relay.calls, 2);
+    },
+  );
+
+  test('resume after failed association write never pulls', () async {
+    final store = _Tokens()..value = null;
+    final account = AccountSessionFacade(
+      gateway: _Gateway(),
+      tokenStore: store,
+      associationStore: _FailAssociation(),
+    );
+    final relay = _Relay();
+    final container = ProviderContainer(
+      overrides: [
+        accountSessionFacadeProvider.overrideWithValue(account),
+        mainForegroundRelayProvider.overrideWith(
+          (ref, run) async =>
+              store.value == null ? null : (relay: relay, keys: _Keys()),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final result = await account.login(
+      const AccountCredentials(email: 'a@example.com', password: 'secret'),
+      deviceId: 'm',
+    );
+    expect(result, isA<AccountFailureResult<LoginOutcome>>());
+    final foreground = container.read(mainObservationForegroundServiceProvider);
+    foreground.foreground(true);
+    for (var i = 0; i < 30; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(relay.calls, 0);
+  });
+
+  test('fresh provider with persisted token starts disarmed', () async {
+    final account = AccountSessionFacade(
+      gateway: _Gateway(),
+      tokenStore: _Tokens(),
+    );
+    final relay = _Relay();
+    var compositions = 0;
+    final container = ProviderContainer(
+      overrides: [
+        accountSessionFacadeProvider.overrideWithValue(account),
+        mainForegroundRelayProvider.overrideWith((ref, run) async {
+          compositions++;
+          return (relay: relay, keys: _Keys());
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final foreground = container.read(mainObservationForegroundServiceProvider);
+    foreground.foreground(true);
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    foreground.foreground(false);
+    foreground.foreground(true);
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(compositions, 0);
+    expect(relay.calls, 0);
+  });
 
   test(
     'provider explicit check preserves statuses and rejects missing Main',
@@ -394,8 +609,11 @@ void main() {
         refreshToken: 'r',
       );
       store.value = null;
-      final gateway = _Gateway();
-      final account = AccountSessionFacade(gateway: gateway, tokenStore: store);
+      final mainGateway = _UuidGateway(m);
+      final account = AccountSessionFacade(
+        gateway: mainGateway,
+        tokenStore: store,
+      );
       final transport = _EmptyMailbox();
       final keys = _Keys();
       final relay = EncryptedRelayFacade(
@@ -419,7 +637,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      final lifecycle = container.read(
+      final mainLifecycle = container.read(
         mainObservationForegroundServiceProvider,
       );
       Future<void> settle() async {
@@ -428,31 +646,17 @@ void main() {
         }
       }
 
-      lifecycle.foreground(true);
+      mainLifecycle.foreground(true);
       await settle();
       expect(transport.requests, 0);
       store.value = session;
-      // The fake device list must identify this authenticated Main.
-      final mainGateway = _UuidGateway(m);
-      // A new account and lifecycle model a new authenticated app scope.
-      lifecycle.foreground(false);
-      final mainAccount = AccountSessionFacade(
-        gateway: mainGateway,
-        tokenStore: store,
-      );
-      final mainContainer = ProviderContainer(
-        overrides: [
-          accountSessionFacadeProvider.overrideWithValue(mainAccount),
-          mainForegroundRelayProvider.overrideWith(
-            (ref, run) async => (relay: relay, keys: keys),
-          ),
-        ],
-      );
-      addTearDown(mainContainer.dispose);
-      final mainLifecycle = mainContainer.read(
-        mainObservationForegroundServiceProvider,
-      );
+      mainLifecycle.foreground(false);
       mainLifecycle.foreground(true);
+      await settle();
+      expect(transport.requests, 0);
+      await account.login(
+        const AccountCredentials(email: 'a@example.com', password: 'secret'),
+      );
       await settle();
       expect(transport.requests, 1);
       expect(

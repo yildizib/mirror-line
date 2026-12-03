@@ -4196,6 +4196,9 @@ void main() {
         mainObservationForegroundServiceProvider,
       );
       foreground.foreground(true);
+      await foregroundAccount.login(
+        const AccountCredentials(email: 'test@example.com', password: 'secret'),
+      );
       for (var i = 0; i < 1000 && !foreground.failed; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -5298,6 +5301,15 @@ void main() {
 }
 
 class _MainDevices implements AccountApiGateway {
+  @override
+  Future<Map<String, Object?>> login(Map<String, Object?> request) async => {
+    'tokens': {
+      'userId': _user,
+      'deviceId': _recipient,
+      'accessToken': 'test-token',
+      'refreshToken': 'test-refresh',
+    },
+  };
   @override
   Future<List<Map<String, Object?>>> devices(String token) async => [
     for (final (device, role) in [(_recipient, 'MAIN'), (_sender, 'SOURCE')])
