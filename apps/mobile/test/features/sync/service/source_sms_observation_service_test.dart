@@ -1,0 +1,192 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
+import 'package:mirrorline/features/sms/domain/sms_message.dart';
+import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
+import 'package:mirrorline/features/sms/facade/sms_facade.dart';
+import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
+import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
+import 'package:mirrorline/features/sync/service/source_sms_observation_service.dart';
+
+class _Sms implements SmsFacade {
+  int recorded = 0;
+  int lan = 0;
+  @override
+  Future<SmsMessage> recordNativeEvent(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+  }) async {
+    recorded++;
+    return SmsMessage(
+      id: id,
+      threadId: '',
+      address: '',
+      body: 'hello',
+      encrypted: '',
+      direction: 'incoming',
+      status: 'received',
+      timestamp: now,
+      createdAt: now,
+    );
+  }
+
+  @override
+  Future<void> handleNativeEvent(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+  }) async {
+    lan++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Relay implements EncryptedRelayFacade {
+  @override
+  String get ownerUserId => 'user';
+  @override
+  String get ownerDeviceId => 'source';
+  bool fail = false;
+  bool failSend = false;
+  int queued = 0, sent = 0;
+  RelaySmsIncomingPayload? payload;
+  @override
+  Future<String> enqueue({
+    required String peerDeviceId,
+    required String messageType,
+    required List<int> plaintext,
+    Future<void> Function()? beforeStore,
+    CallSmsAuthorization? authorizeCallSms,
+    bool Function({
+      required String messageId,
+      required String messageType,
+      required String peerDeviceId,
+    })?
+    admissionCurrent,
+  }) async {
+    if (fail) throw StateError('server unavailable');
+    payload = RelaySmsIncomingPayload.decode(plaintext);
+    queued++;
+    return 'queued-id';
+  }
+
+  @override
+  Future<bool> flushObservation({
+    required String messageId,
+    required String messageType,
+    required String peerDeviceId,
+    required CallSmsAuthorization authorize,
+  }) async {
+    if (!await authorize(
+      messageType: messageType,
+      peerDeviceId: peerDeviceId,
+      messageId: messageId,
+    )) {
+      throw StateError('authorization withdrawn');
+    }
+    sent++;
+    if (failSend) throw StateError('POST failed');
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  test(
+    'records once, queues explicitly and never falls back to LAN on failure',
+    () async {
+      final consent = SourcePurposeConsentService(
+        (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+      );
+      addTearDown(consent.dispose);
+      consent.foreground(true);
+      expect(await consent.grant(SourcePurpose.smsObservation), isTrue);
+      final lease = consent.capture(SourcePurpose.smsObservation)!;
+      final sms = _Sms();
+      final relay = _Relay();
+      final now = DateTime.now();
+      final outbox = SourceObservationOutboxService(
+        relay: relay,
+        consent: consent,
+        clock: () => now,
+      );
+      final service = SourceSmsObservationService(sms: sms, outbox: outbox);
+      relay.fail = true;
+      await expectLater(
+        service.recordAndEnqueue({}, id: 'one', now: now, lease: lease),
+        throwsStateError,
+      );
+      expect(sms.recorded, 1);
+      expect(sms.lan, 0);
+      expect(relay.sent, 0);
+      relay.fail = false;
+      final id = await service.recordAndEnqueue(
+        {},
+        id: 'two',
+        now: now,
+        lease: lease,
+      );
+      expect(id, 'queued-id');
+      expect(relay.queued, 1);
+      expect(relay.sent, 0);
+      expect(relay.payload!.timestamp, now.millisecondsSinceEpoch);
+      expect(
+        relay.payload!.notAfter,
+        now.millisecondsSinceEpoch + RelaySmsIncomingPayload.maxValidityMs,
+      );
+      relay.failSend = true;
+      await expectLater(service.retry(id), throwsStateError);
+      expect(sms.lan, 0);
+      relay.failSend = false;
+      expect(await service.retry(id), isTrue);
+      expect(relay.sent, 2);
+      expect(sms.lan, 0);
+    },
+  );
+  test('withdrawal blocks admission and queued retry without LAN', () async {
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+    );
+    addTearDown(consent.dispose);
+    consent.foreground(true);
+    await consent.grant(SourcePurpose.smsObservation);
+    final oldLease = consent.capture(SourcePurpose.smsObservation)!;
+    final sms = _Sms();
+    final relay = _Relay();
+    final now = DateTime.now();
+    final service = SourceSmsObservationService(
+      sms: sms,
+      outbox: SourceObservationOutboxService(
+        relay: relay,
+        consent: consent,
+        clock: () => now,
+      ),
+    );
+    consent.withdraw(SourcePurpose.smsObservation);
+    await expectLater(
+      service.recordAndEnqueue({}, id: 'old', now: now, lease: oldLease),
+      throwsStateError,
+    );
+    expect(sms.recorded, 1);
+    expect(relay.queued, 0);
+    expect(sms.lan, 0);
+    await consent.grant(SourcePurpose.smsObservation);
+    final lease = consent.capture(SourcePurpose.smsObservation)!;
+    final id = await service.recordAndEnqueue(
+      {},
+      id: 'new',
+      now: now,
+      lease: lease,
+    );
+    expect(relay.queued, 1);
+    expect(relay.sent, 0);
+    consent.withdraw(SourcePurpose.smsObservation);
+    await expectLater(service.retry(id), throwsStateError);
+    expect(relay.sent, 0);
+    expect(sms.lan, 0);
+  });
+}
