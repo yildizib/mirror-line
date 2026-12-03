@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
@@ -34,9 +36,27 @@ class _Tokens implements AccountTokenStore {
 }
 
 class _Account implements AccountSessionFacade {
-  _Account(this.tokenStore);
+  _Account(this.tokenStore)
+    : backing = AccountSessionFacade(
+        gateway: _Gateway(),
+        tokenStore: tokenStore,
+      );
   @override
   final _Tokens tokenStore;
+  final AccountSessionFacade backing;
+  @override
+  Stream<void> get sessionChanges => backing.sessionChanges;
+  @override
+  Future<AuthenticatedSessionFence?> captureAuthenticatedSession({
+    required String userId,
+    required String deviceId,
+  }) => backing.captureAuthenticatedSession(userId: userId, deviceId: deviceId);
+  @override
+  Future<bool> authenticatedSessionCurrent(AuthenticatedSessionFence fence) =>
+      backing.authenticatedSessionCurrent(fence);
+  @override
+  bool authenticatedSessionInMemoryCurrent(AuthenticatedSessionFence fence) =>
+      backing.authenticatedSessionInMemoryCurrent(fence);
   bool active = true;
   bool switchSession = false;
   @override
@@ -60,6 +80,16 @@ class _Account implements AccountSessionFacade {
     ]);
   }
 
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Gateway implements AccountApiGateway {
+  final refreshGate = Completer<Map<String, Object?>>();
+  @override
+  Future<Map<String, Object?>> refresh(String token) => refreshGate.future;
+  @override
+  Future<void> logout(String token) async {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -144,6 +174,57 @@ void main() {
         false,
       );
       expect(service.granted(SourcePurpose.callObservation), false);
+    },
+  );
+  test(
+    'same-token session ABA and refresh intent invalidate captured lease',
+    () async {
+      final store = _Tokens();
+      final account = _Account(store);
+      final container = ProviderContainer(
+        overrides: [
+          accountSessionFacadeProvider.overrideWithValue(account),
+          keyLifecycleFacadeProvider.overrideWith((ref) async => _Keys()),
+          permissionStatusFacadeProvider.overrideWithValue(_Permissions()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final service = container.read(sourcePurposeConsentServiceProvider)
+        ..foreground(true);
+      expect(await service.grant(SourcePurpose.smsObservation), true);
+      final old = service.capture(SourcePurpose.smsObservation)!;
+      var notifications = 0;
+      final changes = service.changes.listen((_) => notifications++);
+      addTearDown(changes.cancel);
+      await account.backing.logout();
+      store.value = tokens;
+      expect(service.granted(SourcePurpose.smsObservation), false);
+      expect(notifications, greaterThan(0));
+      expect(service.capturedInMemoryCurrent(old), false);
+      expect(
+        await service.capturedCurrent(
+          old,
+          purpose: old.purpose,
+          user: old.user,
+          source: old.source,
+          main: old.main,
+        ),
+        false,
+      );
+      expect(await service.grant(SourcePurpose.smsObservation), true);
+      final refreshed = service.capture(SourcePurpose.smsObservation)!;
+      final pending = account.backing.refresh();
+      expect(service.granted(SourcePurpose.smsObservation), false);
+      expect(service.capturedInMemoryCurrent(refreshed), false);
+      (account.backing.gateway as _Gateway).refreshGate.complete({
+        'userId': 'u',
+        'deviceId': 's',
+        'accessToken': 'a',
+        'refreshToken': 'r',
+      });
+      await pending;
+      expect(service.granted(SourcePurpose.smsObservation), false);
+      expect(service.capturedInMemoryCurrent(refreshed), false);
     },
   );
 }

@@ -16,9 +16,12 @@ class PurposeScope {
     this.user,
     this.source,
     this.main,
-    this.sessionFingerprint,
-  );
+    this.sessionFingerprint, {
+    this.sessionCurrent,
+  });
   final String user, source, main, sessionFingerprint;
+  final bool Function()? sessionCurrent;
+  bool get locallyCurrent => sessionCurrent?.call() ?? true;
   @override
   bool operator ==(Object other) =>
       other is PurposeScope &&
@@ -54,10 +57,15 @@ final class CapturedSourcePurposeLease {
 
 final sourcePurposeConsentServiceProvider =
     Provider<SourcePurposeConsentService>((ref) {
+      final account = ref.watch(accountSessionFacadeProvider);
       final service = SourcePurposeConsentService((purpose) async {
-        final account = ref.read(accountSessionFacadeProvider);
         final tokens = await account.tokenStore.read();
         if (tokens == null) return null;
+        final fence = await account.captureAuthenticatedSession(
+          userId: tokens.userId,
+          deviceId: tokens.deviceId,
+        );
+        if (fence == null) return null;
         final permissions = await ref
             .read(permissionStatusFacadeProvider)
             .check(false);
@@ -94,7 +102,8 @@ final sourcePurposeConsentServiceProvider =
             current.userId != tokens.userId ||
             current.deviceId != tokens.deviceId ||
             current.accessToken != tokens.accessToken ||
-            current.refreshToken != tokens.refreshToken) {
+            current.refreshToken != tokens.refreshToken ||
+            !await account.authenticatedSessionCurrent(fence)) {
           return null;
         }
         return PurposeScope(
@@ -108,9 +117,17 @@ final sourcePurposeConsentServiceProvider =
                 ),
               )
               .toString(),
+          sessionCurrent: () =>
+              account.authenticatedSessionInMemoryCurrent(fence),
         );
       });
-      ref.onDispose(service.dispose);
+      final subscription = account.sessionChanges.listen(
+        (_) => service.withdrawAll(),
+      );
+      ref.onDispose(() {
+        subscription.cancel();
+        service.dispose();
+      });
       return service;
     });
 
@@ -131,7 +148,9 @@ class SourcePurposeConsentService {
     if (_disposed || !_foreground) return null;
     final scope = _leases[purpose];
     final generation = _leaseGenerations[purpose];
-    if (scope == null || generation == null) return null;
+    if (scope == null || generation == null || !scope.locallyCurrent) {
+      return null;
+    }
     return CapturedSourcePurposeLease._(
       this,
       purpose,
@@ -151,6 +170,7 @@ class SourcePurposeConsentService {
         _foreground &&
         _leaseGenerations[lease.purpose] == lease.generation &&
         scope != null &&
+        scope.locallyCurrent &&
         scope.user == lease.user &&
         scope.source == lease.source &&
         scope.main == lease.main &&
@@ -216,7 +236,8 @@ class SourcePurposeConsentService {
     if (_disposed ||
         !_foreground ||
         generation != _generation ||
-        scope == null) {
+        scope == null ||
+        !scope.locallyCurrent) {
       return false;
     }
     _leases[purpose] = scope;
@@ -232,7 +253,9 @@ class SourcePurposeConsentService {
     final generation = _generation;
     if (_leaseGenerations[purpose] != leaseGeneration) return false;
     final scope = _leases[purpose];
-    if (_disposed || !_foreground || scope == null) return false;
+    if (_disposed || !_foreground || scope == null || !scope.locallyCurrent) {
+      return false;
+    }
     PurposeScope? current;
     try {
       current = await _resolve(purpose);
@@ -242,7 +265,8 @@ class SourcePurposeConsentService {
     if (_disposed ||
         !_foreground ||
         generation != _generation ||
-        _leaseGenerations[purpose] != leaseGeneration) {
+        _leaseGenerations[purpose] != leaseGeneration ||
+        !scope.locallyCurrent) {
       return false;
     }
     if (current != scope) {
