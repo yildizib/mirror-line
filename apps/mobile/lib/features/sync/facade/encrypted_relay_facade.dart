@@ -54,6 +54,9 @@ final class VerifiedMainCallScope {
   final int _deadline;
 }
 
+/// A local evidence observation, not an ACK or cursor-advancement grant.
+enum ConsumedCallUpdateEvidence { verifiedConsumed, unresolved }
+
 /// Unverified mailbox type metadata. Classification does not authenticate or
 /// authorize the item, and unrelated/unknown items must not be discarded.
 enum UnifiedObservationKind {
@@ -555,6 +558,50 @@ class EncryptedRelayFacade {
     required ObservationAuthorization authorize,
     required bool Function() admissionCurrent,
   }) async {
+    final evidence = await _consumedCallUpdateEvidence(
+      scanned,
+      authorize: authorize,
+      admissionCurrent: admissionCurrent,
+    );
+    Future<void> requireEvidence() async {
+      if (!await evidence.verify()) {
+        throw const RelayMailboxException('ENVELOPE_STATE_INVALID');
+      }
+    }
+
+    await requireEvidence();
+    await _mailbox.acknowledge(
+      scanned._message.receipt.envelopeId,
+      beforeRequest: requireEvidence,
+    );
+    await evidence.check();
+  }
+
+  /// Inspects one exact scanned call update's local durable evidence only.
+  /// Unresolved includes missing or incomplete evidence; malformed local rows
+  /// may throw. This does not ACK the mailbox receipt or grant cursor authority;
+  /// evidence and policy must be checked again before any later action.
+  Future<ConsumedCallUpdateEvidence> inspectConsumedCallUpdate(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+  }) async {
+    final evidence = await _consumedCallUpdateEvidence(
+      scanned,
+      authorize: authorize,
+      admissionCurrent: admissionCurrent,
+    );
+    return await evidence.verify()
+        ? ConsumedCallUpdateEvidence.verifiedConsumed
+        : ConsumedCallUpdateEvidence.unresolved;
+  }
+
+  Future<({Future<bool> Function() verify, Future<void> Function() check})>
+  _consumedCallUpdateEvidence(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+  }) async {
     if (!identical(scanned._owner, this)) {
       throw const RelayMailboxException('ENVELOPE_INVALID');
     }
@@ -623,26 +670,20 @@ class EncryptedRelayFacade {
     );
     await check();
     final row = _record(envelope, 'inbox', receipt: message.receipt);
-    Future<void> requireEvidence() async {
+    Future<bool> verify() async {
       await check();
-      if (!await _dao.verifyConsumedMainCallUpdate(
+      final valid = await _dao.verifyConsumedMainCallUpdate(
         row,
         callToken: token,
         sequence: sequence,
         beforeCheck: check,
         admissionCurrent: current,
-      )) {
-        throw const RelayMailboxException('ENVELOPE_STATE_INVALID');
-      }
-      if (!current()) throw const RelayMailboxException('CONSENT_REQUIRED');
+      );
+      await check();
+      return valid;
     }
 
-    await requireEvidence();
-    await _mailbox.acknowledge(
-      message.receipt.envelopeId,
-      beforeRequest: requireEvidence,
-    );
-    await check();
+    return (verify: verify, check: check);
   }
 
   /// Processes one scanned observation; no cursor or production wiring is

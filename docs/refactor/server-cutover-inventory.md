@@ -195,6 +195,13 @@ HTTP, although remote revocation cannot be atomic with an ACK already sent.
 Delegated QA passed; shared-cursor coordination and production routing remain
 open.
 
+An unwired one-item Facade inspection revalidates a scanned call update and
+its local consumed evidence without mailbox ACK or SQLite mutation. Missing
+or incomplete evidence is unresolved; malformed local rows can fail closed by
+throwing. Current policy and session are checked after evidence verification.
+A verified local result grants neither remote ACK nor cursor authority.
+Delegated mobile QA passed; general mixed-page completion remains open.
+
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted
 type metadata within the 50-item page bound. It does not stage, ACK or CAS a

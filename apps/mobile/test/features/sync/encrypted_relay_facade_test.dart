@@ -849,6 +849,14 @@ void main() {
     expect(retryWithdrawn.disposition, ReplayDisposition.idempotent);
     expect(retryWithdrawn.scope, isNotNull);
     transport.pullEnvelopes = [statusEnvelope, infoEnvelope];
+    expect(
+      await inbound.inspectConsumedCallUpdate(
+        updatePage.observations.first,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      ),
+      ConsumedCallUpdateEvidence.unresolved,
+    );
     // Pending-only stage never authorizes an ACK.
     await expectLater(
       inbound.acknowledgeConsumedCallUpdate(
@@ -955,7 +963,103 @@ void main() {
       ),
       throwsA(isA<RelayMailboxException>()),
     );
+    expect(
+      await inbound.inspectConsumedCallUpdate(
+        target,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      ),
+      ConsumedCallUpdateEvidence.unresolved,
+    );
     await inboundDb.insert('replay_tombstone', matching);
+    final beforeInspectWrites = (await inboundDb.rawQuery(
+      'SELECT total_changes() AS n',
+    )).single['n'];
+    expect(
+      await inbound.inspectConsumedCallUpdate(
+        target,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      ),
+      ConsumedCallUpdateEvidence.verifiedConsumed,
+    );
+    expect(
+      (await inboundDb.rawQuery('SELECT total_changes() AS n')).single['n'],
+      beforeInspectWrites,
+    );
+    expect(transport.acks, acksBeforeUpdates);
+    for (final table in ['main_call_checkpoint', 'relay_call_observation']) {
+      final saved = (await inboundDb.query(table)).single;
+      await inboundDb.update(table, {'encrypted_payload': 'corrupt'});
+      final inspection = inbound.inspectConsumedCallUpdate(
+        target,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      );
+      await expectLater(inspection, throwsStateError);
+      await inboundDb.update(table, {
+        'encrypted_payload': saved['encrypted_payload'],
+      });
+    }
+    final savedIndex = (await inboundDb.query('main_call_index')).single;
+    await inboundDb.update('main_call_index', {
+      'observed_at': (savedIndex['observed_at']! as int) + 1,
+    });
+    await expectLater(
+      inbound.inspectConsumedCallUpdate(
+        target,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      ),
+      throwsStateError,
+    );
+    await inboundDb.update('main_call_index', {
+      'observed_at': savedIndex['observed_at'],
+    });
+    final postEvidenceDao = _AfterEvidenceDao(
+      inboundDb,
+      now,
+      () => authorizationCurrent = false,
+    );
+    final postEvidenceRelay = relay(
+      _recipient,
+      _Keys(_recipient, directory),
+      postEvidenceDao,
+    );
+    final postEvidencePage = await postEvidenceRelay.scanCallUpdatePage(
+      beforeRequest: () async {},
+    );
+    final postEvidenceTarget = decodedStatus.sequence == 1
+        ? postEvidencePage.observations.first
+        : postEvidencePage.observations.last;
+    final writesBeforeWithdrawal = (await inboundDb.rawQuery(
+      'SELECT total_changes() AS n',
+    )).single['n'];
+    await expectLater(
+      postEvidenceRelay.inspectConsumedCallUpdate(
+        postEvidenceTarget,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(authorizationCurrent, isFalse);
+    authorizationCurrent = true;
+    expect(
+      (await inboundDb.rawQuery('SELECT total_changes() AS n')).single['n'],
+      writesBeforeWithdrawal,
+    );
+    expect(transport.acks, acksBeforeUpdates);
+    authorizationCurrent = false;
+    await expectLater(
+      inbound.inspectConsumedCallUpdate(
+        target,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    authorizationCurrent = true;
     expect(transport.acks, acksBeforeUpdates);
     transport.loseAck = true;
     await expectLater(
@@ -1020,6 +1124,22 @@ void main() {
       ),
       throwsA(isA<RelayMailboxException>()),
     );
+    expect(
+      await restartedInbound.inspectConsumedCallUpdate(
+        restartedTarget,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      ),
+      ConsumedCallUpdateEvidence.unresolved,
+    );
+    await expectLater(
+      inbound.inspectConsumedCallUpdate(
+        restartedTarget,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
     await inboundDb.update(
       'main_call_consumed_update',
       {'encrypted_proof': savedProof['encrypted_proof']},
@@ -1060,6 +1180,14 @@ void main() {
         expiredPage.observations.first,
         authorize: updateAllowed,
         admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    await expectLater(
+      expiredInbound.inspectConsumedCallUpdate(
+        expiredPage.observations.first,
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
       ),
       throwsA(isA<RelayMailboxException>()),
     );
@@ -1118,6 +1246,14 @@ void main() {
         await scanUpdate(forged),
         admissionCurrent: scopeFence,
         authorize: updateAllowed,
+      ),
+      throwsA(isA<Exception>()),
+    );
+    await expectLater(
+      inbound.inspectConsumedCallUpdate(
+        await scanUpdate(forged),
+        authorize: updateAllowed,
+        admissionCurrent: scopeFence,
       ),
       throwsA(isA<Exception>()),
     );
@@ -3596,6 +3732,35 @@ class _Storage implements SecureKeyValueStore {
   Future<void> write(String key, String value) async => values[key] = value;
   @override
   Future<void> delete(String key) async => values.remove(key);
+}
+
+class _AfterEvidenceDao extends SyncPersistenceDao {
+  _AfterEvidenceDao(super.db, DateTime now, this.afterEvidence)
+    : super.forDatabase(
+        clock: () => now,
+        keyLoader: () async => SecretKey(List.filled(32, 7)),
+      );
+
+  final void Function() afterEvidence;
+
+  @override
+  Future<bool> verifyConsumedMainCallUpdate(
+    RelayEnvelopeRecord row, {
+    required Uint8List callToken,
+    required int sequence,
+    required Future<void> Function() beforeCheck,
+    required bool Function() admissionCurrent,
+  }) async {
+    final result = await super.verifyConsumedMainCallUpdate(
+      row,
+      callToken: callToken,
+      sequence: sequence,
+      beforeCheck: beforeCheck,
+      admissionCurrent: admissionCurrent,
+    );
+    afterEvidence();
+    return result;
+  }
 }
 
 class _Mailbox implements AccountHttpTransport {

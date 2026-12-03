@@ -620,6 +620,10 @@ or the notification lease as call/SMS authorization.
   transitions and any admission paths outside the characterized account lock.
   The emergency case does not prove monotonic visibility generally; a filtered
   keyset cursor alone is not a proof of completeness.
+- [x] Verify unwired read-only consumed-call evidence inspection for one exact
+  scanned status/info update. Current policy/session and durable proof are
+  rechecked; missing evidence is unresolved and malformed rows may throw. A
+  verified result does not ACK the receipt or authorize cursor advancement.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1044,6 +1048,13 @@ or the notification lease as call/SMS authorization.
   stale CAS remains covered by the existing compaction Facade test. Shared
   cursor coordination, retention, owner purge, production routing and physical
   parity remain open; exact-head CI is pending.
+- [x] Verify consumed-update evidence inspection: delegated QA passed 35
+  focused and 1,689 full mobile tests, zero skipped; aggregate coverage
+  90.9346%, relay Facade 740/783 lines. Format, analyses, debug APK, graph and
+  diff checks passed. Pending/missing proof, structural corruption, post-DAO
+  policy withdrawal and no inspection ACK/SQLite write are covered. General
+  cursor completion, ACK/crash recovery, retention and production remain open;
+  exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
