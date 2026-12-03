@@ -546,14 +546,18 @@ or the notification lease as call/SMS authorization.
   Main role/trust policy and a captured synchronous session fence; a policy
   change observed after commit returns `compactedPolicyChanged`. Remote policy
   revocation is not atomic with SQLite. Base retains its 1,024-proof owner cap.
-- [ ] Establish call status and information parity before launch. Verify the
-  Source sequence admission work above, then add a Main-side scoped call index
-  and bounded encrypted pending updates before incoming. Define deterministic
-  per-field/status merges and terminal-state rules; commit merge and replay
-  evidence atomically under session fencing before ACK. Resolve incomplete
-  sequence gaps and late contradictory statuses before applying or ACKing a
-  partial fold. Test reordering, retries and the physical-device gate before
-  claiming parity.
+- [x] Verify unwired exact ACK for a consumed Main call update: pending-only
+  staging never grants ACK. The Facade revalidates exact consumed proof,
+  checkpoint, incoming history, replay tombstone, signed DTO and caller policy
+  before the request; lost ACK is retryable with retained proof. A different
+  message ID cannot reuse a consumed/checkpointed sequence. Shared mailbox
+  cursor, mixed-page coordination, production/UI/native/LAN remain unwired.
+- [ ] Establish call status and information parity before launch. Connect and
+  verify the existing unwired Source admission and Main stage/index/fold,
+  compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
+  Resolve gaps, late contradictory statuses, retention and coordinated owner
+  purge; verify cursor handling, reordering, retries and physical devices before
+  claiming parity. Production routing and legacy LAN retirement remain open.
 - [ ] Authenticate and decrypt before dispatch; atomically persist local SQLite
   effects with replay evidence and ACK only after the required commit.
 - [ ] For external call/SMS platform actions, durably claim before dispatch,
@@ -897,6 +901,14 @@ or the notification lease as call/SMS authorization.
   policy cannot atomically detect remote revocation during SQLite commit.
   ACK/cursor, UI/native/LAN/production, owner purge, retention and physical
   parity remain open; exact-head CI is pending.
+- [x] Verify exact consumed-update ACK and compacted-sequence conflict:
+  delegated QA passed 39 focused and 1,675 randomized mobile tests, zero
+  skipped; aggregate coverage 90.8514%, sync DAO 1,449/1,539 lines (94.1520%)
+  and relay Facade 667/709 (94.0762%). Formatting, fatal-info Dart and Flutter
+  analyses, debug APK, graph update and diff check passed. Tests cover pending
+  rejection, consumed ACK, lost-response retry and pre-request revocation.
+  Shared cursor, mixed-page coordinator, retention/owner purge, production and
+  physical parity remain open; exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

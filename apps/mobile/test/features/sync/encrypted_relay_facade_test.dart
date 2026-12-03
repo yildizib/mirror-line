@@ -15,6 +15,8 @@ import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/core/security/key_store.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/signed_envelope.dart';
 import 'package:mirrorline/features/sync/base/call_scope_token.dart';
+import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
+import 'package:mirrorline/features/sync/facade/main_call_compaction_facade.dart';
 import 'package:mirrorline/features/notifications/base/notification_event_dao.dart';
 import 'package:mirrorline/features/notifications/domain/relay_notification_payload.dart';
 import 'package:mirrorline/core/data/database.dart';
@@ -107,6 +109,7 @@ void main() {
       accessToken: () async => 'qa-token',
       clock: () => id == _sender ? senderClock : now,
     );
+    final databases = <SyncPersistenceDao, Database>{};
     Future<SyncPersistenceDao> dao() async {
       final db = await databaseFactoryFfi.openDatabase(
         inMemoryDatabasePath,
@@ -118,15 +121,18 @@ void main() {
         ),
       );
       addTearDown(db.close);
-      return SyncPersistenceDao.forDatabase(
+      final result = SyncPersistenceDao.forDatabase(
         db,
         clock: () => persistenceClock,
         keyLoader: () async => SecretKey(List.filled(32, 7)),
       );
+      databases[result] = db;
+      return result;
     }
 
     final transport = _Mailbox(now);
     var current = true;
+    Future<void> Function()? accessHook;
     EncryptedRelayFacade relay(
       String id,
       _Keys gateway,
@@ -137,7 +143,10 @@ void main() {
         userId: _user,
         deviceId: id,
         gateway: RelayMailboxGateway(transport),
-        accessToken: () async => 'qa-token',
+        accessToken: () async {
+          await accessHook?.call();
+          return 'qa-token';
+        },
       ),
       dao: dao,
       sessionCurrent: () async => current,
@@ -669,12 +678,14 @@ void main() {
       beforeRequest: () async {},
     );
     expect(updatePage.observations, hasLength(2));
+    var authorizationCurrent = true;
     Future<bool> updateAllowed({
       required ObservationEnvelopeIdentity envelope,
       required int observedAt,
       required int notAfter,
       required ObservationPurpose purpose,
     }) async =>
+        authorizationCurrent &&
         purpose == ObservationPurpose.callObservation &&
         envelope.senderDeviceId == _sender;
     await expectLater(
@@ -732,6 +743,221 @@ void main() {
         ReplayDisposition.idempotent,
       );
     }
+    // Pending-only stage never authorizes an ACK.
+    await expectLater(
+      inbound.acknowledgeConsumedCallUpdate(
+        updatePage.observations.first,
+        authorize: updateAllowed,
+        admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(transport.acks, acksBeforeUpdates);
+    final inboundDb = databases[inboundDao]!;
+    final incomingWrapper = StoredRelayObservation(
+      ownerUserId: _user,
+      ownerDeviceId: _recipient,
+      senderUserId: _user,
+      senderDeviceId: _sender,
+      messageId: _receiptId,
+      observedAt: callEvent.observedAt,
+      messageType: RelayCallObservation.messageType,
+      payload: utf8.decode(callEvent.encode()),
+    );
+    final incomingToken = await CallScopeToken.deriveMain(
+      localKey: SecretKey(List.filled(32, 7)),
+      ownerUserId: _user,
+      mainDeviceId: _recipient,
+      sourceDeviceId: _sender,
+      callId: 'call',
+    );
+    await inboundDb.insert('relay_call_observation', {
+      'owner_user_id': _user,
+      'owner_device_id': _recipient,
+      'sender_user_id': _user,
+      'sender_device_id': _sender,
+      'message_id': _receiptId,
+      'observed_at': callEvent.observedAt,
+      'encrypted_payload': await LocalStorageCrypto.encrypt(
+        SecretKey(List.filled(32, 7)),
+        incomingWrapper.encode(),
+      ),
+    });
+    await inboundDb.insert('main_call_index', {
+      'owner_user_id': _user,
+      'owner_device_id': _recipient,
+      'sender_device_id': _sender,
+      'call_token': incomingToken,
+      'incoming_message_id': _receiptId,
+      'observed_at': callEvent.observedAt,
+    });
+    final compactor = MainCallCompactionFacade(
+      dao: inboundDao,
+      keyLoader: () async => SecretKey(List.filled(32, 7)),
+    );
+    expect(
+      await compactor.compact(
+        userId: _user,
+        mainDeviceId: _recipient,
+        sourceDeviceId: _sender,
+        callId: 'call',
+        sessionCurrent: () => true,
+        authorize: () async => true,
+      ),
+      MainCallCompactionResult.compacted,
+    );
+    final ackItem = updatePage.observations.first;
+    accessHook = () async {
+      authorizationCurrent = false;
+      accessHook = null;
+    };
+    await expectLater(
+      inbound.acknowledgeConsumedCallUpdate(
+        ackItem,
+        authorize: updateAllowed,
+        admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    authorizationCurrent = true;
+    // Pick an exact message whose tombstone will be removed during token load.
+    final firstConsumedId = (await inboundDb.query(
+      'main_call_consumed_update',
+      orderBy: 'sequence',
+    )).first['message_id'];
+    final matching = (await inboundDb.query(
+      'replay_tombstone',
+      where: 'message_id = ?',
+      whereArgs: [firstConsumedId],
+    )).single;
+    accessHook = () async {
+      accessHook = null;
+      await inboundDb.delete(
+        'replay_tombstone',
+        where: 'message_id = ?',
+        whereArgs: [firstConsumedId],
+      );
+    };
+    final target = decodedStatus.sequence == 1
+        ? ackItem
+        : updatePage.observations.last;
+    await expectLater(
+      inbound.acknowledgeConsumedCallUpdate(
+        target,
+        authorize: updateAllowed,
+        admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    await inboundDb.insert('replay_tombstone', matching);
+    expect(transport.acks, acksBeforeUpdates);
+    transport.loseAck = true;
+    await expectLater(
+      inbound.acknowledgeConsumedCallUpdate(
+        target,
+        authorize: updateAllowed,
+        admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final restartedInbound = relay(
+      _recipient,
+      _Keys(_recipient, directory),
+      inboundDao,
+    );
+    final restartedPage = await restartedInbound.scanCallUpdatePage(
+      beforeRequest: () async {},
+    );
+    final restartedTarget = decodedStatus.sequence == 1
+        ? restartedPage.observations.first
+        : restartedPage.observations.last;
+    await restartedInbound.acknowledgeConsumedCallUpdate(
+      restartedTarget,
+      authorize: updateAllowed,
+      admissionCurrent: () => true,
+    );
+    expect(transport.acks, acksBeforeUpdates + 2);
+    await expectLater(
+      inbound.acknowledgeConsumedCallUpdate(
+        restartedTarget,
+        authorize: updateAllowed,
+        admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final savedProof = (await inboundDb.query(
+      'main_call_consumed_update',
+      where: 'message_id = ?',
+      whereArgs: [firstConsumedId],
+    )).single;
+    await inboundDb.update(
+      'main_call_consumed_update',
+      {
+        'encrypted_proof': await LocalStorageCrypto.encrypt(
+          SecretKey(List.filled(32, 7)),
+          'corrupt',
+        ),
+      },
+      where: 'message_id = ?',
+      whereArgs: [firstConsumedId],
+    );
+    await expectLater(
+      restartedInbound.acknowledgeConsumedCallUpdate(
+        restartedTarget,
+        authorize: updateAllowed,
+        admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    await inboundDb.update(
+      'main_call_consumed_update',
+      {'encrypted_proof': savedProof['encrypted_proof']},
+      where: 'message_id = ?',
+      whereArgs: [firstConsumedId],
+    );
+    accessHook = () async {
+      current = false;
+      accessHook = null;
+    };
+    await expectLater(
+      restartedInbound.acknowledgeConsumedCallUpdate(
+        restartedTarget,
+        authorize: updateAllowed,
+        admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    current = true;
+    final expiredInbound = EncryptedRelayFacade(
+      keys: keys(_recipient, _Keys(_recipient, directory)),
+      mailbox: RelayMailboxFacade(
+        userId: _user,
+        deviceId: _recipient,
+        gateway: RelayMailboxGateway(transport),
+        accessToken: () async => 'qa-token',
+      ),
+      dao: inboundDao,
+      sessionCurrent: () async => true,
+      clock: () => now.add(const Duration(minutes: 2)),
+      localKeyLoader: () async => SecretKey(List.filled(32, 7)),
+    );
+    final expiredPage = await expiredInbound.scanCallUpdatePage(
+      beforeRequest: () async {},
+    );
+    await expectLater(
+      expiredInbound.acknowledgeConsumedCallUpdate(
+        expiredPage.observations.first,
+        authorize: updateAllowed,
+        admissionCurrent: () => true,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(transport.acks, acksBeforeUpdates + 2);
+    final cursorState = await inboundDao.observationMailboxCursor(
+      _user,
+      _recipient,
+    );
+    expect(cursorState.cursor, isNull);
     Future<ScannedObservation> scanUpdate(SignedEnvelope value) async {
       transport.pullEnvelopes = [
         Map<String, Object?>.from(jsonDecode(value.encode()) as Map),
@@ -790,7 +1016,7 @@ void main() {
       ),
       throwsA(isA<RelayMailboxException>()),
     );
-    expect(transport.acks, acksBeforeUpdates);
+    expect(transport.acks, acksBeforeUpdates + 2);
     transport.pullEnvelopes = null;
     expect(await outboxDao.pendingEnvelopes('outbox'), isEmpty);
     final retainedCall = await outbox.enqueueCall(

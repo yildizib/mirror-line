@@ -331,6 +331,104 @@ class EncryptedRelayFacade {
     );
   }
 
+  /// ACKs only this facade's exact scanned update after durable consumed proof,
+  /// checkpoint, incoming history and replay evidence are revalidated. This
+  /// unwired method never changes a cursor. Caller owns current Main role/trust
+  /// policy; remote revocation cannot be atomic with SQLite or the HTTP ACK.
+  Future<void> acknowledgeConsumedCallUpdate(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+  }) async {
+    if (!identical(scanned._owner, this)) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    final message = scanned._message;
+    final envelope = message.envelope;
+    if ((envelope.messageType != RelayCallStatus.messageType &&
+            envelope.messageType != RelayCallInfo.messageType) ||
+        envelope.senderUserId != _mailbox.userId ||
+        envelope.recipientUserId != _mailbox.userId ||
+        envelope.recipientDeviceId != _mailbox.deviceId ||
+        envelope.senderDeviceId == _mailbox.deviceId ||
+        !message.receipt.expiresAt.isAfter(_clock())) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    await _checkSession();
+    envelope.validate();
+    final plaintext = await _keys.decryptFromPeer(envelope);
+    final (
+      callId,
+      sequence,
+      observedAt,
+      notAfter,
+    ) = switch (envelope.messageType) {
+      RelayCallStatus.messageType => (() {
+        final value = RelayCallStatus.decode(plaintext);
+        return (value.callId, value.sequence, value.observedAt, value.notAfter);
+      })(),
+      _ => (() {
+        final value = RelayCallInfo.decode(plaintext);
+        return (value.callId, value.sequence, value.observedAt, value.notAfter);
+      })(),
+    };
+    if (observedAt >
+        message.receipt.acceptedAt
+            .add(const Duration(minutes: 5))
+            .millisecondsSinceEpoch) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    final identity = ObservationEnvelopeIdentity._(envelope);
+    bool current() =>
+        admissionCurrent() &&
+        message.receipt.expiresAt.isAfter(_clock()) &&
+        notAfter > _clock().millisecondsSinceEpoch;
+    Future<void> check() async {
+      await _checkSession();
+      if (!current() ||
+          !await authorize(
+            envelope: identity,
+            observedAt: observedAt,
+            notAfter: notAfter,
+            purpose: ObservationPurpose.callObservation,
+          )) {
+        throw const RelayMailboxException('CONSENT_REQUIRED');
+      }
+      await _checkSession();
+      if (!current()) throw const RelayMailboxException('CONSENT_REQUIRED');
+    }
+
+    await check();
+    final token = await CallScopeToken.deriveMain(
+      localKey: await _localKeyLoader(),
+      ownerUserId: _mailbox.userId,
+      mainDeviceId: _mailbox.deviceId,
+      sourceDeviceId: envelope.senderDeviceId,
+      callId: callId,
+    );
+    await check();
+    final row = _record(envelope, 'inbox', receipt: message.receipt);
+    Future<void> requireEvidence() async {
+      await check();
+      if (!await _dao.verifyConsumedMainCallUpdate(
+        row,
+        callToken: token,
+        sequence: sequence,
+        beforeCheck: check,
+        admissionCurrent: current,
+      )) {
+        throw const RelayMailboxException('ENVELOPE_STATE_INVALID');
+      }
+      if (!current()) throw const RelayMailboxException('CONSENT_REQUIRED');
+    }
+
+    await requireEvidence();
+    await _mailbox.acknowledge(
+      message.receipt.envelopeId,
+      beforeRequest: requireEvidence,
+    );
+  }
+
   /// Processes one scanned observation; no cursor or production wiring is
   /// implied. The policy validates the receiver's current session and trust;
   /// Source's signed assertion does not prove live consent or recall an envelope

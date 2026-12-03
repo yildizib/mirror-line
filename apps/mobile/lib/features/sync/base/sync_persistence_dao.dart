@@ -1375,6 +1375,126 @@ class SyncPersistenceDao {
     }
   }
 
+  /// Read-only evidence check for an exact consumed call update. The caller
+  /// authenticates the envelope and rechecks role/trust before calling. The
+  /// encrypted proof and linked checkpoint/history are revalidated, then all
+  /// rows and replay evidence are compared inside a synchronous-fenced SQLite
+  /// transaction. This method never ACKs or changes persistent state.
+  Future<bool> verifyConsumedMainCallUpdate(
+    RelayEnvelopeRecord row, {
+    required Uint8List callToken,
+    required int sequence,
+    required Future<void> Function() beforeCheck,
+    required bool Function() admissionCurrent,
+  }) async {
+    _identity(row.senderUserId, row.senderDeviceId);
+    _identity(row.recipientUserId, row.recipientDeviceId);
+    _bytes(row.digest, 32, 'digest');
+    _bytes(callToken, 32, 'call token');
+    if (row.direction != 'inbox' ||
+        row.senderUserId != row.recipientUserId ||
+        row.senderDeviceId == row.recipientDeviceId ||
+        !_uuid.hasMatch(row.messageId) ||
+        (row.messageType != 'mirrorline.call.status.v1' &&
+            row.messageType != 'mirrorline.call.info.v1') ||
+        sequence < 1 ||
+        sequence > 2147483647) {
+      throw ArgumentError('Invalid consumed call update.');
+    }
+    final token = Uint8List.fromList(callToken);
+    await beforeCheck();
+    final key = await _keyLoader();
+    await beforeCheck();
+    final evidence = await _validateConsumedEvidence(row, token, sequence, key);
+    await beforeCheck();
+    if (evidence == null) return false;
+    final db = await _db;
+    return _admit(
+      () => db.transaction((txn) async {
+        void check() {
+          if (!admissionCurrent()) {
+            throw StateError('Evidence admission denied.');
+          }
+        }
+
+        check();
+        final ids = [row.senderUserId, row.senderDeviceId, row.messageId];
+        const idWhere =
+            'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+        final tombstone = await txn.query(
+          'replay_tombstone',
+          where: idWhere,
+          whereArgs: ids,
+          limit: 2,
+        );
+        final pending = await txn.query(
+          'main_call_pending',
+          where: idWhere,
+          whereArgs: ids,
+          limit: 2,
+        );
+        final proof = await txn.query(
+          'main_call_consumed_update',
+          where: idWhere,
+          whereArgs: ids,
+          limit: 2,
+        );
+        final scope = [
+          row.recipientUserId,
+          row.recipientDeviceId,
+          row.senderUserId,
+          row.senderDeviceId,
+          token,
+        ];
+        const scopeWhere =
+            'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND call_token = ?';
+        final checkpoint = await txn.query(
+          'main_call_checkpoint',
+          where: scopeWhere,
+          whereArgs: scope,
+          limit: 2,
+        );
+        final index = await txn.query(
+          'main_call_index',
+          where:
+              'owner_user_id = ? AND owner_device_id = ? AND sender_device_id = ? AND call_token = ?',
+          whereArgs: [
+            row.recipientUserId,
+            row.recipientDeviceId,
+            row.senderDeviceId,
+            token,
+          ],
+          limit: 2,
+        );
+        final history = await txn.query(
+          'relay_call_observation',
+          where:
+              'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND message_id = ?',
+          whereArgs: [
+            ...scope.take(4),
+            evidence.checkpoint['incoming_message_id'],
+          ],
+          limit: 2,
+        );
+        check();
+        return tombstone.length == 1 &&
+            tombstone.single['digest'] is Uint8List &&
+            listEquals(tombstone.single['digest'] as Uint8List, row.digest) &&
+            tombstone.single['dispatched_to_device_id'] ==
+                row.recipientDeviceId &&
+            pending.isEmpty &&
+            proof.length == 1 &&
+            checkpoint.length == 1 &&
+            index.length == 1 &&
+            history.length == 1 &&
+            _sameSqlRow(proof.single, evidence.proof) &&
+            _sameSqlRow(checkpoint.single, evidence.checkpoint) &&
+            _sameSqlRow(index.single, evidence.index) &&
+            _sameSqlRow(history.single, evidence.history);
+      }),
+    );
+  }
+
   /// Stages an authenticated call update without dispatching or acknowledging it.
   /// Authorization, canonical validation and local encryption happen before this
   /// call. The encrypted wrapper must bind the scope, token, sequence, message
@@ -1572,6 +1692,26 @@ class SyncPersistenceDao {
         const ownerWhere = 'owner_user_id = ? AND owner_device_id = ?';
         const scopeWhere =
             '$ownerWhere AND sender_user_id = ? AND sender_device_id = ? AND call_token = ?';
+        // A compacted sequence remains reserved even after its pending row was
+        // removed. A new message ID must never reuse consumed/checkpointed work.
+        final consumedSequence = await txn.query(
+          'main_call_consumed_update',
+          where: '$scopeWhere AND sequence = ?',
+          whereArgs: [...scope, sequence],
+          limit: 1,
+        );
+        final checkpoint = await _readMainCallCheckpointRow(
+          txn,
+          row.recipientUserId,
+          row.recipientDeviceId,
+          row.senderDeviceId,
+          token,
+        );
+        if (consumedSequence.isNotEmpty ||
+            (checkpoint != null &&
+                (checkpoint['last_sequence']! as int) >= sequence)) {
+          return ReplayDisposition.conflict;
+        }
         final sameSequence = await txn.query(
           'main_call_pending',
           where: '$scopeWhere AND sequence = ?',

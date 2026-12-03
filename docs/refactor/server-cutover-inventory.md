@@ -135,84 +135,50 @@ purpose-specific consent, session, role, trust, capability and freshness before
 the DAO transaction; ACK follows only an accepted or idempotent commit.
 Legacy history and identity stay intact without implicit migration or reset.
 
-The unwired call status and information DTOs also require canonical JSON, a
-Source-signed call-observation purpose and a deadline within 10 minutes of
-observation. No production sender or receiver handles them, so this does not
-establish status or caller-info parity. The guarded Source outbox accepts status
-and info under the call-observation lease, applies call retention and excludes
-them from generic flush. It does not connect native events or receive updates.
-The prelaunch DTO schema requires incoming sequence 0 and explicit status/info
-sequences from 1 through 2147483647, with strict canonical decoding.
-Locally verified, unwired Source admission adds a v15 per-owner/Source/peer counter
-keyed by a local-key HMAC of the call scope. It admits the counter and encrypted
-outbox row in one synchronously guarded SQLite transaction, with bounded
-contention retries; generic enqueue rejects these call types. Production
-lifecycle integration remains open; exact-head CI on `336d40b` passed 8/8. Before
-launch, add a Main-side scoped call index and bounded encrypted pending updates
-for updates arriving before incoming. Define a
-deterministic per-field/status merge with terminal-state rules, and commit the
-merge and replay evidence together under session fencing before ACK. Verify
-reordering, retries and physical-device behavior before claiming parity.
+The unwired call status and information DTOs use canonical JSON, a
+Source-signed call-observation purpose and a deadline within ten minutes of
+observation. Incoming sequence is zero; status/info use sequences 1 through
+2147483647. The Source outbox captures a call-observation lease, allocates a
+scoped v15 sequence and atomically stores the encrypted envelope with bounded
+contention retries. Generic enqueue rejects these call types. Native lifecycle
+integration is not wired; exact-head CI on `336d40b` passed 8/8.
 
-An unwired Main status/info scan and staging Facade verifies signed ciphertext,
-canonical payload, caller-provided role/trust policy and session/freshness
-fences before encrypted pending admission. It neither ACKs nor advances a
-cursor. Delegated mobile QA passed; exact-head CI, retention, late conflicting
-updates, production receive and physical parity remain open. A Source-signed
-purpose does not prove current remote consent.
+On Main, unwired scan/stage Facades validate signed ciphertext, canonical
+payload, caller-provided role/trust policy and session/freshness fences before
+admitting encrypted pending updates. A Source-signed purpose does not prove
+current remote consent. Pending staging alone neither grants ACK nor advances
+a cursor. The v17 index binds incoming encrypted history to a local keyed call
+scope; v18 provides scoped checkpoint and per-message consumed-proof tables.
+The schema itself permits placeholder text and does not enforce encryption;
+the canonical metadata wrappers and local encryption are tested separately.
 
-The unwired Main projection now captures checkpoint, index, incoming history
-and pending rows in one SQLite transaction. It validates the checkpoint and
-continues with contiguous pending updates; without one it retains the existing
-incoming-based fold. Delegated mobile QA passed; exact-head CI is pending.
-Writer, compaction, pending deletion, replay and production ACK remain open.
+The read-only projection captures index, incoming history, checkpoint and
+pending rows in one SQLite transaction. It validates the captured ciphertext
+and folds contiguous Source sequences, continuing from a checkpoint when one
+exists. An unwired compaction Facade validates that snapshot and creates bound
+encrypted checkpoint/proofs; a guarded Base transaction compares exact rows,
+updates the checkpoint and removes only selected pending rows. The Base
+primitive checks ciphertext format, not its metadata or fold correctness; its
+Facade supplies those checks. The 1,024 consumed-proof owner cap applies
+backpressure without eviction. The caller supplies async role/trust policy and
+a synchronous session fence. `compactedPolicyChanged` reports policy loss
+observed after commit; remote revocation is not atomic with SQLite.
 
-An unwired v18 reader validates an exact checkpoint and its linked incoming
-history from one SQLite snapshot, then restores immutable fold state. Delegated
-mobile QA passed; the caller owns asynchronous role/trust checks. Consumed-proof
-retention has no timestamp or bound yet, and owner purge must coordinate
-checkpoint, index and history. Writer, compaction, replay, ACK/cursor, UI and
-production/LAN integration remain open; exact-head CI is pending.
+An unwired exact ACK Facade verifies a scanned update's signed DTO, current
+caller policy and exact durable consumed proof, checkpoint, incoming history and
+replay tombstone before requesting ACK. Pending alone cannot authorize ACK;
+lost ACK can be retried with retained proof. Staging rejects a different message
+ID attempting to reuse a consumed or checkpointed sequence. Delegated mobile
+QA passed for these individual slices; their latest exact-head CI is pending.
+The shared mailbox cursor and mixed-page coordinator are not wired. Retention,
+coordinated owner purge, production receive/routing, UI/native integration,
+legacy LAN retirement and physical-device parity remain open. No production
+sender or receiver handles these status/info paths yet.
 
-Unwired Main staging can recognize a matching synthetic v18 consumed proof as
-idempotent after validating encrypted scope and checkpoint/incoming bindings,
-then comparing the captured rows inside its guarded transaction. Delegated QA
-passed; no compaction writer or pending deletion creates those proofs yet.
-ACK/cursor, retention, owner purge and production routing remain open, and
-exact-head CI is pending.
-
-An unwired Main compaction Facade validates a single scoped snapshot, folds
-contiguous updates and encrypts checkpoint and consumed proofs before the Base
-CAS transaction. Pending tokens are checked against the callId-derived token.
-The caller supplies async role/trust authorization and a synchronous session
-fence; `compactedPolicyChanged` reports a policy loss observed after commit.
-Remote revocation is not atomic with SQLite. The 1,024-proof owner cap applies
-backpressure without eviction. Delegated QA passed; ACK/cursor, UI/native/LAN,
-production, retention, owner purge and exact-head CI remain open.
-
-An unwired Base compaction transaction now verifies exact captured rows and
-atomically inserts consumed proofs, writes a checkpoint and removes selected
-pending rows. Its 1,024-proof owner cap applies backpressure without eviction.
-Base validates ciphertext format only; the unwired Facade above validates
-encrypted metadata and fold first. Delegated QA passed; exact-head CI,
-ACK/cursor, production routing, retention and coordinated owner purge remain open.
-
-The additive v18 schema supplies scoped Main checkpoint and consumed-message
-proof tables with separate canonical wrappers; delegated mobile QA passed.
-The schema itself does not enforce encryption; local crypto is tested separately.
-No writer, compaction, replay integration, owner purge, retention, ACK,
-cursor or production/LAN wiring is supplied. Exact-head CI remains pending.
-
-An unwired pure incremental call fold can advance an immutable state through
-contiguous bounded batches; delegated mobile QA passed. It does not persist a
-checkpoint or supply authenticated scope, replay evidence, compaction or ACK;
-exact-head CI and production/physical validation remain open.
-
-An unwired read-only Main projection of indexed incoming calls and matching
-pending updates passed delegated mobile QA; exact-head CI remains open. The
-caller owns role/trust checks; this adds no receive, ACK, UI or native wiring.
-Index, history and pending rows are now captured in one SQLite transaction;
-remote trust, retention and production drain policy remain separate work.
+An unwired pure incremental fold advances immutable call state through
+contiguous bounded batches. It supplies no authentication, persistence, replay
+proof or ACK by itself; its validation and delegated QA remain useful to the
+unwired projection and compaction Facades.
 
 An unwired scoped pending-call Facade reader and extended digest/creation-time
 ciphertext binding passed delegated mobile QA; exact-head CI remains open. It
@@ -225,9 +191,9 @@ scope, token, message metadata and canonical payload before SQLite staging;
 delegated mobile QA passed. It adds no receive, merge or ACK path. Callers
 must derive the token and validate decrypted metadata against the stored row.
 
-An unwired Main call scope token has been added for a future local index; its
-purpose-separated keyed derivation passed local mobile QA. It adds no index,
-receive path, or call parity. Exact-head CI remains open.
+The purpose-separated Main call scope token passed local mobile QA and is used
+by the unwired index and validation paths above. It does not by itself add a
+production receive path or establish call parity.
 
 An unwired Main fold change rejects update snapshots with gaps in the Source
 sequence prefix; delegated mobile QA passed. This does not decide durable
@@ -239,9 +205,9 @@ duplicates are harmless;
 conflicting payloads at one sequence and invalid status transitions fail. Null
 info fields retain the corresponding current value. This bound is not a
 lifetime or compaction policy. The fold does not authenticate, persist, receive
-or ACK updates and has no native or UI wiring. Durable gap staging, late
-contradictions and compaction remain open. The initial fold head passed CI 8/8;
-the new gap rule awaits exact-head CI.
+or ACK updates and has no native or UI wiring. Policy for durable gaps and
+late contradictions remains open. The initial fold and gap-rule heads passed
+exact-head CI 8/8 (`d701ef6` and `43f1bb6`, respectively).
 
 The unwired incoming call/SMS observation DTOs carry a Source-signed purpose
 declaration and bounded expiry (10 minutes for calls, 24 hours for SMS).
@@ -301,9 +267,10 @@ encrypted updates
 with replay evidence atomically, limited to 64 per call and 1024 per owner.
 Authenticated freshness and encrypted-wrapper binding remain caller duties.
 Pending rows are not automatically evicted; retention and scoped owner purge
-are open. Future draining must preserve replay idempotence after pending
-removal. Full reset clears them. This primitive does not wire receive, merge,
-ACK, UI, native behavior, or establish physical-device parity. Exact-head CI
+are open. The unwired compaction and consumed-proof replay paths above preserve
+exact-message idempotence after pending removal. Full reset clears these rows.
+This primitive does not wire receive, merge, ACK, UI, native behavior or
+establish physical-device parity. Exact-head CI
 on `7002297` passed 8/8.
 
 The unwired v17 indexed incoming-call path derives a Main-local opaque token
