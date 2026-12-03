@@ -2,6 +2,7 @@ import 'package:mirrorline/features/settings/service/foreground_relay_service.da
 import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
 import 'package:mirrorline/features/sync/service/native_product_event_service.dart';
 import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -436,11 +437,153 @@ void main() {
       final checker = mainUi.read(
         foregroundNotificationCheckControllerProvider,
       );
+      // Receiver-side overlap: a held v1 envelope was accepted unchanged
+      // before Source rotation. Independent directory snapshots exercise
+      // missing comparison, revoked old material and valid signed overlap.
+      final receiverVault = vaults[_main]!;
+      final receiverBefore = jsonEncode((await receiverVault.read())!);
+      final sourceBefore = (await vaults[_source]!.read())!;
+      final sourceOld = Map<String, Object?>.from(
+        (sourceBefore['keys'] as List).single as Map,
+      );
+      final sourceNew = await DeviceKeyVault.generatePending(2);
+      final sourceProposal = <String, Object?>{
+        'rotationId': '00000000-0000-4000-8000-000000000016',
+        'userId': _user,
+        'deviceId': _source,
+        'previousKeyVersion': 1,
+        'nextKeyVersion': 2,
+        'signingPublicKey': sourceNew['signingPublicKey'],
+        'encryptionPublicKey': sourceNew['encryptionPublicKey'],
+        'reason': 'MANUAL',
+        'protocolVersion': 1,
+      };
+      final sourceProposalBytes = KeyRotationCrypto.proposalBytes(
+        sourceProposal,
+      );
+      final sourceRotation = {
+        'proposal': sourceProposal,
+        'state': 'ACTIVE',
+        'oldSignature': await KeyRotationCrypto.sign(
+          KeyRotationCrypto.decode(sourceOld['signingSeed']! as String, 32),
+          sourceProposalBytes,
+        ),
+        'newSignature': await KeyRotationCrypto.sign(
+          KeyRotationCrypto.decode(sourceNew['signingSeed']! as String, 32),
+          sourceProposalBytes,
+        ),
+      };
+      Map<String, Object?> sourceDirectory(String oldStatus) => {
+        'userId': _user,
+        'deviceId': _source,
+        'activeKeyVersion': 2,
+        'recoveryRequired': false,
+        'keys': [
+          {
+            ...server.publicKeys[_source]!,
+            'status': oldStatus,
+            'verificationEndsAt': DateTime.now()
+                .toUtc()
+                .add(const Duration(days: 14))
+                .toIso8601String(),
+          },
+          {
+            ...DevicePublicKeyVersion.fromJson(sourceNew).toJson(),
+            'status': 'ACTIVE',
+          },
+        ],
+        'rotations': [
+          {
+            'rotation': sourceRotation,
+            'requiredPeers': [
+              {'deviceId': _main, 'waived': false, 'acknowledged': true},
+            ],
+          },
+        ],
+      };
+      final originalConsentGeneration = sourceConsent.generation;
+      final oldEnvelope = jsonEncode(server.envelope);
+      final withoutComparison = Map<String, Object?>.from(
+        jsonDecode(receiverBefore) as Map,
+      )..['comparedPeers'] = <String, Object?>{};
+      await receiverVault.write(withoutComparison);
+      server.sourceDirectoryOverride = sourceDirectory('RETIRING');
+      await checker.check();
+      expect(server.acks, 0);
+      expect(server.envelope, isNotNull);
+      expect(jsonEncode(server.envelope), oldEnvelope);
+      expect(
+        await NotificationEventDao.forDatabase(mainDb).getAll(
+          scope: const NotificationHistoryScope(userId: _user, deviceId: _main),
+        ),
+        isEmpty,
+      );
+      await receiverVault.write(
+        Map<String, Object?>.from(jsonDecode(receiverBefore) as Map),
+      );
+      server.sourceDirectoryOverride = {
+        ...sourceDirectory('RETIRING'),
+        'recoveryRequired': true,
+      };
+      await checker.check();
+      expect(server.acks, 0);
+      expect(server.envelope, isNotNull);
+      expect(jsonEncode(server.envelope), oldEnvelope);
+      expect(
+        await NotificationEventDao.forDatabase(mainDb).getAll(
+          scope: const NotificationHistoryScope(userId: _user, deviceId: _main),
+        ),
+        isEmpty,
+      );
+      await receiverVault.write(
+        Map<String, Object?>.from(jsonDecode(receiverBefore) as Map),
+      );
+      final expiredOverlap = sourceDirectory('RETIRING');
+      final expiredKeys = (expiredOverlap['keys'] as List)
+          .map((entry) => Map<String, Object?>.from(entry as Map))
+          .toList();
+      expiredKeys.first['verificationEndsAt'] = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(days: 1))
+          .toIso8601String();
+      expiredOverlap['keys'] = expiredKeys;
+      server.sourceDirectoryOverride = expiredOverlap;
+      await checker.check();
+      expect(server.acks, 0);
+      expect(jsonEncode(server.envelope), oldEnvelope);
+      expect(
+        await NotificationEventDao.forDatabase(mainDb).getAll(
+          scope: const NotificationHistoryScope(userId: _user, deviceId: _main),
+        ),
+        isEmpty,
+      );
+      await receiverVault.write(
+        Map<String, Object?>.from(jsonDecode(receiverBefore) as Map),
+      );
+      server.sourceDirectoryOverride = sourceDirectory('REVOKED');
+      await checker.check();
+      expect(server.acks, 0);
+      expect(server.envelope, isNotNull);
+      expect(jsonEncode(server.envelope), oldEnvelope);
+      expect(
+        await NotificationEventDao.forDatabase(mainDb).getAll(
+          scope: const NotificationHistoryScope(userId: _user, deviceId: _main),
+        ),
+        isEmpty,
+      );
+      await receiverVault.write(
+        Map<String, Object?>.from(jsonDecode(receiverBefore) as Map),
+      );
+      server.sourceDirectoryOverride = sourceDirectory('RETIRING');
+      expect(jsonEncode(server.envelope), oldEnvelope);
+      expect(sourceConsent.generation, originalConsentGeneration);
+      expect(sourceConsent.active, isTrue);
       server.loseAckBefore = true;
       await checker.check();
       expect(checker.failed, isTrue);
       expect(server.acknowledged, 0);
       expect(server.envelope, isNotNull);
+      expect(jsonEncode(server.envelope), oldEnvelope);
       expect(
         await NotificationEventDao.forDatabase(mainDb).getAll(
           scope: const NotificationHistoryScope(userId: _user, deviceId: _main),
@@ -470,6 +613,11 @@ void main() {
           scope: const NotificationHistoryScope(userId: _user, deviceId: _main),
         ),
         hasLength(1),
+      );
+      // Subsequent cases use the independent original directory fixture.
+      server.sourceDirectoryOverride = null;
+      await receiverVault.write(
+        Map<String, Object?>.from(jsonDecode(receiverBefore) as Map),
       );
       // A processed ACK whose response is lost leaves no server payload.
       await sender.sendCaptured({
@@ -904,6 +1052,7 @@ class _Server implements AccountHttpTransport {
   bool offline = false;
   bool sourceRevoked = false;
   Map<String, Object?>? peerDirectoryOverride;
+  Map<String, Object?>? sourceDirectoryOverride;
   Completer<void>? deviceGate;
   Completer<void>? deviceStarted;
 
@@ -1049,6 +1198,8 @@ class _Server implements AccountHttpTransport {
         statusCode: 200,
         body: peer == _main && peerDirectoryOverride != null
             ? peerDirectoryOverride
+            : peer == _source && sourceDirectoryOverride != null
+            ? sourceDirectoryOverride
             : {
                 'userId': _user,
                 'deviceId': peer,
