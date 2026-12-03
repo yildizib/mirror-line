@@ -170,6 +170,12 @@ replay tombstone before requesting ACK. Pending alone cannot authorize ACK;
 lost ACK can be retried with retained proof. Staging rejects a different message
 ID attempting to reuse a consumed or checkpointed sequence. Delegated mobile
 QA passed for these individual slices; their latest exact-head CI is pending.
+
+An unwired unified scan performs one raw mailbox pull and preserves every item
+in order as an opaque Facade-owned receipt binding, classified by untrusted
+type metadata within the 50-item page bound. It does not stage, ACK or CAS a
+cursor; delegated mobile QA passed and exact-head CI remains pending.
+
 The observation drain now preserves a raw status/info marker and returns
 `blockedCallUpdate` without shared-cursor CAS when either is present; existing
 observations can commit/ACK and retry idempotently. This unwired safety barrier

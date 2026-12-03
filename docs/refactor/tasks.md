@@ -557,6 +557,10 @@ or the notification lease as call/SMS authorization.
   than CAS-advancing the shared cursor when either is present. Existing call/SMS
   observations can commit and ACK; retry remains idempotent. A unified
   mixed-mailbox coordinator and production routing remain open.
+- [x] Verify unwired unified mailbox scan: one raw pull preserves every item's
+  order, opaque Facade-owned receipt binding and type classification within
+  the 50-item page bound. Metadata is untrusted; scanning does not stage, ACK
+  or CAS a cursor, and the existing mixed-page barrier remains in place.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -922,6 +926,14 @@ or the notification lease as call/SMS authorization.
   cursor CAS; mixed-page retry and existing observation idempotence are covered.
   Unified coordination, production/UI/native/LAN and retention remain open;
   exact-head CI is pending.
+- [x] Verify read-only unified mailbox scan: delegated QA passed 9 focused
+  and 1,676 randomized mobile tests, zero skipped; aggregate coverage 90.8676%,
+  relay Facade 706/748 lines (94.3850%). Formatting, fatal-info Dart and Flutter
+  analyses, debug APK, graph update and diff check passed. All item types and
+  order are retained with opaque receipt binding; type metadata is untrusted.
+  The scan does not stage, ACK or advance a cursor. Mixed-page coordination,
+  retention, production routing and physical parity remain open; exact-head CI
+  is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

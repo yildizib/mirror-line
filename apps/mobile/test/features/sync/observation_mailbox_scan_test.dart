@@ -27,6 +27,8 @@ class _UnusedKeys implements KeyLifecycleFacade {
 
 class _Pages implements AccountHttpTransport {
   int acks = 0;
+  int firstCount = 50;
+  String recipient = _main;
   final requests = <String?>[];
   Map<String, Object?> envelope(String type) =>
       jsonDecode(
@@ -35,7 +37,7 @@ class _Pages implements AccountHttpTransport {
               senderUserId: _user,
               senderDeviceId: _source,
               recipientUserId: _user,
-              recipientDeviceId: _main,
+              recipientDeviceId: recipient,
               senderKeyVersion: 1,
               recipientKeyVersion: 1,
               messageId: _message,
@@ -69,7 +71,7 @@ class _Pages implements AccountHttpTransport {
       statusCode: 200,
       body: {
         'envelopes': cursor == null
-            ? List.generate(50, (_) => item('other.v1'))
+            ? List.generate(firstCount, (_) => item('other.v1'))
             : [
                 item(RelayCallObservation.messageType),
                 item(RelaySmsIncomingPayload.messageType),
@@ -373,6 +375,135 @@ void main() {
       expect(transport.acks, 0);
     },
   );
+  test(
+    'unified scan preserves mixed raw page and opaque owner binding',
+    () async {
+      sqfliteFfiInit();
+      final db = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          singleInstance: false,
+          version: AppDatabase.schemaVersion,
+          onCreate: AppDatabase.instance.createTables,
+        ),
+      );
+      addTearDown(db.close);
+      final dao = SyncPersistenceDao.forDatabase(db);
+      final transport = _Pages();
+      var current = true;
+      EncryptedRelayFacade facade() => EncryptedRelayFacade(
+        keys: _UnusedKeys(),
+        mailbox: RelayMailboxFacade(
+          userId: _user,
+          deviceId: _main,
+          gateway: RelayMailboxGateway(transport),
+          accessToken: () async => 'token',
+        ),
+        dao: dao,
+        sessionCurrent: () async => current,
+      );
+      final owner = facade();
+      final first = await owner.scanUnifiedObservationPage(
+        beforeRequest: () async {},
+      );
+      expect(first.items, hasLength(50));
+      expect(
+        first.items.every(
+          (item) => item.kind == UnifiedObservationKind.unrelated,
+        ),
+        isTrue,
+      );
+      expect(first.nextCursor, 'page-2');
+      final page = await owner.scanUnifiedObservationPage(
+        cursor: first.nextCursor,
+        beforeRequest: () async {},
+      );
+      expect(page.items.map((item) => item.kind), [
+        UnifiedObservationKind.incomingCall,
+        UnifiedObservationKind.incomingSms,
+        UnifiedObservationKind.callStatus,
+        UnifiedObservationKind.callInfo,
+        UnifiedObservationKind.unknown,
+        UnifiedObservationKind.unknown,
+        UnifiedObservationKind.unknown,
+        UnifiedObservationKind.unknown,
+        UnifiedObservationKind.unknown,
+      ]);
+      expect(page.nextCursor, isNull);
+      expect(() => page.items.clear(), throwsUnsupportedError);
+      expect(
+        (await owner.bindUnifiedObservation(
+          page.items.first,
+          beforeRequest: () async {},
+        )).messageType,
+        RelayCallObservation.messageType,
+      );
+      expect(
+        (await owner.bindUnifiedObservation(
+          page.items.first,
+          beforeRequest: () async {},
+        )).messageType,
+        RelayCallObservation.messageType,
+      );
+      await expectLater(
+        facade().bindUnifiedObservation(
+          page.items.first,
+          beforeRequest: () async {},
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      await expectLater(
+        owner.bindUnifiedObservation(
+          page.items.last,
+          beforeRequest: () async {},
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      await expectLater(
+        owner.bindUnifiedObservation(
+          first.items.first,
+          beforeRequest: () async {},
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      await expectLater(
+        owner.bindUnifiedObservation(
+          page.items.first,
+          beforeRequest: () async {
+            current = false;
+          },
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      current = true;
+      await expectLater(
+        owner.scanUnifiedObservationPage(
+          beforeRequest: () async {
+            current = false;
+          },
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      current = true;
+      transport.recipient = _source;
+      await expectLater(
+        owner.scanUnifiedObservationPage(beforeRequest: () async {}),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      transport.recipient = _main;
+      transport.firstCount = 51;
+      await expectLater(
+        owner.scanUnifiedObservationPage(beforeRequest: () async {}),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, 0);
+      expect(await db.query('relay_envelope'), isEmpty);
+      expect(await db.query('replay_tombstone'), isEmpty);
+      expect(await db.query('observation_mailbox_cursor'), isEmpty);
+      expect(transport.requests.take(2), [null, 'page-2']);
+    },
+  );
+
   test(
     'scan fails closed if guard or session changes before request',
     () async {

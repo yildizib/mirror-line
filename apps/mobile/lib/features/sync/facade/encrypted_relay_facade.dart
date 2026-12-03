@@ -36,6 +36,31 @@ final class ScannedObservation {
   String get messageType => _message.envelope.messageType;
 }
 
+/// Unverified mailbox type metadata. Classification does not authenticate or
+/// authorize the item, and unrelated/unknown items must not be discarded.
+enum UnifiedObservationKind {
+  incomingCall,
+  incomingSms,
+  callStatus,
+  callInfo,
+  unrelated,
+  unknown,
+}
+
+/// Opaque, reusable binding to the exact envelope and receipt from one Facade.
+final class UnifiedObservationItem {
+  UnifiedObservationItem._(this._owner, this._message, this.kind);
+  final EncryptedRelayFacade _owner;
+  final RelayMessage _message;
+  final UnifiedObservationKind kind;
+}
+
+final class UnifiedObservationPage {
+  const UnifiedObservationPage._(this.items, this.nextCursor);
+  final List<UnifiedObservationItem> items;
+  final String? nextCursor;
+}
+
 final class ObservationScanPage {
   const ObservationScanPage._(
     this.observations,
@@ -226,6 +251,65 @@ class EncryptedRelayFacade {
             message.envelope.messageType == RelayCallInfo.messageType,
       ),
     );
+  }
+
+  /// One read-only mailbox pull. All items, including unknown and unrelated
+  /// types, are returned in server order. The type is unverified metadata.
+  /// No local admission, ACK, cursor write or processing occurs here.
+  Future<UnifiedObservationPage> scanUnifiedObservationPage({
+    String? cursor,
+    required Future<void> Function() beforeRequest,
+  }) async {
+    Future<void> check() async {
+      await _checkSession();
+      await beforeRequest();
+      await _checkSession();
+    }
+
+    await check();
+    final page = await _mailbox.pull(cursor: cursor, beforeRequest: check);
+    await check();
+    UnifiedObservationKind classify(String type) => switch (type) {
+      RelayCallObservation.messageType => UnifiedObservationKind.incomingCall,
+      RelaySmsIncomingPayload.messageType => UnifiedObservationKind.incomingSms,
+      RelayCallStatus.messageType => UnifiedObservationKind.callStatus,
+      RelayCallInfo.messageType => UnifiedObservationKind.callInfo,
+      _
+          when type.startsWith('mirrorline.call.') ||
+              type.startsWith('mirrorline.sms.') =>
+        UnifiedObservationKind.unknown,
+      _ => UnifiedObservationKind.unrelated,
+    };
+    return UnifiedObservationPage._(
+      List.unmodifiable(
+        page.envelopes.map(
+          (message) => UnifiedObservationItem._(
+            this,
+            message,
+            classify(message.envelope.messageType),
+          ),
+        ),
+      ),
+      page.nextCursor,
+    );
+  }
+
+  /// Rebinds only supported items to the existing authenticated operations.
+  /// The exact scanned receipt is retained. This performs no processing; the
+  /// eventual operation must independently authenticate and authorize it.
+  Future<ScannedObservation> bindUnifiedObservation(
+    UnifiedObservationItem item, {
+    required Future<void> Function() beforeRequest,
+  }) async {
+    if (!identical(item._owner, this) ||
+        item.kind == UnifiedObservationKind.unknown ||
+        item.kind == UnifiedObservationKind.unrelated) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    await _checkSession();
+    await beforeRequest();
+    await _checkSession();
+    return ScannedObservation._(this, item._message);
   }
 
   /// Unwired scan for status/info only. It neither advances a cursor nor ACKs.

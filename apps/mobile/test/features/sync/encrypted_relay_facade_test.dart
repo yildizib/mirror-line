@@ -865,18 +865,23 @@ void main() {
       _Keys(_recipient, directory),
       inboundDao,
     );
-    final restartedPage = await restartedInbound.scanCallUpdatePage(
+    final restartedPage = await restartedInbound.scanUnifiedObservationPage(
       beforeRequest: () async {},
     );
-    final restartedTarget = decodedStatus.sequence == 1
-        ? restartedPage.observations.first
-        : restartedPage.observations.last;
+    final restartedItem = decodedStatus.sequence == 1
+        ? restartedPage.items.first
+        : restartedPage.items.last;
+    final restartedTarget = await restartedInbound.bindUnifiedObservation(
+      restartedItem,
+      beforeRequest: () async {},
+    );
     await restartedInbound.acknowledgeConsumedCallUpdate(
       restartedTarget,
       authorize: updateAllowed,
       admissionCurrent: () => true,
     );
     expect(transport.acks, acksBeforeUpdates + 2);
+    expect(transport.ackPaths.last, contains('/$_receiptId/ack'));
     await expectLater(
       inbound.acknowledgeConsumedCallUpdate(
         restartedTarget,
@@ -2730,6 +2735,7 @@ class _Mailbox implements AccountHttpTransport {
   Map<String, Object?>? forgedEnvelope;
   Map<String?, ({List<Map<String, Object?>> envelopes, String? next})>? pages;
   int acks = 0;
+  final ackPaths = <String>[];
   void Function()? onSend;
   void Function()? onPull;
   Future<void> Function()? beforePost;
@@ -2742,6 +2748,7 @@ class _Mailbox implements AccountHttpTransport {
     };
     if (request.path.endsWith('/ack')) {
       await beforeAck?.call();
+      ackPaths.add(request.path);
       acks++;
       if (loseAck) {
         loseAck = false;
