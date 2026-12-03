@@ -205,6 +205,127 @@ class PairingApiIntegrationTest {
     }
 
     @Test
+    fun `revoked sender stays hidden after re-enrollment and pairing across mailbox cursors`() {
+        val main = mainAccount()
+        val oldSource = sourceFor(main.email)
+        val other = sourceFor(main.email)
+
+        fun pairDevice(
+            source: Device,
+            key: String,
+        ) {
+            val pairing = prepare(main, source, key)
+            confirm(main, pairing.id, true, "$key-main")
+            assertThat(confirm(source, pairing.id, true, "$key-source")["state"].asText()).isEqualTo("completed")
+        }
+
+        pairDevice(oldSource, "visibility-old")
+        pairDevice(other, "visibility-other")
+
+        fun submit(source: Device): String {
+            val envelope =
+                SignedEnvelope(
+                    protocolVersion = 1,
+                    senderUserId = source.userId.toString(),
+                    senderDeviceId = source.deviceId.toString(),
+                    recipientUserId = main.userId.toString(),
+                    recipientDeviceId = main.deviceId.toString(),
+                    senderKeyVersion = 1,
+                    recipientKeyVersion = 1,
+                    messageId = UUID.randomUUID().toString(),
+                    messageType = "notification.event",
+                    createdAt = System.currentTimeMillis(),
+                    nonce = Base64.getEncoder().encodeToString(ByteArray(12)),
+                    ciphertext = Base64.getEncoder().encodeToString(ByteArray(48)),
+                    signature = "",
+                )
+            val signed =
+                ProtocolCrypto.signEnvelope(
+                    envelope,
+                    source.keys.private.encoded
+                        .takeLast(32)
+                        .toByteArray(),
+                )
+            return read(
+                mockMvc
+                    .post("/v1/mailbox/envelopes") {
+                        bearer(source.token)
+                        contentType = MediaType.APPLICATION_JSON
+                        content = signed.encode()
+                    }.andExpect { status { isOk() } }
+                    .andReturn()
+                    .response.contentAsString,
+            )["envelopeId"].asText()
+        }
+
+        fun pull(cursor: String? = null): JsonNode =
+            read(
+                mockMvc
+                    .get("/v1/mailbox/envelopes") {
+                        bearer(main.token)
+                        param("limit", "1")
+                        if (cursor != null) param("cursor", cursor)
+                    }.andExpect { status { isOk() } }
+                    .andReturn()
+                    .response.contentAsString,
+            )
+
+        fun allFrom(start: String?): List<String> {
+            var cursor = start
+            val ids = mutableListOf<String>()
+            repeat(3) {
+                val page = pull(cursor)
+                ids.addAll(page["envelopes"].map { it["envelopeId"].asText() })
+                cursor = page["nextCursor"].takeUnless { it.isNull }?.asText()
+                if (cursor == null) return ids
+            }
+            error("Mailbox traversal exceeded bound")
+        }
+
+        val lower = submit(oldSource)
+        val higher = submit(other)
+        val sentinel = submit(other)
+        assertThat(pull()["envelopes"][0]["envelopeId"].asText()).isEqualTo(lower)
+        repeat(2) {
+            mockMvc
+                .delete("/v1/devices/${oldSource.deviceId}") {
+                    bearer(main.token)
+                    header("Idempotency-Key", "visibility-revoke")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"password":"A-valid-password-123"}"""
+                }.andExpect { status { isNoContent() } }
+        }
+        val first = pull()
+        assertThat(first["envelopes"][0]["envelopeId"].asText()).isEqualTo(higher)
+        val saved = first["nextCursor"].asText()
+        assertThat(saved).isNotBlank()
+        assertThat(pull(saved)["envelopes"][0]["envelopeId"].asText()).isEqualTo(sentinel)
+        val replacement = sourceFor(main.email)
+        assertThat(replacement.deviceId).isNotEqualTo(oldSource.deviceId)
+        pairDevice(replacement, "visibility-replacement")
+        assertThat(allFrom(null)).containsExactly(higher, sentinel).doesNotContain(lower)
+        assertThat(allFrom(saved)).containsExactly(sentinel).doesNotContain(lower)
+        mockMvc
+            .get("/v1/mailbox/envelopes") { bearer(oldSource.token) }
+            .andExpect { status { isUnauthorized() } }
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT status::text FROM devices WHERE user_id=? AND device_id=?",
+                String::class.java,
+                oldSource.userId,
+                oldSource.deviceId,
+            ),
+        ).isEqualTo("REVOKED")
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT expires_at > statement_timestamp() FROM relay_envelopes WHERE envelope_id=?",
+                Boolean::class.java,
+                UUID.fromString(lower),
+            ),
+        ).isTrue()
+    }
+
+    @Test
     fun `eligibility counts only active sources in the authenticated account`() {
         val main = mainAccount()
         val other = mainAccount()

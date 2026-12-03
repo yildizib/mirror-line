@@ -610,6 +610,12 @@ or the notification lease as call/SMS authorization.
   order, and rollback leaves a harmless sequence gap. Three focused repeats,
   full clean server build/ktlint/tests and Docker non-root/JAR checks passed.
   This does not claim global sequence contiguity or lifecycle visibility.
+- [x] Characterize supported revoke and re-enrollment mailbox visibility with
+  real PostgreSQL and HTTP APIs: an unexpired old Source envelope remains hidden
+  after password-gated revocation and pairing a newly enrolled device, across
+  all pages from both saved and fresh cursors. Focused Testcontainers, full
+  clean server build/ktlint/tests and Docker non-root/JAR checks passed. This
+  does not establish a schema-level terminal invariant or general cursor safety.
 - [ ] Establish shared-cursor visibility safety for supported pairing/device
   transitions and any admission paths outside the characterized account lock.
   The emergency case does not prove monotonic visibility generally; a filtered

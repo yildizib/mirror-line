@@ -228,6 +228,13 @@ cursor delivery, and a harmless rolled-back sequence gap. This does not claim
 global sequence contiguity or cover other admission paths. Pairing/device
 visibility and unified cursor policy remain open; production behavior is unchanged.
 
+Supported HTTP enrollment, pairing and password-gated device revocation are
+also characterized against PostgreSQL: an unexpired envelope from a revoked
+Source remains hidden after a newly enrolled Source is paired, across bounded
+saved and fresh cursor traversals. This is evidence for that API lifecycle,
+not a schema-level terminal constraint or proof for all pairing/device states.
+ACK/crash recovery and general cursor completeness remain open.
+
 The observation drain now preserves a raw status/info marker and returns
 `blockedCallUpdate` without shared-cursor CAS when either is present; existing
 observations can commit/ACK and retry idempotently. This unwired safety barrier
