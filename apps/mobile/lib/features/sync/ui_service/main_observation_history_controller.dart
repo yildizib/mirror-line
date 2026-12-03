@@ -1,17 +1,22 @@
 // ignore_for_file: prefer_initializing_formals
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/sync/service/main_call_observation_history_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_history_dependencies.dart';
+import 'package:mirrorline/features/sync/service/main_observation_history_lifecycle_service.dart';
 import 'package:mirrorline/features/sync/service/main_sms_observation_history_service.dart';
 
 final mainObservationHistoryControllerProvider =
     ChangeNotifierProvider.autoDispose<MainObservationHistoryController>((ref) {
-      return MainObservationHistoryController(
+      final controller = MainObservationHistoryController(
         calls: ref.watch(mainCallObservationHistoryServiceProvider),
         sms: ref.watch(mainSmsObservationHistoryServiceProvider),
+        invalidations: ref.watch(mainObservationHistoryInvalidationsProvider),
       );
+      return controller;
     });
 
 class PresentedCallObservation {
@@ -40,8 +45,12 @@ class MainObservationHistoryController extends ChangeNotifier {
   MainObservationHistoryController({
     required MainCallObservationHistoryService? calls,
     required MainSmsObservationHistoryService? sms,
+    Stream<void>? invalidations,
   }) : _calls = calls,
-       _sms = sms;
+       _sms = sms {
+    _subscription = invalidations?.listen((_) => clear());
+  }
+  StreamSubscription<void>? _subscription;
   final MainCallObservationHistoryService? _calls;
   final MainSmsObservationHistoryService? _sms;
   MainCallObservationHistory? _callReader;
@@ -58,7 +67,7 @@ class MainObservationHistoryController extends ChangeNotifier {
   int _generation = 0;
   bool _disposed = false;
 
-  /// Must be called on account transition before exposing another account.
+  /// Clears sensitive state and invalidates any pending page.
   void clear() {
     _generation++;
     _callReader = null;
@@ -176,6 +185,7 @@ class MainObservationHistoryController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _generation++;
+    _subscription?.cancel();
     super.dispose();
   }
 }

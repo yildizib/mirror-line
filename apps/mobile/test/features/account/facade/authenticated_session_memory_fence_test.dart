@@ -66,6 +66,77 @@ class _Gateway implements AccountApiGateway {
 
 void main() {
   test(
+    'session events fire synchronously at refresh and account switch intent',
+    () async {
+      final gateway = _Gateway()..refreshGate = Completer<void>();
+      final account = AccountSessionFacade(
+        gateway: gateway,
+        tokenStore: _Store(),
+      );
+      addTearDown(account.dispose);
+      var events = 0;
+      final subscription = account.sessionChanges.listen((_) => events++);
+      addTearDown(subscription.cancel);
+      final refresh = account.refresh();
+      expect(events, 1);
+      gateway.refreshGate!.complete();
+      await refresh;
+      final beforeLogin = events;
+      final login = account.login(
+        const AccountCredentials(email: 'x@example.com', password: 'password'),
+      );
+      expect(events, greaterThan(beforeLogin));
+      await login;
+      final beforeLogout = events;
+      final logout = account.logout();
+      expect(events, greaterThan(beforeLogout));
+      await logout;
+    },
+  );
+
+  test('synchronous refresh listener cannot capture a session', () async {
+    final gateway = _Gateway()..refreshGate = Completer<void>();
+    final account = AccountSessionFacade(
+      gateway: gateway,
+      tokenStore: _Store(),
+    );
+    addTearDown(account.dispose);
+    Future<AuthenticatedSessionFence?>? captured;
+    final subscription = account.sessionChanges.listen((_) {
+      captured ??= account.captureAuthenticatedSession(
+        userId: 'u',
+        deviceId: 'd',
+      );
+    });
+    addTearDown(subscription.cancel);
+    final refresh = account.refresh();
+    expect(await captured, isNull);
+    gateway.refreshGate!.complete();
+    await refresh;
+  });
+
+  test('synchronous mutation listener cannot capture a session', () async {
+    final store = _Store()..clearGate = Completer<void>();
+    final account = AccountSessionFacade(
+      gateway: _Gateway(),
+      tokenStore: store,
+    );
+    addTearDown(account.dispose);
+    Future<AuthenticatedSessionFence?>? captured;
+    final subscription = account.sessionChanges.listen((_) {
+      captured ??= account.captureAuthenticatedSession(
+        userId: 'u',
+        deviceId: 'd',
+      );
+    });
+    addTearDown(subscription.cancel);
+    final clearing = account.clearLocalSessionIfCurrent(original);
+    expect(await captured, isNull);
+    store.clearGate!.complete();
+    await clearing;
+  });
+
+  test(
     'sync check has no IO and rejects other facade and logout ABA',
     () async {
       final store = _Store();

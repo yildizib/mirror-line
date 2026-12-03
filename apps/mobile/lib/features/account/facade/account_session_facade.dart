@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
@@ -28,6 +30,21 @@ class AccountSessionFacade {
   final Expando<_SourceSelection> _sourceSelections = Expando();
   _ConfirmedSelfUnpair? _confirmedSelfUnpair;
   _RevokedAssociationEvidence? _revokedAssociation;
+  final _sessionChanges = StreamController<void>.broadcast(sync: true);
+
+  /// Signals local authentication or token-mutation intent, not remote roles.
+  Stream<void> get sessionChanges => _sessionChanges.stream;
+  void dispose() => _sessionChanges.close();
+  void _signalSessionChange() {
+    if (!_sessionChanges.isClosed) _sessionChanges.add(null);
+  }
+
+  int _advanceAuthEpoch() {
+    final epoch = ++_authEpoch;
+    _signalSessionChange();
+    return epoch;
+  }
+
   int _authEpoch = 0;
   int _tokenGeneration = 0;
   int _sessionFenceRevision = 0;
@@ -115,7 +132,7 @@ class AccountSessionFacade {
     AccountCredentials credentials, {
     String? deviceId,
   }) {
-    final epoch = ++_authEpoch;
+    final epoch = _advanceAuthEpoch();
     _revokedAssociation = null;
     return _guard(_AccountOperation.login, () async {
       final email = credentials.email.trim().toLowerCase();
@@ -197,7 +214,7 @@ class AccountSessionFacade {
         AccountFailure(AccountFailureCode.unavailable),
       );
     }
-    final epoch = ++_authEpoch;
+    final epoch = _advanceAuthEpoch();
     _revokedAssociation = null;
     return _guard(_AccountOperation.login, () async {
       final current = await associationStore?.read();
@@ -250,7 +267,7 @@ class AccountSessionFacade {
     DeviceEnrollmentRequest request,
   ) {
     final previousEpoch = _authEpoch;
-    final epoch = ++_authEpoch;
+    final epoch = _advanceAuthEpoch();
     final staleChallenge =
         request.enrollmentToken == _pendingEnrollmentToken &&
         _pendingEnrollmentEpoch != previousEpoch;
@@ -285,9 +302,11 @@ class AccountSessionFacade {
   Future<AccountResult<AccountTokenSet>> refresh() {
     if (_refreshInFlight != null) return _refreshInFlight!;
     _sessionFenceRevision++;
-    return _refreshInFlight = _refreshImpl().whenComplete(
+    final refresh = _refreshInFlight = _refreshImpl().whenComplete(
       () => _refreshInFlight = null,
     );
+    _signalSessionChange();
+    return refresh;
   }
 
   Future<AccountResult<AccountTokenSet>> _refreshImpl() async {
@@ -336,7 +355,7 @@ class AccountSessionFacade {
     if (_signOutInFlight != null && _signOutEpoch == _authEpoch) {
       return _signOutInFlight!;
     }
-    final epoch = ++_authEpoch;
+    final epoch = _advanceAuthEpoch();
     _signOutEpoch = epoch;
     final future = _signOutImpl(epoch, _revocationLineage);
     _signOutInFlight = future;
@@ -408,7 +427,7 @@ class AccountSessionFacade {
   /// Removes a locally unusable session after post-registration key storage
   /// fails. The UI cannot use this primitive directly.
   Future<void> clearLocalSession() async {
-    ++_authEpoch;
+    _advanceAuthEpoch();
     await _withTokenMutation(() async {
       _tokenGeneration++;
       await tokenStore.clear();
@@ -1284,6 +1303,7 @@ class AccountSessionFacade {
   Future<T> _withTokenMutation<T>(Future<T> Function() action) {
     _sessionFenceRevision++;
     _tokenMutationsPending++;
+    _signalSessionChange();
     return _withTokenLock(action).whenComplete(() => _tokenMutationsPending--);
   }
 

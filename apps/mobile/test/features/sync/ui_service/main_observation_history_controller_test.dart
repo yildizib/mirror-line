@@ -49,6 +49,28 @@ void main() {
     expect(controller.messages, isEmpty);
   });
 
+  test(
+    'invalidation listener rejects late capture and stops on dispose',
+    () async {
+      final changes = StreamController<void>.broadcast(sync: true);
+      addTearDown(changes.close);
+      final service = _DelayedCalls();
+      final controller = MainObservationHistoryController(
+        calls: service,
+        sms: null,
+        invalidations: changes.stream,
+      );
+      final pending = controller.open(userId: 'old', deviceId: 'device');
+      changes.add(null);
+      service.pending.complete(null);
+      await pending;
+      expect(controller.loading, isFalse);
+      expect(controller.unavailable, isFalse);
+      controller.dispose();
+      expect(changes.hasListener, isFalse);
+    },
+  );
+
   test('account transition discards late capture result', () async {
     final service = _DelayedCalls();
     final controller = MainObservationHistoryController(

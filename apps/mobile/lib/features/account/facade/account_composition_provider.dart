@@ -14,11 +14,13 @@ final _accountGatewayProvider = Provider<HttpAccountApiGateway>((ref) {
 
 /// App-scoped account composition; UI code sees only the facade provider.
 final accountSessionFacadeProvider = Provider<AccountSessionFacade>((ref) {
-  return AccountSessionFacade(
+  final facade = AccountSessionFacade(
     gateway: ref.read(_accountGatewayProvider),
     tokenStore: SecureAccountTokenStore(),
     associationStore: SecureAccountDeviceAssociationStore(),
   );
+  ref.onDispose(facade.dispose);
+  return facade;
 });
 
 final termsDocumentFacadeProvider = Provider<TermsDocumentFacade>(
