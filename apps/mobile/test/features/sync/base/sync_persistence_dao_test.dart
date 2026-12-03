@@ -217,6 +217,351 @@ void main() {
       }
     },
   );
+  test(
+    'orphan cleanup uses local admission time and preserves replay scope',
+    () async {
+      const otherUser = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      const otherDevice = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      for (final (owner, target) in [
+        (user, device),
+        (otherUser, otherDevice),
+      ]) {
+        await dao.saveServerIdentity(owner, target);
+        await dao.addPublicKeyVersion(
+          userId: owner,
+          deviceId: target,
+          version: 1,
+          signingPublicKey: bytes(32),
+          encryptionPublicKey: bytes(32, 2),
+          fingerprint: bytes(32, 3),
+          status: DeviceKeyStatus.active,
+        );
+      }
+      final start = now;
+      Future<void> seed(
+        int index,
+        String type,
+        Duration age, {
+        String owner = user,
+        String target = device,
+        String direction = 'outbox',
+      }) async {
+        now = start.subtract(age);
+        final message =
+            '00000000-0000-4000-8000-${index.toString().padLeft(12, '0')}';
+        await dao.storeEnvelope(
+          RelayEnvelopeRecord(
+            direction: direction,
+            messageId: message,
+            protocolVersion: 1,
+            messageType: type,
+            senderUserId: owner,
+            senderDeviceId: target,
+            recipientUserId: owner,
+            recipientDeviceId: target,
+            senderKeyVersion: 1,
+            recipientKeyVersion: 1,
+            nonce: bytes(12),
+            ciphertext: bytes(16),
+            signature: bytes(64),
+            digest: bytes(32, index),
+            createdAt: start.add(const Duration(days: 10)),
+          ),
+        );
+      }
+
+      await seed(1, 'mirrorline.call.incoming.v1', const Duration(minutes: 10));
+      await seed(
+        2,
+        'mirrorline.call.incoming.v1',
+        const Duration(minutes: 10) - const Duration(milliseconds: 1),
+      );
+      await seed(3, 'mirrorline.sms.incoming.v1', const Duration(hours: 24));
+      await seed(
+        4,
+        'mirrorline.sms.incoming.v1',
+        const Duration(hours: 24) - const Duration(milliseconds: 1),
+      );
+      await seed(
+        5,
+        'mirrorline.call.incoming.v1',
+        const Duration(days: 20),
+        owner: otherUser,
+        target: otherDevice,
+      );
+      await seed(6, 'mirrorline.notification.v1', const Duration(days: 20));
+      await seed(7, 'mirrorline.test.v1', const Duration(days: 20));
+      await seed(8, 'unknown.v1', const Duration(days: 20));
+      await seed(
+        9,
+        'mirrorline.call.incoming.v1',
+        const Duration(days: 20),
+        direction: 'inbox',
+      );
+      await seed(
+        10,
+        'mirrorline.call.incoming.v1',
+        const Duration(seconds: -1),
+      );
+      now = start;
+      expect(
+        await dao.cleanupObservationOutbox(
+          userId: user,
+          deviceId: device,
+          ownerCurrent: () => true,
+        ),
+        2,
+      );
+      final remainingIds = (await db.query(
+        'relay_envelope',
+      )).map((row) => row['message_id']).toSet();
+      expect(remainingIds, {
+        for (final index in [2, 4, 5, 6, 7, 8, 9, 10])
+          '00000000-0000-4000-8000-${index.toString().padLeft(12, '0')}',
+      });
+      final tombstones = await db.query('replay_tombstone');
+      expect(tombstones, hasLength(2));
+      expect(
+        tombstones.every(
+          (row) => row['accepted_at'] == start.millisecondsSinceEpoch,
+        ),
+        isTrue,
+      );
+      expect(await dao.cleanupReplay(), 0);
+      expect(
+        await dao.cleanupObservationOutbox(
+          userId: user,
+          deviceId: device,
+          ownerCurrent: () => true,
+        ),
+        0,
+      );
+      now = start.subtract(const Duration(days: 1));
+      expect(
+        await dao.cleanupObservationOutbox(
+          userId: user,
+          deviceId: device,
+          ownerCurrent: () => true,
+        ),
+        0,
+      );
+      now = start.add(const Duration(days: 8));
+      expect(await dao.cleanupReplay(), 2);
+    },
+  );
+
+  test(
+    'orphan cleanup guard failure rolls back tombstones and ciphertext',
+    () async {
+      await dao.addPublicKeyVersion(
+        userId: user,
+        deviceId: device,
+        version: 1,
+        signingPublicKey: bytes(32),
+        encryptionPublicKey: bytes(32, 2),
+        fingerprint: bytes(32, 3),
+        status: DeviceKeyStatus.active,
+      );
+      final admission = now;
+      final record = RelayEnvelopeRecord(
+        direction: 'outbox',
+        messageId: '33333333-3333-4333-8333-333333333333',
+        protocolVersion: 1,
+        messageType: 'mirrorline.call.incoming.v1',
+        senderUserId: user,
+        senderDeviceId: device,
+        recipientUserId: user,
+        recipientDeviceId: device,
+        senderKeyVersion: 1,
+        recipientKeyVersion: 1,
+        nonce: bytes(12),
+        ciphertext: bytes(16),
+        signature: bytes(64),
+        digest: bytes(32),
+        createdAt: admission,
+      );
+      await dao.storeEnvelope(record);
+      now = admission.add(const Duration(minutes: 10));
+      var checks = 0;
+      await expectLater(
+        dao.cleanupObservationOutbox(
+          userId: user,
+          deviceId: device,
+          ownerCurrent: () => ++checks < 4,
+        ),
+        throwsStateError,
+      );
+      expect(await db.query('relay_envelope'), hasLength(1));
+      expect(await db.query('replay_tombstone'), isEmpty);
+      final cleaning = dao.cleanupObservationOutbox(
+        userId: user,
+        deviceId: device,
+        ownerCurrent: () => true,
+      );
+      final newRecord = RelayEnvelopeRecord(
+        direction: 'outbox',
+        messageId: '44444444-4444-4444-8444-444444444444',
+        protocolVersion: 1,
+        messageType: 'mirrorline.call.incoming.v1',
+        senderUserId: user,
+        senderDeviceId: device,
+        recipientUserId: user,
+        recipientDeviceId: device,
+        senderKeyVersion: 1,
+        recipientKeyVersion: 1,
+        nonce: bytes(12),
+        ciphertext: bytes(16),
+        signature: bytes(64),
+        digest: bytes(32, 2),
+        createdAt: now,
+      );
+      final adding = dao.storeEnvelope(newRecord);
+      expect(await cleaning, 1);
+      expect(await adding, ReplayDisposition.accepted);
+      expect(
+        (await db.query('relay_envelope')).single['message_id'],
+        newRecord.messageId,
+      );
+    },
+  );
+
+  test(
+    'orphan cleanup bounds each batch and eventually reaches all rows',
+    () async {
+      await dao.addPublicKeyVersion(
+        userId: user,
+        deviceId: device,
+        version: 1,
+        signingPublicKey: bytes(32),
+        encryptionPublicKey: bytes(32, 2),
+        fingerprint: bytes(32, 3),
+        status: DeviceKeyStatus.active,
+      );
+      final admission = now;
+      for (var i = 1; i <= 101; i++) {
+        final id = '00000000-0000-4000-8000-${i.toString().padLeft(12, '0')}';
+        await dao.storeEnvelope(
+          RelayEnvelopeRecord(
+            direction: 'outbox',
+            messageId: id,
+            protocolVersion: 1,
+            messageType: 'mirrorline.call.incoming.v1',
+            senderUserId: user,
+            senderDeviceId: device,
+            recipientUserId: user,
+            recipientDeviceId: device,
+            senderKeyVersion: 1,
+            recipientKeyVersion: 1,
+            nonce: bytes(12),
+            ciphertext: bytes(16),
+            signature: bytes(64),
+            digest: bytes(32),
+            createdAt: admission,
+          ),
+        );
+      }
+      now = admission.add(const Duration(minutes: 10));
+      expect(
+        await dao.cleanupObservationOutbox(
+          userId: user,
+          deviceId: device,
+          ownerCurrent: () => true,
+        ),
+        100,
+      );
+      expect(
+        await dao.cleanupObservationOutbox(
+          userId: user,
+          deviceId: device,
+          ownerCurrent: () => true,
+        ),
+        1,
+      );
+      expect(
+        await dao.cleanupObservationOutbox(
+          userId: user,
+          deviceId: device,
+          ownerCurrent: () => true,
+        ),
+        0,
+      );
+      expect(await db.query('replay_tombstone'), hasLength(101));
+    },
+  );
+
+  for (final conflicting in [false, true]) {
+    test(
+      'orphan cleanup ${conflicting ? 'rolls back on conflicting' : 'preserves matching'} tombstone',
+      () async {
+        await dao.addPublicKeyVersion(
+          userId: user,
+          deviceId: device,
+          version: 1,
+          signingPublicKey: bytes(32),
+          encryptionPublicKey: bytes(32, 2),
+          fingerprint: bytes(32, 3),
+          status: DeviceKeyStatus.active,
+        );
+        final admittedAt = now;
+        const firstId = '33333333-3333-4333-8333-333333333333';
+        const secondId = '44444444-4444-4444-8444-444444444444';
+        for (final id in [firstId, secondId]) {
+          await dao.storeEnvelope(
+            RelayEnvelopeRecord(
+              direction: 'outbox',
+              messageId: id,
+              protocolVersion: 1,
+              messageType: 'mirrorline.call.incoming.v1',
+              senderUserId: user,
+              senderDeviceId: device,
+              recipientUserId: user,
+              recipientDeviceId: device,
+              senderKeyVersion: 1,
+              recipientKeyVersion: 1,
+              nonce: bytes(12),
+              ciphertext: bytes(16),
+              signature: bytes(64),
+              digest: bytes(32),
+              createdAt: admittedAt,
+            ),
+          );
+        }
+        final originalTimestamp = admittedAt
+            .subtract(const Duration(hours: 1))
+            .millisecondsSinceEpoch;
+        await db.insert('replay_tombstone', {
+          'sender_user_id': user,
+          'sender_device_id': device,
+          'message_id': secondId,
+          'digest': bytes(32, conflicting ? 2 : 1),
+          'accepted_at': originalTimestamp,
+        });
+        now = admittedAt.add(const Duration(minutes: 10));
+        final cleanup = dao.cleanupObservationOutbox(
+          userId: user,
+          deviceId: device,
+          ownerCurrent: () => true,
+        );
+        if (conflicting) {
+          await expectLater(cleanup, throwsStateError);
+          expect(await db.query('relay_envelope'), hasLength(2));
+          expect(await db.query('replay_tombstone'), hasLength(1));
+        } else {
+          expect(await cleanup, 2);
+          expect(await db.query('relay_envelope'), isEmpty);
+          expect(await db.query('replay_tombstone'), hasLength(2));
+        }
+        final saved = await db.query(
+          'replay_tombstone',
+          where: 'message_id = ?',
+          whereArgs: [secondId],
+        );
+        expect(saved.single['accepted_at'], originalTimestamp);
+        expect(saved.single['digest'], bytes(32, conflicting ? 2 : 1));
+      },
+    );
+  }
+
   test('stores ciphertext only and rejects malformed envelope', () async {
     await dao.addPublicKeyVersion(
       userId: user,

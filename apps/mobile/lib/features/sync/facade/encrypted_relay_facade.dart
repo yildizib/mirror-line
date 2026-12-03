@@ -597,6 +597,23 @@ class EncryptedRelayFacade {
     return envelope.messageId;
   }
 
+  /// Unwired local cleanup; [ownerCurrent] must be a synchronous in-memory
+  /// owner/session-generation fence. This cannot recall an accepted POST.
+  Future<int> cleanupObservationOutbox({
+    required bool Function() ownerCurrent,
+  }) async {
+    await _checkSession();
+    if (!ownerCurrent()) {
+      throw const RelayMailboxException('AUTH_SESSION_EXPIRED');
+    }
+    await _checkSession();
+    return _dao.cleanupObservationOutbox(
+      userId: _mailbox.userId,
+      deviceId: _mailbox.deviceId,
+      ownerCurrent: ownerCurrent,
+    );
+  }
+
   /// Flushes only the specified observation under a caller-owned lease guard.
   /// A successful server response is recorded even if consent changes after
   /// acceptance; a lost response retains the original row for exact retry.

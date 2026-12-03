@@ -290,15 +290,22 @@ or the notification lease as call/SMS authorization.
   in-memory guard for targeted retry. Restart or regrant cannot recreate a
   guard for an orphan row through this Service. Evidence: real SQLite,
   two-key and simulated mailbox tests in `encrypted_relay_facade_test.dart`.
-  An in-memory transaction fence is recorded below; bounded orphan retention
-  and native wiring remain open.
+  An in-memory transaction fence and local orphan cleanup are recorded below;
+  production lifecycle integration and native wiring remain open.
 - [x] Fence observation outbox admission inside the SQLite transaction with
   a synchronous captured lease, purpose, target, bound message ID and deadline
   check before and after insertion. A failed check rolls back; asynchronous
   account, OS and trust resolution stays outside the transaction. Evidence:
   real SQLite rollback and Service withdrawal tests. This narrows races but
-  does not make external session changes and SQLite atomic; orphan retention
-  remains open.
+  does not make external session changes and SQLite atomic; automatic orphan
+  retention remains open.
+- [x] Add unwired owner-scoped orphan cleanup for incoming call/SMS outbox
+  rows: at most 100 per transaction, using local admission age, replay
+  tombstones and a synchronous owner fence. Evidence: real SQLite tests in
+  `sync_persistence_dao_test.dart` and the simulated accepted/lost-response
+  test in `encrypted_relay_facade_test.dart`. Automatic lifecycle integration
+  and in-flight POST coordination remain open; cleanup cannot recall a
+  server-accepted envelope.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -483,6 +490,11 @@ or the notification lease as call/SMS authorization.
   96.212%, sync DAO 91.793%, relay facade 93.182% and lease guard 100%.
   Formatting, fatal-info Dart/Flutter analysis, debug APK and graph update
   passed. Bounded orphan retention and physical proof remain open.
+- [x] Verify scoped local orphan cleanup: 1,545 mobile tests passed, zero
+  skipped, aggregate coverage 90.161%; changed sync DAO 92.159% and relay
+  facade 93.279%. Formatting, fatal-info Dart/Flutter analysis, debug APK
+  and graph update passed. Automatic lifecycle integration, in-flight POST
+  coordination and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

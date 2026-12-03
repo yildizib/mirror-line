@@ -76,8 +76,13 @@ registers only newly enqueued IDs with their captured lease in memory; restart
 does not attach a new grant to orphaned rows. A synchronous in-memory captured
 lease/deadline fence runs within the outbox transaction; it does not perform
 network, OS or account resolution and does not make consent/session changes
-fully atomic. Bounded orphan retention remains open. Already server-accepted
-envelopes are not recalled.
+fully atomic. An unwired, guarded local cleanup removes at most 100 matching
+outbox rows per call, using local admission age (10 minutes for call, 24 hours
+for SMS) and retaining replay digests. New tombstones use local cleanup time
+for the existing eight-day replay retention; this is not a server receipt.
+Clock rollback can delay cleanup. Cleanup is not coordinated atomically with
+an in-flight POST, and already server-accepted envelopes are not recalled.
+Automatic cleanup and production lifecycle coordination remain open.
 
 Before inbound observation wiring, scoped history UI and account-transition
 behavior still need integration.

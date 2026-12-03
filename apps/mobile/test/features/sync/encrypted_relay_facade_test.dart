@@ -592,6 +592,42 @@ void main() {
     expect(revokingConsent.admissionChecks, 2);
     expect(await fencedDao.pendingEnvelopes('outbox'), isEmpty);
     expect(adapterSends, 3);
+    final cleanupDao = await dao();
+    final cleanupRelay = relay(_sender, senderGateway, cleanupDao);
+    final cleanupId = await cleanupRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('accepted'),
+      authorizeCallSms: anyGuard,
+    );
+    transport.loseSend = true;
+    await expectLater(
+      cleanupRelay.flushObservation(
+        messageId: cleanupId,
+        messageType: 'mirrorline.call.incoming.v1',
+        peerDeviceId: _recipient,
+        authorize: anyGuard,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final acceptedOnServer = jsonEncode(transport.envelope);
+    persistenceClock = now.add(const Duration(minutes: 10));
+    expect(
+      await cleanupRelay.cleanupObservationOutbox(ownerCurrent: () => true),
+      1,
+    );
+    expect(await cleanupDao.pendingEnvelopes('outbox'), isEmpty);
+    expect(jsonEncode(transport.envelope), acceptedOnServer);
+    expect(
+      await cleanupRelay.flushObservation(
+        messageId: cleanupId,
+        messageType: 'mirrorline.call.incoming.v1',
+        peerDeviceId: _recipient,
+        authorize: anyGuard,
+      ),
+      isFalse,
+    );
+    persistenceClock = now;
     transport.onSend = null;
     transport.envelope = null;
   });

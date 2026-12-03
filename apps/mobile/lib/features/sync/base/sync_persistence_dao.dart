@@ -1242,6 +1242,101 @@ class SyncPersistenceDao {
         listEquals(rows.single['digest'] as Uint8List, value.digest);
   }
 
+  /// Unwired local retention, unrelated to server acceptance or recall.
+  /// [ownerCurrent] must be synchronous, side-effect-free and in-memory.
+  Future<int> cleanupObservationOutbox({
+    required String userId,
+    required String deviceId,
+    required bool Function() ownerCurrent,
+  }) async {
+    _identity(userId, deviceId);
+    final now = _clock().millisecondsSinceEpoch;
+    final callCutoff = now - const Duration(minutes: 10).inMilliseconds;
+    final smsCutoff = now - const Duration(hours: 24).inMilliseconds;
+    const eligibility =
+        'direction = ? AND sender_user_id = ? AND sender_device_id = ? AND '
+        '((message_type = ? AND replay_recorded_at <= ?) OR '
+        '(message_type = ? AND replay_recorded_at <= ?))';
+    final args = [
+      'outbox',
+      userId,
+      deviceId,
+      'mirrorline.call.incoming.v1',
+      callCutoff,
+      'mirrorline.sms.incoming.v1',
+      smsCutoff,
+    ];
+    void check() {
+      if (!ownerCurrent()) {
+        throw StateError('Owner session is no longer current.');
+      }
+    }
+
+    return _admit(
+      () async => (await _db).transaction((txn) async {
+        check();
+        final rows = await txn.query(
+          'relay_envelope',
+          columns: [
+            'id',
+            'sender_user_id',
+            'sender_device_id',
+            'message_id',
+            'digest',
+            'replay_recorded_at',
+          ],
+          where: eligibility,
+          whereArgs: args,
+          orderBy: 'replay_recorded_at ASC, id ASC',
+          limit: 100,
+        );
+        var removed = 0;
+        for (final row in rows) {
+          check();
+          final identity = [userId, deviceId, row['message_id']];
+          const identityWhere =
+              'sender_user_id = ? AND sender_device_id = ? AND message_id = ?';
+          final existing = await txn.query(
+            'replay_tombstone',
+            columns: ['digest'],
+            where: identityWhere,
+            whereArgs: identity,
+          );
+          if (existing.isNotEmpty &&
+              !listEquals(
+                existing.single['digest'] as Uint8List,
+                row['digest'] as Uint8List,
+              )) {
+            throw StateError('Conflicting replay tombstone.');
+          }
+          check();
+          await txn.insert('replay_tombstone', {
+            'sender_user_id': userId, 'sender_device_id': deviceId,
+            'message_id': row['message_id'], 'digest': row['digest'],
+            // Local replay-retention time, not a server receipt timestamp.
+            'accepted_at': now,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+          check();
+          final deleted = await txn.delete(
+            'relay_envelope',
+            where:
+                'id = ? AND $eligibility AND replay_recorded_at = ? AND digest = ?',
+            whereArgs: [
+              row['id'],
+              ...args,
+              row['replay_recorded_at'],
+              row['digest'],
+            ],
+          );
+          if (deleted != 1) throw StateError('Observation outbox row changed.');
+          removed += deleted;
+        }
+        check();
+        return removed;
+      }),
+    );
+  }
+
   Future<int> expireEnvelopes() async {
     final db = await _db;
     return _admit(
