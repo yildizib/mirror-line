@@ -3,7 +3,11 @@ package io.github.yildizib.mirrorline.server.keys
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.github.yildizib.mirrorline.server.bootstrap.MirrorLineServerApplication
 import io.github.yildizib.mirrorline.server.identity.AuthenticatedPrincipal
+import io.github.yildizib.mirrorline.server.push.PushDeliveryResult
+import io.github.yildizib.mirrorline.server.push.PushWakeRepository
+import io.github.yildizib.mirrorline.server.push.PushWakeScheduler
 import io.github.yildizib.mirrorline.server.shared.ApiException
+import io.github.yildizib.mirrorline.server.shared.MaintenanceMetrics
 import io.github.yildizib.mirrorline.server.shared.protocolv1.ProtocolCrypto
 import io.github.yildizib.mirrorline.server.shared.protocolv1.SignedEnvelope
 import io.github.yildizib.mirrorline.server.sync.RelayAdmissionFacade
@@ -59,6 +63,10 @@ class KeyLifecycleIntegrationTest {
     @Autowired lateinit var facade: KeyLifecycleFacade
 
     @Autowired lateinit var relay: RelayAdmissionFacade
+
+    @Autowired lateinit var push: PushWakeRepository
+
+    @Autowired lateinit var metrics: MaintenanceMetrics
 
     @Autowired lateinit var jdbc: JdbcTemplate
 
@@ -411,6 +419,87 @@ class KeyLifecycleIntegrationTest {
                 assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue()
             }
         }
+    }
+
+    @Test
+    fun `new signed admission during wake survives prior acknowledgement`() {
+        val main = device()
+        val source = device(main.actor.userId, "SOURCE")
+        pair(main, source)
+        jdbc.update("UPDATE devices SET fcm_token='qa-routing-token' WHERE device_id=?", main.actor.deviceId)
+
+        fun send(): UUID {
+            val envelope =
+                SignedEnvelope(
+                    protocolVersion = 1,
+                    senderUserId = source.actor.userId.toString(),
+                    senderDeviceId = source.actor.deviceId.toString(),
+                    recipientUserId = main.actor.userId.toString(),
+                    recipientDeviceId = main.actor.deviceId.toString(),
+                    senderKeyVersion = 1,
+                    recipientKeyVersion = 1,
+                    messageId = UUID.randomUUID().toString(),
+                    messageType = "sync.batch",
+                    createdAt = clock.millis(),
+                    nonce = Base64.getEncoder().encodeToString(ByteArray(12)),
+                    ciphertext = Base64.getEncoder().encodeToString(ByteArray(32)),
+                    signature = "",
+                )
+            val signed =
+                ProtocolCrypto.signEnvelope(
+                    envelope,
+                    source.signing.private.encoded
+                        .takeLast(32)
+                        .toByteArray(),
+                )
+            return relay.accept(source.actor, signed.encode()).envelopeId
+        }
+
+        val first = send()
+        val now = OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(1)
+        val tokens = mutableListOf<String>()
+        var second: UUID? = null
+        val scheduler =
+            PushWakeScheduler(
+                push,
+                { token ->
+                    tokens.add(token)
+                    if (tokens.size == 1) {
+                        relay.acknowledge(main.actor, first)
+                        second = send()
+                    }
+                    PushDeliveryResult(true)
+                },
+                Clock.fixed(now.toInstant(), ZoneOffset.UTC),
+                metrics,
+            )
+        assertThat(scheduler.deliverOne()).isTrue()
+        assertThat(tokens).containsExactly("qa-routing-token")
+        assertThat(second).isNotNull()
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT generation FROM push_wake_jobs WHERE recipient_user_id=? AND recipient_device_id=?",
+                Long::class.java,
+                main.actor.userId,
+                main.actor.deviceId,
+            ),
+        ).isEqualTo(2L)
+        assertThat(relay.pull(main.actor, null, 50).envelopes.map { it.envelopeId }).containsExactly(second)
+        assertThat(scheduler.deliverOne()).isTrue()
+        assertThat(tokens).containsExactly("qa-routing-token", "qa-routing-token")
+        assertThat(scheduler.deliverOne()).isFalse()
+        assertThat(relay.pull(main.actor, null, 50).envelopes.map { it.envelopeId }).containsExactly(second)
+        relay.acknowledge(main.actor, second!!)
+        push.removeIdle()
+        assertThat(relay.pull(main.actor, null, 50).envelopes).isEmpty()
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM push_wake_jobs WHERE recipient_user_id=? AND recipient_device_id=?",
+                Int::class.java,
+                main.actor.userId,
+                main.actor.deviceId,
+            ),
+        ).isZero()
     }
 
     @Test
