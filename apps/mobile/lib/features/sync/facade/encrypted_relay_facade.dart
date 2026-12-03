@@ -294,6 +294,21 @@ class EncryptedRelayFacade {
     );
   }
 
+  /// Conservative accounting unit for one retained opaque item. The envelope
+  /// decode limit is in UTF-16 code units, so four UTF-8 bytes per unit plus
+  /// receipt/object allowance bounds this accounting, not HTTP pre-parse memory.
+  static const int unifiedItemRetentionBytes =
+      SignedEnvelope.maxEncodedSize * 4 + 1024;
+
+  /// Only checks Facade ownership and receipt expiry; neither authenticates the
+  /// envelope nor grants authority to stage, ACK, or advance a cursor.
+  bool unifiedObservationReceiptCurrent(UnifiedObservationItem item) {
+    if (!identical(item._owner, this)) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    return item._message.receipt.expiresAt.isAfter(_clock());
+  }
+
   /// Rebinds only supported items to the existing authenticated operations.
   /// The exact scanned receipt is retained. This performs no processing; the
   /// eventual operation must independently authenticate and authorize it.

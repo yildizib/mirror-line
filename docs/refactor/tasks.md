@@ -566,6 +566,11 @@ or the notification lease as call/SMS authorization.
   unknown/unrelated items stop the page without a continuation. Update pages
   remain blocked. Its continuation is volatile, it performs no cursor CAS or
   update ACK/compaction, and it is not connected to production routing.
+- [x] Verify unwired, read-only bounded mailbox lookahead. It retains an
+  immutable volatile page/item/cursor chain only on complete scans; page, item,
+  conservative byte, cycle, expiry, session and unowned-type failures return
+  no partial pages. A result never authorizes stage, ACK or cursor CAS. The
+  retained-byte accounting does not bound one HTTP response before parsing.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -944,6 +949,14 @@ or the notification lease as call/SMS authorization.
   and graph checks passed. Update-before-incoming, gap staging, partial ACK
   retry, unowned blockers and session/role withdrawal are covered. Cursor CAS,
   update ACK, lookahead, production routing and physical parity remain open.
+- [x] Verify read-only bounded unified mailbox lookahead: delegated QA passed
+  15 focused and 1,684 full mobile tests, zero skipped; aggregate coverage
+  90.8771%. Analyses, debug APK, graph update and diff check passed. A full
+  50-item page followed by update-before-incoming, distinct receipt bindings,
+  limits and changed server membership are covered. Lookahead does not decrypt
+  sequence data, establish delivery or authorize cursor advancement. Production
+  coordinator, retention and physical parity remain open; exact-head CI is
+  pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

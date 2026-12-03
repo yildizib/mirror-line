@@ -176,6 +176,13 @@ in order as an opaque Facade-owned receipt binding, classified by untrusted
 type metadata within the 50-item page bound. It does not stage, ACK or CAS a
 cursor; delegated mobile QA passed and exact-head CI remains pending.
 
+An unwired read-only lookahead can retain a bounded volatile chain of unified
+mailbox pages. Page/item/conservative retained-byte, cursor-cycle, expiry,
+session and unowned-type failures expose no partial chain. Its result grants no
+stage, ACK or cursor-commit authority; mailbox membership may change after
+ACK. The byte accounting does not bound a single HTTP response before parsing.
+Delegated QA passed; coordinator and production routing remain open.
+
 The observation drain now preserves a raw status/info marker and returns
 `blockedCallUpdate` without shared-cursor CAS when either is present; existing
 observations can commit/ACK and retry idempotently. This unwired safety barrier
