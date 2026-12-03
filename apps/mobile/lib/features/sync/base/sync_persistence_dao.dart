@@ -1493,6 +1493,70 @@ class SyncPersistenceDao {
     });
   }
 
+  /// Facade-only exact checkpoint/index/history snapshot. Missing checkpoint
+  /// returns null; an existing checkpoint with broken incoming linkage fails.
+  Future<
+    ({
+      Map<String, Object?> checkpoint,
+      Map<String, Object?> index,
+      Map<String, Object?> history,
+    })?
+  >
+  readMainCallCheckpoint({
+    required String userId,
+    required String mainDeviceId,
+    required String sourceDeviceId,
+    required Uint8List callToken,
+  }) async {
+    _identity(userId, mainDeviceId);
+    _identity(userId, sourceDeviceId);
+    _bytes(callToken, 32, 'call token');
+    if (mainDeviceId == sourceDeviceId) throw ArgumentError('Invalid scope.');
+    final token = Uint8List.fromList(callToken);
+    final db = await _db;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'main_call_checkpoint',
+        where:
+            'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND call_token = ?',
+        whereArgs: [userId, mainDeviceId, userId, sourceDeviceId, token],
+        limit: 2,
+      );
+      if (rows.isEmpty) return null;
+      if (rows.length != 1) throw StateError('Invalid checkpoint scope.');
+      final row = rows.single;
+      if (row['incoming_message_id'] is! String ||
+          !_uuid.hasMatch(row['incoming_message_id']! as String) ||
+          row['call_token'] is! Uint8List ||
+          !listEquals(row['call_token'] as Uint8List, token) ||
+          row['last_sequence'] is! int ||
+          (row['last_sequence']! as int) < 0 ||
+          (row['last_sequence']! as int) > 2147483647 ||
+          row['revision'] is! int ||
+          (row['revision']! as int) < 1 ||
+          (row['revision']! as int) > 2147483647 ||
+          row['encrypted_payload'] is! String ||
+          (row['encrypted_payload']! as String).length > 16000 ||
+          !LocalStorageCrypto.isEncrypted(
+            row['encrypted_payload']! as String,
+          )) {
+        throw StateError('Invalid call checkpoint.');
+      }
+      final indexed = await _readIndexedMainCall(
+        txn,
+        userId,
+        mainDeviceId,
+        sourceDeviceId,
+        token,
+      );
+      if (indexed == null ||
+          indexed.index['incoming_message_id'] != row['incoming_message_id']) {
+        throw StateError('Invalid checkpoint link.');
+      }
+      return (checkpoint: row, index: indexed.index, history: indexed.history);
+    });
+  }
+
   /// Exact owner/Source/call scope only; ciphertext is returned for a Facade
   /// to decrypt and bind to independently derived scope metadata.
   Future<List<Map<String, Object?>>> readMainCallPending({

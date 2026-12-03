@@ -161,6 +161,13 @@ cursor. Delegated mobile QA passed; exact-head CI, retention, late conflicting
 updates, production receive and physical parity remain open. A Source-signed
 purpose does not prove current remote consent.
 
+An unwired v18 reader validates an exact checkpoint and its linked incoming
+history from one SQLite snapshot, then restores immutable fold state. Delegated
+mobile QA passed; the caller owns asynchronous role/trust checks. Consumed-proof
+retention has no timestamp or bound yet, and owner purge must coordinate
+checkpoint, index and history. Writer, compaction, replay, ACK/cursor, UI and
+production/LAN integration remain open; exact-head CI is pending.
+
 The additive v18 schema supplies scoped Main checkpoint and consumed-message
 proof tables with separate canonical wrappers; delegated mobile QA passed.
 The schema itself does not enforce encryption; local crypto is tested separately.

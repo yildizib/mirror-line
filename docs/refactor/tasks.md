@@ -518,6 +518,11 @@ or the notification lease as call/SMS authorization.
   does not write checkpoints, compact pending rows, send ACKs or advance
   cursors. Per-owner purge and replay-proof retention remain open; existing LAN
   is unchanged.
+- [x] Verify the unwired read-only v18 checkpoint reader: one exact scoped
+  SQLite snapshot binds checkpoint to indexed incoming history, and the
+  Facade decrypts and validates metadata, token and captured session before
+  restoring immutable fold state. Caller-owned async role/trust checks remain
+  required; existing projection and production routing are unchanged.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -827,6 +832,14 @@ or the notification lease as call/SMS authorization.
   diff check passed. Writer, compaction, replay integration, owner purge,
   retention, ACK/cursor and production/physical parity remain open; exact-head
   CI remains pending.
+- [x] Verify read-only checkpoint reader: delegated QA passed 51 focused and
+  1,658 full mobile tests, zero skipped; aggregate coverage 90.7395%, reader
+  59/63 lines (93.6508%) and fold 62/63 lines (98.4127%). Formatting,
+  fatal-info Dart and Flutter analyses, debug APK, graph update and diff check
+  passed. Consumed-proof retention timestamp/bounds and coordinated owner purge
+  of checkpoint/index/history remain undecided. Writer, compaction, replay,
+  ACK/cursor, UI, production/LAN and physical parity remain open; exact-head CI
+  remains pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

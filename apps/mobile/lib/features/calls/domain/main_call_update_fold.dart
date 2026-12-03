@@ -42,6 +42,40 @@ MainCallFoldCheckpoint beginMainCallFold(RelayCallObservation incoming) {
   );
 }
 
+/// Reconstructs a validated materialization. This performs no authentication
+/// or replay verification; callers must verify ciphertext and scope first.
+MainCallFoldCheckpoint restoreMainCallFold({
+  required RelayCallObservation incoming,
+  required int lastSequence,
+  required String callId,
+  required String number,
+  required String contactName,
+  required String status,
+}) {
+  incoming.encode();
+  if (callId != incoming.callId ||
+      lastSequence < 0 ||
+      lastSequence > maxCallUpdateSequence ||
+      number.length > 128 ||
+      contactName.length > 256 ||
+      !{'ringing', 'answered', 'missed', 'ended'}.contains(status) ||
+      (lastSequence == 0 &&
+          (status != 'ringing' ||
+              number != incoming.number ||
+              contactName != incoming.contactName))) {
+    throw const FormatException('Invalid restored call checkpoint');
+  }
+  return MainCallFoldCheckpoint._(
+    MainCallUpdateFold(
+      callId: callId,
+      number: number,
+      contactName: contactName,
+      status: status,
+    ),
+    lastSequence,
+  );
+}
+
 /// Advances a previously produced checkpoint with a complete contiguous batch.
 /// Updates already represented by the checkpoint are rejected; durable replay
 /// evidence, authentication and checkpoint persistence are caller duties.
