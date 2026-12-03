@@ -1484,6 +1484,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(AlreadyPairedScreen), findsOneWidget);
+        expect(
+          find.text(
+            tr
+                ? 'Ana Telefon bağlantı durumu bilinmiyor.'
+                : 'Main Phone connection status is unknown.',
+          ),
+          findsOneWidget,
+        );
         await tester.tap(
           find.text(
             tr ? 'Mevcut bağlantıyı kaldır' : 'Remove current connection',

@@ -108,6 +108,7 @@ code route. It does not assert that an email was delivered or offer a resend.
 | pairing.retry | Tekrar dene | Try again |
 | pairing.alreadyTitle | Bu Kaynak zaten bir Ana Telefona bağlı | This Source is already connected to a Main Phone |
 | pairing.alreadyBody | Yeni bir Ana ile eşleştirmeden önce mevcut bağlantıyı kaldır. | Remove the current connection before pairing with a new Main. |
+| pairing.mainConnectionUnknown | Ana Telefon bağlantı durumu bilinmiyor. | Main Phone connection status is unknown. |
 | pairing.removeConnection | Mevcut bağlantıyı kaldır | Remove current connection |
 
 ## Main permissions

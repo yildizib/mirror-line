@@ -273,6 +273,10 @@ The production-route and fixture focused suites passed 39/39 locally, including
 editing and retry; the full mobile suite passed 1,533 tests. Physical-device
 acceptance remains open.
 P13 uses the generic Main label in live pairing when a trusted name is absent.
+The production already-paired result reports Main connection status as unknown;
+EN/TR focused route and fixture suites passed 128/128 locally and the full
+mobile suite passed 1,556 tests. It does not establish live connectivity or
+physical-device acceptance.
 The capability tests establish presentation and interactions; they
 do not establish manufacturer-specific auto-start state or persisted live
 forwarding. The SS02 and SS08 production navigation, production X07 sheet,
