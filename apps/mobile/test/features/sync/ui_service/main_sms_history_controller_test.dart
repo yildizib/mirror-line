@@ -55,6 +55,122 @@ SmsObservationView _message(String body) => SmsObservationView(
 Future<void> _flush() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('opaque source-scoped thread keys remain stable across pages', () async {
+    SmsObservationView item(
+      String source,
+      String id,
+      String thread,
+      String address,
+    ) => SmsObservationView(
+      senderDeviceId: source,
+      id: id,
+      address: address,
+      body: 'body',
+      threadId: thread,
+      contactName: '',
+      observedAt: 1,
+    );
+    final service = _Service();
+    final reader = _Reader();
+    final controller = MainSmsHistoryController(service: service);
+    addTearDown(controller.dispose);
+    final opening = controller.open();
+    service.captures.single.complete(reader);
+    await _flush();
+    reader.requests.single.complete(
+      SmsObservationPage([
+        item('private-source-a', '1', 'thread', 'address'),
+        item('private-source-b', '2', 'thread', 'address'),
+        item('private-source-a', '3', '', 'address'),
+        item('private-source-a', '4', '', ''),
+        item('private-source-a', '5', '', ''),
+        item('private-source-a', '6', 'address', ''),
+        item('private-source-a', '9', 'address', ''),
+        item('private-source-a', '4', '', ''),
+      ], _Cursor()),
+    );
+    await opening;
+    final first = controller.items;
+    expect(first[0].sourceKey, isNot(first[1].sourceKey));
+    expect(first[0].threadKey, isNot(first[1].threadKey));
+    expect(first[3].threadKey, isNot(first[4].threadKey));
+    expect(first[2].threadKey, isNot(first[5].threadKey));
+    expect(first[5].threadKey, isNot(first[6].threadKey));
+    expect(first[3].threadKey, isNot(first[7].threadKey));
+    expect(first[0].sourceKey.toString(), isNot(contains('private-source-a')));
+    expect(first[0].threadKey.toString(), isNot(contains('thread')));
+    final more = controller.loadMore();
+    reader.requests.last.complete(
+      SmsObservationPage([
+        item('private-source-a', '7', 'thread', 'address'),
+        item('private-source-a', '8', '', 'address'),
+        item('private-source-a', '4', '', ''),
+      ], null),
+    );
+    await more;
+    expect(controller.items[8].sourceKey, first[0].sourceKey);
+    expect(controller.items[8].threadKey, first[0].threadKey);
+    expect(controller.items[9].threadKey, first[2].threadKey);
+    expect(controller.items[10].threadKey, isNot(first[3].threadKey));
+    controller.clear();
+    expect(controller.items, isEmpty);
+    final reopening = controller.open();
+    service.captures.last.complete(reader);
+    await _flush();
+    reader.requests.last.complete(
+      SmsObservationPage([
+        item('private-source-a', '1', 'thread', 'address'),
+      ], null),
+    );
+    await reopening;
+    expect(controller.items.single.sourceKey, isNot(first[0].sourceKey));
+    expect(controller.items.single.threadKey, isNot(first[0].threadKey));
+  });
+
+  test('missing source or fallback event identity fails closed', () async {
+    for (final bad in const [
+      SmsObservationView(
+        senderDeviceId: '',
+        id: 'id',
+        address: '',
+        body: '',
+        threadId: '',
+        contactName: '',
+        observedAt: 1,
+      ),
+      SmsObservationView(
+        senderDeviceId: 'source',
+        id: '',
+        address: '',
+        body: '',
+        threadId: '',
+        contactName: '',
+        observedAt: 1,
+      ),
+      SmsObservationView(
+        senderDeviceId: 'source',
+        id: '   ',
+        address: '',
+        body: '',
+        threadId: '',
+        contactName: '',
+        observedAt: 1,
+      ),
+    ]) {
+      final service = _Service();
+      final reader = _Reader();
+      final controller = MainSmsHistoryController(service: service);
+      final opening = controller.open();
+      service.captures.single.complete(reader);
+      await _flush();
+      reader.requests.single.complete(SmsObservationPage([bad], null));
+      await opening;
+      expect(controller.items, isEmpty);
+      expect(controller.unavailable, isTrue);
+      controller.dispose();
+    }
+  });
+
   test('open and bounded pagination present immutable items', () async {
     final service = _Service();
     final reader = _Reader();

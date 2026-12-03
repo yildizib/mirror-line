@@ -16,15 +16,53 @@ final mainSmsHistoryControllerProvider =
       );
     });
 
+/// Equality-only identity within one captured history session.
+final class SmsSourceKey {
+  const SmsSourceKey._(this._scope, this._device);
+  final Object _scope;
+  final String _device;
+  @override
+  bool operator ==(Object other) =>
+      other is SmsSourceKey &&
+      identical(_scope, other._scope) &&
+      _device == other._device;
+  @override
+  int get hashCode => Object.hash(_scope, _device);
+  @override
+  String toString() => 'SmsSourceKey';
+}
+
+/// Equality-only thread identity; never a display label.
+final class SmsThreadKey {
+  const SmsThreadKey._(this._source, this._kind, this._value);
+  final SmsSourceKey _source;
+  final int _kind;
+  final Object _value;
+  @override
+  bool operator ==(Object other) =>
+      other is SmsThreadKey &&
+      _source == other._source &&
+      _kind == other._kind &&
+      _value == other._value;
+  @override
+  int get hashCode => Object.hash(_source, _kind, _value);
+  @override
+  String toString() => 'SmsThreadKey';
+}
+
 class PresentedMainSms {
   const PresentedMainSms({
     required this.address,
     required this.contactName,
     required this.body,
     required this.observedAt,
+    required this.sourceKey,
+    required this.threadKey,
   });
   final String address, contactName, body;
   final int observedAt;
+  final SmsSourceKey sourceKey;
+  final SmsThreadKey threadKey;
 }
 
 /// Read-only local SMS history, independent of call history and relay polling.
@@ -47,9 +85,11 @@ class MainSmsHistoryController extends ChangeNotifier {
   bool get hasMore => _next != null;
   int _generation = 0;
   bool _disposed = false;
+  Object _scope = Object();
 
   void clear() {
     _generation++;
+    _scope = Object();
     _reader = null;
     _next = null;
     _items = const [];
@@ -100,14 +140,33 @@ class MainSmsHistoryController extends ChangeNotifier {
   void _setPage(SmsObservationPage page, {required bool append}) {
     _items = List.unmodifiable([
       if (append) ..._items,
-      ...page.items.map(
-        (item) => PresentedMainSms(
+      ...page.items.map((item) {
+        if (item.senderDeviceId.trim().isEmpty) {
+          throw StateError('SMS source unavailable');
+        }
+        final source = SmsSourceKey._(_scope, item.senderDeviceId);
+        final kind = item.address.trim().isEmpty
+            ? 2
+            : item.threadId.trim().isNotEmpty
+            ? 0
+            : 1;
+        if (kind == 2 && item.id.trim().isEmpty) {
+          throw StateError('SMS identity unavailable');
+        }
+        final Object value = kind == 0
+            ? item.threadId
+            : kind == 1
+            ? item.address
+            : Object();
+        return PresentedMainSms(
           address: item.address,
           contactName: item.contactName,
           body: item.body,
           observedAt: item.observedAt,
-        ),
-      ),
+          sourceKey: source,
+          threadKey: SmsThreadKey._(source, kind, value),
+        );
+      }),
     ]);
     _next = page.next;
   }

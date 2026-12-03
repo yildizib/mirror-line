@@ -446,12 +446,18 @@ or the notification lease as call/SMS authorization.
   `8be29198` passed all eight jobs; mobile QA recorded 1,726 passed, zero skipped
   and 91.119756% aggregate coverage. It has no UI consumer; the actual
   route/screen is #195, and receive, ACK and physical acceptance remain open.
-- [ ] Verify exact-head CI for the call-only authenticated Main read-only
+- [x] Verify exact-head CI for the call-only authenticated Main read-only
   Facade → Service → UI-service slice. Local QA passed 1,739/1,739 mobile
   tests, 18/18 focused architecture tests, formatting (530 unchanged), fatal
   Dart/Flutter analysis, debug APK and graph update; raw LCOV was 91.1259%
-  (not CI aggregate coverage). It has no #195 UI route or receive/ACK
+  (not CI aggregate coverage). CI run 47101213120 attempt 2 passed 8/8 at
+  `57009106`: 1,739 passed, zero skipped, 91.155029% aggregate coverage and
+  complete source collection. It has no #195 UI route or receive/ACK
   integration and does not establish physical parity.
+- [ ] Verify exact-head CI for the in-progress Source-scoped opaque SMS
+  presentation key. Local QA passed 1,741/1,741 mobile tests, 26/26 focused
+  tests, formatting, analyzers and debug APK. It does not provide a visible
+  Source name, UI, receive or ACK integration.
 - [x] Consolidate the duplicate call/SMS projection read guards into one
   Facade-internal scoped reader while keeping typed public Facades and Services.
   Preserve owner/session/active-Main fences, ciphertext metadata binding,
