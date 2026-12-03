@@ -104,8 +104,11 @@ The current-scope states are listed as in `apps/mobile/test/fixtures/approved_sc
 The audit is intentionally conservative and incomplete: additional tests may cover unverified entries. Review each assertion against the approved screen contract and add state-specific rendered checks before treating a gap as closed.
 
 P05 has a stable localized live warning as the visible countdown approaches
-expiry. The production-presenter transition test is pending execution; physical
-screen-reader and device acceptance remain open.
+expiry. The production-presenter transition test passed in
+[code-head CI run 47142256439](https://github.com/yildizib/mirror-line/actions/runs/47142256439):
+8/8 checks, 1,521 mobile tests, zero skipped, 89.959453% aggregate coverage,
+Android JVM tests and the release APK. Physical screen-reader and device
+acceptance remain open.
 
 P11 Source activation now has a localized visible and live processing state.
 The production-shell test covers delayed failure and retry in both languages.
