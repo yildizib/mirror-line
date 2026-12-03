@@ -10,6 +10,7 @@ import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
+import 'package:mirrorline/features/sync/service/main_mixed_observation_page_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/core/security/key_store.dart';
@@ -1995,6 +1996,199 @@ void main() {
       );
       Map<String, Object?> encoded(SignedEnvelope envelope) =>
           Map<String, Object?>.from(jsonDecode(envelope.encode()) as Map);
+      // Stage update sequence 2 before incoming on the same raw page. A lost
+      // call ACK leaves the page retryable and the cursor untouched.
+      final mixedUpdate = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelayCallStatus.messageType,
+        plaintext: RelayCallStatus(
+          callId: 'coordinator',
+          sequence: 2,
+          status: 'ended',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      final mixedSms = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelaySmsIncomingPayload.messageType,
+        plaintext: RelaySmsIncomingPayload(
+          id: 'mixed-sms',
+          address: '',
+          contactName: '',
+          body: 'private',
+          threadId: '',
+          timestamp: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      final mixedServiceDao = await dao();
+      final mixedService = MainMixedObservationPageService(
+        relay: relay(_recipient, receiverGateway, mixedServiceDao),
+      );
+      transport.pages = {
+        null: (
+          envelopes: [
+            encoded(mixedUpdate),
+            encoded(callEnvelope),
+            encoded(mixedSms),
+          ],
+          next: 'later',
+        ),
+      };
+      transport.acks = 0;
+      transport.loseAck = true;
+      Future<MainMixedPageResult> processMixed() => mixedService.process(
+        beforeRequest: () async {},
+        authorizeObservation: allow,
+        authorizeCallUpdate: allow,
+        sessionCurrent: () => true,
+      );
+      await expectLater(processMixed(), throwsA(isA<RelayMailboxException>()));
+      expect(
+        await mixedServiceDao.observationMailboxCursor(_user, _recipient),
+        (cursor: null, revision: 0),
+      );
+      final mixedResult = await processMixed();
+      expect(
+        (
+          mixedResult.status,
+          mixedResult.updates,
+          mixedResult.observations,
+          mixedResult.nextCursor,
+        ),
+        (MainMixedPageStatus.blockedCallUpdate, 1, 2, 'later'),
+      );
+      expect(
+        await mixedServiceDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: true,
+        ),
+        hasLength(1),
+      );
+      expect(
+        await mixedServiceDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: false,
+        ),
+        hasLength(1),
+      );
+      final mixedToken = await CallScopeToken.deriveMain(
+        localKey: await KeyStore.ensureLocalDatabaseKey(),
+        ownerUserId: _user,
+        mainDeviceId: _recipient,
+        sourceDeviceId: _sender,
+        callId: 'coordinator',
+      );
+      final pendingMixed = await mixedServiceDao.readMainCallPending(
+        userId: _user,
+        mainDeviceId: _recipient,
+        sourceDeviceId: _sender,
+        callToken: mixedToken,
+      );
+      expect(pendingMixed.single['sequence'], 2);
+      expect(transport.acks, 3);
+      expect(
+        await mixedServiceDao.observationMailboxCursor(_user, _recipient),
+        (cursor: null, revision: 0),
+      );
+      for (final blocker in [
+        unrelatedEnvelope,
+        await keys(_sender, senderGateway).encryptForPeer(
+          peerDeviceId: _recipient,
+          messageType: 'mirrorline.call.future.v2',
+          plaintext: utf8.encode('{}'),
+        ),
+      ]) {
+        final blockedDao = await dao();
+        final service = MainMixedObservationPageService(
+          relay: relay(_recipient, receiverGateway, blockedDao),
+        );
+        transport.pages = {
+          null: (
+            envelopes: [encoded(blocker), encoded(callEnvelope)],
+            next: 'next',
+          ),
+        };
+        final beforeAck = transport.acks;
+        final blocked = await service.process(
+          beforeRequest: () async {},
+          authorizeObservation: allow,
+          authorizeCallUpdate: allow,
+          sessionCurrent: () => true,
+        );
+        expect(
+          (blocked.status, blocked.observations, blocked.updates),
+          (MainMixedPageStatus.blockedUnowned, 0, 0),
+        );
+        expect(blocked.nextCursor, isNull);
+        expect(
+          await blockedDao.relayObservations(
+            userId: _user,
+            deviceId: _recipient,
+            calls: true,
+          ),
+          isEmpty,
+        );
+        expect(transport.acks, beforeAck);
+        expect(await blockedDao.observationMailboxCursor(_user, _recipient), (
+          cursor: null,
+          revision: 0,
+        ));
+      }
+      final mixedDeniedDao = await dao();
+      final deniedService = MainMixedObservationPageService(
+        relay: relay(_recipient, receiverGateway, mixedDeniedDao),
+      );
+      transport.pages = {
+        null: (
+          envelopes: [encoded(mixedUpdate), encoded(callEnvelope)],
+          next: 'later',
+        ),
+      };
+      final beforeDenied = transport.acks;
+      await expectLater(
+        deniedService.process(
+          beforeRequest: () async {},
+          authorizeObservation:
+              ({
+                required envelope,
+                required observedAt,
+                required notAfter,
+                required purpose,
+              }) async => false,
+          authorizeCallUpdate: allow,
+          sessionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, beforeDenied);
+      expect(await mixedDeniedDao.observationMailboxCursor(_user, _recipient), (
+        cursor: null,
+        revision: 0,
+      ));
+      var callerCurrent = true;
+      await expectLater(
+        deniedService.process(
+          beforeRequest: () async {},
+          authorizeObservation: allow,
+          authorizeCallUpdate:
+              ({
+                required envelope,
+                required observedAt,
+                required notAfter,
+                required purpose,
+              }) async {
+                callerCurrent = false;
+                return true;
+              },
+          sessionCurrent: () => callerCurrent,
+        ),
+        throwsStateError,
+      );
+      expect(transport.acks, beforeDenied);
       // A mixed raw page may contain call updates that the observation scan
       // does not process. Never commit its shared cursor, even after an ACK.
       for (final isStatus in [true, false]) {

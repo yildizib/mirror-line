@@ -561,6 +561,11 @@ or the notification lease as call/SMS authorization.
   order, opaque Facade-owned receipt binding and type classification within
   the 50-item page bound. Metadata is untrusted; scanning does not stage, ACK
   or CAS a cursor, and the existing mixed-page barrier remains in place.
+- [x] Verify the unwired single-page mixed observation Service: process owned
+  incoming call/SMS observations and stage call updates in raw page order;
+  unknown/unrelated items stop the page without a continuation. Update pages
+  remain blocked. Its continuation is volatile, it performs no cursor CAS or
+  update ACK/compaction, and it is not connected to production routing.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -934,6 +939,11 @@ or the notification lease as call/SMS authorization.
   The scan does not stage, ACK or advance a cursor. Mixed-page coordination,
   retention, production routing and physical parity remain open; exact-head CI
   is pending.
+- [x] Verify the unwired single-page mixed observation Service: delegated QA
+  passed 13 focused and 1,676 full mobile tests; analyses, debug APK, coverage
+  and graph checks passed. Update-before-incoming, gap staging, partial ACK
+  retry, unowned blockers and session/role withdrawal are covered. Cursor CAS,
+  update ACK, lookahead, production routing and physical parity remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 
