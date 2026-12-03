@@ -282,8 +282,16 @@ or the notification lease as call/SMS authorization.
   recheck pending row and digest after key work and immediately before POST.
   Evidence: real SQLite/two-client key and simulated mailbox tests in
   `encrypted_relay_facade_test.dart`, including lost response and purge race.
-  The trusted Service registry, transaction admission fence and retention
-  policy remain open; no native product path calls this method.
+  The Service registry is recorded below; transaction admission fencing and
+  retention remain open. No native product path calls this method.
+- [x] Add an unwired Source observation Service adapter that encodes a
+  validated call/SMS DTO, matches the captured lease to the facade owner and
+  target, and registers only its own returned message ID with the same
+  in-memory guard for targeted retry. Restart or regrant cannot recreate a
+  guard for an orphan row through this Service. Evidence: real SQLite,
+  two-key and simulated mailbox tests in `encrypted_relay_facade_test.dart`.
+  Transaction admission fencing, bounded orphan retention and native wiring
+  remain open.
 - [ ] Bind the hook through a purpose-specific Service with current session
   generation, role, target, trust, explicit consent, capability and freshness;
   prevent indefinite pre-receipt outbox retention.
@@ -458,6 +466,11 @@ or the notification lease as call/SMS authorization.
   skipped, aggregate coverage 90.120%; changed sync DAO 91.730% and relay
   facade 93.082%. Formatting, fatal-info Dart/Flutter analysis, debug APK
   and graph update passed. The Service adapter and physical proof remain open.
+- [x] Verify the unwired Source observation adapter: 1,539 mobile tests
+  passed, zero skipped, aggregate coverage 90.123%; changed adapter 97.059%
+  and relay facade 93.111%. Formatting, fatal-info Dart/Flutter analysis,
+  debug APK and graph update passed. Transaction fencing, retention and
+  physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

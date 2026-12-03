@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
+import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/core/security/key_store.dart';
@@ -446,6 +448,130 @@ void main() {
     await expectLater(inFlight, throwsA(isA<RelayMailboxException>()));
     senderGateway.beforeKeys = null;
     expect(exactSends, sendsBeforePurge);
+    transport.onSend = null;
+    transport.envelope = null;
+
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope(_user, _sender, _recipient, 'private'),
+    );
+    addTearDown(consent.dispose);
+    consent.foreground(true);
+    await consent.grant(SourcePurpose.callObservation);
+    await consent.grant(SourcePurpose.smsObservation);
+    final outboxDao = await dao();
+    final outboxRelay = relay(_sender, senderGateway, outboxDao);
+    final outbox = SourceObservationOutboxService(
+      relay: outboxRelay,
+      consent: consent,
+      clock: () => now,
+    );
+    final callEvent = RelayCallObservation(
+      callId: 'call',
+      number: '',
+      contactName: '',
+      observedAt: now.millisecondsSinceEpoch,
+      notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+    );
+    final smsEvent = RelaySmsIncomingPayload(
+      id: 'sms',
+      address: '',
+      contactName: '',
+      body: 'hello',
+      threadId: '',
+      timestamp: now.millisecondsSinceEpoch,
+      notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+    );
+    final callLease = consent.capture(SourcePurpose.callObservation)!;
+    final smsLease = consent.capture(SourcePurpose.smsObservation)!;
+    final expiredCall = RelayCallObservation(
+      callId: 'expired',
+      number: '',
+      contactName: '',
+      observedAt: now
+          .subtract(const Duration(seconds: 1))
+          .millisecondsSinceEpoch,
+      notAfter: now.millisecondsSinceEpoch,
+    );
+    await expectLater(
+      outbox.enqueueCall(expiredCall, callLease),
+      throwsStateError,
+    );
+    expect(await outboxDao.pendingEnvelopes('outbox'), isEmpty);
+    await expectLater(
+      outbox.enqueueCall(callEvent, smsLease),
+      throwsStateError,
+    );
+    final wrongConsent = SourcePurposeConsentService(
+      (_) async => const PurposeScope(_user, _recipient, _sender, 'private'),
+    );
+    addTearDown(wrongConsent.dispose);
+    wrongConsent.foreground(true);
+    await wrongConsent.grant(SourcePurpose.callObservation);
+    await expectLater(
+      outbox.enqueueCall(
+        callEvent,
+        wrongConsent.capture(SourcePurpose.callObservation)!,
+      ),
+      throwsStateError,
+    );
+    final retainedCall = await outbox.enqueueCall(callEvent, callLease);
+    final retriedSms = await outbox.enqueueSms(smsEvent, smsLease);
+    await outboxRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'other.v1',
+      plaintext: utf8.encode('unrelated'),
+    );
+    var adapterSends = 0;
+    transport.onSend = () => adapterSends++;
+    transport.loseSend = true;
+    await expectLater(
+      outbox.retry(retainedCall),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    consent.withdraw(SourcePurpose.callObservation);
+    await consent.grant(SourcePurpose.callObservation);
+    await expectLater(
+      outbox.retry(retainedCall),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(adapterSends, 1);
+    final restartedOutbox = SourceObservationOutboxService(
+      relay: outboxRelay,
+      consent: consent,
+      clock: () => now,
+    );
+    expect(await restartedOutbox.retry(retainedCall), isFalse);
+    transport.loseSend = true;
+    await expectLater(
+      outbox.retry(retriedSms),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final smsWire = jsonEncode(transport.envelope);
+    expect(await outbox.retry(retriedSms), isTrue);
+    expect(jsonEncode(transport.envelope), smsWire);
+    expect(adapterSends, 3);
+    expect(
+      (await outboxDao.pendingEnvelopes('outbox')).map((e) => e.messageId),
+      contains(retainedCall),
+    );
+    expect(await outboxDao.pendingEnvelopes('outbox'), hasLength(2));
+    final admissionStarted = Completer<void>();
+    final releaseAdmission = Completer<void>();
+    senderGateway.beforeKeys = () async {
+      if (!admissionStarted.isCompleted) admissionStarted.complete();
+      await releaseAdmission.future;
+    };
+    final interrupted = outbox.enqueueCall(
+      callEvent,
+      consent.capture(SourcePurpose.callObservation)!,
+    );
+    await admissionStarted.future;
+    consent.withdraw(SourcePurpose.callObservation);
+    releaseAdmission.complete();
+    await expectLater(interrupted, throwsA(isA<RelayMailboxException>()));
+    senderGateway.beforeKeys = null;
+    expect(await outboxDao.pendingEnvelopes('outbox'), hasLength(2));
+    expect(adapterSends, 3);
     transport.onSend = null;
     transport.envelope = null;
   });

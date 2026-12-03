@@ -121,6 +121,10 @@ class EncryptedRelayFacade {
   final Future<bool> Function() _sessionCurrent;
   final DateTime Function() _clock;
 
+  /// Immutable mailbox owner identity for Service-layer fencing.
+  String get ownerUserId => _mailbox.userId;
+  String get ownerDeviceId => _mailbox.deviceId;
+
   /// Scans one mailbox page without claiming, decrypting or acknowledging it.
   /// Returned metadata is not verified or authorized for product processing.
   /// The caller owns the continuation and must recheck its policy each time.
