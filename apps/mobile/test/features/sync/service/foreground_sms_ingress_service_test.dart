@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 import 'package:mirrorline/features/sync/facade/native_event_ingress_facade.dart';
@@ -66,6 +67,50 @@ Future<void> settle() async {
 }
 
 void main() {
+  test(
+    'production coordinator survives provider container replacement',
+    () async {
+      final native = _Native();
+      final replacementNative = _Native();
+      final selection = _Selection();
+      final consent = SourcePurposeConsentService(
+        (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+      );
+      ProviderContainer container(_Native facade) => ProviderContainer(
+        overrides: [
+          nativeEventIngressFacadeProvider.overrideWithValue(facade),
+          sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+          sourceSmsTransportServiceProvider.overrideWithValue(selection),
+        ],
+      );
+      final firstContainer = container(native);
+      final first = firstContainer.read(foregroundSmsIngressServiceProvider);
+      consent.foreground(true);
+      first.foreground(true);
+      await consent.grant(SourcePurpose.smsObservation);
+      await settle();
+      final old = native.starts.single;
+      native.failingStops = 1;
+      firstContainer.dispose();
+      await settle();
+      expect(native.stops, [old]);
+      final secondContainer = container(replacementNative);
+      final second = secondContainer.read(foregroundSmsIngressServiceProvider);
+      second.foreground(true);
+      await settle();
+      expect(native.stops, [old, old]);
+      expect(native.starts, hasLength(2));
+      expect(replacementNative.starts, isEmpty);
+      expect(second.leaseForEvent(old), isNull);
+      expect(second.leaseForEvent(native.starts.last), isNotNull);
+      secondContainer.dispose();
+      await settle();
+      consent.dispose();
+      await selection.changes.close();
+      await selection.sessions.close();
+    },
+  );
+
   test(
     'foreground grant starts and withdrawal fences old epoch on regrant',
     () async {
@@ -174,6 +219,118 @@ void main() {
       expect(native.stops, native.starts);
     },
   );
+  for (final scenario in ['dispose', 'lost response', 'persistent failure']) {
+    test('cross-instance cleanup: $scenario', () async {
+      final native = _Native();
+      final coordinator = ForegroundSmsNativeCoordinator(native);
+      final selection = _Selection();
+      final consent = SourcePurposeConsentService(
+        (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+      );
+      if (scenario == 'lost response') {
+        native.fail = true;
+        native.failingStops = 1;
+      }
+      final first = ForegroundSmsIngressService(
+        native,
+        consent,
+        selection,
+        coordinator: coordinator,
+      );
+      consent.foreground(true);
+      first.foreground(true);
+      await consent.grant(SourcePurpose.smsObservation);
+      await settle();
+      final old = native.starts.single;
+      if (scenario != 'lost response') {
+        native.failingStops = scenario == 'persistent failure' ? 10 : 1;
+      }
+      first.dispose();
+      await settle();
+      native.fail = false;
+      final second = ForegroundSmsIngressService(
+        native,
+        consent,
+        selection,
+        coordinator: coordinator,
+      );
+      second.foreground(true);
+      await settle();
+      expect(second.leaseForEvent(old), isNull);
+      expect(
+        native.stops.where((token) => token == old).length,
+        greaterThanOrEqualTo(2),
+      );
+      expect(native.starts.length, scenario == 'persistent failure' ? 1 : 2);
+      if (scenario == 'persistent failure') {
+        final attempts = native.stops.length;
+        await settle();
+        expect(native.stops.length, attempts);
+      }
+      second.dispose();
+      await settle();
+      consent.dispose();
+      await selection.changes.close();
+      await selection.sessions.close();
+    });
+  }
+  test(
+    'retirement between active result and waiter registration is observed',
+    () async {
+      final native = _Native();
+      final coordinator = ForegroundSmsNativeCoordinator(native);
+      final owner = Object();
+      await coordinator.start('old', owner);
+      final result = coordinator.clearPending();
+      coordinator.retire(owner);
+      await result;
+      var notified = false;
+      coordinator.waitForRetirement(Object(), () => notified = true);
+      await settle();
+      expect(notified, isTrue);
+      await coordinator.clearPending();
+      expect(native.stops, ['old']);
+    },
+  );
+  test('waiting instance starts when active owner later disposes', () async {
+    final native = _Native();
+    final coordinator = ForegroundSmsNativeCoordinator(native);
+    final selection = _Selection();
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+    );
+    final first = ForegroundSmsIngressService(
+      native,
+      consent,
+      selection,
+      coordinator: coordinator,
+    );
+    final second = ForegroundSmsIngressService(
+      native,
+      consent,
+      selection,
+      coordinator: coordinator,
+    );
+    consent.foreground(true);
+    first.foreground(true);
+    await consent.grant(SourcePurpose.smsObservation);
+    await settle();
+    final old = native.starts.single;
+    second.foreground(true);
+    await settle();
+    expect(native.starts, [old]);
+    first.dispose();
+    await settle();
+    expect(native.stops, [old]);
+    expect(native.starts, hasLength(2));
+    expect(second.leaseForEvent(old), isNull);
+    expect(second.leaseForEvent(native.starts.last), isNotNull);
+    second.dispose();
+    await settle();
+    consent.dispose();
+    await selection.changes.close();
+    await selection.sessions.close();
+  });
   test('failed stop is retried before starting a new epoch', () async {
     final native = _Native();
     final selection = _Selection();

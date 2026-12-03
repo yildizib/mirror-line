@@ -7,36 +7,125 @@ import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 import 'package:mirrorline/features/sync/facade/native_event_ingress_facade.dart';
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 
+// Native facade start/stop calls are stateless channel operations. Keep the
+// first facade and pending token across ProviderContainers in this isolate.
+// A new Dart engine is a separate lifecycle and cannot recover this memory.
+ForegroundSmsNativeCoordinator? _engineCoordinator;
+
 final foregroundSmsIngressServiceProvider =
     Provider<ForegroundSmsIngressService>((ref) {
+      final native = ref.read(nativeEventIngressFacadeProvider);
       final service = ForegroundSmsIngressService(
-        ref.read(nativeEventIngressFacadeProvider),
+        native,
         ref.read(sourcePurposeConsentServiceProvider),
         ref.read(sourceSmsTransportServiceProvider),
+        coordinator: _engineCoordinator ??= ForegroundSmsNativeCoordinator(
+          native,
+        ),
       );
       ref.onDispose(service.dispose);
       return service;
     });
 
+/// Serializes exact-token operations for one engine-scoped native facade.
+enum ForegroundSmsClearResult { ready, activeOwner, stopFailed }
+
+class ForegroundSmsNativeCoordinator {
+  ForegroundSmsNativeCoordinator(this._native);
+  final NativeEventIngressFacade _native;
+  String? _pending;
+  Object? _owner;
+  bool _retired = false;
+  final _waiters = <Object, void Function()>{};
+  Future<void> _tail = Future.value();
+
+  void run(Future<void> Function() operation) {
+    _tail = _tail
+        .catchError((Object _) {})
+        .then((_) => operation())
+        .catchError((Object _) {});
+  }
+
+  Future<ForegroundSmsClearResult> clearPending() async {
+    final token = _pending;
+    if (token == null) return ForegroundSmsClearResult.ready;
+    if (!_retired) return ForegroundSmsClearResult.activeOwner;
+    try {
+      await _native.stopForegroundSms(token);
+      if (_pending == token) {
+        _pending = null;
+        _owner = null;
+        _retired = false;
+      }
+      return ForegroundSmsClearResult.ready;
+    } catch (_) {
+      return ForegroundSmsClearResult.stopFailed;
+    }
+  }
+
+  Future<bool> start(String token, Object owner) async {
+    _owner = owner;
+    _retired = false;
+    _pending = token; // A lost response may still have started native ingress.
+    return _native.startForegroundSms(token);
+  }
+
+  void retire(Object owner) {
+    if (identical(_owner, owner)) {
+      _retired = true;
+      final callbacks = _waiters.values.toList();
+      _waiters.clear();
+      for (final callback in callbacks) {
+        scheduleMicrotask(callback);
+      }
+    }
+  }
+
+  void waitForRetirement(Object owner, void Function() callback) {
+    if (_owner == null || _retired) {
+      scheduleMicrotask(callback);
+    } else if (!identical(_owner, owner)) {
+      _waiters[owner] = callback;
+    }
+  }
+
+  void cancelWait(Object owner) => _waiters.remove(owner);
+
+  Future<void> stopExact(String token, Object owner) async {
+    if (_pending == token && identical(_owner, owner)) {
+      _retired = true;
+      await clearPending();
+    }
+  }
+}
+
+final _coordinators = Expando<ForegroundSmsNativeCoordinator>();
+
 /// Owns only an ephemeral foreground registration, not delivery or retry.
 class ForegroundSmsIngressService {
-  ForegroundSmsIngressService(this._native, this._consent, this._selection) {
+  ForegroundSmsIngressService(
+    NativeEventIngressFacade native,
+    this._consent,
+    this._selection, {
+    ForegroundSmsNativeCoordinator? coordinator,
+  }) : _coordinator =
+           coordinator ??
+           (_coordinators[native] ??= ForegroundSmsNativeCoordinator(native)) {
     _subscriptions = [
       _consent.changes.listen((_) => _invalidate()),
       _selection.selectionChanges.listen((_) => _invalidate()),
       _selection.sessionChanges.listen((_) => _invalidate()),
     ];
   }
-  final NativeEventIngressFacade _native;
   final SourcePurposeConsentService _consent;
   final SourceSmsTransportService _selection;
+  final ForegroundSmsNativeCoordinator _coordinator;
+  final Object _owner = Object();
   late final List<StreamSubscription<void>> _subscriptions;
   bool _foreground = false, _disposed = false;
   int _generation = 0;
   String? _epoch;
-  String? _pendingStop;
   CapturedSourcePurposeLease? _lease;
-  Future<void> _tail = Future.value();
 
   void foreground(bool value) {
     _foreground = value;
@@ -45,83 +134,78 @@ class ForegroundSmsIngressService {
 
   void _invalidate() {
     final generation = ++_generation;
-    final old = _epoch;
-    if (old != null) _pendingStop = old;
+    _coordinator.cancelWait(_owner);
     _epoch = null;
     _lease = null;
-    _tail = _tail
-        .catchError((Object _) {})
-        .then((_) async {
-          final pendingStop = _pendingStop;
-          if (pendingStop != null) {
-            try {
-              await _native.stopForegroundSms(pendingStop);
-              if (_pendingStop == pendingStop) _pendingStop = null;
-            } catch (_) {
-              // Never start a new epoch until the old stop is confirmed.
-              return;
+    _coordinator.retire(_owner);
+    _coordinator.run(() async {
+      final result = await _coordinator.clearPending();
+      if (result != ForegroundSmsClearResult.ready) {
+        if (result == ForegroundSmsClearResult.activeOwner &&
+            !_disposed &&
+            _foreground &&
+            generation == _generation) {
+          _coordinator.waitForRetirement(_owner, () {
+            if (!_disposed && _foreground && generation == _generation) {
+              _invalidate();
             }
-          }
-          if (_disposed ||
-              !_foreground ||
-              _selection.isChanging ||
-              generation != _generation) {
-            return;
-          }
-          final lease = _consent.capture(SourcePurpose.smsObservation);
-          if (lease == null) return;
-          String? attemptedEpoch;
-          var committed = false;
-          try {
-            if (await _selection.read() != SourceSmsTransport.server ||
-                !await _consent.capturedCurrent(
-                  lease,
-                  purpose: lease.purpose,
-                  user: lease.user,
-                  source: lease.source,
-                  main: lease.main,
-                ) ||
-                _disposed ||
-                !_foreground ||
-                generation != _generation) {
-              return;
-            }
-            final epoch = const Uuid().v4();
-            attemptedEpoch = epoch;
-            if (!await _native.startForegroundSms(epoch)) return;
-            if (await _selection.read() != SourceSmsTransport.server ||
-                !await _consent.capturedCurrent(
-                  lease,
-                  purpose: lease.purpose,
-                  user: lease.user,
-                  source: lease.source,
-                  main: lease.main,
-                ) ||
-                _disposed ||
-                !_foreground ||
-                _selection.isChanging ||
-                generation != _generation ||
-                !_consent.capturedInMemoryCurrent(lease)) {
-              return;
-            }
-            _epoch = epoch;
-            _lease = lease;
-            committed = true;
-          } catch (_) {
-            // Selection, permission or platform failures never authorize ingress.
-          } finally {
-            if (!committed && attemptedEpoch != null) {
-              try {
-                await _native.stopForegroundSms(attemptedEpoch);
-              } catch (_) {
-                _pendingStop = attemptedEpoch;
-              }
-            }
-          }
-        })
-        .catchError((Object _) {
-          // A failed local fence must not poison future stop or retry attempts.
-        });
+          });
+        }
+        return;
+      }
+      if (_disposed ||
+          !_foreground ||
+          _selection.isChanging ||
+          generation != _generation) {
+        return;
+      }
+      final lease = _consent.capture(SourcePurpose.smsObservation);
+      if (lease == null) return;
+      String? attemptedEpoch;
+      var committed = false;
+      try {
+        if (await _selection.read() != SourceSmsTransport.server ||
+            !await _consent.capturedCurrent(
+              lease,
+              purpose: lease.purpose,
+              user: lease.user,
+              source: lease.source,
+              main: lease.main,
+            ) ||
+            _disposed ||
+            !_foreground ||
+            generation != _generation) {
+          return;
+        }
+        final epoch = const Uuid().v4();
+        attemptedEpoch = epoch;
+        if (!await _coordinator.start(epoch, _owner)) return;
+        if (await _selection.read() != SourceSmsTransport.server ||
+            !await _consent.capturedCurrent(
+              lease,
+              purpose: lease.purpose,
+              user: lease.user,
+              source: lease.source,
+              main: lease.main,
+            ) ||
+            _disposed ||
+            !_foreground ||
+            _selection.isChanging ||
+            generation != _generation ||
+            !_consent.capturedInMemoryCurrent(lease)) {
+          return;
+        }
+        _epoch = epoch;
+        _lease = lease;
+        committed = true;
+      } catch (_) {
+        // Selection, permission or platform failures never authorize ingress.
+      } finally {
+        if (!committed && attemptedEpoch != null) {
+          await _coordinator.stopExact(attemptedEpoch, _owner);
+        }
+      }
+    });
   }
 
   CapturedSourcePurposeLease? leaseForEvent(Object? epoch) {
