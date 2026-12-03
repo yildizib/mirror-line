@@ -1,21 +1,40 @@
 import 'dart:convert';
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
 
 const _maxBytes = 4096;
 const _maxTimestamp = 8640000000000000;
 
-Map<String, dynamic> _decode(List<int> bytes, Set<String> keys) {
+Map<String, dynamic> _decode(
+  List<int> bytes,
+  Set<String> keys, {
+  bool canonical = false,
+}) {
   if (bytes.length > _maxBytes) {
     throw const FormatException('Invalid call payload');
   }
-  final value = jsonDecode(utf8.decode(bytes));
+  final text = utf8.decode(bytes);
+  final value = jsonDecode(text);
   if (value is! Map<String, dynamic> ||
       value.length != keys.length ||
       !value.keys.toSet().containsAll(keys) ||
       value['version'] is! int ||
-      value['version'] != 1) {
+      value['version'] != 1 ||
+      (canonical && jsonEncode(value) != text)) {
     throw const FormatException('Invalid call payload');
   }
   return value;
+}
+
+int _notAfter(Map<String, dynamic> value, int observedAt) {
+  final deadline = value['notAfter'];
+  if (value['purpose'] != RelayCallObservation.purpose ||
+      deadline is! int ||
+      deadline > _maxTimestamp ||
+      deadline <= observedAt ||
+      deadline - observedAt > RelayCallObservation.maxValidityMs) {
+    throw const FormatException('Invalid call observation validity');
+  }
+  return deadline;
 }
 
 String _id(Map<String, dynamic> value) {
@@ -56,16 +75,20 @@ class RelayCallStatus {
     required this.callId,
     required this.status,
     required this.observedAt,
+    required this.notAfter,
   });
   static const messageType = 'mirrorline.call.status.v1';
   final String callId;
   final String status;
   final int observedAt;
+  final int notAfter;
   Map<String, Object?> toJson() => {
     'version': 1,
     'callId': callId,
     'status': status,
     'observedAt': observedAt,
+    'notAfter': notAfter,
+    'purpose': RelayCallObservation.purpose,
   };
   List<int> encode() {
     final bytes = _encode(toJson());
@@ -74,16 +97,25 @@ class RelayCallStatus {
   }
 
   factory RelayCallStatus.decode(List<int> bytes) {
-    final v = _decode(bytes, {'version', 'callId', 'status', 'observedAt'});
+    final v = _decode(bytes, {
+      'version',
+      'callId',
+      'status',
+      'observedAt',
+      'notAfter',
+      'purpose',
+    }, canonical: true);
     final status = v['status'];
     if (status is! String ||
         !{'answered', 'missed', 'ended'}.contains(status)) {
       throw const FormatException('Invalid call status');
     }
+    final observedAt = _timestamp(v);
     return RelayCallStatus(
       callId: _id(v),
       status: status,
-      observedAt: _timestamp(v),
+      observedAt: observedAt,
+      notAfter: _notAfter(v, observedAt),
     );
   }
 }
@@ -95,18 +127,22 @@ class RelayCallInfo {
     required this.number,
     required this.contactName,
     required this.observedAt,
+    required this.notAfter,
   });
   static const messageType = 'mirrorline.call.info.v1';
   final String callId;
   final String? number;
   final String? contactName;
   final int observedAt;
+  final int notAfter;
   Map<String, Object?> toJson() => {
     'version': 1,
     'callId': callId,
     'number': number,
     'contactName': contactName,
     'observedAt': observedAt,
+    'notAfter': notAfter,
+    'purpose': RelayCallObservation.purpose,
   };
   List<int> encode() {
     final bytes = _encode(toJson());
@@ -121,12 +157,16 @@ class RelayCallInfo {
       'number',
       'contactName',
       'observedAt',
-    });
+      'notAfter',
+      'purpose',
+    }, canonical: true);
+    final observedAt = _timestamp(v);
     return RelayCallInfo(
       callId: _id(v),
       number: _optionalText(v, 'number', 128),
       contactName: _optionalText(v, 'contactName', 256),
-      observedAt: _timestamp(v),
+      observedAt: observedAt,
+      notAfter: _notAfter(v, observedAt),
     );
   }
 }

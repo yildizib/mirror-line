@@ -8,12 +8,14 @@ void main() {
     callId: 'id',
     status: 'answered',
     observedAt: 123,
+    notAfter: 124,
   );
   const info = RelayCallInfo(
     callId: 'id',
     number: null,
     contactName: '',
     observedAt: 123,
+    notAfter: 124,
   );
   const rejected = RelayCallRejected(callId: 'id', observedAt: 123);
   test('distinct v1 call payloads round trip with nullable enrichment', () {
@@ -33,7 +35,12 @@ void main() {
     for (final value in ['answered', 'missed', 'ended']) {
       expect(
         RelayCallStatus.decode(
-          RelayCallStatus(callId: 'id', status: value, observedAt: 1).encode(),
+          RelayCallStatus(
+            callId: 'id',
+            status: value,
+            observedAt: 1,
+            notAfter: 2,
+          ).encode(),
         ).status,
         value,
       );
@@ -44,11 +51,45 @@ void main() {
           callId: 'id',
           status: value,
           observedAt: 1,
+          notAfter: 2,
         ).encode(),
         throwsFormatException,
       );
     }
   });
+
+  test(
+    'observation updates require canonical purpose and bounded deadline',
+    () {
+      for (final (value, decode) in [
+        (status.toJson(), RelayCallStatus.decode),
+        (info.toJson(), RelayCallInfo.decode),
+      ]) {
+        for (final invalid in [
+          {...value, 'purpose': 'smsObservation'},
+          {...value}..remove('purpose'),
+          {...value, 'notAfter': 123},
+          {...value, 'notAfter': 600124},
+          {...value, 'notAfter': 8640000000000001},
+          {...value, 'notAfter': '124'},
+        ]) {
+          expect(
+            () => decode(utf8.encode(jsonEncode(invalid))),
+            throwsFormatException,
+          );
+        }
+        final json = jsonEncode(value);
+        for (final duplicate in [
+          json.replaceFirst('{', '{"purpose":"callObservation",'),
+          json.replaceFirst('{', '{"version":1,'),
+          json.replaceFirst('{', '{"notAfter":124,'),
+          ' $json',
+        ]) {
+          expect(() => decode(utf8.encode(duplicate)), throwsFormatException);
+        }
+      }
+    },
+  );
   test('schemas reject unknown, missing, invalid and oversized values', () {
     final cases = <(Map<String, Object?>, Object Function(List<int>))>[
       (status.toJson(), RelayCallStatus.decode),
@@ -81,6 +122,7 @@ void main() {
         number: 'x' * 129,
         contactName: null,
         observedAt: 0,
+        notAfter: 1,
       ).encode(),
       throwsFormatException,
     );
@@ -90,6 +132,7 @@ void main() {
         number: null,
         contactName: 'x' * 257,
         observedAt: 0,
+        notAfter: 1,
       ).encode(),
       throwsFormatException,
     );
