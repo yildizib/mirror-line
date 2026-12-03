@@ -233,6 +233,12 @@ ACKed despite another gap only after its own proof is verified. The operation
 returns no cursor or page-completion authority. Delegated mobile QA passed;
 mixed-page coordination, retention and product caller wiring remain open.
 
+The existing `processObservation` ACK tail now uses exact stored call/SMS
+proof verification at the mailbox request boundary after local commit. Missing,
+corrupt or swapped local evidence and withdrawn authority fail closed. Remote
+ACK outcome can remain uncertain after a lost response or post-request denial;
+this change does not add cursor recovery or product wiring.
+
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted
 type metadata within the 50-item page bound. It does not stage, ACK or CAS a

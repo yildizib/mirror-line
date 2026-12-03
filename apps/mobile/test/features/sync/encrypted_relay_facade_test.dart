@@ -2202,6 +2202,7 @@ void main() {
       final transport = _Mailbox(now);
       var receiverClock = now;
       var current = true;
+      Future<void> Function()? onMailboxToken;
       void Function()? onSessionRead;
       EncryptedRelayFacade relay(
         String id,
@@ -2213,7 +2214,10 @@ void main() {
           userId: _user,
           deviceId: id,
           gateway: RelayMailboxGateway(transport),
-          accessToken: () async => 'qa-token',
+          accessToken: () async {
+            await onMailboxToken?.call();
+            return 'qa-token';
+          },
         ),
         dao: dao,
         sessionCurrent: () async {
@@ -2329,6 +2333,43 @@ void main() {
       );
       expect(await notificationDb!.query('main_call_index'), isEmpty);
       expect(await notificationDb!.query('replay_tombstone'), isEmpty);
+      String? originalCallCipher;
+      onMailboxToken = () async {
+        onMailboxToken = null;
+        final row = (await notificationDb!.query(
+          'relay_call_observation',
+        )).single;
+        originalCallCipher = row['encrypted_payload'] as String;
+        await notificationDb!.update('relay_call_observation', {
+          'encrypted_payload': 'corrupt',
+        });
+      };
+      await expectLater(
+        notificationReceiver.processObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(transport.acks, 0);
+      await notificationDb!.update('relay_call_observation', {
+        'encrypted_payload': originalCallCipher,
+      });
+      onMailboxToken = () async {
+        onMailboxToken = null;
+        current = false;
+      };
+      await expectLater(
+        notificationReceiver.processObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, 0);
+      current = true;
       transport.loseAck = true;
       await expectLater(
         notificationReceiver.processObservation(
@@ -2589,13 +2630,40 @@ void main() {
         isEmpty,
       );
       expect(transport.acks, ackBefore);
+      Map<String, Object?>? missingSmsTombstone;
+      onMailboxToken = () async {
+        onMailboxToken = null;
+        final history = (await notificationDb!.query(
+          'relay_sms_observation',
+        )).single;
+        missingSmsTombstone = (await notificationDb!.query(
+          'replay_tombstone',
+          where: 'message_id = ?',
+          whereArgs: [history['message_id']],
+        )).single;
+        await notificationDb!.delete(
+          'replay_tombstone',
+          where: 'message_id = ?',
+          whereArgs: [history['message_id']],
+        );
+      };
+      await expectLater(
+        notificationReceiver.processObservation(
+          sms,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, ackBefore);
+      await notificationDb!.insert('replay_tombstone', missingSmsTombstone!);
       expect(
         await notificationReceiver.processObservation(
           admissionCurrent: () => true,
           sms,
           authorize: allow,
         ),
-        ReplayDisposition.accepted,
+        ReplayDisposition.idempotent,
       );
       expect(
         await recipientDao.relayObservations(
@@ -2605,6 +2673,51 @@ void main() {
         ),
         hasLength(1),
       );
+      final callCipherBeforeSwap = (await notificationDb!.query(
+        'relay_call_observation',
+      )).single['encrypted_payload'];
+      final smsCipherForSwap = (await notificationDb!.query(
+        'relay_sms_observation',
+      )).single['encrypted_payload'];
+      final beforeSwapAck = transport.acks;
+      onMailboxToken = () async {
+        onMailboxToken = null;
+        await notificationDb!.update('relay_call_observation', {
+          'encrypted_payload': smsCipherForSwap,
+        });
+      };
+      await expectLater(
+        notificationReceiver.processObservation(
+          call,
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(transport.acks, beforeSwapAck);
+      await notificationDb!.update('relay_call_observation', {
+        'encrypted_payload': callCipherBeforeSwap,
+      });
+      var policyAtRequest = true;
+      Future<bool> requestPolicy({
+        required ObservationEnvelopeIdentity envelope,
+        required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
+      }) async => policyAtRequest;
+      onMailboxToken = () async {
+        onMailboxToken = null;
+        policyAtRequest = false;
+      };
+      await expectLater(
+        notificationReceiver.processObservation(
+          call,
+          authorize: requestPolicy,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, beforeSwapAck);
       final censusSms = Map<String, Object?>.from(transport.envelope!);
       final censusUpdate = await keys(_sender, senderGateway).encryptForPeer(
         peerDeviceId: _recipient,

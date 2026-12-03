@@ -653,6 +653,10 @@ or the notification lease as call/SMS authorization.
   items. Owned call/SMS observations may be processed and ACKed first, but the
   durable cursor stays put. A fresh retry can proceed after the unowned item is
   independently removed. This barrier does not wire product receive.
+- [x] Recheck exact durable call/SMS evidence at the `processObservation` ACK
+  request boundary after local admission. Corrupt, missing or swapped evidence
+  and withdrawn policy fail closed. A lost response or post-request denial can
+  still leave the remote ACK outcome uncertain; no cursor policy is added.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1115,6 +1119,11 @@ or the notification lease as call/SMS authorization.
   and unknown call/SMS types block CAS across owned ACK purge/retry; recovery
   after independent unowned purge processes remaining owned data. Unified
   mixed-page coordination, retention and product wiring remain open.
+- [x] Verify observation ACK evidence recheck: delegated QA passed 35 focused
+  and 1,686 full mobile tests, zero skipped, with quality gates passing. Tests
+  cover token-time evidence corruption, missing tombstone, ciphertext swap and
+  policy/session withdrawal plus idempotent lost-ACK retry. Cursor recovery,
+  retention, product wiring and physical acceptance remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

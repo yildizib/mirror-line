@@ -1051,9 +1051,10 @@ class EncryptedRelayFacade {
           );
     if (result == ReplayDisposition.conflict) return result;
     await check();
-    await _mailbox.acknowledge(
-      message.receipt.envelopeId,
-      beforeRequest: check,
+    await acknowledgeStoredObservation(
+      scanned,
+      authorize: authorize,
+      admissionCurrent: current,
     );
     return result;
   }
