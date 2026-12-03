@@ -6,6 +6,7 @@ import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
 import 'package:mirrorline/features/sync/service/main_observation_policy_service.dart';
 
 enum MainObservationCheckStatus {
+  quiescent,
   complete,
   more,
   cursorReset,
@@ -21,8 +22,8 @@ class MainObservationCheckResult {
 }
 
 /// Explicit, unwired operation. It never schedules polling or uses LAN.
-/// Owned observations may be processed before an unowned-page blocker; the
-/// durable cursor stays unchanged and retry must scan the current page again.
+/// Every bounded pull starts at the mailbox head; no shared cursor is read or
+/// changed. Quiescent describes only one fresh empty pull.
 final mainObservationReceiveServiceProvider =
     Provider.autoDispose<MainObservationReceiveService>((ref) {
       final relay = ref.watch(encryptedRelayFacadeProvider.future);
@@ -97,7 +98,7 @@ class MainObservationReceiveService {
       if (!_alive()) throw StateError('Observation check unavailable');
     }
 
-    final result = await relay.drainObservationPages(
+    final result = await relay.drainFreshObservationPages(
       beforeRequest: beforeRequest,
       authorize: policy.authorize,
       admissionCurrent: () => _alive() && policy.localCurrent(),
@@ -106,6 +107,8 @@ class MainObservationReceiveService {
     await beforeRequest();
     return MainObservationCheckResult(
       switch (result.status) {
+        ObservationDrainStatus.quiescent =>
+          MainObservationCheckStatus.quiescent,
         ObservationDrainStatus.complete => MainObservationCheckStatus.complete,
         ObservationDrainStatus.more => MainObservationCheckStatus.more,
         ObservationDrainStatus.cursorReset =>

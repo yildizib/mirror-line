@@ -65,9 +65,9 @@ class _Relay implements EncryptedRelayFacade {
   String get ownerDeviceId => 'm';
   int calls = 0;
   Completer<void>? gate;
-  ObservationDrainStatus status = ObservationDrainStatus.complete;
+  ObservationDrainStatus status = ObservationDrainStatus.quiescent;
   @override
-  Future<ObservationDrainResult> drainObservationPages({
+  Future<ObservationDrainResult> drainFreshObservationPages({
     required Future<void> Function() beforeRequest,
     required ObservationAuthorization authorize,
     required bool Function() admissionCurrent,
@@ -239,7 +239,7 @@ void main() {
       addTearDown(sub.close);
       expect(transport.requests, 0);
       final result = await sub.read().checkNow();
-      expect(result.status, MainObservationCheckStatus.complete);
+      expect(result.status, MainObservationCheckStatus.quiescent);
       expect(result.processed, 0);
       expect(transport.requests, 1);
     },

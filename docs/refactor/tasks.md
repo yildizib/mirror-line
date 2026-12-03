@@ -445,9 +445,10 @@ or the notification lease as call/SMS authorization.
   path is enabled by this refactor.
 - [x] Compose an explicit, unwired Main observation `checkNow` Service over
   the existing Facade and Main policy. Capture fresh account authority for each
-  bounded scan, reject concurrent same-owner checks and preserve distinct
-  complete/more/cursor-reset/superseded results. Evidence: provider, session
-  ABA and real SQLite/empty mailbox tests in
+  bounded scan and reject concurrent same-owner checks. Each pull starts at
+  null; quiescent means a fresh empty page, and blockers and budget exhaustion
+  remain explicit. The Service does not read or mutate the shared cursor.
+  Evidence: provider, session ABA and real SQLite/empty mailbox tests in
   `main_observation_receive_service_test.dart`. No UI, background polling or
   LAN fallback is connected. Scoped UI visibility remains open.
 - [x] Separate full asynchronous Main role, trust, session and freshness checks
@@ -657,6 +658,10 @@ or the notification lease as call/SMS authorization.
   request boundary after local admission. Corrupt, missing or swapped evidence
   and withdrawn policy fail closed. A lost response or post-request denial can
   still leave the remote ACK outcome uncertain; no cursor policy is added.
+- [x] Use bounded fresh-null pulls for Main `checkNow`: after each owned ACK,
+  repull the mailbox head without reading or changing the shared cursor. Empty
+  means quiescent at that instant; unowned or call-update items block. The older
+  cursor-based Facade drain remains a separate characterization path.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1124,6 +1129,11 @@ or the notification lease as call/SMS authorization.
   cover token-time evidence corruption, missing tombstone, ciphertext swap and
   policy/session withdrawal plus idempotent lost-ACK retry. Cursor recovery,
   retention, product wiring and physical acceptance remain open.
+- [x] Verify conservative Main receive: delegated QA passed 6 focused and
+  1,686 full mobile tests, zero skipped, with quality gates passing. Real-key
+  51-item purge/repack, lost ACK and restart, unchanged preexisting cursor,
+  no-progress, blockers and policy/session loss are covered. Product wiring,
+  update gap resolution, retention and physical acceptance remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

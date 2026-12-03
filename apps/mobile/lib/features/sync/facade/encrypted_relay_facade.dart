@@ -109,6 +109,7 @@ final class ObservationScanPage {
 }
 
 enum ObservationDrainStatus {
+  quiescent,
   complete,
   more,
   cursorReset,
@@ -1057,6 +1058,101 @@ class EncryptedRelayFacade {
       admissionCurrent: current,
     );
     return result;
+  }
+
+  /// Bounded conservative drain: every page is a fresh null-cursor pull.
+  /// Quiescent means only that this pull returned no visible messages. No
+  /// shared cursor is read or written; retry always begins from the head.
+  Future<ObservationDrainResult> drainFreshObservationPages({
+    required Future<void> Function() beforeRequest,
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+    int maxPages = 20,
+  }) async {
+    if (maxPages < 1 || maxPages > 20) {
+      throw ArgumentError('Invalid observation page budget.');
+    }
+    Future<void> check() async {
+      if (!admissionCurrent()) {
+        throw StateError('Observation session unavailable.');
+      }
+      await _checkSession();
+      await beforeRequest();
+      await _checkSession();
+      if (!admissionCurrent()) {
+        throw StateError('Observation session unavailable.');
+      }
+    }
+
+    Future<bool> guardedAuthorization({
+      required ObservationEnvelopeIdentity envelope,
+      required int observedAt,
+      required int notAfter,
+      required ObservationPurpose purpose,
+    }) async {
+      await check();
+      final allowed = await authorize(
+        envelope: envelope,
+        observedAt: observedAt,
+        notAfter: notAfter,
+        purpose: purpose,
+      );
+      await check();
+      return allowed;
+    }
+
+    final seen = <String>{};
+    var processed = 0;
+    for (var pageCount = 0; pageCount < maxPages; pageCount++) {
+      await check();
+      final page = await scanObservationPage(beforeRequest: check);
+      await check();
+      if (page.observations.isEmpty &&
+          !page.hasUnowned &&
+          !page.hasCallUpdates) {
+        return ObservationDrainResult(
+          ObservationDrainStatus.quiescent,
+          pageCount + 1,
+          processed,
+        );
+      }
+      for (final observation in page.observations) {
+        if (!seen.add(observation._message.receipt.envelopeId)) {
+          throw const RelayMailboxException('MAILBOX_NO_PROGRESS');
+        }
+        await check();
+        final result = await processObservation(
+          observation,
+          authorize: guardedAuthorization,
+          admissionCurrent: admissionCurrent,
+        );
+        await check();
+        if (result == ReplayDisposition.conflict) {
+          throw const RelayMailboxException('ENVELOPE_REPLAYED');
+        }
+        processed++;
+      }
+      if (page.hasUnowned) {
+        return ObservationDrainResult(
+          ObservationDrainStatus.blockedUnowned,
+          pageCount + 1,
+          processed,
+        );
+      }
+      if (page.hasCallUpdates) {
+        return ObservationDrainResult(
+          ObservationDrainStatus.blockedCallUpdate,
+          pageCount + 1,
+          processed,
+        );
+      }
+    }
+    await check();
+    return ObservationDrainResult(
+      ObservationDrainStatus.more,
+      maxPages,
+      processed,
+    );
   }
 
   /// Unwired bounded scan. [beforeRequest] fences the captured local session

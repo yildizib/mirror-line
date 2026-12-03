@@ -3992,6 +3992,171 @@ void main() {
         throwsStateError,
       );
       expect(transport.acks, beforeDenied);
+      // The conservative receiver always repulls the head after ACK purge,
+      // including after a lost response and despite a stale persisted cursor.
+      final freshDao = await dao();
+      final fresh = relay(_recipient, receiverGateway, freshDao);
+      expect(
+        await freshDao.compareAndSetObservationCursor(
+          userId: _user,
+          deviceId: _recipient,
+          expectedRevision: 0,
+          nextCursor: 'stale-cursor',
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        ),
+        isTrue,
+      );
+      final queued = <Map<String, Object?>>[];
+      for (var i = 0; i < 51; i++) {
+        final item = await keys(_sender, senderGateway).encryptForPeer(
+          peerDeviceId: _recipient,
+          messageType: RelaySmsIncomingPayload.messageType,
+          plaintext: RelaySmsIncomingPayload(
+            id: 'fresh-$i',
+            address: '',
+            contactName: '',
+            body: 'body',
+            threadId: '',
+            timestamp: now.millisecondsSinceEpoch,
+            notAfter: now.millisecondsSinceEpoch + 600000,
+          ).encode(),
+        );
+        queued.add(encoded(item));
+      }
+      transport.pages = null;
+      transport.repacking = queued;
+      transport.repackingCursors.clear();
+      transport.simulateAckPurge = true;
+      transport.receiptByMessage.clear();
+      transport.acknowledgedReceipts.clear();
+      transport.loseAck = true;
+      await expectLater(
+        fresh.drainFreshObservationPages(
+          beforeRequest: () async {},
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      final moreFresh = await fresh.drainFreshObservationPages(
+        beforeRequest: () async {},
+        authorize: allow,
+        admissionCurrent: () => true,
+        maxPages: 1,
+      );
+      expect(moreFresh.status, ObservationDrainStatus.more);
+      expect(moreFresh.processed, 50);
+      final freshRestart = relay(_recipient, receiverGateway, freshDao);
+      final quiet = await freshRestart.drainFreshObservationPages(
+        beforeRequest: () async {},
+        authorize: allow,
+        admissionCurrent: () => true,
+      );
+      expect(quiet.status, ObservationDrainStatus.quiescent);
+      expect(quiet.processed, 0);
+      expect(
+        await freshDao.relayObservations(
+          userId: _user,
+          deviceId: _recipient,
+          calls: false,
+          limit: 100,
+        ),
+        hasLength(51),
+      );
+      expect(transport.repackingCursors, everyElement(isNull));
+      expect(await freshDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'stale-cursor',
+        revision: 1,
+      ));
+      transport.repacking = [encoded(mixedSms)];
+      transport.simulateAckPurge = false;
+      await expectLater(
+        fresh.drainFreshObservationPages(
+          beforeRequest: () async {},
+          authorize: allow,
+          admissionCurrent: () => true,
+        ),
+        throwsA(
+          isA<RelayMailboxException>().having(
+            (e) => e.code,
+            'code',
+            'MAILBOX_NO_PROGRESS',
+          ),
+        ),
+      );
+      expect(await freshDao.observationMailboxCursor(_user, _recipient), (
+        cursor: 'stale-cursor',
+        revision: 1,
+      ));
+      final freshUnknown = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: 'mirrorline.sms.future.v2',
+        plaintext: utf8.encode('unknown'),
+      );
+      for (final (blocker, expected) in [
+        (freshUnknown, ObservationDrainStatus.blockedUnowned),
+        (mixedUpdate, ObservationDrainStatus.blockedCallUpdate),
+      ]) {
+        final barrierDao = await dao();
+        final barrier = relay(_recipient, receiverGateway, barrierDao);
+        transport.repacking = [encoded(mixedSms), encoded(blocker)];
+        transport.simulateAckPurge = true;
+        transport.receiptByMessage.clear();
+        transport.acknowledgedReceipts.clear();
+        final blocked = await barrier.drainFreshObservationPages(
+          beforeRequest: () async {},
+          authorize: allow,
+          admissionCurrent: () => true,
+        );
+        expect(blocked.status, expected);
+        expect(blocked.processed, 1);
+        final repeated = await barrier.drainFreshObservationPages(
+          beforeRequest: () async {},
+          authorize: allow,
+          admissionCurrent: () => true,
+        );
+        expect(repeated.status, expected);
+        expect(repeated.processed, 0);
+        expect(await barrierDao.observationMailboxCursor(_user, _recipient), (
+          cursor: null,
+          revision: 0,
+        ));
+      }
+      final deniedFreshDao = await dao();
+      final deniedFresh = relay(_recipient, receiverGateway, deniedFreshDao);
+      transport.repacking = [encoded(mixedSms)];
+      transport.acknowledgedReceipts.clear();
+      final deniedBeforeAck = transport.acks;
+      await expectLater(
+        deniedFresh.drainFreshObservationPages(
+          beforeRequest: () async {},
+          admissionCurrent: () => true,
+          authorize:
+              ({
+                required envelope,
+                required observedAt,
+                required notAfter,
+                required purpose,
+              }) async => false,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(transport.acks, deniedBeforeAck);
+      await expectLater(
+        deniedFresh.drainFreshObservationPages(
+          beforeRequest: () async {},
+          authorize: allow,
+          admissionCurrent: () => false,
+        ),
+        throwsStateError,
+      );
+      expect(await deniedFreshDao.observationMailboxCursor(_user, _recipient), (
+        cursor: null,
+        revision: 0,
+      ));
+      transport.repacking = null;
+      transport.simulateAckPurge = false;
       // A mixed raw page may contain call updates that the observation scan
       // does not process. Never commit its shared cursor, even after an ACK.
       for (final isStatus in [true, false]) {
@@ -4079,6 +4244,7 @@ void main() {
         transport.simulateAckPurge = true;
         transport.receiptByMessage.clear();
         transport.acknowledgedReceipts.clear();
+        transport.ackPaths.clear();
         transport.acks = 0;
         transport.pages = {
           null: (
@@ -4109,6 +4275,7 @@ void main() {
           cursor: null,
           revision: 0,
         ));
+        expect(transport.acks, 1); // Owned call ACK was sent before blocker.
         if (type == RelayNotificationPayload.messageType) {
           final unownedReceipt = transport.receiptByMessage[unowned.messageId]!;
           expect(
@@ -5057,6 +5224,8 @@ class _Mailbox implements AccountHttpTransport {
   final receiptByMessage = <String, String>{};
   final acknowledgedReceipts = <String>{};
   List<Map<String, Object?>>? pullEnvelopes;
+  List<Map<String, Object?>>? repacking;
+  final repackingCursors = <String?>[];
   String? repeatedCursor;
   bool pagedNotifications = false;
   Map<String, Object?>? forgedEnvelope;
@@ -5110,6 +5279,35 @@ class _Mailbox implements AccountHttpTransport {
       return const AccountHttpResponse(
         statusCode: 400,
         body: {'code': 'MAILBOX_CURSOR_INVALID'},
+      );
+    }
+    if (repacking != null) {
+      final cursor = Uri.parse(request.path).queryParameters['cursor'];
+      repackingCursors.add(cursor);
+      String receiptFor(
+        Map<String, Object?> value,
+      ) => receiptByMessage.putIfAbsent(
+        value['messageId']! as String,
+        () =>
+            '66666666-6666-4666-8666-${(receiptByMessage.length + 1).toString().padLeft(12, '0')}',
+      );
+      final visible = repacking!
+          .where(
+            (value) =>
+                !simulateAckPurge ||
+                !acknowledgedReceipts.contains(receiptFor(value)),
+          )
+          .toList();
+      final page = visible.take(50).toList();
+      return AccountHttpResponse(
+        statusCode: 200,
+        body: {
+          'envelopes': [
+            for (final value in page)
+              {...receipt, 'envelopeId': receiptFor(value), 'envelope': value},
+          ],
+          'nextCursor': visible.length > 50 ? 'next' : null,
+        },
       );
     }
     if (pages != null) {

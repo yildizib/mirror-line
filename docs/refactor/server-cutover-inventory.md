@@ -347,10 +347,12 @@ observations. Its signed purpose is only a Source declaration; it does not
 prove live remote consent. No production mailbox polling is enabled by it.
 An explicit, unwired Main `checkNow` Service now composes the policy with the
 bounded Facade coordinator. It holds the provider lifetime, captures a fresh
-session fence per invocation, rejects concurrent scans for the same owner and
-returns distinct completion/continuation/reset/superseded states. No UI or
-background caller invokes it. The current authorization callback can perform
-network role/key checks before and after encrypted projection, while the
+session fence per invocation and rejects concurrent scans for the same owner.
+Each bounded pull starts at the mailbox head and does not access the shared
+cursor; quiescent denotes one fresh empty pull, not delivery completion. The
+older cursor-based Facade drain remains a separate characterization path. No UI
+or background caller invokes `checkNow`. The current authorization callback
+can perform network role/key checks before and after encrypted projection, while the
 projection SQLite transaction uses only a captured synchronous session and
 deadline fence. This does not atomically detect a remote role/trust revocation.
 The observation cursor CAS/reset performs network-capable authorization before
