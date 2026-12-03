@@ -10,6 +10,7 @@ import 'package:mirrorline/features/sync/base/call_scope_token.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 import 'package:mirrorline/features/sync/facade/main_pending_call_reader_facade.dart';
+import 'package:mirrorline/features/sync/facade/main_call_checkpoint_reader_facade.dart';
 
 /// Unwired read-only projection. Caller owns asynchronous role/trust checks.
 final class MainIndexedCallProjectionFacade {
@@ -98,7 +99,31 @@ final class MainIndexedCallProjectionFacade {
       sessionCurrent: sessionCurrent,
     );
     check();
-    final result = foldMainCallUpdates(incoming, updates);
+    final checkpointRow = row.checkpoint;
+    final MainCallUpdateFold result;
+    if (checkpointRow == null) {
+      result = foldMainCallUpdates(incoming, updates);
+    } else {
+      final reader = MainCallCheckpointReaderFacade(
+        dao: _dao,
+        keyLoader: _keyLoader,
+        decrypt: _decrypt,
+      );
+      final restored = await reader.decodeSnapshot(
+        snapshot: (
+          checkpoint: checkpointRow,
+          index: row.index,
+          history: row.history,
+        ),
+        userId: userId,
+        mainDeviceId: mainDeviceId,
+        sourceDeviceId: sourceDeviceId,
+        callId: callId,
+        sessionCurrent: sessionCurrent,
+      );
+      check();
+      result = advanceMainCallFold(restored.checkpoint, updates).state;
+    }
     check();
     return result;
   }

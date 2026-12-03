@@ -1459,6 +1459,7 @@ class SyncPersistenceDao {
       Map<String, Object?> index,
       Map<String, Object?> history,
       List<Map<String, Object?>> pending,
+      Map<String, Object?>? checkpoint,
     })?
   >
   readMainCallSnapshot({
@@ -1474,6 +1475,13 @@ class SyncPersistenceDao {
     final token = Uint8List.fromList(callToken);
     final db = await _db;
     return db.transaction((txn) async {
+      final checkpoint = await _readMainCallCheckpointRow(
+        txn,
+        userId,
+        mainDeviceId,
+        sourceDeviceId,
+        token,
+      );
       final indexed = await _readIndexedMainCall(
         txn,
         userId,
@@ -1481,7 +1489,15 @@ class SyncPersistenceDao {
         sourceDeviceId,
         token,
       );
-      if (indexed == null) return null;
+      if (indexed == null) {
+        if (checkpoint != null) throw StateError('Invalid checkpoint link.');
+        return null;
+      }
+      if (checkpoint != null &&
+          checkpoint['incoming_message_id'] !=
+              indexed.index['incoming_message_id']) {
+        throw StateError('Invalid checkpoint link.');
+      }
       final pending = await _readMainCallPending(
         txn,
         userId,
@@ -1489,7 +1505,12 @@ class SyncPersistenceDao {
         sourceDeviceId,
         token,
       );
-      return (index: indexed.index, history: indexed.history, pending: pending);
+      return (
+        index: indexed.index,
+        history: indexed.history,
+        pending: pending,
+        checkpoint: checkpoint,
+      );
     });
   }
 
@@ -1515,33 +1536,14 @@ class SyncPersistenceDao {
     final token = Uint8List.fromList(callToken);
     final db = await _db;
     return db.transaction((txn) async {
-      final rows = await txn.query(
-        'main_call_checkpoint',
-        where:
-            'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND call_token = ?',
-        whereArgs: [userId, mainDeviceId, userId, sourceDeviceId, token],
-        limit: 2,
+      final row = await _readMainCallCheckpointRow(
+        txn,
+        userId,
+        mainDeviceId,
+        sourceDeviceId,
+        token,
       );
-      if (rows.isEmpty) return null;
-      if (rows.length != 1) throw StateError('Invalid checkpoint scope.');
-      final row = rows.single;
-      if (row['incoming_message_id'] is! String ||
-          !_uuid.hasMatch(row['incoming_message_id']! as String) ||
-          row['call_token'] is! Uint8List ||
-          !listEquals(row['call_token'] as Uint8List, token) ||
-          row['last_sequence'] is! int ||
-          (row['last_sequence']! as int) < 0 ||
-          (row['last_sequence']! as int) > 2147483647 ||
-          row['revision'] is! int ||
-          (row['revision']! as int) < 1 ||
-          (row['revision']! as int) > 2147483647 ||
-          row['encrypted_payload'] is! String ||
-          (row['encrypted_payload']! as String).length > 16000 ||
-          !LocalStorageCrypto.isEncrypted(
-            row['encrypted_payload']! as String,
-          )) {
-        throw StateError('Invalid call checkpoint.');
-      }
+      if (row == null) return null;
       final indexed = await _readIndexedMainCall(
         txn,
         userId,
@@ -1555,6 +1557,41 @@ class SyncPersistenceDao {
       }
       return (checkpoint: row, index: indexed.index, history: indexed.history);
     });
+  }
+
+  Future<Map<String, Object?>?> _readMainCallCheckpointRow(
+    DatabaseExecutor txn,
+    String userId,
+    String mainDeviceId,
+    String sourceDeviceId,
+    Uint8List token,
+  ) async {
+    final rows = await txn.query(
+      'main_call_checkpoint',
+      where:
+          'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND call_token = ?',
+      whereArgs: [userId, mainDeviceId, userId, sourceDeviceId, token],
+      limit: 2,
+    );
+    if (rows.isEmpty) return null;
+    if (rows.length != 1) throw StateError('Invalid checkpoint scope.');
+    final row = rows.single;
+    if (row['incoming_message_id'] is! String ||
+        !_uuid.hasMatch(row['incoming_message_id']! as String) ||
+        row['call_token'] is! Uint8List ||
+        !listEquals(row['call_token'] as Uint8List, token) ||
+        row['last_sequence'] is! int ||
+        (row['last_sequence']! as int) < 0 ||
+        (row['last_sequence']! as int) > 2147483647 ||
+        row['revision'] is! int ||
+        (row['revision']! as int) < 1 ||
+        (row['revision']! as int) > 2147483647 ||
+        row['encrypted_payload'] is! String ||
+        (row['encrypted_payload']! as String).length > 16000 ||
+        !LocalStorageCrypto.isEncrypted(row['encrypted_payload']! as String)) {
+      throw StateError('Invalid call checkpoint.');
+    }
+    return row;
   }
 
   /// Exact owner/Source/call scope only; ciphertext is returned for a Facade

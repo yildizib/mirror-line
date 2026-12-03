@@ -161,6 +161,12 @@ cursor. Delegated mobile QA passed; exact-head CI, retention, late conflicting
 updates, production receive and physical parity remain open. A Source-signed
 purpose does not prove current remote consent.
 
+The unwired Main projection now captures checkpoint, index, incoming history
+and pending rows in one SQLite transaction. It validates the checkpoint and
+continues with contiguous pending updates; without one it retains the existing
+incoming-based fold. Delegated mobile QA passed; exact-head CI is pending.
+Writer, compaction, pending deletion, replay and production ACK remain open.
+
 An unwired v18 reader validates an exact checkpoint and its linked incoming
 history from one SQLite snapshot, then restores immutable fold state. Delegated
 mobile QA passed; the caller owns asynchronous role/trust checks. Consumed-proof

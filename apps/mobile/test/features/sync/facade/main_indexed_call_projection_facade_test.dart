@@ -12,6 +12,7 @@ import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/sync/base/call_scope_token.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/stored_main_call_update.dart';
+import 'package:mirrorline/features/sync/domain/stored_main_call_checkpoint.dart';
 import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 import 'package:mirrorline/features/sync/facade/main_indexed_call_projection_facade.dart';
 import 'package:mirrorline/features/sync/facade/main_pending_call_reader_facade.dart';
@@ -213,6 +214,42 @@ void main() {
     });
   }
 
+  Future<void> addCheckpoint({
+    int sequence = 1,
+    String status = 'answered',
+  }) async {
+    final wrapper = StoredMainCallCheckpoint(
+      scope: MainCallCheckpointScope(
+        ownerUserId: user,
+        ownerDeviceId: main,
+        senderUserId: user,
+        senderDeviceId: source,
+        callToken: token,
+        incomingMessageId: incomingId,
+      ),
+      lastSequence: sequence,
+      revision: 1,
+      callId: 'call',
+      number: 'checkpoint',
+      contactName: 'old',
+      status: status,
+    );
+    await db.insert('main_call_checkpoint', {
+      'owner_user_id': user,
+      'owner_device_id': main,
+      'sender_user_id': user,
+      'sender_device_id': source,
+      'call_token': token,
+      'incoming_message_id': incomingId,
+      'last_sequence': sequence,
+      'revision': 1,
+      'encrypted_payload': await LocalStorageCrypto.encrypt(
+        key,
+        wrapper.encode(),
+      ),
+    });
+  }
+
   Future<dynamic> read({
     String owner = user,
     String src = source,
@@ -240,6 +277,84 @@ void main() {
     expect(await read(src: other), isNull);
     expect(await read(call: 'different'), isNull);
   });
+  test(
+    'checkpoint state is extended by remaining contiguous pending',
+    () async {
+      await addIncoming();
+      await addCheckpoint();
+      expect((await read()).number, 'checkpoint');
+      await addUpdate(2);
+      await addUpdate(3, status: 'ended');
+      final projected = await read();
+      expect(
+        (projected.number, projected.status, projected.contactName),
+        ('new', 'ended', 'old'),
+      );
+    },
+  );
+
+  test(
+    'checkpoint gap, overlap and late terminal contradiction fail closed',
+    () async {
+      await addIncoming();
+      await addCheckpoint();
+      await addUpdate(3, status: 'ended');
+      await expectLater(read(), throwsFormatException);
+      await db.delete('main_call_pending');
+      await addUpdate(1);
+      await expectLater(read(), throwsFormatException);
+      await db.delete('main_call_pending');
+      await db.delete('main_call_checkpoint');
+      await addCheckpoint(status: 'missed');
+      await addUpdate(2);
+      await addUpdate(3, status: 'ended');
+      await expectLater(read(), throwsFormatException);
+    },
+  );
+
+  test(
+    'checkpoint metadata, ciphertext and orphaned index fail closed',
+    () async {
+      await addIncoming();
+      await addCheckpoint();
+      await db.update('main_call_checkpoint', {'revision': 2});
+      await expectLater(read(), throwsStateError);
+      await db.update('main_call_checkpoint', {'revision': 1});
+      final history = (await db.query('relay_call_observation')).single;
+      await db.update('main_call_checkpoint', {
+        'encrypted_payload': history['encrypted_payload'],
+      });
+      await expectLater(read(), throwsA(isA<Exception>()));
+      await db.delete('main_call_index');
+      await expectLater(read(), throwsStateError);
+    },
+  );
+
+  test(
+    'checkpoint appearing after captured snapshot waits for next read',
+    () async {
+      await addIncoming();
+      var inserted = false;
+      facade = MainIndexedCallProjectionFacade(
+        dao: dao,
+        pending: MainPendingCallReaderFacade(
+          dao: dao,
+          keyLoader: () async => key,
+        ),
+        keyLoader: () async => key,
+        decrypt: (key, payload) async {
+          if (!inserted) {
+            inserted = true;
+            await addCheckpoint();
+          }
+          return LocalStorageCrypto.decrypt(key, payload);
+        },
+      );
+      expect((await read()).status, 'ringing');
+      expect((await read()).status, 'answered');
+    },
+  );
+
   test('broken index link and changed ciphertext fail closed', () async {
     await addIncoming();
     await db.update('main_call_index', {'incoming_message_id': other});

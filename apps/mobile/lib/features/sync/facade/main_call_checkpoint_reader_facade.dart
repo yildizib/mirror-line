@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -58,7 +59,55 @@ final class MainCallCheckpointReaderFacade {
     );
     check();
     if (snapshot == null) return null;
+    return decodeSnapshot(
+      snapshot: snapshot,
+      userId: userId,
+      mainDeviceId: mainDeviceId,
+      sourceDeviceId: sourceDeviceId,
+      callId: callId,
+      sessionCurrent: sessionCurrent,
+    );
+  }
+
+  /// Facade-only validation of checkpoint/index/history captured together.
+  Future<({MainCallFoldCheckpoint checkpoint, int revision})> decodeSnapshot({
+    required ({
+      Map<String, Object?> checkpoint,
+      Map<String, Object?> index,
+      Map<String, Object?> history,
+    })
+    snapshot,
+    required String userId,
+    required String mainDeviceId,
+    required String sourceDeviceId,
+    required String callId,
+    required bool Function() sessionCurrent,
+  }) async {
+    void check() {
+      if (!sessionCurrent()) throw StateError('Main session unavailable.');
+    }
+
+    check();
+    final key = await _keyLoader();
+    check();
+    if (key == null) throw StateError('Local database key unavailable.');
+    final token = await CallScopeToken.deriveMain(
+      localKey: key,
+      ownerUserId: userId,
+      mainDeviceId: mainDeviceId,
+      sourceDeviceId: sourceDeviceId,
+      callId: callId,
+    );
+    check();
     final row = snapshot.checkpoint;
+    if (row['owner_user_id'] != userId ||
+        row['owner_device_id'] != mainDeviceId ||
+        row['sender_user_id'] != userId ||
+        row['sender_device_id'] != sourceDeviceId ||
+        row['call_token'] is! Uint8List ||
+        !listEquals(row['call_token'] as Uint8List, token)) {
+      throw StateError('Checkpoint scope mismatch.');
+    }
     final history = snapshot.history;
     final clearIncoming = await _decrypt(
       key,
