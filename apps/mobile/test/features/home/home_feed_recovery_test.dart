@@ -28,6 +28,67 @@ class _Feed extends HomeFeedPaginated {
 
 void main() {
   for (final language in ['en', 'tr']) {
+    testWidgets('$language type filters are selectable', (tester) async {
+      late _Feed feed;
+      final container = ProviderContainer(
+        overrides: [
+          homeFeedPaginatedProvider.overrideWith((ref) => feed = _Feed(ref)),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            locale: Locale(language),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(body: HomeFeedScreen()),
+          ),
+        ),
+      );
+      expect(find.text(language == 'en' ? 'All' : 'Tümü'), findsOneWidget);
+      expect(
+        find.text(language == 'en' ? 'Calls' : 'Aramalar'),
+        findsOneWidget,
+      );
+      expect(find.text('SMS'), findsOneWidget);
+      expect(
+        find.text(language == 'en' ? 'Apps' : 'Uygulamalar'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('SMS'));
+      await tester.pump();
+      feed.show(
+        PaginatedListState(hasLoadedInitial: true, hasReachedEnd: true),
+      );
+      await tester.pump();
+      expect(
+        find.text(language == 'en' ? 'No saved SMS' : 'Kaydedilmiş SMS yok'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          language == 'en'
+              ? 'Activity saved on this phone'
+              : 'Bu telefona kaydedilen etkinlikler',
+        ),
+        findsOneWidget,
+      );
+      expect(container.read(homeFeedFilterProvider), HomeFeedFilter.sms);
+      final chip = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'SMS'),
+      );
+      expect(chip.selected, isTrue);
+      await tester.ensureVisible(
+        find.text(language == 'en' ? 'Reset filter' : 'Filtreyi sıfırla'),
+      );
+      await tester.tap(
+        find.text(language == 'en' ? 'Reset filter' : 'Filtreyi sıfırla'),
+      );
+      await tester.pump();
+      expect(container.read(homeFeedFilterProvider), HomeFeedFilter.all);
+    });
     testWidgets(
       '$language feed distinguishes failure, empty and retained rows',
       (tester) async {

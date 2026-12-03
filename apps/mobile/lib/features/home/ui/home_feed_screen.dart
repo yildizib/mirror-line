@@ -40,6 +40,65 @@ class HomeFeedScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final filter = ref.watch(homeFeedFilterProvider);
+    return Column(
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            approvedText(
+              context,
+              'Bu telefona kaydedilen etkinlikler',
+              'Activity saved on this phone',
+            ),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final entry in {
+                HomeFeedFilter.all: approvedText(context, 'Tümü', 'All'),
+                HomeFeedFilter.calls: approvedText(
+                  context,
+                  'Aramalar',
+                  'Calls',
+                ),
+                HomeFeedFilter.sms: 'SMS',
+                HomeFeedFilter.apps: approvedText(
+                  context,
+                  'Uygulamalar',
+                  'Apps',
+                ),
+              }.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    label: Text(entry.value),
+                    selected: filter == entry.key,
+                    onSelected: (_) =>
+                        ref.read(homeFeedFilterProvider.notifier).state =
+                            entry.key,
+                  ),
+                ),
+              if (filter != HomeFeedFilter.all)
+                TextButton(
+                  onPressed: () =>
+                      ref.read(homeFeedFilterProvider.notifier).state =
+                          HomeFeedFilter.all,
+                  child: Text(
+                    approvedText(context, 'Filtreyi sıfırla', 'Reset filter'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(child: _content(context, ref)),
+      ],
+    );
+  }
+
+  Widget _content(BuildContext context, WidgetRef ref) {
     final feedState = ref.watch(homeFeedPaginatedProvider);
     final items = feedState.items;
     final l = AppLocalizations.of(context);
@@ -66,28 +125,35 @@ class HomeFeedScreen extends ConsumerWidget {
       );
     }
     if (items.isEmpty) {
+      final filter = ref.watch(homeFeedFilterProvider);
+      final message = switch (filter) {
+        HomeFeedFilter.all => l.homeFeedEmpty,
+        HomeFeedFilter.calls => approvedText(
+          context,
+          'Kaydedilmiş arama yok',
+          'No saved calls',
+        ),
+        HomeFeedFilter.sms => approvedText(
+          context,
+          'Kaydedilmiş SMS yok',
+          'No saved SMS',
+        ),
+        HomeFeedFilter.apps => approvedText(
+          context,
+          'Kaydedilmiş uygulama bildirimi yok',
+          'No saved app notifications',
+        ),
+      };
       return _withCheck(
         context,
-        EmptyState(icon: Icons.dashboard_outlined, message: l.homeFeedEmpty),
+        EmptyState(icon: Icons.dashboard_outlined, message: message),
       );
     }
 
     // items are already sorted newest first by homeFeedProvider. Walk the
     // list and insert a DateHeader between rows whenever the calendar day
     // changes (same HR divider the per-type screens use).
-    final children = <Widget>[
-      Semantics(
-        header: true,
-        child: Text(
-          approvedText(
-            context,
-            'Bu telefona kaydedilen etkinlikler',
-            'Activity saved on this phone',
-          ),
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ),
-    ];
+    final children = <Widget>[];
     DateTime? previousDay;
     for (final item in items) {
       final ts = item.timestamp;
