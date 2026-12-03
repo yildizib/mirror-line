@@ -753,13 +753,18 @@ or the notification lease as call/SMS authorization.
 
 ### B7. No silent LAN fallback
 
-- [ ] Verify the additive v19 Source-scoped encrypted SMS capture foundation.
+- [x] Verify the additive v19 Source-scoped encrypted SMS capture foundation.
   It is not wired to native events, delivery, retry or retention. Legacy SMS
   rows are not copied or attributed. The table is encrypted at insertion and is
   not part of the one-time legacy plaintext migration; its checkpoint indices
   remain unchanged. Explicit full-device reset removes these captures before
   local key clearing. Native event identity, storage cap/backpressure, retention
-  and restart retry policy remain open before production wiring.
+  and restart retry policy remain open before production wiring. Local QA:
+  19 focused and 1,773 full mobile tests passed; Dart formatting, fatal-info
+  Dart/Flutter analysis and debug APK passed. Exact code-head CI `43fe8ce`:
+  [run 47150306032](https://github.com/yildizib/mirror-line/actions/runs/47150306032)
+  passed 8/8 with 1,802 mobile tests, zero skipped, 91.249742% aggregate
+  coverage, Android JVM and release APK.
 
 - [ ] Validate the narrow Source SMS selection and dispatcher foundation. An
   account/device-scoped persistent legacy/server choice is separate from consent
