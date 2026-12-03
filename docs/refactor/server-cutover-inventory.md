@@ -214,6 +214,12 @@ then rechecks the captured rows and current policy. It grants no ACK or cursor
 authority. Delegated mobile QA passed; page/cursor and production coordination
 remain open.
 
+An unwired fresh single-page census inspects mixed owned items in raw order and
+returns volatile local evidence counts; unowned items block. It neither ACKs nor
+returns a cursor or receipt capability, and local evidence is not page or
+cursor-completion authority. Delegated mobile QA passed; mixed-page coordination
+and production routing remain open.
+
 An unwired unified scan performs one raw mailbox pull and preserves every item
 in order as an opaque Facade-owned receipt binding, classified by untrusted
 type metadata within the 50-item page bound. It does not stage, ACK or CAS a

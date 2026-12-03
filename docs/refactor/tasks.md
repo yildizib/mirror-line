@@ -637,6 +637,9 @@ or the notification lease as call/SMS authorization.
   signed call, then rechecks captured rows and current policy after decryption.
   Missing evidence is unresolved; malformed evidence fails closed. This grants
   no ACK, cursor or page-completion authority.
+- [x] Verify an unwired fresh single-page local-evidence census. It examines
+  owned mixed items in raw order and reports volatile counts; unknown items
+  block. The result grants no ACK, cursor, receipt or page-completion authority.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1080,6 +1083,10 @@ or the notification lease as call/SMS authorization.
   and diff checks passed. Missing and corrupt rows, ciphertext swap, scoped
   policy withdrawal, snapshot race and no inspection writes/ACK are covered.
   Unified cursor/page completion, retention and production remain open.
+- [x] Verify mixed local-evidence census: delegated QA passed 9 focused and
+  1,689 full mobile tests. Mixed order, consumed and pending-gap updates,
+  unowned blockers, policy/session loss and no census write/ACK are covered.
+  Cursor completion, ACK/crash recovery, retention and production remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

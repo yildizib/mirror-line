@@ -11,6 +11,7 @@ import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sync/service/main_mixed_observation_page_service.dart';
+import 'package:mirrorline/features/sync/service/main_mixed_observation_evidence_service.dart';
 import 'package:mirrorline/features/sync/service/main_consumed_call_update_ack_service.dart';
 import 'package:mirrorline/features/sync/service/main_call_scoped_compaction_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_lookahead_service.dart';
@@ -1448,6 +1449,32 @@ void main() {
       whereArgs: [otherCallToken],
     );
     expect(await compactScoped(), MainCallCompactionResult.compactedWithGap);
+    final updateCensus = MainMixedObservationEvidenceService(relay: ackRelay);
+    final updateCensusAcks = transport.acks;
+    final updateCensusWrites = (await ackServiceDb.rawQuery(
+      'SELECT total_changes() AS n',
+    )).single['n'];
+    final updateCensusResult = await updateCensus.inspect(
+      beforeRequest: () async {},
+      authorizeObservation: updateAllowed,
+      authorizeCallUpdate: updateAllowed,
+      sessionCurrent: scopeFence,
+    );
+    expect(updateCensusResult.status, MainMixedEvidenceStatus.unresolved);
+    expect(
+      (
+        updateCensusResult.examined,
+        updateCensusResult.verified,
+        updateCensusResult.unresolved,
+      ),
+      (2, 1, 1),
+    );
+    expect(transport.acks, updateCensusAcks);
+    expect(
+      (await ackServiceDb.rawQuery('SELECT total_changes() AS n')).single['n'],
+      updateCensusWrites,
+    );
+
     final otherEnvelope = await keys(_sender, senderGateway).encryptForPeer(
       peerDeviceId: _recipient,
       messageType: 'unrelated.v1',
@@ -2129,6 +2156,7 @@ void main() {
           notAfter: (now.millisecondsSinceEpoch) + 600000,
         ).encode(),
       );
+      final censusCall = Map<String, Object?>.from(transport.envelope!);
       expect(
         () => (notificationReceiver as dynamic).processObservation(
           admissionCurrent: () => true,
@@ -2457,6 +2485,122 @@ void main() {
         ),
         hasLength(1),
       );
+      final censusSms = Map<String, Object?>.from(transport.envelope!);
+      final censusUpdate = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelayCallStatus.messageType,
+        plaintext: RelayCallStatus(
+          callId: 'call',
+          sequence: 3,
+          status: 'ended',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+        ).encode(),
+      );
+      final censusUpdateMap = Map<String, Object?>.from(
+        jsonDecode(censusUpdate.encode()) as Map,
+      );
+      transport.pages = {
+        null: (envelopes: [censusSms, censusUpdateMap, censusCall], next: null),
+      };
+      final census = MainMixedObservationEvidenceService(
+        relay: notificationReceiver,
+      );
+      final censusPurposes = <ObservationPurpose>[];
+      Future<bool> censusPolicy({
+        required ObservationEnvelopeIdentity envelope,
+        required int observedAt,
+        required int notAfter,
+        required ObservationPurpose purpose,
+      }) async {
+        if (censusPurposes.isEmpty || censusPurposes.last != purpose) {
+          censusPurposes.add(purpose);
+        }
+        return allow(
+          envelope: envelope,
+          observedAt: observedAt,
+          notAfter: notAfter,
+          purpose: purpose,
+        );
+      }
+
+      Future<MainMixedEvidenceResult> runCensus() => census.inspect(
+        beforeRequest: () async {},
+        authorizeObservation: censusPolicy,
+        authorizeCallUpdate: censusPolicy,
+        sessionCurrent: () => current,
+      );
+      final beforeCensus = (await notificationDb!.rawQuery(
+        'SELECT total_changes() AS n',
+      )).single['n'];
+      final beforeCensusAcks = transport.acks;
+      final censusResult = await runCensus();
+      expect(censusResult.status, MainMixedEvidenceStatus.unresolved);
+      expect(
+        (censusResult.examined, censusResult.verified, censusResult.unresolved),
+        (3, 2, 1),
+      );
+      expect(censusPurposes, [
+        ObservationPurpose.smsObservation,
+        ObservationPurpose.callObservation,
+      ]);
+      expect(
+        (await notificationDb!.rawQuery(
+          'SELECT total_changes() AS n',
+        )).single['n'],
+        beforeCensus,
+      );
+      expect(transport.acks, beforeCensusAcks);
+      final censusUnknown = {
+        ...censusUpdateMap,
+        'messageType': 'mirrorline.call.unknown.v1',
+      };
+      transport.pages = {
+        null: (envelopes: [censusCall, censusUnknown, censusSms], next: null),
+      };
+      final blocked = await runCensus();
+      expect(blocked.status, MainMixedEvidenceStatus.blockedUnowned);
+      expect(blocked.examined, 1);
+      transport.pages = {
+        null: (envelopes: [censusCall, censusSms], next: null),
+      };
+      expect(
+        (await runCensus()).status,
+        MainMixedEvidenceStatus.locallyVerified,
+      );
+      await expectLater(
+        census.inspect(
+          beforeRequest: () async {},
+          authorizeObservation:
+              ({
+                required envelope,
+                required observedAt,
+                required notAfter,
+                required purpose,
+              }) async => false,
+          authorizeCallUpdate: censusPolicy,
+          sessionCurrent: () => current,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      final unrelated = {...censusUpdateMap, 'messageType': 'unrelated.v1'};
+      transport.pages = {
+        null: (envelopes: [unrelated, censusCall], next: null),
+      };
+      expect(
+        (await runCensus()).status,
+        MainMixedEvidenceStatus.blockedUnowned,
+      );
+      transport.pages = {
+        null: (envelopes: [censusCall, censusSms], next: null),
+      };
+      current = false;
+      await expectLater(runCensus(), throwsStateError);
+      current = true;
+      receiverClock = now.add(const Duration(days: 2));
+      await expectLater(runCensus(), throwsA(isA<RelayMailboxException>()));
+      receiverClock = now;
+      transport.pages = null;
       final smsDb = notificationDb!;
       final writesBeforeSmsInspect = (await smsDb.rawQuery(
         'SELECT total_changes() AS n',
