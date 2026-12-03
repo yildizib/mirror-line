@@ -1,6 +1,7 @@
 import 'package:mirrorline/features/settings/service/foreground_relay_service.dart';
 import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
 import 'package:mirrorline/features/sync/service/native_product_event_service.dart';
+import 'package:mirrorline/features/sync/service/native_event_ingress_service.dart';
 import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
 
 import 'dart:async';
@@ -397,6 +398,7 @@ void main() {
       server.offline = true;
       // Deliver a synthetic OS callback through the production channel handler.
       final sync = sourceUi.read(syncFacadeProvider.notifier);
+      sourceUi.read(nativeEventIngressServiceProvider).start();
       await Future<void>.delayed(const Duration(milliseconds: 100));
       await sourceUi.read(watchedAppsProvider.notifier).load();
       final response = Completer<ByteData?>();
@@ -416,13 +418,7 @@ void main() {
             ),
             response.complete,
           );
-      await response.future;
-      // The native bridge acknowledges the callback before its async work ends.
-      final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (!(await sender.hasRetryableHeld()) &&
-          DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
+      expect(codec.decodeEnvelope((await response.future)!), isNull);
       final held = await sourceDao.pendingEnvelopes('outbox');
       expect(held, hasLength(1));
       expect(server.envelope, isNull);
