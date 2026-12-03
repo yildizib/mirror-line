@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -124,6 +125,10 @@ Future<void> _requireCallSmsAuthorization(
 /// Durable, account-bound relay processing. Product callbacks receive only
 /// authenticated plaintext after a durable replay/dispatch claim.
 class EncryptedRelayFacade {
+  // Same-isolate coordination only. Other isolates/processes and generic
+  // flushOutbox do not share this gate; accepted POSTs cannot be recalled.
+  static final _observationOwnerTails = <(String, String), Future<void>>{};
+  static final Object _observationOwnerZone = Object();
   EncryptedRelayFacade({
     required this._keys,
     required this._mailbox,
@@ -137,6 +142,35 @@ class EncryptedRelayFacade {
   final SyncPersistenceDao _dao;
   final Future<bool> Function() _sessionCurrent;
   final DateTime Function() _clock;
+
+  Future<T> _withObservationOwner<T>(Future<T> Function() action) async {
+    final owner = (_mailbox.userId, _mailbox.deviceId);
+    final active =
+        Zone.current[_observationOwnerZone] as Set<(String, String)>?;
+    if (active?.contains(owner) ?? false) {
+      throw StateError('Reentrant observation owner operation.');
+    }
+    final prior = _observationOwnerTails[owner];
+    final done = Completer<void>();
+    _observationOwnerTails[owner] = done.future;
+    if (prior != null) await prior;
+    try {
+      return await runZoned(
+        action,
+        zoneValues: {
+          _observationOwnerZone: Set<(String, String)>.unmodifiable({
+            ...?active,
+            owner,
+          }),
+        },
+      );
+    } finally {
+      if (identical(_observationOwnerTails[owner], done.future)) {
+        _observationOwnerTails.remove(owner);
+      }
+      done.complete();
+    }
+  }
 
   /// Immutable mailbox owner identity for Service-layer fencing.
   String get ownerUserId => _mailbox.userId;
@@ -619,7 +653,7 @@ class EncryptedRelayFacade {
   /// owner/session-generation fence. This cannot recall an accepted POST.
   Future<int> cleanupObservationOutbox({
     required bool Function() ownerCurrent,
-  }) async {
+  }) => _withObservationOwner(() async {
     await _checkSession();
     if (!ownerCurrent()) {
       throw const RelayMailboxException('AUTH_SESSION_EXPIRED');
@@ -630,7 +664,7 @@ class EncryptedRelayFacade {
       deviceId: _mailbox.deviceId,
       ownerCurrent: ownerCurrent,
     );
-  }
+  });
 
   /// Flushes only the specified observation under a caller-owned lease guard.
   /// A successful server response is recorded even if consent changes after
@@ -640,7 +674,7 @@ class EncryptedRelayFacade {
     required String messageType,
     required String peerDeviceId,
     required CallSmsAuthorization authorize,
-  }) async {
+  }) => _withObservationOwner(() async {
     Future<void> check() async {
       await _checkSession();
       await _requireCallSmsAuthorization(
@@ -703,7 +737,7 @@ class EncryptedRelayFacade {
       row.messageId,
     );
     return true;
-  }
+  });
 
   /// A transport retry uses the exact durable envelope, not a new message ID.
   Future<int> flushOutbox({

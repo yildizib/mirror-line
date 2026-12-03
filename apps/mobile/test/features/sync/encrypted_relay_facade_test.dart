@@ -630,6 +630,243 @@ void main() {
     persistenceClock = now;
     transport.onSend = null;
     transport.envelope = null;
+
+    // The owner gate is shared even by two facade instances. A POST that has
+    // started finishes (including its lost response) before local cleanup.
+    final gateDao = await dao();
+    final gateSender = relay(_sender, senderGateway, gateDao);
+    final gateCleaner = relay(_sender, senderGateway, gateDao);
+    final gateId = await gateSender.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('gate'),
+      authorizeCallSms: anyGuard,
+    );
+    final postStarted = Completer<void>();
+    final releasePost = Completer<void>();
+    transport.beforePost = () async {
+      postStarted.complete();
+      await releasePost.future;
+    };
+    transport.loseSend = true;
+    final sending = gateSender.flushObservation(
+      messageId: gateId,
+      messageType: 'mirrorline.call.incoming.v1',
+      peerDeviceId: _recipient,
+      authorize: anyGuard,
+    );
+    final sendingResult = expectLater(
+      sending,
+      throwsA(isA<RelayMailboxException>()),
+    );
+    await postStarted.future;
+    persistenceClock = now.add(const Duration(minutes: 10));
+    var cleaned = false;
+    final cleaning = gateCleaner
+        .cleanupObservationOutbox(ownerCurrent: () => true)
+        .then((value) {
+          cleaned = true;
+          return value;
+        });
+    await Future<void>.delayed(Duration.zero);
+    expect(cleaned, isFalse);
+    final otherOwner = relay(
+      _recipient,
+      _Keys(_recipient, directory),
+      await dao(),
+    );
+    expect(
+      await otherOwner.cleanupObservationOutbox(ownerCurrent: () => true),
+      0,
+    );
+    releasePost.complete();
+    await sendingResult;
+    expect(await cleaning, 1);
+    expect(transport.envelope, isNotNull);
+    transport.beforePost = null;
+    persistenceClock = now;
+
+    // A cleanup already queued before a send removes the expired row first.
+    final cleanupFirstId = await gateSender.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('old'),
+      authorizeCallSms: anyGuard,
+    );
+    persistenceClock = now.add(const Duration(minutes: 10));
+    var posts = 0;
+    transport.onSend = () => posts++;
+    final firstCleanup = gateCleaner.cleanupObservationOutbox(
+      ownerCurrent: () => true,
+    );
+    final afterCleanup = gateSender.flushObservation(
+      messageId: cleanupFirstId,
+      messageType: 'mirrorline.call.incoming.v1',
+      peerDeviceId: _recipient,
+      authorize: anyGuard,
+    );
+    expect(await firstCleanup, 1);
+    expect(await afterCleanup, isFalse);
+    expect(posts, 0);
+    persistenceClock = now;
+
+    // A queued send rechecks authorization after the first POST releases.
+    final firstId = await gateSender.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('first'),
+      authorizeCallSms: anyGuard,
+    );
+    final secondId = await gateSender.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('second'),
+      authorizeCallSms: anyGuard,
+    );
+    final secondPostStarted = Completer<void>();
+    final releaseSecondPost = Completer<void>();
+    transport.beforePost = () async {
+      secondPostStarted.complete();
+      await releaseSecondPost.future;
+    };
+    final firstSend = gateSender.flushObservation(
+      messageId: firstId,
+      messageType: 'mirrorline.call.incoming.v1',
+      peerDeviceId: _recipient,
+      authorize: anyGuard,
+    );
+    await secondPostStarted.future;
+    var leaseCurrent = true;
+    final waitingSend = gateCleaner.flushObservation(
+      messageId: secondId,
+      messageType: 'mirrorline.call.incoming.v1',
+      peerDeviceId: _recipient,
+      authorize:
+          ({required messageType, required peerDeviceId, messageId}) async =>
+              leaseCurrent,
+    );
+    final waitingResult = expectLater(
+      waitingSend,
+      throwsA(isA<RelayMailboxException>()),
+    );
+    leaseCurrent = false;
+    final postsBeforeRelease = posts;
+    releaseSecondPost.complete();
+    expect(await firstSend, isTrue);
+    await waitingResult;
+    expect(posts, postsBeforeRelease);
+    transport.beforePost = null;
+    final thirdId = await gateSender.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('third'),
+      authorizeCallSms: anyGuard,
+    );
+    final thirdPostStarted = Completer<void>();
+    final releaseThirdPost = Completer<void>();
+    transport.beforePost = () async {
+      thirdPostStarted.complete();
+      await releaseThirdPost.future;
+    };
+    final thirdSend = gateSender.flushObservation(
+      messageId: thirdId,
+      messageType: 'mirrorline.call.incoming.v1',
+      peerDeviceId: _recipient,
+      authorize: anyGuard,
+    );
+    await thirdPostStarted.future;
+    final waitingCleanup = gateCleaner.cleanupObservationOutbox(
+      ownerCurrent: () => true,
+    );
+    final cleanupResult = expectLater(
+      waitingCleanup,
+      throwsA(isA<RelayMailboxException>()),
+    );
+    current = false;
+    releaseThirdPost.complete();
+    expect(await thirdSend, isTrue);
+    await cleanupResult;
+    current = true;
+    transport.beforePost = null;
+    transport.onSend = null;
+    // A callback must not deadlock by awaiting the same owner's gate.
+    for (final nestedCleanup in [true, false]) {
+      final reentryId = await gateSender.enqueue(
+        peerDeviceId: _recipient,
+        messageType: 'mirrorline.call.incoming.v1',
+        plaintext: utf8.encode('reentry'),
+        authorizeCallSms: anyGuard,
+      );
+      Object? reentryFailure;
+      final action = gateSender.flushObservation(
+        messageId: reentryId,
+        messageType: 'mirrorline.call.incoming.v1',
+        peerDeviceId: _recipient,
+        authorize:
+            ({required messageType, required peerDeviceId, messageId}) async {
+              try {
+                if (nestedCleanup) {
+                  await gateCleaner.cleanupObservationOutbox(
+                    ownerCurrent: () => true,
+                  );
+                } else {
+                  await gateCleaner.flushObservation(
+                    messageId: reentryId,
+                    messageType: messageType,
+                    peerDeviceId: peerDeviceId,
+                    authorize: anyGuard,
+                  );
+                }
+              } catch (error) {
+                reentryFailure = error;
+              }
+              return false;
+            },
+      );
+      await expectLater(
+        action.timeout(const Duration(seconds: 3)),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      expect(reentryFailure, isA<StateError>());
+      // An exception must also release the gate for a later external call.
+      expect(
+        await gateCleaner.cleanupObservationOutbox(ownerCurrent: () => true),
+        0,
+      );
+    }
+    final crossOwnerId = await gateSender.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('cross-owner'),
+      authorizeCallSms: anyGuard,
+    );
+    var checkedOtherOwner = false;
+    await expectLater(
+      gateSender
+          .flushObservation(
+            messageId: crossOwnerId,
+            messageType: 'mirrorline.call.incoming.v1',
+            peerDeviceId: _recipient,
+            authorize:
+                ({
+                  required messageType,
+                  required peerDeviceId,
+                  messageId,
+                }) async {
+                  expect(
+                    await otherOwner.cleanupObservationOutbox(
+                      ownerCurrent: () => true,
+                    ),
+                    0,
+                  );
+                  checkedOtherOwner = true;
+                  return false;
+                },
+          )
+          .timeout(const Duration(seconds: 3)),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(checkedOtherOwner, isTrue);
   });
 
   test(
@@ -1794,6 +2031,7 @@ class _Mailbox implements AccountHttpTransport {
   int acks = 0;
   void Function()? onSend;
   void Function()? onPull;
+  Future<void> Function()? beforePost;
   @override
   Future<AccountHttpResponse> send(AccountHttpRequest request) async {
     final receipt = {
@@ -1811,6 +2049,7 @@ class _Mailbox implements AccountHttpTransport {
     }
     if (request.method == 'POST') {
       onSend?.call();
+      await beforePost?.call();
       final old = envelope;
       envelope = request.body;
       if (loseSend) {
