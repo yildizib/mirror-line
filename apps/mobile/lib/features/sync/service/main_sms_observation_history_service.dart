@@ -28,6 +28,13 @@ class SmsObservationPage {
 class MainSmsObservationHistoryService {
   MainSmsObservationHistoryService(this._facade);
   final MainSmsObservationHistoryFacade _facade;
+
+  /// Captures the authenticated current Main without exposing owner IDs.
+  Future<MainSmsObservationHistory?> captureCurrent() async {
+    final reader = await _facade.captureCurrent();
+    return reader == null ? null : MainSmsObservationHistory._(reader);
+  }
+
   Future<MainSmsObservationHistory?> capture({
     required String userId,
     required String deviceId,

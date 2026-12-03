@@ -29,8 +29,16 @@ const tokens = AccountTokenSet(
 
 class _Tokens implements AccountTokenStore {
   AccountTokenSet? value = tokens;
+  Future<void> Function()? beforeRead;
   @override
-  Future<AccountTokenSet?> read() async => value;
+  Future<AccountTokenSet?> read() async {
+    final snapshot = value;
+    final callback = beforeRead;
+    beforeRead = null;
+    await callback?.call();
+    return snapshot;
+  }
+
   @override
   Future<void> write(AccountTokenSet token) async {
     value = token;
@@ -45,16 +53,25 @@ class _Tokens implements AccountTokenStore {
 class _Gateway implements AccountApiGateway {
   String role = 'MAIN';
   String status = 'ACTIVE';
+  bool fail = false;
+  Completer<void>? started;
+  Completer<void>? gate;
   @override
-  Future<List<Map<String, Object?>>> devices(String token) async => [
-    {
-      'deviceId': mainDevice,
-      'role': role,
-      'status': status,
-      'displayName': 'Main',
-      'createdAt': '2026-01-01T00:00:00Z',
-    },
-  ];
+  Future<List<Map<String, Object?>>> devices(String token) async {
+    if (fail) throw StateError('offline');
+    if (started != null && !started!.isCompleted) started!.complete();
+    await gate?.future;
+    return [
+      {
+        'deviceId': mainDevice,
+        'role': role,
+        'status': status,
+        'displayName': 'Main',
+        'createdAt': '2026-01-01T00:00:00Z',
+      },
+    ];
+  }
+
   @override
   Future<void> logout(String token) async {}
   @override
@@ -132,6 +149,78 @@ void main() {
       dao: SyncPersistenceDao.forDatabase(db),
       keyLoader: loader ?? () async => key,
     ),
+  );
+  test(
+    'captureCurrent reads encrypted SMS only for the authenticated Main',
+    () async {
+      const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      await seed(id, 100);
+      await seed(id, 200, owner: other, device: other);
+      final reader = await service().captureCurrent();
+      expect(reader, isNotNull);
+      final page = await reader!.read(limit: 1);
+      expect(page.items.single.id, id);
+      expect(page.items.single.body, 'private-body');
+      tokensStore.value = null;
+      expect(await service().captureCurrent(), isNull);
+      tokensStore.value = const AccountTokenSet(
+        userId: '',
+        deviceId: mainDevice,
+        accessToken: 'a',
+        refreshToken: 'r',
+      );
+      expect(await service().captureCurrent(), isNull);
+      tokensStore.value = const AccountTokenSet(
+        userId: other,
+        deviceId: other,
+        accessToken: 'a',
+        refreshToken: 'r',
+      );
+      expect(await service().captureCurrent(), isNull);
+    },
+  );
+  test('captureCurrent denies revoked or unavailable Main role', () async {
+    final gateway = _Gateway()..status = 'REVOKED';
+    account = AccountSessionFacade(gateway: gateway, tokenStore: tokensStore);
+    expect(await service().captureCurrent(), isNull);
+    gateway.status = 'ACTIVE';
+    gateway.role = 'SOURCE';
+    expect(await service().captureCurrent(), isNull);
+    gateway.role = 'MAIN';
+    gateway.fail = true;
+    expect(await service().captureCurrent(), isNull);
+  });
+  test(
+    'captureCurrent rejects logout and same-token restoration during capture',
+    () async {
+      final gateway = _Gateway()
+        ..started = Completer<void>()
+        ..gate = Completer<void>();
+      account = AccountSessionFacade(gateway: gateway, tokenStore: tokensStore);
+      final pending = service().captureCurrent();
+      await gateway.started!.future;
+      await account.logout();
+      tokensStore.value = tokens;
+      gateway.gate!.complete();
+      expect(await pending, isNull);
+    },
+  );
+  test(
+    'captureCurrent rejects session transition before fence capture',
+    () async {
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      tokensStore.beforeRead = () async {
+        started.complete();
+        await gate.future;
+      };
+      final pending = service().captureCurrent();
+      await started.future;
+      await account.logout();
+      tokensStore.value = tokens;
+      gate.complete();
+      expect(await pending, isNull);
+    },
   );
   test('encrypted pages stay scoped and keyset ordered', () async {
     const one = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

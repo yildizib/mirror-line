@@ -42,6 +42,31 @@ class MainSmsObservationHistoryFacade {
   final AccountSessionFacade _account;
   final SyncPersistenceDao _dao;
   final Future<SecretKey> Function() _keyLoader;
+
+  /// Captures only the current authenticated Main; no owner IDs escape.
+  Future<MainSmsObservationReader?> captureCurrent() async {
+    var changed = false;
+    final subscription = _account.sessionChanges.listen((_) => changed = true);
+    try {
+      final tokens = await _account.tokenStore.read();
+      if (changed ||
+          tokens == null ||
+          tokens.userId.isEmpty ||
+          tokens.deviceId.isEmpty) {
+        return null;
+      }
+      final reader = await capture(
+        userId: tokens.userId,
+        deviceId: tokens.deviceId,
+      );
+      return changed ? null : reader;
+    } catch (_) {
+      return null;
+    } finally {
+      await subscription.cancel();
+    }
+  }
+
   Future<MainSmsObservationReader?> capture({
     required String userId,
     required String deviceId,
