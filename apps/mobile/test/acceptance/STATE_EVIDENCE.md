@@ -173,6 +173,11 @@ production route. EN/TR delayed-action and fixture focused suites passed 53/53
 locally; the full mobile suite passed 1,547 tests. This does not establish
 server confirmation or physical-device acceptance.
 
+P10 Main review pending now retains the disabled Confirm label and displays a
+localized live processing status. Focused route and fixture suites passed
+58/58 locally; the full mobile suite passed 1,552 tests. Server confirmation
+and physical-device acceptance remain open.
+
 ### Permissions, Main and Source
 
 File: [`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart)

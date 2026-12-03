@@ -39,6 +39,16 @@ class _Facade implements ServerPairingFacade {
   final confirmations = <bool>[];
   Completer<ServerPairingResult<ServerPairingTransaction>>? pending;
   ServerPairingResult<ServerPairingTransaction>? nextRefresh;
+  int recoveries = 0;
+
+  @override
+  Future<ServerPairingResult<List<ServerPairingTransaction>>>
+  recoverPendingTransactions({String? pairingId}) async {
+    recoveries++;
+    return ServerPairingSuccess([
+      transaction(role, ServerPairingState.comparisonConfirmed),
+    ]);
+  }
 
   @override
   Future<ServerPairingResult<ServerPairingTransaction>> confirm(
@@ -75,6 +85,7 @@ void main() {
     String locale, {
     VoidCallback? onCompleted,
     VoidCallback? onManage,
+    String? sourceName,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -91,6 +102,7 @@ void main() {
             onExit: () {},
             onCompleted: onCompleted ?? () {},
             onManageDevices: onManage ?? () {},
+            sourceName: sourceName,
           ),
         ),
       ),
@@ -112,6 +124,99 @@ void main() {
   }
 
   for (final locale in ['en', 'tr']) {
+    for (final fails in [false, true]) {
+      testWidgets(
+        'Main review pending and ${fails ? 'uncertain retry' : 'success'} ($locale)',
+        (tester) async {
+          final facade = _Facade(ServerPairingRole.main)..pending = Completer();
+          final presenter = seeded(facade, ServerPairingState.proofsVerified);
+          addTearDown(presenter.dispose);
+          await showFlow(
+            tester,
+            presenter,
+            locale,
+            sourceName: 'Trusted Source',
+          );
+          final tr = locale == 'tr';
+          await tester.tap(find.text(tr ? 'Kodlar eşleşiyor' : 'Codes match'));
+          await tester.pump();
+          expect(find.byType(ReviewSourceScreen), findsOneWidget);
+          expect(find.text('Trusted Source'), findsOneWidget);
+          expect(facade.confirmations, isEmpty);
+          await tester.tap(find.text(tr ? 'Onayla' : 'Confirm'));
+          await tester.pump();
+          final status = tr
+              ? 'Bu eşleştirme adımı işleniyor…'
+              : 'Processing this pairing step…';
+          expect(find.byType(ReviewSourceScreen), findsOneWidget);
+          expect(find.text('Trusted Source'), findsOneWidget);
+          expect(find.text(status), findsOneWidget);
+          expect(
+            tester.getSemantics(find.text(status)).flagsCollection.isLiveRegion,
+            isTrue,
+          );
+          expect(find.bySemanticsLabel(status), findsOneWidget);
+          expect(
+            tester
+                .widget<FilledButton>(
+                  find.widgetWithText(FilledButton, tr ? 'Onayla' : 'Confirm'),
+                )
+                .onPressed,
+            isNull,
+          );
+          expect(
+            tester
+                .widget<TextButton>(
+                  find.widgetWithText(
+                    TextButton,
+                    tr
+                        ? 'Eşleştirme güvenlik durumu'
+                        : 'Pairing security status',
+                  ),
+                )
+                .onPressed,
+            isNull,
+          );
+          await presenter.confirmReview();
+          expect(facade.confirmations, [true]);
+          if (fails) {
+            facade.pending!.complete(
+              const ServerPairingFailureResult(
+                ServerPairingFailure(ServerPairingFailureCode.unavailable),
+              ),
+            );
+          } else {
+            facade.pending!.complete(
+              ServerPairingSuccess(
+                transaction(
+                  ServerPairingRole.main,
+                  ServerPairingState.comparisonConfirmed,
+                ),
+              ),
+            );
+          }
+          await tester.pump();
+          await tester.pump();
+          expect(find.text(status), findsNothing);
+          expect(find.byType(PairingSuccessScreen), findsNothing);
+          if (fails) {
+            await tester.tap(find.text(tr ? 'Tekrar dene' : 'Try again'));
+            await tester.pump();
+            await tester.pump();
+            expect(facade.recoveries, 1);
+            expect(facade.confirmations, [true]);
+          }
+          expect(
+            find.text(
+              tr
+                  ? 'Diğer telefonun doğrulaması bekleniyor.'
+                  : 'Waiting for the other phone to verify.',
+            ),
+            findsOneWidget,
+          );
+        },
+      );
+    }
     for (final scenario in [
       (role: ServerPairingRole.source, matches: true),
       (role: ServerPairingRole.source, matches: false),
@@ -346,6 +451,31 @@ void main() {
     },
   );
 
+  testWidgets('disposed Main review ignores delayed completion in UI', (
+    tester,
+  ) async {
+    final facade = _Facade(ServerPairingRole.main)..pending = Completer();
+    final presenter = seeded(facade, ServerPairingState.proofsVerified);
+    await showFlow(tester, presenter, 'en');
+    await tester.tap(find.text('Codes match'));
+    await tester.pump();
+    await tester.tap(find.text('Confirm'));
+    await tester.pump();
+    expect(find.text('Processing this pairing step…'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    presenter.dispose();
+    facade.pending!.complete(
+      ServerPairingSuccess(
+        transaction(
+          ServerPairingRole.main,
+          ServerPairingState.comparisonConfirmed,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Main review prevents duplicate confirmations while pending', (
     tester,
   ) async {
@@ -388,6 +518,7 @@ void main() {
     await tester.tap(find.text('Codes match'));
     await tester.pump();
     expect(facade.confirmations, [true]);
+    expect(find.byType(ReviewSourceScreen), findsNothing);
     expect(find.byType(PairingSuccessScreen), findsNothing);
     facade.pending!.complete(
       ServerPairingSuccess(
