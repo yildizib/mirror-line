@@ -752,7 +752,10 @@ class EncryptedRelayFacade {
     );
     var sent = 0;
     for (final row in pending) {
-      if (row.messageType == RelayNotificationPayload.messageType) continue;
+      if (row.messageType == RelayNotificationPayload.messageType ||
+          _isObservationType(row.messageType)) {
+        continue;
+      }
       final local = await _keys.synchronize();
       final peer = await _keys.trustedPeerKey(row.recipientDeviceId);
       if (local.recoveryRequired ||

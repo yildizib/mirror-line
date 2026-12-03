@@ -206,7 +206,7 @@ void main() {
       required String peerDeviceId,
       String? messageId,
     }) async {
-      expect(messageType, protectedTypes.first);
+      expect(messageType, protectedTypes[1]);
       expect(peerDeviceId, _recipient);
       guardChecks++;
       return authorized;
@@ -214,7 +214,7 @@ void main() {
 
     final protectedId = await productRelay.enqueue(
       peerDeviceId: _recipient,
-      messageType: protectedTypes.first,
+      messageType: protectedTypes[1],
       plaintext: utf8.encode('private'),
       authorizeCallSms: allow,
     );
@@ -291,6 +291,47 @@ void main() {
     expect(productSends, 2);
     expect(await productDao.pendingEnvelopes('outbox'), isEmpty);
     transport.onSend = null;
+
+    final genericDao = await dao();
+    final genericRelay = relay(_sender, senderGateway, genericDao);
+    Future<bool> genericGuard({
+      required String messageType,
+      required String peerDeviceId,
+      String? messageId,
+    }) async => true;
+    final genericCall = await genericRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.call.incoming.v1',
+      plaintext: utf8.encode('call'),
+      authorizeCallSms: genericGuard,
+    );
+    final genericSms = await genericRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'mirrorline.sms.incoming.v1',
+      plaintext: utf8.encode('sms'),
+      authorizeCallSms: genericGuard,
+    );
+    await genericRelay.enqueue(
+      peerDeviceId: _recipient,
+      messageType: 'unrelated.v1',
+      plaintext: utf8.encode('other'),
+    );
+    expect(
+      await genericRelay.flushOutbox(
+        callSmsAuthorizations: {
+          genericCall: genericGuard,
+          genericSms: genericGuard,
+        },
+      ),
+      1,
+    );
+    expect(transport.envelope!['messageType'], 'unrelated.v1');
+    expect(
+      (await genericDao.pendingEnvelopes(
+        'outbox',
+      )).map((e) => e.messageId).toSet(),
+      {genericCall, genericSms},
+    );
 
     final exactDao = await dao();
     final exactRelay = relay(_sender, senderGateway, exactDao);
@@ -649,6 +690,8 @@ void main() {
       await releasePost.future;
     };
     transport.loseSend = true;
+    var postsDuringGate = 0;
+    transport.onSend = () => postsDuringGate++;
     final sending = gateSender.flushObservation(
       messageId: gateId,
       messageType: 'mirrorline.call.incoming.v1',
@@ -660,6 +703,11 @@ void main() {
       throwsA(isA<RelayMailboxException>()),
     );
     await postStarted.future;
+    expect(
+      await gateCleaner.flushOutbox(callSmsAuthorizations: {gateId: anyGuard}),
+      0,
+    );
+    expect(postsDuringGate, 1);
     persistenceClock = now.add(const Duration(minutes: 10));
     var cleaned = false;
     final cleaning = gateCleaner
