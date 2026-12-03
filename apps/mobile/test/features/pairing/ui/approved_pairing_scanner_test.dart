@@ -11,6 +11,7 @@ import 'package:mirrorline/features/pairing/facade/camera_permission_facade.dart
 import 'package:mirrorline/features/pairing/ui_service/camera_permission_controller.dart';
 import 'package:mirrorline/features/pairing/facade/server_pairing_facade.dart';
 import 'package:mirrorline/features/pairing/ui/approved_pairing_flow.dart';
+import 'package:mirrorline/features/pairing/ui/pairing_flow_screens.dart';
 import 'package:mirrorline/features/pairing/ui_service/pairing_flow_presenter.dart';
 import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller.dart';
 
@@ -20,6 +21,25 @@ class _Facade implements ServerPairingFacade {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ConflictFacade extends _Facade {
+  _ConflictFacade(this.failure);
+  final ServerPairingFailureCode failure;
+  int calls = 0;
+  Future<ServerPairingResult<ServerPairingTransaction>> _result() async {
+    calls++;
+    return ServerPairingFailureResult(ServerPairingFailure(failure));
+  }
+
+  @override
+  Future<ServerPairingResult<ServerPairingTransaction>> redeemCode(
+    String code,
+  ) => _result();
+  @override
+  Future<ServerPairingResult<ServerPairingTransaction>> redeem(
+    PairingTransferPayload payload,
+  ) => _result();
 }
 
 class _Presenter extends PairingFlowPresenter {
@@ -192,6 +212,98 @@ class _DelayedCameraGateway extends _CameraGateway {
 }
 
 void main() {
+  for (final locale in ['en', 'tr']) {
+    for (final manual in [false, true]) {
+      testWidgets(
+        'already paired Source has unknown connection ($locale, manual=$manual)',
+        (tester) async {
+          final facade = _ConflictFacade(
+            ServerPairingFailureCode.alreadyPaired,
+          );
+          final presenter = PairingFlowPresenter(
+            controller: ServerPairingController(facade),
+            isMain: false,
+          );
+          addTearDown(presenter.dispose);
+          var removed = 0;
+          var managed = 0;
+          late ValueChanged<String> detect;
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                locale: Locale(locale),
+                supportedLocales: const [Locale('en'), Locale('tr')],
+                localizationsDelegates: const [
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                ],
+                home: ApprovedPairingFlow(
+                  presenter: presenter,
+                  onExit: () {},
+                  onCompleted: () {},
+                  onManageDevices: () => managed++,
+                  onRemoveConnection: () => removed++,
+                  scannerBuilder: (_, callback) {
+                    detect = callback;
+                    return const Text('Fake camera');
+                  },
+                ),
+              ),
+            ),
+          );
+          final tr = locale == 'tr';
+          if (manual) {
+            await tester.tap(
+              find.text(tr ? 'Kodu elle gir' : 'Enter code manually'),
+            );
+            await tester.pump();
+            await tester.enterText(find.byType(TextField), _code);
+            await tester.pump();
+            await tester.tap(find.text(tr ? 'Onayla' : 'Confirm'));
+          } else {
+            detect(
+              jsonEncode({
+                'pairingId': _pairingId,
+                'code': _code,
+                'protocolVersion': 1,
+              }),
+            );
+          }
+          await tester.pump();
+          await tester.pump();
+          final message = tr
+              ? 'Ana Telefon bağlantı durumu bilinmiyor.'
+              : 'Main Phone connection status is unknown.';
+          expect(facade.calls, 1);
+          expect(find.byType(AlreadyPairedScreen), findsOneWidget);
+          expect(find.text(message), findsOneWidget);
+          expect(
+            tester
+                .getSemantics(find.text(message))
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+          expect(find.text(tr ? 'Etkin' : 'Active'), findsNothing);
+          expect(
+            find.text(tr ? 'Kullanılamıyor' : 'Unavailable'),
+            findsNothing,
+          );
+          expect(find.text('Fake camera'), findsNothing);
+          expect(removed, 0);
+          expect(managed, 0);
+          await tester.tap(
+            find.text(
+              tr ? 'Mevcut bağlantıyı kaldır' : 'Remove current connection',
+            ),
+          );
+          expect(removed, 1);
+          expect(managed, 0);
+        },
+      );
+    }
+  }
   testWidgets('late manual failure after disposal does not update UI', (
     tester,
   ) async {
@@ -301,6 +413,7 @@ void main() {
                 : 'This code is invalid. Check it and try again.',
         };
         expect(find.text(message), findsOneWidget);
+        expect(find.byType(AlreadyPairedScreen), findsNothing);
         expect(
           tester.getTopLeft(find.text(message)).dy,
           greaterThan(tester.getBottomLeft(find.byType(TextField)).dy),

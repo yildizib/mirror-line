@@ -386,7 +386,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
                   onManage: widget.onManageDevices,
                 ),
                 PairingDestination.alreadyPaired => AlreadyPairedScreen(
-                  phase: PairingPhase.connected,
+                  phase: PairingPhase.connectionUnknown,
                   onRemove: widget.onRemoveConnection ?? widget.onManageDevices,
                 ),
                 PairingDestination.failed => PairingFailureScreen(

@@ -20,6 +20,7 @@ enum PairingPhase {
   codeUsed,
   submitting,
   connected,
+  connectionUnknown,
   mainUnavailable,
   genericFailure,
   rejected,
@@ -97,6 +98,9 @@ class PairingCopy {
   String get alreadyBody => tr
       ? 'Yeni bir Ana ile eşleştirmeden önce mevcut bağlantıyı kaldır.'
       : 'Remove the current connection before pairing with a new Main.';
+  String get mainConnectionUnknown => tr
+      ? 'Ana Telefon bağlantı durumu bilinmiyor.'
+      : 'Main Phone connection status is unknown.';
   String get password => tr ? 'Parola' : 'Password';
   String get confirm => tr ? 'Onayla' : 'Confirm';
   String get done => tr ? 'Tamam' : 'Done';
@@ -936,11 +940,16 @@ class AlreadyPairedScreen extends StatelessWidget {
               ? mainName!.trim()
               : (c.tr ? 'Ana Telefon' : 'Main Phone'),
           icon: Icons.phone_android,
-          status: FeatureStatusLabel(
-            phase == PairingPhase.mainUnavailable
-                ? ApprovedStatus.unavailable
-                : ApprovedStatus.active,
-          ),
+          status: phase == PairingPhase.connectionUnknown
+              ? Semantics(
+                  liveRegion: true,
+                  child: Text(c.mainConnectionUnknown),
+                )
+              : FeatureStatusLabel(
+                  phase == PairingPhase.mainUnavailable
+                      ? ApprovedStatus.unavailable
+                      : ApprovedStatus.active,
+                ),
         ),
         const SizedBox(height: 20),
         FilledButton(onPressed: onRemove, child: Text(c.remove)),
