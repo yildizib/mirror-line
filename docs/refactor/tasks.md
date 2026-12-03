@@ -781,6 +781,16 @@ or the notification lease as call/SMS authorization.
   stable snapshot or revision fence before production exposure. Async trust/
   role checks, receive, ACK, retention and physical parity remain open;
   exact-head CI for this slice remains open.
+- [x] Verify one-transaction Main projection snapshot: index, linked history
+  and scoped pending rows are read under one SQLite transaction before decrypt.
+  A two-connection test accepts either SQLite writer locking or a concurrent
+  commit; it verifies the captured and subsequent views, not that a concurrent
+  commit occurred. The snapshot follows SQLite transaction isolation; it does
+  not add remote trust, receive, ACK, UI or retention behavior. Delegated QA:
+  13 focused and 1,643 full mobile tests passed, zero skipped; aggregate
+  coverage 90.6399%, projection 91.6667%, pending reader 92.5373% and sync DAO
+  93.3278%. Formatting, fatal-info Dart and Flutter analyses, debug APK, graph
+  update and diff check passed. Exact-head CI remains pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

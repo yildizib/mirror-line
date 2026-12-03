@@ -58,8 +58,54 @@ final class MainPendingCallReaderFacade {
       callToken: token,
     );
     check();
+    return decodeSnapshot(
+      rows: rows,
+      userId: userId,
+      mainDeviceId: mainDeviceId,
+      sourceDeviceId: sourceDeviceId,
+      callId: callId,
+      sessionCurrent: sessionCurrent,
+    );
+  }
+
+  /// Facade-only validation of a captured DAO-scoped snapshot.
+  Future<List<Object>> decodeSnapshot({
+    required List<Map<String, Object?>> rows,
+    required String userId,
+    required String mainDeviceId,
+    required String sourceDeviceId,
+    required String callId,
+    required bool Function() sessionCurrent,
+  }) async {
+    void check() {
+      if (!sessionCurrent()) throw StateError('Main session unavailable.');
+    }
+
+    check();
+    if (rows.length > 64) throw StateError('Pending call limit exceeded.');
+    final key = await _keyLoader();
+    check();
+    if (key == null) throw StateError('Local database key unavailable.');
+    final token = await CallScopeToken.deriveMain(
+      localKey: key,
+      ownerUserId: userId,
+      mainDeviceId: mainDeviceId,
+      sourceDeviceId: sourceDeviceId,
+      callId: callId,
+    );
+    check();
     final result = <Object>[];
+    var previousSequence = 0;
     for (final row in rows) {
+      if (row['owner_user_id'] != userId ||
+          row['owner_device_id'] != mainDeviceId ||
+          row['sender_user_id'] != userId ||
+          row['sender_device_id'] != sourceDeviceId ||
+          row['sequence'] is! int ||
+          (row['sequence']! as int) <= previousSequence) {
+        throw StateError('Pending call scope mismatch.');
+      }
+      previousSequence = row['sequence']! as int;
       check();
       final clear = await _decrypt(key, row['encrypted_payload']! as String);
       check();

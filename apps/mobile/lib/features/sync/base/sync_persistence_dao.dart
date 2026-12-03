@@ -1393,46 +1393,103 @@ class SyncPersistenceDao {
     if (mainDeviceId == sourceDeviceId) throw ArgumentError('Invalid scope.');
     final token = Uint8List.fromList(callToken);
     final db = await _db;
+    return db.transaction(
+      (txn) => _readIndexedMainCall(
+        txn,
+        userId,
+        mainDeviceId,
+        sourceDeviceId,
+        token,
+      ),
+    );
+  }
+
+  Future<({Map<String, Object?> index, Map<String, Object?> history})?>
+  _readIndexedMainCall(
+    DatabaseExecutor txn,
+    String userId,
+    String mainDeviceId,
+    String sourceDeviceId,
+    Uint8List token,
+  ) async {
+    final index = await txn.query(
+      'main_call_index',
+      where:
+          'owner_user_id = ? AND owner_device_id = ? AND sender_device_id = ? AND call_token = ?',
+      whereArgs: [userId, mainDeviceId, sourceDeviceId, token],
+      limit: 2,
+    );
+    if (index.isEmpty) return null;
+    if (index.length != 1 ||
+        index.single['incoming_message_id'] is! String ||
+        !_uuid.hasMatch(index.single['incoming_message_id']! as String) ||
+        index.single['observed_at'] is! int ||
+        (index.single['observed_at']! as int) < 0 ||
+        index.single['call_token'] is! Uint8List ||
+        !listEquals(index.single['call_token'] as Uint8List, token)) {
+      throw StateError('Invalid call index.');
+    }
+    final history = await txn.query(
+      'relay_call_observation',
+      where:
+          'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND message_id = ?',
+      whereArgs: [
+        userId,
+        mainDeviceId,
+        userId,
+        sourceDeviceId,
+        index.single['incoming_message_id'],
+      ],
+      limit: 2,
+    );
+    if (history.length != 1 ||
+        history.single['observed_at'] != index.single['observed_at'] ||
+        history.single['encrypted_payload'] is! String ||
+        !LocalStorageCrypto.isEncrypted(
+          history.single['encrypted_payload']! as String,
+        )) {
+      throw StateError('Invalid indexed call history.');
+    }
+    return (index: index.single, history: history.single);
+  }
+
+  /// Facade-only read of indexed history and pending rows from one snapshot.
+  Future<
+    ({
+      Map<String, Object?> index,
+      Map<String, Object?> history,
+      List<Map<String, Object?>> pending,
+    })?
+  >
+  readMainCallSnapshot({
+    required String userId,
+    required String mainDeviceId,
+    required String sourceDeviceId,
+    required Uint8List callToken,
+  }) async {
+    _identity(userId, mainDeviceId);
+    _identity(userId, sourceDeviceId);
+    _bytes(callToken, 32, 'call token');
+    if (mainDeviceId == sourceDeviceId) throw ArgumentError('Invalid scope.');
+    final token = Uint8List.fromList(callToken);
+    final db = await _db;
     return db.transaction((txn) async {
-      final index = await txn.query(
-        'main_call_index',
-        where:
-            'owner_user_id = ? AND owner_device_id = ? AND sender_device_id = ? AND call_token = ?',
-        whereArgs: [userId, mainDeviceId, sourceDeviceId, token],
-        limit: 2,
+      final indexed = await _readIndexedMainCall(
+        txn,
+        userId,
+        mainDeviceId,
+        sourceDeviceId,
+        token,
       );
-      if (index.isEmpty) return null;
-      if (index.length != 1 ||
-          index.single['incoming_message_id'] is! String ||
-          !_uuid.hasMatch(index.single['incoming_message_id']! as String) ||
-          index.single['observed_at'] is! int ||
-          (index.single['observed_at']! as int) < 0 ||
-          index.single['call_token'] is! Uint8List ||
-          !listEquals(index.single['call_token'] as Uint8List, token)) {
-        throw StateError('Invalid call index.');
-      }
-      final history = await txn.query(
-        'relay_call_observation',
-        where:
-            'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND message_id = ?',
-        whereArgs: [
-          userId,
-          mainDeviceId,
-          userId,
-          sourceDeviceId,
-          index.single['incoming_message_id'],
-        ],
-        limit: 2,
+      if (indexed == null) return null;
+      final pending = await _readMainCallPending(
+        txn,
+        userId,
+        mainDeviceId,
+        sourceDeviceId,
+        token,
       );
-      if (history.length != 1 ||
-          history.single['observed_at'] != index.single['observed_at'] ||
-          history.single['encrypted_payload'] is! String ||
-          !LocalStorageCrypto.isEncrypted(
-            history.single['encrypted_payload']! as String,
-          )) {
-        throw StateError('Invalid indexed call history.');
-      }
-      return (index: index.single, history: history.single);
+      return (index: indexed.index, history: indexed.history, pending: pending);
     });
   }
 
@@ -1448,7 +1505,24 @@ class SyncPersistenceDao {
     _identity(userId, sourceDeviceId);
     _bytes(callToken, 32, 'call token');
     if (mainDeviceId == sourceDeviceId) throw ArgumentError('Invalid scope.');
-    final rows = await (await _db).query(
+    final token = Uint8List.fromList(callToken);
+    return _readMainCallPending(
+      await _db,
+      userId,
+      mainDeviceId,
+      sourceDeviceId,
+      token,
+    );
+  }
+
+  Future<List<Map<String, Object?>>> _readMainCallPending(
+    DatabaseExecutor db,
+    String userId,
+    String mainDeviceId,
+    String sourceDeviceId,
+    Uint8List callToken,
+  ) async {
+    final rows = await db.query(
       'main_call_pending',
       where:
           'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? '

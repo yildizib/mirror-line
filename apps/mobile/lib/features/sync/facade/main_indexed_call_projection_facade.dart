@@ -53,7 +53,7 @@ final class MainIndexedCallProjectionFacade {
       callId: callId,
     );
     check();
-    final row = await _dao.readIndexedMainCall(
+    final row = await _dao.readMainCallSnapshot(
       userId: userId,
       mainDeviceId: mainDeviceId,
       sourceDeviceId: sourceDeviceId,
@@ -89,7 +89,8 @@ final class MainIndexedCallProjectionFacade {
     if (incoming.callId != callId || !listEquals(token, derived)) {
       throw StateError('Call scope mismatch.');
     }
-    final updates = await _pending.read(
+    final updates = await _pending.decodeSnapshot(
+      rows: row.pending,
       userId: userId,
       mainDeviceId: mainDeviceId,
       sourceDeviceId: sourceDeviceId,

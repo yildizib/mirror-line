@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -14,6 +16,64 @@ import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 import 'package:mirrorline/features/sync/facade/main_indexed_call_projection_facade.dart';
 import 'package:mirrorline/features/sync/facade/main_pending_call_reader_facade.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+// Test-only proxy pauses after the actual SQLite index query, without changing
+// the underlying connection or transaction isolation.
+class _PausedDatabase implements Database {
+  _PausedDatabase(this.delegate, this.reached, this.resume);
+  final Database delegate;
+  final Completer<void> reached, resume;
+  @override
+  Future<T> transaction<T>(
+    Future<T> Function(Transaction txn) action, {
+    bool? exclusive,
+  }) => delegate.transaction(
+    (txn) => action(_PausedTransaction(txn, reached, resume)),
+    exclusive: exclusive,
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PausedTransaction implements Transaction {
+  _PausedTransaction(this.delegate, this.reached, this.resume);
+  final Transaction delegate;
+  final Completer<void> reached, resume;
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String table, {
+    bool? distinct,
+    List<String>? columns,
+    String? where,
+    List<Object?>? whereArgs,
+    String? groupBy,
+    String? having,
+    String? orderBy,
+    int? limit,
+    int? offset,
+  }) async {
+    final result = await delegate.query(
+      table,
+      distinct: distinct,
+      columns: columns,
+      where: where,
+      whereArgs: whereArgs,
+      groupBy: groupBy,
+      having: having,
+      orderBy: orderBy,
+      limit: limit,
+      offset: offset,
+    );
+    if (table == 'main_call_index') {
+      reached.complete();
+      await resume.future;
+    }
+    return result;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   const user = '11111111-1111-4111-8111-111111111111';
@@ -205,6 +265,146 @@ void main() {
       await expectLater(read(), throwsFormatException);
     },
   );
+  test('pending inserted after snapshot is deferred to next read', () async {
+    await addIncoming();
+    var inserted = false;
+    facade = MainIndexedCallProjectionFacade(
+      dao: dao,
+      pending: MainPendingCallReaderFacade(
+        dao: dao,
+        keyLoader: () async => key,
+      ),
+      keyLoader: () async => key,
+      decrypt: (key, payload) async {
+        if (!inserted) {
+          inserted = true;
+          await addUpdate(1);
+        }
+        return LocalStorageCrypto.decrypt(key, payload);
+      },
+    );
+    expect((await read()).status, 'ringing');
+    expect((await read()).status, 'answered');
+  });
+
+  test(
+    'pending deletion and incoming change after capture keep old snapshot',
+    () async {
+      await addIncoming();
+      await addUpdate(1);
+      var changed = false;
+      facade = MainIndexedCallProjectionFacade(
+        dao: dao,
+        pending: MainPendingCallReaderFacade(
+          dao: dao,
+          keyLoader: () async => key,
+        ),
+        keyLoader: () async => key,
+        decrypt: (key, payload) async {
+          if (!changed) {
+            changed = true;
+            await db.delete('main_call_pending');
+            await db.update('main_call_index', {'incoming_message_id': other});
+          }
+          return LocalStorageCrypto.decrypt(key, payload);
+        },
+      );
+      expect((await read()).status, 'answered');
+      await expectLater(read(), throwsStateError);
+    },
+  );
+
+  test('writer racing index read cannot tear the SQLite snapshot', () async {
+    final dir = await Directory.current.createTemp('snapshot_test_');
+    final path = '${dir.path}/snapshot.sqlite';
+    final first = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        singleInstance: false,
+        version: AppDatabase.schemaVersion,
+        onConfigure: (database) async {
+          await database.rawQuery('PRAGMA journal_mode=WAL');
+          await AppDatabase.instance.configureDatabase(database);
+        },
+        onCreate: AppDatabase.instance.createTables,
+      ),
+    );
+    final second = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    addTearDown(() async {
+      await first.close();
+      await second.close();
+      await dir.delete(recursive: true);
+    });
+    final ciphertext = await LocalStorageCrypto.encrypt(key, 'test');
+    await first.insert('relay_call_observation', {
+      'owner_user_id': user,
+      'owner_device_id': main,
+      'sender_user_id': user,
+      'sender_device_id': source,
+      'message_id': incomingId,
+      'observed_at': 100,
+      'encrypted_payload': ciphertext,
+    });
+    await first.insert('main_call_index', {
+      'owner_user_id': user,
+      'owner_device_id': main,
+      'sender_device_id': source,
+      'call_token': token,
+      'incoming_message_id': incomingId,
+      'observed_at': 100,
+    });
+    final reached = Completer<void>();
+    final resume = Completer<void>();
+    final guarded = SyncPersistenceDao.forDatabase(
+      _PausedDatabase(first, reached, resume),
+    );
+    final reading = guarded.readMainCallSnapshot(
+      userId: user,
+      mainDeviceId: main,
+      sourceDeviceId: source,
+      callToken: token,
+    );
+    await reached.future;
+    final pendingRow = <String, Object?>{
+      'owner_user_id': user,
+      'owner_device_id': main,
+      'sender_user_id': user,
+      'sender_device_id': source,
+      'call_token': token,
+      'sequence': 1,
+      'message_id': 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001',
+      'digest': Uint8List.fromList(List.filled(32, 1)),
+      'deadline': 200,
+      'created_at': 100,
+      'encrypted_payload': ciphertext,
+    };
+    Future<bool> attemptWrite() async {
+      try {
+        await second.insert('main_call_pending', pendingRow);
+        return true;
+      } on DatabaseException catch (error) {
+        if (!error.toString().toLowerCase().contains('locked')) rethrow;
+        return false;
+      }
+    }
+
+    final writing = attemptWrite();
+    resume.complete();
+    expect((await reading)!.pending, isEmpty);
+    if (!await writing) await second.insert('main_call_pending', pendingRow);
+    final fresh = await SyncPersistenceDao.forDatabase(first)
+        .readMainCallSnapshot(
+          userId: user,
+          mainDeviceId: main,
+          sourceDeviceId: source,
+          callToken: token,
+        );
+    expect(fresh!.pending, hasLength(1));
+  });
+
   test('late session loss after decrypt prevents return', () async {
     await addIncoming();
     var current = true;
