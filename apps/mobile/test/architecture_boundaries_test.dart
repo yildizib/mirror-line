@@ -33,6 +33,23 @@ void main() {
     );
   });
 
+  test(
+    'history Service composition uses only Facade and Service dependencies',
+    () {
+      final source = File(
+        'lib/features/sync/service/main_observation_history_dependencies.dart',
+      ).readAsStringSync();
+      expect(source, isNot(contains('/base/')));
+      expect(source, isNot(contains('/core/')));
+      expect(source, isNot(contains('package:cryptography/')));
+      expect(source, isNot(contains('encryptedRelayDaoProvider')));
+      expect(
+        source,
+        isNot(contains('mainObservationHistoryKeyLoaderProvider')),
+      );
+    },
+  );
+
   test('production code never uses the test-only raw sync socket', () {
     final violations = <String>[];
     for (final file in Directory(

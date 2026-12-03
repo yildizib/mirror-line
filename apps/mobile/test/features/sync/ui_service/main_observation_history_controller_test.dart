@@ -23,11 +23,14 @@ class _DelayedCalls extends MainCallObservationHistoryService {
 }
 
 void main() {
-  test('default provider composition fails closed', () async {
+  test('default provider composition fails closed without a session', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    expect(container.read(mainCallObservationHistoryServiceProvider), isNull);
-    expect(container.read(mainSmsObservationHistoryServiceProvider), isNull);
+    expect(
+      container.read(mainCallObservationHistoryServiceProvider),
+      isNotNull,
+    );
+    expect(container.read(mainSmsObservationHistoryServiceProvider), isNotNull);
     final subscription = container.listen(
       mainObservationHistoryControllerProvider,
       (_, _) {},

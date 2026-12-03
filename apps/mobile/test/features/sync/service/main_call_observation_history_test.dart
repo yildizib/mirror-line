@@ -2,6 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
+import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart';
+import 'package:mirrorline/features/sync/facade/main_observation_history_composition_provider.dart';
+import 'package:mirrorline/features/sync/service/main_observation_history_dependencies.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/features/account/base/account_api_gateway.dart';
@@ -204,6 +209,47 @@ void main() {
       expect(controller.messages, isEmpty);
       await controller.open(userId: user, deviceId: mainDevice);
       expect(controller.calls.length, 50);
+    },
+  );
+  test(
+    'composed histories enforce Main role and session on every read',
+    () async {
+      final gateway = _Gateway();
+      account = AccountSessionFacade(gateway: gateway, tokenStore: tokensStore);
+      final container = ProviderContainer(
+        overrides: [
+          accountSessionFacadeProvider.overrideWithValue(account),
+          encryptedRelayDaoProvider.overrideWithValue(
+            SyncPersistenceDao.forDatabase(db),
+          ),
+          mainObservationHistoryKeyLoaderProvider.overrideWithValue(
+            () async => key,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final calls = container.read(mainCallObservationHistoryServiceProvider)!;
+      final sms = container.read(mainSmsObservationHistoryServiceProvider)!;
+      final callHistory = (await calls.capture(
+        userId: user,
+        deviceId: mainDevice,
+      ))!;
+      final smsHistory = (await sms.capture(
+        userId: user,
+        deviceId: mainDevice,
+      ))!;
+      expect((await callHistory.read()).items, isEmpty);
+      expect((await smsHistory.read()).items, isEmpty);
+      gateway.role = 'SOURCE';
+      await expectLater(callHistory.read(), throwsStateError);
+      await expectLater(smsHistory.read(), throwsStateError);
+      expect(await calls.capture(userId: user, deviceId: mainDevice), isNull);
+      expect(await sms.capture(userId: user, deviceId: mainDevice), isNull);
+      gateway.role = 'MAIN';
+      await account.logout();
+      tokensStore.value = tokens;
+      await expectLater(callHistory.read(), throwsStateError);
+      await expectLater(smsHistory.read(), throwsStateError);
     },
   );
   test('encrypted pages stay scoped and keyset ordered', () async {
