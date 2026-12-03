@@ -174,6 +174,13 @@ expiry. A caller must supply a session-bound fence: callback identity alone
 cannot establish an account epoch. The scope grants no ACK, compaction or cursor
 authority. Delegated QA passed; production coordination remains open.
 
+An unwired single-scope compaction Service resolves that routing scope through
+its originating Facade, then delegates to the compaction Facade using current
+owner/Main/Source policy and the captured session fence. Compaction outcomes,
+including gaps, backpressure and post-commit policy change, remain explicit;
+this operation does not ACK or advance a cursor. Delegated mobile QA passed;
+production scheduling and mixed-mailbox coordination remain open.
+
 An unwired exact ACK Facade verifies a scanned update's signed DTO, current
 caller policy and exact durable consumed proof, checkpoint, incoming history and
 replay tombstone before requesting ACK. Pending alone cannot authorize ACK;

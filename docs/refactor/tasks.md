@@ -595,6 +595,10 @@ or the notification lease as call/SMS authorization.
   originating Facade, captured fence and expiry. The caller must capture a
   session-bound fence; callback identity alone does not prove an account epoch.
   This scope grants no ACK, compaction or cursor authority.
+- [x] Verify an unwired single-scope call compaction Service. It resolves one
+  Facade-owned verified routing scope with its captured fence, then delegates
+  to the compaction Facade with current owner/Main/Source policy. It preserves
+  all compaction outcomes and grants no ACK or cursor authority.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -1011,6 +1015,14 @@ or the notification lease as call/SMS authorization.
   and post-commit policy withdrawal with durable idempotent retry. Production
   routing, unified cursor, retention, owner purge and physical parity remain
   open; exact-head CI is pending.
+- [x] Verify single-scope compaction Service: delegated QA passed 2 focused
+  real SQLite/crypto tests and 1,689 full mobile tests, zero skipped; aggregate
+  coverage 90.9274%, Service 5/5 lines. Analyses, debug APK, graph update and
+  diff check passed. Tests cover [1,3] then [2,3], missing incoming, scope and
+  fence rejection, corrupt pending, policy loss and 1,024-proof backpressure;
+  stale CAS remains covered by the existing compaction Facade test. Shared
+  cursor coordination, retention, owner purge, production routing and physical
+  parity remain open; exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

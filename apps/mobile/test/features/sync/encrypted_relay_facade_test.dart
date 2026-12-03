@@ -12,6 +12,7 @@ import 'package:mirrorline/features/permissions/service/source_purpose_consent_s
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sync/service/main_mixed_observation_page_service.dart';
 import 'package:mirrorline/features/sync/service/main_consumed_call_update_ack_service.dart';
+import 'package:mirrorline/features/sync/service/main_call_scoped_compaction_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_lookahead_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
@@ -1179,16 +1180,80 @@ void main() {
     final gapPage = await ackRelay.scanCallUpdatePage(
       beforeRequest: () async {},
     );
+    late VerifiedMainCallScope compactionScope;
     for (final item in gapPage.observations) {
-      expect(
-        await ackRelay.stageScannedCallUpdate(
-          item,
-          admissionCurrent: () => true,
-          authorize: updateAllowed,
-        ),
-        ReplayDisposition.accepted,
+      final staged = await ackRelay.stageScannedCallUpdateWithScope(
+        item,
+        admissionCurrent: scopeFence,
+        authorize: updateAllowed,
       );
+      expect(staged.disposition, ReplayDisposition.accepted);
+      compactionScope = staged.scope!;
     }
+    final gapCompactor = MainCallCompactionFacade(
+      dao: ackServiceDao,
+      keyLoader: () async => SecretKey(List.filled(32, 7)),
+    );
+    final scopedCompactor = MainCallScopedCompactionService(
+      relay: ackRelay,
+      compactor: gapCompactor,
+    );
+    var compactPolicy = true;
+    Future<bool> scopedPolicy({
+      required String ownerUserId,
+      required String mainDeviceId,
+      required String sourceDeviceId,
+    }) async {
+      expect(ownerUserId, _user);
+      expect(mainDeviceId, _recipient);
+      expect(sourceDeviceId, _sender);
+      return compactPolicy;
+    }
+
+    Future<MainCallCompactionResult> compactScoped() => scopedCompactor.compact(
+      scope: compactionScope,
+      ownerUserId: _user,
+      sessionCurrent: scopeFence,
+      authorize: scopedPolicy,
+    );
+    expect(await compactScoped(), MainCallCompactionResult.noUpdates);
+    compactPolicy = false;
+    await expectLater(compactScoped(), throwsStateError);
+    compactPolicy = true;
+    await expectLater(
+      scopedCompactor.compact(
+        scope: compactionScope,
+        ownerUserId: _sender,
+        sessionCurrent: scopeFence,
+        authorize: scopedPolicy,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    await expectLater(
+      scopedCompactor.compact(
+        scope: compactionScope,
+        ownerUserId: _user,
+        sessionCurrent: () => current,
+        authorize: scopedPolicy,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final foreignCompactor = MainCallScopedCompactionService(
+      relay: inbound,
+      compactor: gapCompactor,
+    );
+    await expectLater(
+      foreignCompactor.compact(
+        scope: compactionScope,
+        ownerUserId: _user,
+        sessionCurrent: scopeFence,
+        authorize: scopedPolicy,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    recipientClock = now.add(const Duration(minutes: 2));
+    await expectLater(compactScoped(), throwsA(isA<RelayMailboxException>()));
+    recipientClock = now;
     await ackServiceDb.insert(
       'relay_call_observation',
       (await inboundDb.query('relay_call_observation')).single,
@@ -1197,21 +1262,56 @@ void main() {
       'main_call_index',
       (await inboundDb.query('main_call_index')).single,
     );
-    final gapCompactor = MainCallCompactionFacade(
-      dao: ackServiceDao,
-      keyLoader: () async => SecretKey(List.filled(32, 7)),
+    final pendingBeforeCorruption = await ackServiceDb.query(
+      'main_call_pending',
+      orderBy: 'sequence',
     );
+    final laterPending = pendingBeforeCorruption.last;
+    await ackServiceDb.update(
+      'main_call_pending',
+      {'encrypted_payload': 'corrupt'},
+      where: 'message_id = ?',
+      whereArgs: [laterPending['message_id']],
+    );
+    await expectLater(compactScoped(), throwsA(anything));
+    expect(await ackServiceDb.query('main_call_checkpoint'), isEmpty);
+    expect(await ackServiceDb.query('main_call_pending'), hasLength(2));
+    await ackServiceDb.update(
+      'main_call_pending',
+      {'encrypted_payload': laterPending['encrypted_payload']},
+      where: 'message_id = ?',
+      whereArgs: [laterPending['message_id']],
+    );
+    final capBatch = ackServiceDb.batch();
+    final otherCallToken = Uint8List.fromList(List.filled(32, 8));
+    for (var i = 1; i <= 1024; i++) {
+      capBatch.insert('main_call_consumed_update', {
+        'owner_user_id': _user,
+        'owner_device_id': _recipient,
+        'sender_user_id': _user,
+        'sender_device_id': _sender,
+        'call_token': otherCallToken,
+        'incoming_message_id': _receiptId,
+        'sequence': i,
+        'message_id':
+            'cccccccc-cccc-4ccc-8ccc-${i.toString().padLeft(12, '0')}',
+        'digest': Uint8List.fromList(List.filled(32, 1)),
+        'encrypted_proof': 'placeholder',
+      });
+    }
+    await capBatch.commit(noResult: true);
+    expect(await compactScoped(), MainCallCompactionResult.staleOrBackpressure);
+    expect(await ackServiceDb.query('main_call_pending'), hasLength(2));
     expect(
-      await gapCompactor.compact(
-        userId: _user,
-        mainDeviceId: _recipient,
-        sourceDeviceId: _sender,
-        callId: 'call',
-        sessionCurrent: () => true,
-        authorize: () async => true,
-      ),
-      MainCallCompactionResult.compactedWithGap,
+      await ackServiceDb.query('main_call_consumed_update'),
+      hasLength(1024),
     );
+    await ackServiceDb.delete(
+      'main_call_consumed_update',
+      where: 'call_token = ?',
+      whereArgs: [otherCallToken],
+    );
+    expect(await compactScoped(), MainCallCompactionResult.compactedWithGap);
     final otherEnvelope = await keys(_sender, senderGateway).encryptForPeer(
       peerDeviceId: _recipient,
       messageType: 'unrelated.v1',
@@ -1305,6 +1405,43 @@ void main() {
     );
     transport.simulateAckPurge = false;
     transport.pages = null;
+    final secondMap = decodedStatus.sequence == 2
+        ? statusEnvelope
+        : infoEnvelope;
+    transport.pullEnvelopes = [secondMap];
+    final secondPage = await ackRelay.scanCallUpdatePage(
+      beforeRequest: () async {},
+    );
+    final secondStage = await ackRelay.stageScannedCallUpdateWithScope(
+      secondPage.observations.single,
+      admissionCurrent: scopeFence,
+      authorize: updateAllowed,
+    );
+    expect(secondStage.disposition, ReplayDisposition.accepted);
+    final changedAfterCommit = await scopedCompactor.compact(
+      scope: compactionScope,
+      ownerUserId: _user,
+      sessionCurrent: scopeFence,
+      authorize:
+          ({
+            required ownerUserId,
+            required mainDeviceId,
+            required sourceDeviceId,
+          }) async {
+            final checkpoints = await ackServiceDb.query(
+              'main_call_checkpoint',
+            );
+            return (checkpoints.single['last_sequence']! as int) < 3;
+          },
+    );
+    expect(changedAfterCommit, MainCallCompactionResult.compactedPolicyChanged);
+    expect(await ackServiceDb.query('main_call_pending'), isEmpty);
+    expect(await compactScoped(), MainCallCompactionResult.noUpdates);
+    expect(transport.acks, ackCount + 1);
+    expect(
+      (await ackServiceDao.observationMailboxCursor(_user, _recipient)).cursor,
+      isNull,
+    );
     transport.pullEnvelopes = null;
     expect(await outboxDao.pendingEnvelopes('outbox'), isEmpty);
     final retainedCall = await outbox.enqueueCall(
