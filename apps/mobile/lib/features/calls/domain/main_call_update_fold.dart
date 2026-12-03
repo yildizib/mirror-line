@@ -22,7 +22,8 @@ final class MainCallUpdateFold {
 }
 
 /// Folds a complete supplied set in Source sequence order. Exact duplicates are
-/// harmless; differing payloads at one sequence and invalid transitions fail.
+/// harmless; gaps, differing payloads at one sequence, and invalid transitions
+/// fail. Updates must form a contiguous prefix starting at sequence 1.
 /// The bounded list is a complete supplied snapshot, not a lifetime or
 /// production compaction limit. It is not authenticated by this function.
 MainCallUpdateFold foldMainCallUpdates(
@@ -58,10 +59,15 @@ MainCallUpdateFold foldMainCallUpdates(
     bySequence[sequence] = (canonical, update);
   }
 
+  final sequences = bySequence.keys.toList()..sort();
+  for (var index = 0; index < sequences.length; index++) {
+    if (sequences[index] != index + 1) {
+      throw const FormatException('Missing call sequence');
+    }
+  }
   var number = incoming.number;
   var name = incoming.contactName;
   var status = 'ringing';
-  final sequences = bySequence.keys.toList()..sort();
   for (final sequence in sequences) {
     final update = bySequence[sequence]!.$2;
     if (update is RelayCallInfo) {

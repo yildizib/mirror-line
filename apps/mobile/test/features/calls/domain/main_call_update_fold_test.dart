@@ -93,6 +93,24 @@ void main() {
     );
   });
 
+  test('requires a contiguous prefix while accepting exact duplicates', () {
+    expect(
+      () => foldMainCallUpdates(incoming, [info(2)]),
+      throwsFormatException,
+    );
+    expect(
+      () => foldMainCallUpdates(incoming, [info(3), info(1)]),
+      throwsFormatException,
+    );
+    final first = info(1, number: 'first');
+    final second = info(2, name: 'second');
+    for (final ordering in permutations([first, second, first])) {
+      final result = foldMainCallUpdates(incoming, ordering);
+      expect((result.number, result.contactName), ('first', 'second'));
+    }
+    expect(foldMainCallUpdates(incoming, []).status, 'ringing');
+  });
+
   test('all valid status paths and repeated status are accepted', () {
     for (final path in <List<String>>[
       ['answered'],

@@ -481,6 +481,9 @@ or the notification lease as call/SMS authorization.
 - [x] Verify the unwired Main call scope token: purpose-separated keyed opaque
   identifiers bind account, Main, Source and call ID. This only prepares a
   future local index; it does not implement persistence, receive or parity.
+- [x] Verify the pure Main call fold rejects snapshots with sequence gaps:
+  updates must be a contiguous prefix from 1. This does not implement a
+  durable pending queue or determine when mailbox updates may be ACKed.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -695,7 +698,8 @@ or the notification lease as call/SMS authorization.
   update passed. Controlled concurrent key creation, failed-write retry,
   account-scoped counter admission/rollback, and decoded concurrent update
   sequence assertions passed. Native status delivery, Main merge/ACK, UI
-  route, independent-device parity and exact-head CI remain open.
+  route and independent-device parity remain open. Exact-head CI on `336d40b`
+  passed 8/8.
 - [x] Verify the pure Main call update fold: 1,621 mobile tests passed, zero
   skipped, aggregate coverage 90.528%; the new fold reached 100% line
   coverage. Formatting, fatal-info Dart/Flutter analysis, debug APK and graph
@@ -703,13 +707,19 @@ or the notification lease as call/SMS authorization.
   semantics, status conflicts and a 64-entry snapshot bound passed. The fold
   is unwired and only valid for the complete supplied set; incremental
   persistence, gap/compaction policy, Main receive/ACK and physical proof
-  remain open. Exact-head CI for this slice remains open.
+  remain open. Exact-head CI on `d701ef6` passed 8/8.
 - [x] Verify Main call scope token derivation: delegated QA passed 1,624 mobile
   tests, zero skipped, aggregate coverage 90.528%; the changed token module
   reached 93.333% line coverage. Formatting, fatal-info Dart/Flutter analysis,
   debug APK, graph update and diff check passed. Main and Source derivations
   are purpose-separated and valid multibyte call IDs remain accepted. This
   adds no Main index, persistence, receive, ACK or physical evidence; exact-head
+  CI for this slice remains open.
+- [x] Verify contiguous-prefix Main fold: delegated QA passed 1,625 mobile
+  tests, zero skipped, aggregate coverage 90.529%; the fold reached 100% line
+  coverage. Formatting, fatal-info Dart/Flutter analysis, debug APK, graph
+  update and diff check passed. Gaps are rejected before status/info apply;
+  durable pending, late contradictions and ACK policy remain open. Exact-head
   CI for this slice remains open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.

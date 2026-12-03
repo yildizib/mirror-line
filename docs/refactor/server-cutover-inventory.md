@@ -147,7 +147,7 @@ Locally verified, unwired Source admission adds a v15 per-owner/Source/peer coun
 keyed by a local-key HMAC of the call scope. It admits the counter and encrypted
 outbox row in one synchronously guarded SQLite transaction, with bounded
 contention retries; generic enqueue rejects these call types. Production
-lifecycle integration and exact-head CI remain open. Before
+lifecycle integration remains open; exact-head CI on `336d40b` passed 8/8. Before
 launch, add a Main-side scoped call index and bounded encrypted pending updates
 for updates arriving before incoming. Define a
 deterministic per-field/status merge with terminal-state rules, and commit the
@@ -158,14 +158,19 @@ An unwired Main call scope token has been added for a future local index; its
 purpose-separated keyed derivation passed local mobile QA. It adds no index,
 receive path, or call parity. Exact-head CI remains open.
 
+An unwired Main fold change rejects update snapshots with gaps in the Source
+sequence prefix; delegated mobile QA passed. This does not decide durable
+pending storage or mailbox ACK policy.
+
 An unwired, locally verified pure Main call update fold handles a complete
 supplied snapshot of at most 64 updates, ordered by Source sequence. Exact
 duplicates are harmless;
 conflicting payloads at one sequence and invalid status transitions fail. Null
 info fields retain the corresponding current value. This bound is not a
 lifetime or compaction policy. The fold does not authenticate, persist, receive
-or ACK updates and has no native or UI wiring. Incremental sequence gaps,
-late contradictions, compaction and exact-head CI remain open.
+or ACK updates and has no native or UI wiring. Durable gap staging, late
+contradictions and compaction remain open. The initial fold head passed CI 8/8;
+the new gap rule awaits exact-head CI.
 
 The unwired incoming call/SMS observation DTOs carry a Source-signed purpose
 declaration and bounded expiry (10 minutes for calls, 24 hours for SMS).
