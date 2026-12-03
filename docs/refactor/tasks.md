@@ -765,7 +765,10 @@ or the notification lease as call/SMS authorization.
   remain open. Local QA: focused `SmsReceiverOwnerTest` and full Android JVM
   tests passed; Dart formatting checked 539 files with no changes, fatal-info
   Dart and Flutter analysis passed, all 1,792 Flutter tests passed, and the
-  debug APK built. Exact-head CI remains pending.
+  debug APK built. Exact code-head CI `c79d132c`:
+  [run 47187454947](https://github.com/yildizib/mirror-line/actions/runs/47187454947)
+  passed 8/8 with 1,878 mobile tests, zero skipped, 91.376547% aggregate
+  coverage, complete sources, Android JVM and release APK.
 
 - [x] Verify the additive v19 Source-scoped encrypted SMS capture foundation.
   It is not wired to native events, delivery, retry or retention. Legacy SMS
@@ -798,8 +801,12 @@ or the notification lease as call/SMS authorization.
   current server route throws; it makes no claim about recording or delivery.
   Both expire on ingress invalidation and late errors cannot warn a new owner.
   Local QA for this slice: 40 focused and 1,792 full tests passed, formatting
-  (539 files), Dart and Flutter analysis and debug APK passed. Exact-head CI
-  remains pending. Delivery and physical-device parity remain unverified.
+  (539 files), Dart and Flutter analysis and debug APK passed. Exact code-head
+  CI `72ea3efb`:
+  [run 47184900483](https://github.com/yildizib/mirror-line/actions/runs/47184900483)
+  passed 8/8 with 1,868 mobile tests, zero skipped, 91.366906% aggregate
+  coverage, complete sources, Android JVM and release APK. Delivery and
+  physical-device parity remain unverified.
   Earlier local QA passed:
   36 focused and 1,788 full tests (zero failures), formatting (539 files, zero
   changes), fatal-info Dart and Flutter analysis, and a debug APK build.
