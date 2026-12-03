@@ -57,11 +57,28 @@ typedef VerifiedRelayHandler =
 /// Source-signed purpose assertion; it does not prove current remote consent.
 enum ObservationPurpose { callObservation, smsObservation }
 
+/// Authenticated identity exposed only after verification and product decoding.
+final class ObservationEnvelopeIdentity {
+  ObservationEnvelopeIdentity._(SignedEnvelope value)
+    : senderUserId = value.senderUserId,
+      senderDeviceId = value.senderDeviceId,
+      recipientUserId = value.recipientUserId,
+      recipientDeviceId = value.recipientDeviceId,
+      messageType = value.messageType,
+      messageId = value.messageId,
+      createdAt = value.createdAt,
+      senderKeyVersion = value.senderKeyVersion,
+      recipientKeyVersion = value.recipientKeyVersion;
+  final String senderUserId, senderDeviceId, recipientUserId, recipientDeviceId;
+  final String messageType, messageId;
+  final int createdAt, senderKeyVersion, recipientKeyVersion;
+}
+
 /// Derive recipient session, roles and trust locally. The Source assertion is
 /// authenticated by its signed ciphertext and does not attest live consent.
 typedef ObservationAuthorization =
     Future<bool> Function({
-      required SignedEnvelope envelope,
+      required ObservationEnvelopeIdentity envelope,
       required int observedAt,
       required int notAfter,
       required ObservationPurpose purpose,
@@ -192,6 +209,7 @@ class EncryptedRelayFacade {
     final purpose = envelope.messageType == RelayCallObservation.messageType
         ? ObservationPurpose.callObservation
         : ObservationPurpose.smsObservation;
+    final identity = ObservationEnvelopeIdentity._(envelope);
     if (observedAt >
         message.receipt.acceptedAt
             .add(const Duration(minutes: 5))
@@ -203,7 +221,7 @@ class EncryptedRelayFacade {
       if (!message.receipt.expiresAt.isAfter(_clock()) ||
           notAfter <= _clock().millisecondsSinceEpoch ||
           !await authorize(
-            envelope: envelope,
+            envelope: identity,
             observedAt: observedAt,
             notAfter: notAfter,
             purpose: purpose,
@@ -214,7 +232,7 @@ class EncryptedRelayFacade {
       if (!message.receipt.expiresAt.isAfter(_clock()) ||
           notAfter <= _clock().millisecondsSinceEpoch ||
           !await authorize(
-            envelope: envelope,
+            envelope: identity,
             observedAt: observedAt,
             notAfter: notAfter,
             purpose: purpose,
@@ -270,7 +288,7 @@ class EncryptedRelayFacade {
     }
 
     Future<bool> guardedAuthorization({
-      required SignedEnvelope envelope,
+      required ObservationEnvelopeIdentity envelope,
       required int observedAt,
       required int notAfter,
       required ObservationPurpose purpose,

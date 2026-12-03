@@ -358,6 +358,14 @@ or the notification lease as call/SMS authorization.
   cycle detection. Evidence: `encrypted_relay_facade_test.dart` and
   `observation_mailbox_scan_test.dart` use simulated HTTP; the former uses real
   two-client keys. Cycle detection across bounded invocations remains open.
+- [x] Add an unwired Main observation policy Service over facades. Capture an
+  opaque account-session fence for each scan; recheck the active Main and
+  Source roles, exact signed sender key version, owner, recipient, purpose and
+  bounded freshness at request and authorization boundaries. The callback
+  receives facade-owned verified identity, not a Base envelope. Evidence:
+  `main_observation_policy_service_test.dart` and the real-key facade tests.
+  A signed Source purpose is not proof of live remote consent, and production
+  polling and scoped history presentation remain open.
 - [ ] Before observation receive wiring, integrate scoped history UI and
   account-transition behavior; encrypt and validate actual product data in a
   trusted facade, and cover late results, claimed/ACK conflicts and concurrent
@@ -495,6 +503,11 @@ or the notification lease as call/SMS authorization.
   facade 93.279%. Formatting, fatal-info Dart/Flutter analysis, debug APK
   and graph update passed. Automatic lifecycle integration, in-flight POST
   coordination and physical proof remain open.
+- [x] Verify the unwired Main observation policy: 1,549 mobile tests passed,
+  zero skipped, aggregate coverage 90.221%; changed account facade 97.552%,
+  relay facade 93.426% and new Main Service 98.611%. Formatting, fatal-info
+  Dart/Flutter analysis, debug APK and graph update passed. Production
+  composition, scoped history and physical proof remain open.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

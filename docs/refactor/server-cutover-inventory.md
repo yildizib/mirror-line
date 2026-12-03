@@ -127,3 +127,8 @@ real grant or current remote consent; Source Service enforcement is still needed
 Main must validate its own session, roles and trusted sender. Withdrawal prevents
 future authorized sends but does not recall an envelope already accepted by the
 server; the recipient may process it within its signed validity window.
+
+An unwired Main observation policy now captures an opaque account-session
+fence and rechecks Main/Source device roles and trusted sender before handling
+observations. Its signed purpose is only a Source declaration; it does not
+prove live remote consent. No production mailbox polling is enabled by it.

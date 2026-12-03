@@ -153,7 +153,7 @@ void main() {
         sessionCurrent: () async => true,
       );
       Future<bool> authorize({
-        required SignedEnvelope envelope,
+        required ObservationEnvelopeIdentity envelope,
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,
@@ -226,7 +226,7 @@ void main() {
         sessionCurrent: () async => true,
       );
       Future<bool> authorize({
-        required SignedEnvelope envelope,
+        required ObservationEnvelopeIdentity envelope,
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,
@@ -291,7 +291,7 @@ void main() {
         sessionCurrent: () async => true,
       );
       Future<bool> authorize({
-        required SignedEnvelope envelope,
+        required ObservationEnvelopeIdentity envelope,
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,

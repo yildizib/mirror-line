@@ -767,15 +767,23 @@ void main() {
           plaintext: data,
         ),
       );
+      var verifiedPolicyCalls = 0;
       Future<bool> allow({
-        required SignedEnvelope envelope,
+        required ObservationEnvelopeIdentity envelope,
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,
-      }) async =>
-          envelope.senderDeviceId == _sender &&
-          envelope.recipientDeviceId == _recipient &&
-          observedAt == now.millisecondsSinceEpoch;
+      }) async {
+        verifiedPolicyCalls++;
+        expect(envelope.senderUserId, _user);
+        expect(envelope.recipientUserId, _user);
+        expect(envelope.senderKeyVersion, 1);
+        expect(envelope.recipientKeyVersion, 1);
+        return envelope.senderDeviceId == _sender &&
+            envelope.recipientDeviceId == _recipient &&
+            observedAt == now.millisecondsSinceEpoch;
+      }
+
       final call = await observation(
         RelayCallObservation.messageType,
         RelayCallObservation(
@@ -855,7 +863,7 @@ void main() {
       );
       var observationChecks = 0;
       Future<bool> withdrawn({
-        required SignedEnvelope envelope,
+        required ObservationEnvelopeIdentity envelope,
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,
@@ -970,7 +978,7 @@ void main() {
         if (firstAuthorization) raceAllowed = false;
       };
       Future<bool> raceGuard({
-        required SignedEnvelope envelope,
+        required ObservationEnvelopeIdentity envelope,
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,
@@ -998,7 +1006,7 @@ void main() {
       );
       var lateChecks = 0;
       Future<bool> withdrawBeforeAck({
-        required SignedEnvelope envelope,
+        required ObservationEnvelopeIdentity envelope,
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,
@@ -1029,7 +1037,7 @@ void main() {
       );
       var expiryChecks = 0;
       Future<bool> expireAfterCommit({
-        required SignedEnvelope envelope,
+        required ObservationEnvelopeIdentity envelope,
         required int observedAt,
         required int notAfter,
         required ObservationPurpose purpose,
@@ -1077,6 +1085,7 @@ void main() {
         plaintext: utf8.encode('{}'),
       );
       final beforeInvalidObservation = transport.acks;
+      final policyCallsBeforeInvalid = verifiedPolicyCalls;
       await expectLater(
         notificationReceiver.processObservation(malformed, authorize: allow),
         throwsFormatException,
@@ -1119,6 +1128,7 @@ void main() {
         throwsA(isA<Exception>()),
       );
       expect(transport.acks, beforeInvalidObservation);
+      expect(verifiedPolicyCalls, policyCallsBeforeInvalid);
       final coordinatorDao = await dao();
       final unrelatedEnvelope = await keys(_sender, senderGateway)
           .encryptForPeer(

@@ -411,6 +411,38 @@ class AccountSessionFacade {
     });
   }
 
+  /// Opaque current-session marker for read-only operations. A transition or
+  /// token rotation invalidates it, including logout followed by the same login.
+  Future<AuthenticatedSessionFence?> captureAuthenticatedSession({
+    required String userId,
+    required String deviceId,
+  }) => _withTokenLock(() async {
+    final epoch = _authEpoch;
+    final generation = _tokenGeneration;
+    final tokens = await tokenStore.read();
+    if (epoch != _authEpoch ||
+        generation != _tokenGeneration ||
+        tokens == null ||
+        tokens.userId != userId ||
+        tokens.deviceId != deviceId) {
+      return null;
+    }
+    return AuthenticatedSessionFence._(this, tokens, epoch, generation);
+  });
+
+  Future<bool> authenticatedSessionCurrent(AuthenticatedSessionFence fence) =>
+      _withTokenLock(() async {
+        if (!identical(fence._owner, this) ||
+            fence._epoch != _authEpoch ||
+            fence._generation != _tokenGeneration) {
+          return false;
+        }
+        final current = await tokenStore.read();
+        return fence._epoch == _authEpoch &&
+            fence._generation == _tokenGeneration &&
+            _sameTokens(current, fence._tokens);
+      });
+
   Future<AccountSessionLease?> leaseFor(AccountTokenSet tokens) =>
       _withTokenLock(() async {
         final current = await tokenStore.read();
@@ -1237,6 +1269,19 @@ class AccountSessionFacade {
       left?.refreshToken == right.refreshToken &&
       left?.userId == right.userId &&
       left?.deviceId == right.deviceId;
+}
+
+/// Opaque account-facade-owned marker; it never exposes credentials.
+final class AuthenticatedSessionFence {
+  const AuthenticatedSessionFence._(
+    this._owner,
+    this._tokens,
+    this._epoch,
+    this._generation,
+  );
+  final AccountSessionFacade _owner;
+  final AccountTokenSet _tokens;
+  final int _epoch, _generation;
 }
 
 /// Opaque ownership marker for a specific persisted account session.
