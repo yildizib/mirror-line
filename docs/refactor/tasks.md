@@ -599,6 +599,15 @@ or the notification lease as call/SMS authorization.
   Facade-owned verified routing scope with its captured fence, then delegates
   to the compaction Facade with current owner/Main/Source policy. It preserves
   all compaction outcomes and grants no ACK or cursor authority.
+- [x] Characterize supported emergency rotation and mailbox cursors with real
+  PostgreSQL: an accepted lower entry remains hidden after signed recovery
+  revokes its key, for both a saved higher cursor and a fresh null cursor.
+  Focused Testcontainers and full clean server build, ktlint, Docker non-root
+  and artifact checks passed. No production cursor behavior changed.
+- [ ] Establish shared-cursor visibility safety for supported pairing/device
+  transitions and admission commit ordering. The emergency case does not prove
+  monotonic visibility generally; a filtered keyset cursor alone is not a proof
+  of completeness.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.

@@ -194,6 +194,67 @@ class KeyLifecycleIntegrationTest {
     }
 
     @Test
+    fun `emergency recovery keeps previously accepted lower mailbox entry hidden behind cursor`() {
+        val main = device()
+        val rotating = device(main.actor.userId, "SOURCE")
+        val other = device(main.actor.userId, "SOURCE")
+        pair(main, rotating)
+        pair(main, other)
+
+        fun send(sender: TestDevice): UUID {
+            val envelope =
+                SignedEnvelope(
+                    protocolVersion = 1,
+                    senderUserId = sender.actor.userId.toString(),
+                    senderDeviceId = sender.actor.deviceId.toString(),
+                    recipientUserId = main.actor.userId.toString(),
+                    recipientDeviceId = main.actor.deviceId.toString(),
+                    senderKeyVersion = 1,
+                    recipientKeyVersion = 1,
+                    messageId = UUID.randomUUID().toString(),
+                    messageType = "sync.batch",
+                    createdAt = clock.millis(),
+                    nonce = Base64.getEncoder().encodeToString(ByteArray(12)),
+                    ciphertext = Base64.getEncoder().encodeToString(ByteArray(32)),
+                    signature = "",
+                )
+            val signed =
+                ProtocolCrypto.signEnvelope(
+                    envelope,
+                    sender.signing.private.encoded
+                        .takeLast(32)
+                        .toByteArray(),
+                )
+            return relay.accept(sender.actor, signed.encode()).envelopeId
+        }
+
+        val lower = send(rotating)
+        val higher = send(other)
+        val last = send(other)
+        assertThat(relay.pull(main.actor, null, 50).envelopes.map { it.envelopeId })
+            .containsExactly(lower, higher, last)
+
+        val emergency = proposal(rotating, RotationReason.EMERGENCY)
+        facade.propose(rotating.actor, emergency)
+        assertThat(
+            facade
+                .keys(rotating.actor)
+                .keys
+                .first()
+                .status,
+        ).isEqualTo("REVOKED")
+        val page = relay.pull(main.actor, null, 1)
+        assertThat(page.envelopes.map { it.envelopeId }).containsExactly(higher)
+        val savedCursor = requireNotNull(page.nextCursor)
+        assertThat(relay.pull(main.actor, savedCursor, 1).envelopes.map { it.envelopeId }).containsExactly(last)
+
+        facade.acknowledge(main.actor, emergency.proposal.rotationId, acknowledgement(main, emergency, true))
+        assertThat(facade.keys(rotating.actor).keys.map { it.status }).containsExactly("REVOKED", "ACTIVE")
+        assertThat(relay.pull(main.actor, savedCursor, 50).envelopes.map { it.envelopeId }).containsExactly(last)
+        assertThat(relay.pull(main.actor, null, 50).envelopes.map { it.envelopeId }).containsExactly(higher, last)
+    }
+
+    @Test
     fun `immutable public material and terminal key states are enforced in PostgreSQL`() {
         val main = device()
         assertThatThrownBy {

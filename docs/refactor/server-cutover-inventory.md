@@ -216,6 +216,15 @@ cursor; no continuation is returned or committed. Delegated QA includes distinct
 receipts and changed server membership after a lost ACK response. Durable
 ACK-intent recovery and unified cursor coordination remain open.
 
+The shared mailbox keyset cursor is computed over currently visible rows; it
+is safe as a completeness boundary only if earlier eligible entries cannot later
+become visible behind it, or if another recovery mechanism handles them. A
+PostgreSQL characterization of supported emergency rotation and signed recovery
+shows an already accepted lower entry remains hidden after its key is revoked,
+for both saved and fresh cursors. It does not establish monotonic visibility for
+pairing/device transitions or admission commit ordering. Those cases and the
+unified cursor policy remain open; no production cursor behavior is changed.
+
 The observation drain now preserves a raw status/info marker and returns
 `blockedCallUpdate` without shared-cursor CAS when either is present; existing
 observations can commit/ACK and retry idempotently. This unwired safety barrier
