@@ -95,6 +95,9 @@ code route. It does not assert that an email was delivered or offer a resend.
 | pairing.expires | Kod {time} içinde sona erecek | Code expires in {time} |
 | pairing.refresh | Yeni kod oluştur | Generate new code |
 | pairing.invalid | Kod geçersiz veya süresi dolmuş. Ana Telefonda yeni bir kod oluştur. | This code is invalid or expired. Generate a new code on the Main Phone. |
+| pairing.manualInvalid | Kod geçersiz. Kodu kontrol edip tekrar dene. | This code is invalid. Check it and try again. |
+| pairing.manualExpired | Kodun süresi doldu. Ana Telefonda yeni bir kod oluşturulmasını iste. | This code has expired. Ask the Main Phone to generate a new code. |
+| pairing.manualUsed | Bu kod zaten kullanıldı. Ana Telefonda yeni bir kod oluşturulmasını iste. | This code has already been used. Ask the Main Phone to generate a new code. |
 | pairing.compareTitle | Kodları karşılaştır | Compare the codes |
 | pairing.compareBody | Her iki telefonda da aynı kodun göründüğünden emin ol. | Make sure the same code appears on both phones. |
 | pairing.matches | Kodlar eşleşiyor | Codes match |

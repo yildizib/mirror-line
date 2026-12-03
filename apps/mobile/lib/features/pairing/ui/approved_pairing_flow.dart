@@ -332,10 +332,14 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
                 PairingDestination.manual => ManualCodeScreen(
                   phase: presenter.busy
                       ? PairingPhase.submitting
-                      : presenter.invalidCode
-                      ? PairingPhase.invalid
-                      : PairingPhase.active,
+                      : switch (presenter.codeFailure) {
+                          PairingCodeFailure.invalid => PairingPhase.invalid,
+                          PairingCodeFailure.expired => PairingPhase.expired,
+                          PairingCodeFailure.used => PairingPhase.codeUsed,
+                          null => PairingPhase.active,
+                        },
                   onSubmit: presenter.redeemManual,
+                  onEdited: presenter.retryCode,
                   onBack: cancel,
                   onScan: () => setState(() {
                     _scannerGeneration++;
