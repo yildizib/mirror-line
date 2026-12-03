@@ -34,6 +34,9 @@ class _Account implements AccountController {
   final changes = StreamController<AccountUiState>.broadcast();
   var calls = 0;
   var resetCalls = 0;
+  AccountResult<void> resetResult = const AccountFailureResult(
+    AccountFailure(AccountFailureCode.validation),
+  );
   final resetRequests = <String>[];
   @override
   AccountUiState state = const AccountUiState();
@@ -56,9 +59,7 @@ class _Account implements AccountController {
     required String password,
   }) async {
     resetCalls++;
-    return const AccountFailureResult(
-      AccountFailure(AccountFailureCode.validation),
-    );
+    return resetResult;
   }
 
   @override
@@ -185,6 +186,51 @@ void main() {
   });
 
   for (final locale in [const Locale('en'), const Locale('tr')]) {
+    for (final manual in [false, true]) {
+      testWidgets(
+        'reset success returns to sign-in ${locale.languageCode} manual=$manual',
+        (tester) async {
+          final links = _Links(
+            initial: manual ? null : _link('reset-password'),
+          );
+          final account = _Account()
+            ..resetResult = const AccountSuccess<void>(null);
+          await _show(tester, links, account, locale: locale);
+          await tester.pumpAndSettle();
+          if (manual) {
+            final l = AppLocalizations.of(
+              tester.element(find.byType(WelcomeScreen)),
+            );
+            await tester.tap(find.widgetWithText(FilledButton, l.authSignIn));
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.widgetWithText(TextButton, l.authForgotPassword),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(l.accountActionCode));
+            await tester.pumpAndSettle();
+          }
+          final l = AppLocalizations.of(
+            tester.element(find.byType(AccountActionScreen)),
+          );
+          final fields = find.byType(TextField);
+          final offset = manual ? 1 : 0;
+          if (manual) await tester.enterText(fields.first, 'manual-code');
+          await tester.enterText(fields.at(offset), 'StrongPassword1');
+          await tester.enterText(fields.at(offset + 1), 'StrongPassword1');
+          await tester.ensureVisible(find.text(l.accountActionConfirmReset));
+          await tester.tap(find.text(l.accountActionConfirmReset));
+          await tester.pumpAndSettle();
+          expect(account.resetCalls, 1);
+          expect(find.text(l.resetSuccess), findsOneWidget);
+          expect(find.byType(TextField), findsNothing);
+          await tester.tap(find.text(l.accountActionOk));
+          await tester.pumpAndSettle();
+          expect(find.byType(SignInScreen), findsOneWidget);
+          expect(find.byType(AccountActionScreen), findsNothing);
+        },
+      );
+    }
     for (final accepted in [false, true]) {
       testWidgets(
         'manual reset recovery ${locale.languageCode} ${accepted ? 'accepted' : 'direct'}',

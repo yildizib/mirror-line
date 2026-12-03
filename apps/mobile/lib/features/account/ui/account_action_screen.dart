@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/account/domain/account_action_link.dart';
 import 'package:mirrorline/features/account/domain/account_failure.dart';
 import 'package:mirrorline/features/account/ui/widgets/auth_widgets.dart';
 import 'package:mirrorline/features/account/ui_service/account_controller_provider.dart';
+import 'package:mirrorline/features/account/ui_service/account_controller.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 
 class AccountActionScreen extends ConsumerStatefulWidget {
@@ -31,6 +34,7 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
   );
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
+  late bool _manualToken;
   bool _working = false;
   bool _success = false;
   bool _recovering = false;
@@ -46,6 +50,74 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
       _password.text.contains(RegExp(r'[a-z]')) &&
       _password.text.contains(RegExp(r'[0-9]'));
 
+  StreamSubscription<int>? _accountTransitions;
+  ProviderSubscription<AccountController>? _accountSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _manualToken = widget.initialToken?.trim().isEmpty ?? true;
+    _bindAccount(ref.read(accountControllerProvider));
+    _accountSubscription = ref.listenManual(accountControllerProvider, (
+      old,
+      next,
+    ) {
+      if (!identical(old, next)) {
+        _invalidateAccountFields();
+        _bindAccount(next);
+      }
+    });
+  }
+
+  void _bindAccount(AccountController controller) {
+    _accountTransitions?.cancel();
+    _accountTransitions = controller.accountTransitions.listen((_) {
+      _invalidateAccountFields();
+    });
+  }
+
+  void _invalidateAccountFields() {
+    if (!mounted) return;
+    _generation++;
+    _clearSensitiveFields();
+    setState(() {
+      _manualToken = true;
+      _working = false;
+      _success = false;
+      _validated = false;
+      _failure = null;
+    });
+  }
+
+  Animation<double>? _routeCoverage;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (!identical(animation, _routeCoverage)) {
+      _routeCoverage?.removeStatusListener(_routeStatusChanged);
+      _routeCoverage = animation;
+      _routeCoverage?.addStatusListener(_routeStatusChanged);
+    }
+  }
+
+  void _routeStatusChanged(AnimationStatus status) {
+    if ((status == AnimationStatus.forward ||
+            status == AnimationStatus.completed) &&
+        _working &&
+        mounted) {
+      _generation++;
+      setState(() => _working = false);
+    }
+  }
+
+  void _clearSensitiveFields() {
+    _token.clear();
+    _password.clear();
+    _confirmation.clear();
+  }
+
   @override
   void didUpdateWidget(AccountActionScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -53,6 +125,7 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
         oldWidget.initialToken != widget.initialToken) {
       _generation++;
       _token.text = widget.initialToken ?? '';
+      _manualToken = widget.initialToken?.trim().isEmpty ?? true;
       _password.clear();
       _confirmation.clear();
       _working = false;
@@ -65,6 +138,9 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
 
   @override
   void dispose() {
+    _routeCoverage?.removeStatusListener(_routeStatusChanged);
+    _accountSubscription?.close();
+    _accountTransitions?.cancel();
     _generation++;
     _token.dispose();
     _password.dispose();
@@ -96,28 +172,39 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
             )
           : await controller.verifyEmail(token);
       if (!mounted || generation != _generation) return;
-      if (controller.accountGeneration != accountGeneration) {
-        setState(() => _working = false);
+      final accountChanged =
+          !identical(ref.read(accountControllerProvider), controller) ||
+          controller.accountGeneration != accountGeneration;
+      if (accountChanged || ModalRoute.of(context)?.isCurrent == false) {
+        if (accountChanged) _clearSensitiveFields();
+        setState(() {
+          if (accountChanged) _manualToken = true;
+          _working = false;
+        });
         return;
       }
+      if (result is AccountSuccess<void>) _clearSensitiveFields();
       setState(() {
         _working = false;
         if (result is AccountSuccess<void>) {
           _success = true;
-          _token.clear();
-          _password.clear();
-          _confirmation.clear();
         } else if (result is AccountFailureResult<void>) {
           _failure = result.failure.code;
         }
       });
     } catch (_) {
-      if (mounted && generation == _generation) {
-        setState(() {
-          _working = false;
-          _failure = AccountFailureCode.unavailable;
-        });
-      }
+      if (!mounted || generation != _generation) return;
+      final accountChanged =
+          !identical(ref.read(accountControllerProvider), controller) ||
+          controller.accountGeneration != accountGeneration;
+      final current =
+          !accountChanged && ModalRoute.of(context)?.isCurrent != false;
+      if (accountChanged) _clearSensitiveFields();
+      setState(() {
+        _working = false;
+        if (accountChanged) _manualToken = true;
+        if (current) _failure = AccountFailureCode.unavailable;
+      });
     }
   }
 
@@ -191,8 +278,7 @@ class _AccountActionScreenState extends ConsumerState<AccountActionScreen> {
                           child: Text(l.accountActionRequestNewLink),
                         ),
                       const SizedBox(height: 20),
-                      if (widget.initialToken == null ||
-                          widget.initialToken!.trim().isEmpty) ...[
+                      if (_manualToken) ...[
                         AuthTextField(
                           controller: _token,
                           label: l.accountActionCode,
