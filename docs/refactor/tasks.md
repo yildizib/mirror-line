@@ -527,6 +527,11 @@ or the notification lease as call/SMS authorization.
   snapshot captures index, history, checkpoint and pending rows. It validates
   encrypted metadata and resumes contiguous pending updates from a checkpoint;
   absent checkpoint retains the existing incoming-based fold.
+- [x] Verify unwired consumed-proof stage idempotence: a synthetic v18
+  consumed row is accepted only after encrypted proof, checkpoint, incoming
+  history and scoped metadata validation, with the captured rows rechecked in
+  the guarded admission transaction. Pending plus proof or orphan proof fails
+  closed. This adds no compaction writer, pending deletion, ACK or cursor work.
 - [ ] Establish call status and information parity before launch. Verify the
   Source sequence admission work above, then add a Main-side scoped call index
   and bounded encrypted pending updates before incoming. Define deterministic
@@ -851,6 +856,13 @@ or the notification lease as call/SMS authorization.
   debug APK, graph update and diff check passed. Writer, compaction, pending
   deletion, replay, ACK/cursor, UI and production/LAN remain open; exact-head
   CI remains pending.
+- [x] Verify consumed-proof stage idempotence: delegated QA passed 35 focused
+  and 1,663 randomized mobile tests, zero skipped; aggregate coverage 90.7909%,
+  sync DAO 1,269/1,351 lines (93.9304%). Formatting, fatal-info Dart and
+  Flutter analyses, debug APK, graph update and diff check passed. Consumed rows
+  are synthetic in this test: compaction writer, pending deletion, ACK/cursor,
+  retention, owner purge and production wiring remain open; exact-head CI is
+  pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

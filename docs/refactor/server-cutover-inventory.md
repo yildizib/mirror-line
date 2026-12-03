@@ -174,6 +174,13 @@ retention has no timestamp or bound yet, and owner purge must coordinate
 checkpoint, index and history. Writer, compaction, replay, ACK/cursor, UI and
 production/LAN integration remain open; exact-head CI is pending.
 
+Unwired Main staging can recognize a matching synthetic v18 consumed proof as
+idempotent after validating encrypted scope and checkpoint/incoming bindings,
+then comparing the captured rows inside its guarded transaction. Delegated QA
+passed; no compaction writer or pending deletion creates those proofs yet.
+ACK/cursor, retention, owner purge and production routing remain open, and
+exact-head CI is pending.
+
 The additive v18 schema supplies scoped Main checkpoint and consumed-message
 proof tables with separate canonical wrappers; delegated mobile QA passed.
 The schema itself does not enforce encryption; local crypto is tested separately.

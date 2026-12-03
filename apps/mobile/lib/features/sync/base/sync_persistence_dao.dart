@@ -13,7 +13,28 @@ import 'package:mirrorline/core/security/local_storage_crypto.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
 import 'package:mirrorline/features/sync/domain/stored_main_call_update.dart';
+import 'package:mirrorline/features/sync/domain/stored_main_call_checkpoint.dart';
 import 'package:sqflite/sqflite.dart';
+
+typedef _ConsumedEvidence = ({
+  Map<String, Object?> proof,
+  Map<String, Object?> checkpoint,
+  Map<String, Object?> index,
+  Map<String, Object?> history,
+});
+
+bool _sameSqlRow(Map<String, Object?> a, Map<String, Object?> b) {
+  if (a.length != b.length) return false;
+  for (final key in a.keys) {
+    final left = a[key], right = b[key];
+    if (left is Uint8List && right is Uint8List) {
+      if (!listEquals(left, right)) return false;
+    } else if (left != right) {
+      return false;
+    }
+  }
+  return true;
+}
 
 class SyncPersistenceDao {
   SyncPersistenceDao({
@@ -1199,9 +1220,13 @@ class SyncPersistenceDao {
       payload: validatedPayload,
     ).encode();
     await beforeCommit();
-    final encrypted = await _encrypt(await _keyLoader(), wrapped);
+    final key = await _keyLoader();
     await beforeCommit();
-    return stageMainCallUpdate(
+    final evidence = await _validateConsumedEvidence(row, token, sequence, key);
+    await beforeCommit();
+    final encrypted = await _encrypt(key, wrapped);
+    await beforeCommit();
+    return _stageMainCallUpdate(
       row,
       callToken: token,
       sequence: sequence,
@@ -1210,7 +1235,144 @@ class SyncPersistenceDao {
       deadline: deadline,
       createdAt: createdAt,
       admissionCurrent: admissionCurrent,
+      consumedEvidence: evidence,
     );
+  }
+
+  // Decrypt and bind proof outside SQLite; transaction admission rechecks every
+  // captured row byte-for-byte to fence concurrent replacement or deletion.
+  Future<_ConsumedEvidence?> _validateConsumedEvidence(
+    RelayEnvelopeRecord row,
+    Uint8List token,
+    int sequence,
+    SecretKey key,
+  ) async {
+    final db = await _db;
+    final candidate = await db.transaction((txn) async {
+      final proof = await txn.query(
+        'main_call_consumed_update',
+        where: 'sender_user_id = ? AND sender_device_id = ? AND message_id = ?',
+        whereArgs: [row.senderUserId, row.senderDeviceId, row.messageId],
+        limit: 2,
+      );
+      if (proof.length != 1) return null;
+      final cp = await _readMainCallCheckpointRow(
+        txn,
+        row.recipientUserId,
+        row.recipientDeviceId,
+        row.senderDeviceId,
+        token,
+      );
+      if (cp == null) return null;
+      final indexed = await _readIndexedMainCall(
+        txn,
+        row.recipientUserId,
+        row.recipientDeviceId,
+        row.senderDeviceId,
+        token,
+      );
+      if (indexed == null ||
+          indexed.index['incoming_message_id'] != cp['incoming_message_id']) {
+        return null;
+      }
+      return (
+        proof: proof.single,
+        checkpoint: cp,
+        index: indexed.index,
+        history: indexed.history,
+      );
+    });
+    if (candidate == null) return null;
+    try {
+      final proofRow = candidate.proof;
+      final cp = candidate.checkpoint;
+      if (proofRow['owner_user_id'] != row.recipientUserId ||
+          proofRow['owner_device_id'] != row.recipientDeviceId ||
+          proofRow['sender_user_id'] != row.senderUserId ||
+          proofRow['sender_device_id'] != row.senderDeviceId ||
+          proofRow['call_token'] is! Uint8List ||
+          !listEquals(proofRow['call_token'] as Uint8List, token) ||
+          proofRow['incoming_message_id'] != cp['incoming_message_id'] ||
+          proofRow['sequence'] != sequence ||
+          proofRow['digest'] is! Uint8List ||
+          !listEquals(proofRow['digest'] as Uint8List, row.digest) ||
+          (cp['last_sequence']! as int) < sequence ||
+          proofRow['encrypted_proof'] is! String ||
+          !LocalStorageCrypto.isEncrypted(
+            proofRow['encrypted_proof']! as String,
+          )) {
+        return null;
+      }
+      final scope = MainCallCheckpointScope(
+        ownerUserId: row.recipientUserId,
+        ownerDeviceId: row.recipientDeviceId,
+        senderUserId: row.senderUserId,
+        senderDeviceId: row.senderDeviceId,
+        callToken: token,
+        incomingMessageId: cp['incoming_message_id']! as String,
+      );
+      final proofText = await _decrypt(
+        key,
+        proofRow['encrypted_proof']! as String,
+      );
+      final checkpointText = await _decrypt(
+        key,
+        cp['encrypted_payload']! as String,
+      );
+      final historyText = await _decrypt(
+        key,
+        candidate.history['encrypted_payload']! as String,
+      );
+      if (proofText == null || checkpointText == null || historyText == null) {
+        return null;
+      }
+      final proof = StoredMainCallConsumedProof.decode(proofText);
+      final checkpoint = StoredMainCallCheckpoint.decode(checkpointText);
+      final history = StoredRelayObservation.decode(historyText);
+      if (!proof.matches(
+            scope: scope,
+            sequence: sequence,
+            messageId: row.messageId,
+            digest: row.digest,
+          ) ||
+          !checkpoint.matches(
+            scope: scope,
+            lastSequence: cp['last_sequence']! as int,
+            revision: cp['revision']! as int,
+          ) ||
+          history.ownerUserId != row.recipientUserId ||
+          history.ownerDeviceId != row.recipientDeviceId ||
+          history.senderUserId != row.senderUserId ||
+          history.senderDeviceId != row.senderDeviceId ||
+          history.messageId != cp['incoming_message_id'] ||
+          history.messageId != candidate.history['message_id'] ||
+          history.observedAt != candidate.history['observed_at'] ||
+          history.observedAt != candidate.index['observed_at'] ||
+          history.messageType != RelayCallObservation.messageType) {
+        return null;
+      }
+      final incoming = RelayCallObservation.decode(
+        utf8.encode(history.payload),
+      );
+      if (incoming.callId != checkpoint.callId ||
+          !listEquals(
+            await CallScopeToken.deriveMain(
+              localKey: key,
+              ownerUserId: row.recipientUserId,
+              mainDeviceId: row.recipientDeviceId,
+              sourceDeviceId: row.senderDeviceId,
+              callId: incoming.callId,
+            ),
+            token,
+          )) {
+        return null;
+      }
+      return candidate;
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
   }
 
   /// Stages an authenticated call update without dispatching or acknowledging it.
@@ -1229,6 +1391,27 @@ class SyncPersistenceDao {
     required int deadline,
     required int createdAt,
     required bool Function() admissionCurrent,
+  }) => _stageMainCallUpdate(
+    row,
+    callToken: callToken,
+    sequence: sequence,
+    encryptedPayload: encryptedPayload,
+    observedAt: observedAt,
+    deadline: deadline,
+    createdAt: createdAt,
+    admissionCurrent: admissionCurrent,
+  );
+
+  Future<ReplayDisposition> _stageMainCallUpdate(
+    RelayEnvelopeRecord row, {
+    required Uint8List callToken,
+    required int sequence,
+    required String encryptedPayload,
+    required int observedAt,
+    required int deadline,
+    required int createdAt,
+    required bool Function() admissionCurrent,
+    _ConsumedEvidence? consumedEvidence,
   }) async {
     _identity(row.senderUserId, row.senderDeviceId);
     _identity(row.recipientUserId, row.recipientDeviceId);
@@ -1274,6 +1457,15 @@ class SyncPersistenceDao {
           where: idWhere,
           whereArgs: ids,
         );
+        final consumedRows = await txn.query(
+          'main_call_consumed_update',
+          where: idWhere,
+          whereArgs: ids,
+          limit: 2,
+        );
+        if (tombstones.isEmpty && consumedRows.isNotEmpty) {
+          return ReplayDisposition.conflict;
+        }
         if (tombstones.isNotEmpty) {
           final pending = await txn.query(
             'main_call_pending',
@@ -1282,6 +1474,64 @@ class SyncPersistenceDao {
           );
           check();
           final tombstone = tombstones.single;
+          if (pending.isNotEmpty && consumedRows.isNotEmpty) {
+            return ReplayDisposition.conflict;
+          }
+          if (pending.isEmpty && consumedEvidence != null) {
+            if (!listEquals(tombstone['digest'] as Uint8List, row.digest) ||
+                tombstone['dispatched_to_device_id'] != row.recipientDeviceId) {
+              return ReplayDisposition.conflict;
+            }
+            final proof = consumedRows;
+            final scope = [
+              row.recipientUserId,
+              row.recipientDeviceId,
+              row.senderUserId,
+              row.senderDeviceId,
+              token,
+            ];
+            const scopeWhere =
+                'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND call_token = ?';
+            final checkpoint = await txn.query(
+              'main_call_checkpoint',
+              where: scopeWhere,
+              whereArgs: scope,
+            );
+            final index = await txn.query(
+              'main_call_index',
+              where:
+                  'owner_user_id = ? AND owner_device_id = ? AND sender_device_id = ? AND call_token = ?',
+              whereArgs: [
+                row.recipientUserId,
+                row.recipientDeviceId,
+                row.senderDeviceId,
+                token,
+              ],
+            );
+            final history = await txn.query(
+              'relay_call_observation',
+              where:
+                  'owner_user_id = ? AND owner_device_id = ? AND sender_user_id = ? AND sender_device_id = ? AND message_id = ?',
+              whereArgs: [
+                ...scope.take(4),
+                consumedEvidence.checkpoint['incoming_message_id'],
+              ],
+            );
+            check();
+            return proof.length == 1 &&
+                    checkpoint.length == 1 &&
+                    index.length == 1 &&
+                    history.length == 1 &&
+                    _sameSqlRow(proof.single, consumedEvidence.proof) &&
+                    _sameSqlRow(
+                      checkpoint.single,
+                      consumedEvidence.checkpoint,
+                    ) &&
+                    _sameSqlRow(index.single, consumedEvidence.index) &&
+                    _sameSqlRow(history.single, consumedEvidence.history)
+                ? ReplayDisposition.idempotent
+                : ReplayDisposition.conflict;
+          }
           if (pending.length != 1) return ReplayDisposition.conflict;
           final saved = pending.single;
           return listEquals(tombstone['digest'] as Uint8List, row.digest) &&

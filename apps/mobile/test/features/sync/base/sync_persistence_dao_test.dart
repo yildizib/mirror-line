@@ -10,6 +10,9 @@ import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
 import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/features/sync/domain/sync_persistence_models.dart';
 import 'package:mirrorline/features/sync/domain/stored_main_call_update.dart';
+import 'package:mirrorline/features/sync/domain/stored_main_call_checkpoint.dart';
+import 'package:mirrorline/features/sync/domain/stored_relay_observation.dart';
+import 'package:mirrorline/features/sync/base/call_scope_token.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -474,6 +477,291 @@ void main() {
       expect(await upgraded.query('main_call_checkpoint'), isEmpty);
       expect(await upgraded.query('main_call_consumed_update'), isEmpty);
       await upgraded.close();
+    },
+  );
+
+  test(
+    'consumed proof replay is authenticated and fenced against replacement',
+    () async {
+      const source = '33333333-3333-4333-8333-333333333333';
+      const id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000091';
+      const incomingId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000092';
+      final localKey = SecretKey(bytes(32, 9));
+      final protectedDao = SyncPersistenceDao.forDatabase(
+        db,
+        clock: () => now,
+        keyLoader: () async => localKey,
+      );
+      final token = await CallScopeToken.deriveMain(
+        localKey: localKey,
+        ownerUserId: user,
+        mainDeviceId: device,
+        sourceDeviceId: source,
+        callId: 'call',
+      );
+      final at = now.millisecondsSinceEpoch;
+      final digest = bytes(32, 7);
+      final incoming = RelayCallObservation(
+        callId: 'call',
+        number: '',
+        contactName: '',
+        observedAt: at,
+        notAfter: at + 60000,
+      );
+      final history = StoredRelayObservation(
+        ownerUserId: user,
+        ownerDeviceId: device,
+        senderUserId: user,
+        senderDeviceId: source,
+        messageId: incomingId,
+        observedAt: at,
+        messageType: RelayCallObservation.messageType,
+        payload: utf8.decode(incoming.encode()),
+      );
+      final scope = MainCallCheckpointScope(
+        ownerUserId: user,
+        ownerDeviceId: device,
+        senderUserId: user,
+        senderDeviceId: source,
+        callToken: token,
+        incomingMessageId: incomingId,
+      );
+      final checkpoint = StoredMainCallCheckpoint(
+        scope: scope,
+        lastSequence: 1,
+        revision: 1,
+        callId: 'call',
+        number: '',
+        contactName: '',
+        status: 'ended',
+      );
+      final proof = StoredMainCallConsumedProof(
+        scope: scope,
+        sequence: 1,
+        messageId: id,
+        digest: digest,
+      );
+      final proofCipher = await LocalStorageCrypto.encrypt(
+        localKey,
+        proof.encode(),
+      );
+      await db.insert('main_call_index', {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_device_id': source,
+        'call_token': token,
+        'incoming_message_id': incomingId,
+        'observed_at': at,
+      });
+      await db.insert('relay_call_observation', {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': incomingId,
+        'observed_at': at,
+        'encrypted_payload': await LocalStorageCrypto.encrypt(
+          localKey,
+          history.encode(),
+        ),
+      });
+      await db.insert('main_call_checkpoint', {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'call_token': token,
+        'incoming_message_id': incomingId,
+        'last_sequence': 1,
+        'revision': 1,
+        'encrypted_payload': await LocalStorageCrypto.encrypt(
+          localKey,
+          checkpoint.encode(),
+        ),
+      });
+      await db.insert('main_call_consumed_update', {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'call_token': token,
+        'incoming_message_id': incomingId,
+        'sequence': 1,
+        'message_id': id,
+        'digest': digest,
+        'encrypted_proof': proofCipher,
+      });
+      await db.insert('replay_tombstone', {
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'message_id': id,
+        'digest': digest,
+        'accepted_at': at,
+        'dispatched_to_device_id': device,
+      });
+      final row = RelayEnvelopeRecord(
+        direction: 'inbox',
+        messageId: id,
+        protocolVersion: 1,
+        messageType: RelayCallStatus.messageType,
+        senderUserId: user,
+        senderDeviceId: source,
+        recipientUserId: user,
+        recipientDeviceId: device,
+        senderKeyVersion: 1,
+        recipientKeyVersion: 1,
+        nonce: bytes(12),
+        ciphertext: bytes(16),
+        signature: bytes(64),
+        digest: digest,
+        createdAt: now,
+        acceptedAt: now,
+        expiresAt: now.add(const Duration(days: 7)),
+      );
+      Future<ReplayDisposition> stage({
+        int sequence = 1,
+        Uint8List? scopeToken,
+        Future<void> Function()? check,
+        bool Function()? current,
+        SyncPersistenceDao? usingDao,
+      }) => (usingDao ?? protectedDao).encryptAndStageMainCallUpdate(
+        row,
+        callToken: scopeToken ?? token,
+        sequence: sequence,
+        validatedPayload: utf8.decode(
+          RelayCallStatus(
+            callId: 'call',
+            sequence: sequence,
+            status: 'ended',
+            observedAt: at,
+            notAfter: at + 60000,
+          ).encode(),
+        ),
+        observedAt: at,
+        deadline: at + 60000,
+        createdAt: at,
+        beforeCommit: check ?? () async {},
+        admissionCurrent: current ?? () => true,
+      );
+      expect(await stage(), ReplayDisposition.idempotent);
+      final restartPath =
+          '${Directory.current.path}/.consumed-restart-${DateTime.now().microsecondsSinceEpoch}.db';
+      addTearDown(() => databaseFactoryFfi.deleteDatabase(restartPath));
+      final file = await databaseFactoryFfi.openDatabase(
+        restartPath,
+        options: OpenDatabaseOptions(
+          version: AppDatabase.schemaVersion,
+          onCreate: AppDatabase.instance.createTables,
+        ),
+      );
+      for (final table in [
+        'main_call_index',
+        'relay_call_observation',
+        'main_call_checkpoint',
+        'main_call_consumed_update',
+        'replay_tombstone',
+      ]) {
+        for (final saved in await db.query(table)) {
+          await file.insert(table, saved);
+        }
+      }
+      await file.close();
+      final reopened = await databaseFactoryFfi.openDatabase(restartPath);
+      addTearDown(reopened.close);
+      final restartedDao = SyncPersistenceDao.forDatabase(
+        reopened,
+        clock: () => now,
+        keyLoader: () async => localKey,
+      );
+      expect(await stage(usingDao: restartedDao), ReplayDisposition.idempotent);
+      expect(await stage(sequence: 2), ReplayDisposition.conflict);
+      expect(await stage(scopeToken: bytes(32, 8)), ReplayDisposition.conflict);
+      final savedProof = (await db.query('main_call_consumed_update')).single;
+      await db.delete('main_call_consumed_update');
+      expect(await stage(), ReplayDisposition.conflict);
+      await db.insert('main_call_consumed_update', savedProof);
+      final savedCheckpoint = (await db.query('main_call_checkpoint')).single;
+      await db.delete('main_call_checkpoint');
+      expect(await stage(), ReplayDisposition.conflict);
+      await db.insert('main_call_checkpoint', savedCheckpoint);
+      final savedTombstone = (await db.query('replay_tombstone')).single;
+      await db.delete('replay_tombstone');
+      expect(await stage(), ReplayDisposition.conflict);
+      await db.insert('replay_tombstone', savedTombstone);
+      await db.insert('main_call_pending', {
+        'owner_user_id': user,
+        'owner_device_id': device,
+        'sender_user_id': user,
+        'sender_device_id': source,
+        'call_token': token,
+        'sequence': 1,
+        'message_id': id,
+        'digest': digest,
+        'encrypted_payload': 'placeholder',
+        'deadline': at + 60000,
+        'created_at': at,
+      });
+      expect(await stage(), ReplayDisposition.conflict);
+      await db.delete('main_call_pending');
+      final wrongKeyDao = SyncPersistenceDao.forDatabase(
+        db,
+        clock: () => now,
+        keyLoader: () async => SecretKey(bytes(32, 8)),
+      );
+      expect(
+        await wrongKeyDao.encryptAndStageMainCallUpdate(
+          row,
+          callToken: token,
+          sequence: 1,
+          validatedPayload: utf8.decode(
+            RelayCallStatus(
+              callId: 'call',
+              sequence: 1,
+              status: 'ended',
+              observedAt: at,
+              notAfter: at + 60000,
+            ).encode(),
+          ),
+          observedAt: at,
+          deadline: at + 60000,
+          createdAt: at,
+          beforeCommit: () async {},
+          admissionCurrent: () => true,
+        ),
+        ReplayDisposition.conflict,
+      );
+      await db.update('main_call_consumed_update', {'digest': bytes(32, 8)});
+      expect(await stage(), ReplayDisposition.conflict);
+      await db.update('main_call_consumed_update', {
+        'digest': digest,
+        'encrypted_proof': await LocalStorageCrypto.encrypt(
+          localKey,
+          'corrupt',
+        ),
+      });
+      expect(await stage(), ReplayDisposition.conflict);
+      await db.update('main_call_consumed_update', {
+        'encrypted_proof': proofCipher,
+      });
+      var checks = 0;
+      expect(
+        await stage(
+          check: () async {
+            if (++checks == 3) {
+              await db.update('main_call_consumed_update', {
+                'encrypted_proof': await LocalStorageCrypto.encrypt(
+                  localKey,
+                  proof.encode(),
+                ),
+              });
+            }
+          },
+        ),
+        ReplayDisposition.conflict,
+      );
+      await expectLater(stage(current: () => false), throwsStateError);
+      expect(await db.query('main_call_pending'), isEmpty);
+      expect(await db.query('replay_tombstone'), hasLength(1));
     },
   );
 
