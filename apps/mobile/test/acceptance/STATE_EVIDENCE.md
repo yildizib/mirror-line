@@ -676,6 +676,11 @@ acceptance is established by these fixtures.
 
 ### S05 selected apps follow-up
 
+The production search-empty state includes a localized clear-search action and
+live feedback. The focused EN/TR widget test covers clearing without changing
+saved selection; execution is pending. This does not establish physical device
+inventory or complete S05 acceptance.
+
 [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) exercises
 Source Settings navigation and Back in English and Turkish.
 [`watched_apps_capability_test.dart`](../features/settings/watched_apps_capability_test.dart)
