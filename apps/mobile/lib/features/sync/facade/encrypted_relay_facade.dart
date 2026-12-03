@@ -36,6 +36,24 @@ final class ScannedObservation {
   String get messageType => _message.envelope.messageType;
 }
 
+/// Opaque routing data only; it grants no ACK or compaction authority.
+/// The caller must capture a session fence tied to its authenticated session;
+/// callback identity alone does not establish an account/session epoch.
+final class VerifiedMainCallScope {
+  VerifiedMainCallScope._(
+    this._owner,
+    this._fence,
+    this._sourceDeviceId,
+    this._callId,
+    this._deadline,
+  );
+  final EncryptedRelayFacade _owner;
+  final bool Function() _fence;
+  final String _sourceDeviceId;
+  final String _callId;
+  final int _deadline;
+}
+
 /// Unverified mailbox type metadata. Classification does not authenticate or
 /// authorize the item, and unrelated/unknown items must not be discarded.
 enum UnifiedObservationKind {
@@ -361,6 +379,68 @@ class EncryptedRelayFacade {
     ScannedObservation scanned, {
     required ObservationAuthorization authorize,
     required bool Function() admissionCurrent,
+  }) async => (await _stageScannedCallUpdate(
+    scanned,
+    authorize: authorize,
+    admissionCurrent: admissionCurrent,
+    includeScope: false,
+  )).disposition;
+
+  /// Returns routing data only after durable staging and a fresh policy check.
+  /// A post-commit denial can leave staged data; retry with a fresh session.
+  Future<({ReplayDisposition disposition, VerifiedMainCallScope? scope})>
+  stageScannedCallUpdateWithScope(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+  }) => _stageScannedCallUpdate(
+    scanned,
+    authorize: authorize,
+    admissionCurrent: admissionCurrent,
+    includeScope: true,
+  );
+
+  /// Resolve routing fields only for the originating Facade and captured fence.
+  /// Rechecking that fence does not make this an authorization for any action.
+  Future<
+    ({
+      String ownerUserId,
+      String mainDeviceId,
+      String sourceDeviceId,
+      String callId,
+    })
+  >
+  resolveVerifiedMainCallScope(
+    VerifiedMainCallScope scope, {
+    required String ownerUserId,
+    required bool Function() sessionCurrent,
+  }) async {
+    if (!identical(scope._owner, this) ||
+        !identical(scope._fence, sessionCurrent) ||
+        ownerUserId != _mailbox.userId ||
+        !sessionCurrent() ||
+        scope._deadline <= _clock().millisecondsSinceEpoch) {
+      throw const RelayMailboxException('CONSENT_REQUIRED');
+    }
+    await _checkSession();
+    if (!sessionCurrent() ||
+        scope._deadline <= _clock().millisecondsSinceEpoch) {
+      throw const RelayMailboxException('CONSENT_REQUIRED');
+    }
+    return (
+      ownerUserId: _mailbox.userId,
+      mainDeviceId: _mailbox.deviceId,
+      sourceDeviceId: scope._sourceDeviceId,
+      callId: scope._callId,
+    );
+  }
+
+  Future<({ReplayDisposition disposition, VerifiedMainCallScope? scope})>
+  _stageScannedCallUpdate(
+    ScannedObservation scanned, {
+    required ObservationAuthorization authorize,
+    required bool Function() admissionCurrent,
+    required bool includeScope,
   }) async {
     if (!identical(scanned._owner, this)) {
       throw const RelayMailboxException('ENVELOPE_INVALID');
@@ -433,9 +513,11 @@ class EncryptedRelayFacade {
     await check();
     final row = _record(envelope, 'inbox', receipt: message.receipt);
     final stored = await _dao.storeEnvelope(row, admissionCurrent: current);
-    if (stored == ReplayDisposition.conflict) return stored;
+    if (stored == ReplayDisposition.conflict) {
+      return (disposition: stored, scope: null);
+    }
     await check();
-    return _dao.encryptAndStageMainCallUpdate(
+    final disposition = await _dao.encryptAndStageMainCallUpdate(
       row,
       callToken: token,
       sequence: sequence,
@@ -445,6 +527,22 @@ class EncryptedRelayFacade {
       createdAt: message.receipt.acceptedAt.millisecondsSinceEpoch,
       beforeCommit: check,
       admissionCurrent: current,
+    );
+    if (!includeScope || disposition == ReplayDisposition.conflict) {
+      return (disposition: disposition, scope: null);
+    }
+    await check();
+    return (
+      disposition: disposition,
+      scope: VerifiedMainCallScope._(
+        this,
+        admissionCurrent,
+        envelope.senderDeviceId,
+        callId,
+        notAfter < message.receipt.expiresAt.millisecondsSinceEpoch
+            ? notAfter
+            : message.receipt.expiresAt.millisecondsSinceEpoch,
+      ),
     );
   }
 

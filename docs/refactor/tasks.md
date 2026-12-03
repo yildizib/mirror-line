@@ -589,6 +589,12 @@ or the notification lease as call/SMS authorization.
   receipt. Durable consumed proof is required; the result grants no page or
   cursor authority. Session and caller policy are rechecked after HTTP; a remote
   ACK may already have committed when withdrawal is observed.
+- [x] Verify an unwired staged-call routing scope: a separate staging API
+  returns opaque Facade-owned routing data only for accepted or idempotent
+  durable stages after a policy/session recheck. Resolution checks owner,
+  originating Facade, captured fence and expiry. The caller must capture a
+  session-bound fence; callback identity alone does not prove an account epoch.
+  This scope grants no ACK, compaction or cursor authority.
 - [ ] Establish call status and information parity before launch. Connect and
   verify the existing unwired Source admission and Main stage/index/fold,
   compaction and exact-ACK slices through a safe mixed-mailbox coordinator.
@@ -998,6 +1004,13 @@ or the notification lease as call/SMS authorization.
   item and post-request policy/session withdrawal. Shared cursor coordination,
   retention, owner purge, production routing and physical parity remain open;
   exact-head CI is pending.
+- [x] Verify staged-call routing scope: delegated QA passed 2 focused real-key
+  SQLite tests and 1,689 full mobile tests, zero skipped; aggregate coverage
+  90.9079%. Analyses, debug APK, graph update and diff check passed. Tests cover
+  accepted/idempotent/conflict, wrong owner/Facade/fence, expiry, forged payload
+  and post-commit policy withdrawal with durable idempotent retry. Production
+  routing, unified cursor, retention, owner purge and physical parity remain
+  open; exact-head CI is pending.
 - [ ] Run server/mobile/infrastructure checks as applicable, exact-head CI and
   the physical acceptance matrix; document observed gaps before closing #198.
 

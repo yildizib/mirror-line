@@ -58,6 +58,7 @@ void main() {
     final now = DateTime.utc(2026, 11, 29);
     var senderClock = now;
     var persistenceClock = now;
+    var recipientClock = now;
     final storage = _Storage();
     final directory = <String, Map<String, Object?>>{};
     final vaults = <String, DeviceKeyVault>{};
@@ -153,7 +154,7 @@ void main() {
       ),
       dao: dao,
       sessionCurrent: () async => current,
-      clock: () => now,
+      clock: () => recipientClock,
       localKeyLoader: () async => SecretKey(List.filled(32, 7)),
     );
     await keys(_sender, senderGateway).trustedPeerKey(_recipient);
@@ -728,15 +729,80 @@ void main() {
       ),
       isEmpty,
     );
+    bool scopeFence() => current;
     for (final update in updatePage.observations) {
-      expect(
-        await inbound.stageScannedCallUpdate(
-          update,
-          admissionCurrent: () => true,
-          authorize: updateAllowed,
-        ),
-        ReplayDisposition.accepted,
+      final staged = await inbound.stageScannedCallUpdateWithScope(
+        update,
+        admissionCurrent: scopeFence,
+        authorize: updateAllowed,
       );
+      expect(staged.disposition, ReplayDisposition.accepted);
+      final scope = staged.scope!;
+      final fields = await inbound.resolveVerifiedMainCallScope(
+        scope,
+        ownerUserId: _user,
+        sessionCurrent: scopeFence,
+      );
+      expect(fields.ownerUserId, _user);
+      expect(fields.mainDeviceId, _recipient);
+      expect(fields.sourceDeviceId, _sender);
+      expect(fields.callId, 'call');
+      await expectLater(
+        inbound.resolveVerifiedMainCallScope(
+          scope,
+          ownerUserId: _sender,
+          sessionCurrent: scopeFence,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      await expectLater(
+        inbound.resolveVerifiedMainCallScope(
+          scope,
+          ownerUserId: _user,
+          sessionCurrent: () => current,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      final otherFacade = relay(
+        _recipient,
+        _Keys(_recipient, directory),
+        inboundDao,
+      );
+      await expectLater(
+        otherFacade.resolveVerifiedMainCallScope(
+          scope,
+          ownerUserId: _user,
+          sessionCurrent: scopeFence,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      current = false;
+      await expectLater(
+        inbound.resolveVerifiedMainCallScope(
+          scope,
+          ownerUserId: _user,
+          sessionCurrent: scopeFence,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      current = true;
+      recipientClock = now.add(const Duration(minutes: 2));
+      await expectLater(
+        inbound.resolveVerifiedMainCallScope(
+          scope,
+          ownerUserId: _user,
+          sessionCurrent: scopeFence,
+        ),
+        throwsA(isA<RelayMailboxException>()),
+      );
+      recipientClock = now;
+      final retryScope = await inbound.stageScannedCallUpdateWithScope(
+        update,
+        admissionCurrent: scopeFence,
+        authorize: updateAllowed,
+      );
+      expect(retryScope.disposition, ReplayDisposition.idempotent);
+      expect(retryScope.scope, isNotNull);
       expect(
         await inbound.stageScannedCallUpdate(
           update,
@@ -746,6 +812,42 @@ void main() {
         ReplayDisposition.idempotent,
       );
     }
+    // Revocation observed after the transaction returns yields no scope while
+    // preserving the durable stage for an idempotent fresh retry.
+    final withdrawnDao = await dao();
+    final withdrawnDb = databases[withdrawnDao]!;
+    final withdrawnRelay = relay(
+      _recipient,
+      _Keys(_recipient, directory),
+      withdrawnDao,
+    );
+    transport.pullEnvelopes = [statusEnvelope];
+    final withdrawnPage = await withdrawnRelay.scanCallUpdatePage(
+      beforeRequest: () async {},
+    );
+    Future<bool> withdrawAfterCommit({
+      required ObservationEnvelopeIdentity envelope,
+      required int observedAt,
+      required int notAfter,
+      required ObservationPurpose purpose,
+    }) async => (await withdrawnDb.query('main_call_pending')).isEmpty;
+    await expectLater(
+      withdrawnRelay.stageScannedCallUpdateWithScope(
+        withdrawnPage.observations.single,
+        authorize: withdrawAfterCommit,
+        admissionCurrent: scopeFence,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    expect(await withdrawnDb.query('main_call_pending'), hasLength(1));
+    final retryWithdrawn = await withdrawnRelay.stageScannedCallUpdateWithScope(
+      withdrawnPage.observations.single,
+      authorize: updateAllowed,
+      admissionCurrent: scopeFence,
+    );
+    expect(retryWithdrawn.disposition, ReplayDisposition.idempotent);
+    expect(retryWithdrawn.scope, isNotNull);
+    transport.pullEnvelopes = [statusEnvelope, infoEnvelope];
     // Pending-only stage never authorizes an ACK.
     await expectLater(
       inbound.acknowledgeConsumedCallUpdate(
@@ -994,11 +1096,26 @@ void main() {
       ),
       ReplayDisposition.conflict,
     );
+    final conflictingScope = await inbound.stageScannedCallUpdateWithScope(
+      await scanUpdate(competing),
+      admissionCurrent: scopeFence,
+      authorize: updateAllowed,
+    );
+    expect(conflictingScope.disposition, ReplayDisposition.conflict);
+    expect(conflictingScope.scope, isNull);
     final forged = competing.withSignature(base64Encode(List.filled(64, 0)));
     await expectLater(
       inbound.stageScannedCallUpdate(
         await scanUpdate(forged),
         admissionCurrent: () => true,
+        authorize: updateAllowed,
+      ),
+      throwsA(isA<Exception>()),
+    );
+    await expectLater(
+      inbound.stageScannedCallUpdateWithScope(
+        await scanUpdate(forged),
+        admissionCurrent: scopeFence,
         authorize: updateAllowed,
       ),
       throwsA(isA<Exception>()),
@@ -1020,6 +1137,14 @@ void main() {
       inbound.stageScannedCallUpdate(
         await scanUpdate(expired),
         admissionCurrent: () => true,
+        authorize: updateAllowed,
+      ),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    await expectLater(
+      inbound.stageScannedCallUpdateWithScope(
+        await scanUpdate(expired),
+        admissionCurrent: scopeFence,
         authorize: updateAllowed,
       ),
       throwsA(isA<RelayMailboxException>()),

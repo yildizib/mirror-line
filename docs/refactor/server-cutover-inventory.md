@@ -167,6 +167,13 @@ backpressure without eviction. The caller supplies async role/trust policy and
 a synchronous session fence. `compactedPolicyChanged` reports policy loss
 observed after commit; remote revocation is not atomic with SQLite.
 
+An unwired staging variant returns an opaque Facade-owned call routing scope
+only after accepted or idempotent durable staging and a post-commit policy and
+session check. Resolution checks the original Facade, owner, captured fence and
+expiry. A caller must supply a session-bound fence: callback identity alone
+cannot establish an account epoch. The scope grants no ACK, compaction or cursor
+authority. Delegated QA passed; production coordination remains open.
+
 An unwired exact ACK Facade verifies a scanned update's signed DTO, current
 caller policy and exact durable consumed proof, checkpoint, incoming history and
 replay tombstone before requesting ACK. Pending alone cannot authorize ACK;
