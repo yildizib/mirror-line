@@ -701,29 +701,38 @@ or the notification lease as call/SMS authorization.
   a foreground SMS-purpose lease and uses one record, encrypted enqueue and
   targeted POST; selection or server errors do not fall back to LAN. If the
   selection or account cannot be read, even legacy SMS forwarding is blocked.
-  This staged offline legacy regression needs a product decision. Local recording
-  may succeed before a server failure, and a POST acceptance is not Main delivery.
-  Exact-head mobile QA and CI are pending; this is not product parity.
-- [ ] Verify the Dart native ingress extraction on the exact PR head. Handler
+  This fail-closed behavior is intentional while the legacy peer has no
+  account/device owner binding. An account switch could otherwise send a new
+  account's SMS to the previous account's LAN peer. No legacy-user data
+  migration is introduced. Bind the peer to the current account/device and
+  resolve previously queued legacy work before enabling offline recovery. Local
+  recording may succeed before a server failure; POST is not Main delivery.
+  Code head `8d78575` passed 8/8 CI; peer-owner binding, queued legacy work
+  and product parity remain open.
+- [x] Verify the Dart native ingress extraction on the exact PR head. Handler
   ownership is now app-lifecycle scoped and independent of legacy `SyncFacade`;
   product events and legacy network-change subscriptions use separate paths.
-  Focused tests cover registration, teardown and delivery without a LAN facade;
-  exact-head CI remains pending.
+  Focused tests cover registration, teardown and delivery without a LAN facade.
+  Exact-head CI run 47091785879 passed 8/8 at `8d78575`.
 - [ ] Verify the in-progress foreground server SMS ingress and Android receiver
   ownership on the exact PR head. The receiver uses an epoch to reject stale
   server events/stops, and legacy SMS selection guards prevent new legacy sends
   when server transport is selected. Focused local Dart and Android JVM tests
   cover these boundaries; full exact-head CI and physical evidence remain open.
   Selection changes cannot recall a legacy send or queued work already in
-  flight. A failed native stop keeps old events fail-closed, but its pending-stop
-  token does not survive destruction of the Service instance into a new one.
+  flight. A failed native stop keeps old events fail-closed; the pending-stop
+  token survives Service and ProviderContainer instances within one Dart isolate.
+  Recovery from a new Dart engine in the same Android process remains open and
+  this coordinator still requires exact-head CI.
   Foreground consent loss, POST uncertainty, process restart and retry
   authority, Main receive/history UI and physical parity remain open.
-- [ ] Resolve and verify the mobile-quality collection gate on the exact head.
+- [x] Resolve and verify the mobile-quality collection gate on the exact head.
   CI run 47087241985 at `5e4b266` reported 1,699 passed, zero skipped and
   91.0867% aggregate coverage, but failed collection completeness because the
   declaration-only `source_sms_transport.dart` was missing from source evidence.
-  A tooling fix is in progress; this is not an exact-head CI success.
+  The corrected gate passed in run 47091785879 at `8d78575`: 1,710 tests
+  passed, zero skipped, 91.098074% aggregate coverage, no missing sources and
+  `collection_complete=true`. All eight CI jobs passed.
 
 - [x] Exercise selected foreground notification offline, lost-response and retry
   without LAN queue admission in the two-client test. Evidence: focused

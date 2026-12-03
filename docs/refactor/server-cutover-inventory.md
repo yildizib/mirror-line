@@ -132,20 +132,29 @@ legacy/server SMS choice separately from the foreground SMS-purpose grant. The
 selected server dispatcher, when a current lease is available, records once,
 admits an encrypted outbox envelope and attempts its targeted POST without LAN
 fallback.
-Unreadable selection or account state blocks even legacy SMS forwarding; the
-resulting offline legacy regression needs a product decision. Recording can
-succeed despite failed admission or POST; server acceptance is not Main delivery.
-Exact-head mobile QA and CI for the UI and selected route are pending.
+Unreadable selection or account state intentionally blocks even legacy SMS
+forwarding while the legacy peer has no account/device owner binding. Otherwise
+an account switch could send the new account's SMS to the previous account's LAN
+peer. No legacy-user data migration is introduced. Account-switch peer binding
+and previously queued legacy work remain open before offline recovery. Recording
+can succeed despite failed admission or POST; server acceptance is not Main
+delivery.
+CI run 47091785879 passed all eight jobs at `8d78575` for the then-current UI
+and selected route. New cross-instance work still needs exact-head CI.
 
 The in-progress foreground server SMS path has app-lifecycle Dart ingress and
 an Android process receiver with epoch-scoped server acquisition and stale
 event/stop checks. Legacy SMS selection guards prevent new legacy sends when
 server is selected; already queued or in-flight work cannot be recalled by a
 selection change. Focused local Dart and Android JVM tests exercise these
-boundaries; exact-head CI and physical proof remain pending. CI at `5e4b266`
+boundaries; physical proof remains pending. CI at `5e4b266`
 reported 1,699 passed, zero skipped and 91.0867% aggregate coverage, but the
 quality gate failed because declaration-only `source_sms_transport.dart` was
-missing from source evidence; a tooling fix is in progress. Foreground consent
+missing from source evidence. Exact-head run 47091785879 at `8d78575` passed
+all eight jobs with 1,710 mobile tests passed, zero skipped, 91.098074%
+aggregate coverage, no missing sources and `collection_complete=true`. New
+cross-instance ingress work still requires exact-head verification;
+physical proof remains open. Foreground consent
 withdrawal, uncertain POSTs, restart/retry authority, Main receive/history UI
 and #196 physical parity remain open. Preference writes and session changes are
 not atomic. No automatic retry or background consent is implied.
