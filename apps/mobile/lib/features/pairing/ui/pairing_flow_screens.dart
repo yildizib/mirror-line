@@ -83,6 +83,8 @@ class PairingCopy {
       : 'Make sure the same code appears on both phones.';
   String get matches => tr ? 'Kodlar eşleşiyor' : 'Codes match';
   String get mismatch => tr ? 'Kodlar eşleşmiyor' : 'Codes don’t match';
+  String get comparisonProcessing =>
+      tr ? 'Bu eşleştirme adımı işleniyor…' : 'Processing this pairing step…';
   String get success => tr ? 'Kaynak Telefon eklendi' : 'Source Phone added';
   String get failed =>
       tr ? 'Eşleştirme tamamlanamadı.' : 'Pairing couldn’t be completed.';
@@ -752,7 +754,12 @@ class VerificationComparisonScreen extends StatelessWidget {
           onPressed: busy ? null : onMismatch,
           child: Text(c.mismatch),
         ),
-        if (busy) const Center(child: CircularProgressIndicator()),
+        if (busy) ...[
+          Semantics(liveRegion: true, child: Text(c.comparisonProcessing)),
+          const ExcludeSemantics(
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
         if (onSecurity != null)
           TextButton(
             onPressed: busy ? null : onSecurity,
