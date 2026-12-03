@@ -178,6 +178,12 @@ localized live processing status. Focused route and fixture suites passed
 58/58 locally; the full mobile suite passed 1,552 tests. Server confirmation
 and physical-device acceptance remain open.
 
+For an uncertain confirmation, P12 Retry returns to the P09 comparison screen
+while recovery is pending. EN/TR production-route tests for both roles verify
+its live status, disabled actions, one recovery and no second confirmation.
+The focused suite passed 47/47 and the full mobile suite passed 1,565 tests
+locally. Live server and physical-device acceptance remain open.
+
 ### Permissions, Main and Source
 
 File: [`home_permission_state_evidence_test.dart`](home_permission_state_evidence_test.dart)
