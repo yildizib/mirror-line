@@ -331,8 +331,8 @@ or the notification lease as call/SMS authorization.
   record-only entry returns the saved typed message and sends nothing; the
   legacy entry still sends exactly one LAN payload after persistence. Evidence:
   real SQLite ordering, failure and retry tests in `sms_facade_coverage_test.dart`.
-  The selected Source SMS route now uses this seam; native ingress and
-  lifecycle integration remain open as described under B7.
+  The selected Source SMS route now uses this seam; its foreground ingress
+  and remaining lifecycle limits are described under B7.
 - [x] Add unwired server-only Source incoming call and SMS Service adapters.
   Each records the local event, then enqueues a typed observation under the
   captured purpose lease; retry targets only that admitted message and failures
@@ -704,15 +704,26 @@ or the notification lease as call/SMS authorization.
   This staged offline legacy regression needs a product decision. Local recording
   may succeed before a server failure, and a POST acceptance is not Main delivery.
   Exact-head mobile QA and CI are pending; this is not product parity.
-- [ ] Move Dart native event-handler ownership out of legacy `SyncFacade` into
-  a single lifecycle-owned ingress composition. Preserve call, notification and
-  legacy network-change behavior, and test registration, disposal and delivery
-  without instantiating the LAN facade.
-- [ ] Separately define and test Android SMS receiver start/stop and permission
-  ownership for the selected server path. The existing receiver is started by
-  the legacy foreground service; moving the Dart handler alone cannot start it.
-  Foreground consent loss, POST uncertainty, process restart and retry authority
-  remain unresolved. Main receive/history UI and physical parity remain open.
+- [ ] Verify the Dart native ingress extraction on the exact PR head. Handler
+  ownership is now app-lifecycle scoped and independent of legacy `SyncFacade`;
+  product events and legacy network-change subscriptions use separate paths.
+  Focused tests cover registration, teardown and delivery without a LAN facade;
+  exact-head CI remains pending.
+- [ ] Verify the in-progress foreground server SMS ingress and Android receiver
+  ownership on the exact PR head. The receiver uses an epoch to reject stale
+  server events/stops, and legacy SMS selection guards prevent new legacy sends
+  when server transport is selected. Focused local Dart and Android JVM tests
+  cover these boundaries; full exact-head CI and physical evidence remain open.
+  Selection changes cannot recall a legacy send or queued work already in
+  flight. A failed native stop keeps old events fail-closed, but its pending-stop
+  token does not survive destruction of the Service instance into a new one.
+  Foreground consent loss, POST uncertainty, process restart and retry
+  authority, Main receive/history UI and physical parity remain open.
+- [ ] Resolve and verify the mobile-quality collection gate on the exact head.
+  CI run 47087241985 at `5e4b266` reported 1,699 passed, zero skipped and
+  91.0867% aggregate coverage, but failed collection completeness because the
+  declaration-only `source_sms_transport.dart` was missing from source evidence.
+  A tooling fix is in progress; this is not an exact-head CI success.
 
 - [x] Exercise selected foreground notification offline, lost-response and retry
   without LAN queue admission in the two-client test. Evidence: focused

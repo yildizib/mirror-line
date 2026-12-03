@@ -1,6 +1,6 @@
 // Emits narrow, content-hashed proof for Dart sources with no executable
 // ranges. It deliberately accepts only declaration-only interfaces, typedefs,
-// and abstract-final static constant containers; all other sources remain
+// plain enums, and abstract-final static constant containers; all other sources remain
 // unmeasured when absent from LCOV.
 import 'dart:convert';
 import 'dart:io';
@@ -26,6 +26,26 @@ bool _isEmptyMember(ClassMember member) {
 }
 
 String? _kindFor(CompilationUnit unit) {
+  if (unit.declarations.length == 1 &&
+      unit.declarations.single is EnumDeclaration) {
+    final declaration = unit.declarations.single as EnumDeclaration;
+    if (declaration.metadata.isEmpty &&
+        declaration.augmentKeyword == null &&
+        declaration.namePart.typeParameters == null &&
+        declaration.withClause == null &&
+        declaration.implementsClause == null &&
+        declaration.body.members.isEmpty &&
+        declaration.body.constants.isNotEmpty &&
+        declaration.body.constants.every(
+          (constant) =>
+              constant.metadata.isEmpty &&
+              constant.augmentKeyword == null &&
+              constant.arguments == null,
+        )) {
+      return 'plain_enum';
+    }
+    return null;
+  }
   if (unit.declarations.every(
     (declaration) => declaration is GenericTypeAlias,
   )) {
@@ -99,6 +119,6 @@ void main(List<String> arguments) {
   File(arguments[1])
     ..parent.createSync(recursive: true)
     ..writeAsStringSync(
-      const JsonEncoder.withIndent('  ').convert(document) + '\n',
+      '${const JsonEncoder.withIndent('  ').convert(document)}\n',
     );
 }

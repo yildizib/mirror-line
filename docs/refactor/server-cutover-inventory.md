@@ -8,7 +8,7 @@ B1's #196 independent-network physical parity and #195 UI gates are met.
 | --- | --- | --- |
 | `call_incoming`, `call_status`, `call_info`: Source → Main | `features/calls/facade/call_facade.dart` and `features/sync/facade/message_router.dart` | Encrypted mailbox transport exists and strict v1 observation/status/info DTOs are unwired foundations. No production call payload integration, call-specific consent or delivery exists. |
 | `call_rejected`: Main → Source | Call actions service → sync facade → call facade/native telephony | An unwired proposed command DTO exists, but no authorized server command or safe external-action execution. Freshness, role, consent, target and durable uncertain-result handling remain necessary. |
-| `sms_incoming`, `sms_status`: Source → Main | SMS facade and legacy router | Typed SMS observations and a selected Source server dispatcher exist; native ingress and Main receive/UI integration remain open. This is not delivery or physical parity. |
+| `sms_incoming`, `sms_status`: Source → Main | SMS facade and legacy router | Typed SMS observations, a selected Source server dispatcher and in-progress foreground native ingress exist; Main receive/UI integration and physical parity remain open. |
 | `sms_outgoing`: Main → Source | SMS actions service → legacy router → SMS facade/native send | An unwired DTO and pure admission policy check explicit trusted context and caller-supplied freshness; no real consent source, server command integration or durable external-action claim/recovery exists. Never silently send twice after uncertain outcome. |
 | `notification_mirrored`: Source → Main | Notification facade and legacy router | `RelayNotificationPayload` and explicitly consented foreground `NotificationRelayCoordinator` support a selected-app encrypted path. It is not background/full-parity evidence. |
 | `notification_removed`: legacy Source → Main | The native listener only clears its local dedup cache and does not forward removals; the legacy router still accepts this type, and both native and received removal handlers intentionally keep history. See `android/app/src/main/kotlin/io/github/yildizib/mirrorline/notifications/MirrorLineNotificationListener.kt`, `features/sync/facade/message_router.dart` and `features/notifications/facade/notification_facade.dart` (issue #59). | No active product equivalent is needed: preserve history. Remove the obsolete no-op LAN route with legacy transport in B9; no server removal DTO or deletion behavior is implied. |
@@ -124,9 +124,9 @@ revision, so a caller must fence its captured session generation. Cycle checks
 are invocation-local; cycles spanning bounded invocations remain unresolved.
 The production Source purpose resolver captures an opaque authenticated-session
 fence and synchronously withdraws leases on local account invalidation. The
-selected Source SMS event branch is composed, but actual native ingress
-remains dependent on the legacy facade and service as described below; remote
-role changes are not instantly observed.
+selected Source SMS event branch and foreground Android receiver acquisition are
+being integrated as described below; remote role changes are not instantly
+observed.
 The Source permissions UI now exposes an account/device-scoped persistent
 legacy/server SMS choice separately from the foreground SMS-purpose grant. The
 selected server dispatcher, when a current lease is available, records once,
@@ -137,10 +137,15 @@ resulting offline legacy regression needs a product decision. Recording can
 succeed despite failed admission or POST; server acceptance is not Main delivery.
 Exact-head mobile QA and CI for the UI and selected route are pending.
 
-This branch is not an independent native product path yet. The Dart telephony
-handler is registered by legacy `SyncFacade`; separately, Android's dynamic SMS
-receiver starts with the legacy foreground service. Moving the handler will not
-start the receiver. Both require distinct lifecycle work. Foreground consent
+The in-progress foreground server SMS path has app-lifecycle Dart ingress and
+an Android process receiver with epoch-scoped server acquisition and stale
+event/stop checks. Legacy SMS selection guards prevent new legacy sends when
+server is selected; already queued or in-flight work cannot be recalled by a
+selection change. Focused local Dart and Android JVM tests exercise these
+boundaries; exact-head CI and physical proof remain pending. CI at `5e4b266`
+reported 1,699 passed, zero skipped and 91.0867% aggregate coverage, but the
+quality gate failed because declaration-only `source_sms_transport.dart` was
+missing from source evidence; a tooling fix is in progress. Foreground consent
 withdrawal, uncertain POSTs, restart/retry authority, Main receive/history UI
 and #196 physical parity remain open. Preference writes and session changes are
 not atomic. No automatic retry or background consent is implied.

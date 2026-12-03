@@ -170,6 +170,23 @@ class MobileQualityTest(unittest.TestCase):
             self.assertEqual(changed["lib/port.dart"]["status"], "empty_executable")
             self.assertEqual(changed["lib/real.dart"]["status"], "unmeasured")
 
+    def test_plain_enum_evidence_is_hashed_and_does_not_hide_other_sources(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "lib"
+            root.mkdir()
+            enum = root / "mode.dart"
+            enum.write_text("enum Mode { a, b }\n")
+            (root / "executable.dart").write_text(
+                "enum Other { a; int get value => 1; }\n"
+            )
+            (root / "covered.dart").write_text("void covered() {}\n")
+            evidence = self.empty_evidence(root, "mode.dart", "plain_enum")
+            audit = audit_all_sources({"lib/covered.dart": {1: 1}}, root, evidence)
+            self.assertEqual(audit["missing_sources"], ["executable.dart"])
+            enum.write_text("enum Mode { a; int get value => 1; }\n")
+            with self.assertRaises(ValueError):
+                audit_all_sources({"lib/covered.dart": {1: 1}}, root, evidence)
+
     def test_changed_sources_missing_coverage_are_explicit_not_excluded(self):
         result = changed_coverage({}, "apps/mobile/lib/new.dart\napps/server/a.kt")
         self.assertEqual(result, {"lib/new.dart": {"status": "unmeasured", "hit": 0, "total": 0}})
