@@ -764,7 +764,9 @@ class EncryptedRelayFacade {
     var sent = 0;
     for (final row in pending) {
       if (row.messageType == RelayNotificationPayload.messageType ||
-          _isObservationType(row.messageType)) {
+          _isObservationType(row.messageType) ||
+          row.messageType == 'mirrorline.call.status.v1' ||
+          row.messageType == 'mirrorline.call.info.v1') {
         continue;
       }
       final local = await _keys.synchronize();

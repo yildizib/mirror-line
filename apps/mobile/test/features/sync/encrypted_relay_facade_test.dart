@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
@@ -206,7 +207,7 @@ void main() {
       required String peerDeviceId,
       String? messageId,
     }) async {
-      expect(messageType, protectedTypes[1]);
+      expect(messageType, protectedTypes[3]);
       expect(peerDeviceId, _recipient);
       guardChecks++;
       return authorized;
@@ -214,7 +215,7 @@ void main() {
 
     final protectedId = await productRelay.enqueue(
       peerDeviceId: _recipient,
-      messageType: protectedTypes[1],
+      messageType: protectedTypes[3],
       plaintext: utf8.encode('private'),
       authorizeCallSms: allow,
     );
@@ -555,6 +556,52 @@ void main() {
       ),
       throwsStateError,
     );
+    final status = RelayCallStatus(
+      callId: 'call',
+      status: 'ended',
+      observedAt: now.millisecondsSinceEpoch,
+      notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+    );
+    final info = RelayCallInfo(
+      callId: 'call',
+      number: '123',
+      contactName: null,
+      observedAt: now.millisecondsSinceEpoch,
+      notAfter: now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+    );
+    await expectLater(
+      outbox.enqueueCallStatus(status, smsLease),
+      throwsStateError,
+    );
+    final statusId = await outbox.enqueueCallStatus(status, callLease);
+    final infoId = await outbox.enqueueCallInfo(info, callLease);
+    expect(await outboxRelay.flushOutbox(), 0);
+    expect((await outboxDao.pendingEnvelopes('outbox')).length, 2);
+    transport.loseSend = true;
+    await expectLater(
+      outbox.retry(statusId),
+      throwsA(isA<RelayMailboxException>()),
+    );
+    final statusWire = jsonEncode(transport.envelope);
+    expect(await outbox.retry(statusId), isTrue);
+    expect(jsonEncode(transport.envelope), statusWire);
+    final statusEnvelope = Map<String, Object?>.from(transport.envelope!);
+    expect(await outbox.retry(infoId), isTrue);
+    final infoEnvelope = Map<String, Object?>.from(transport.envelope!);
+    transport.pullEnvelopes = [statusEnvelope, infoEnvelope];
+    final inbound = relay(
+      _recipient,
+      _Keys(_recipient, directory),
+      await dao(),
+    );
+    final acksBeforeUpdates = transport.acks;
+    final inboundResult = await inbound.pullNext((_, _, _) async {
+      throw StateError('Call updates must not reach generic dispatch');
+    });
+    expect(inboundResult.dispatched, 0);
+    expect(transport.acks, acksBeforeUpdates);
+    transport.pullEnvelopes = null;
+    expect(await outboxDao.pendingEnvelopes('outbox'), isEmpty);
     final retainedCall = await outbox.enqueueCall(callEvent, callLease);
     final retriedSms = await outbox.enqueueSms(smsEvent, smsLease);
     await outboxRelay.enqueue(

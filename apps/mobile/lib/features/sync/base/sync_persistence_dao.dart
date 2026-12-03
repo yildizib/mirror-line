@@ -652,6 +652,8 @@ class SyncPersistenceDao {
     _identity(userId, peerDeviceId);
     if (!_uuid.hasMatch(messageId) ||
         (messageType != 'mirrorline.call.incoming.v1' &&
+            messageType != 'mirrorline.call.status.v1' &&
+            messageType != 'mirrorline.call.info.v1' &&
             messageType != 'mirrorline.sms.incoming.v1')) {
       throw ArgumentError('Invalid observation identity or type.');
     }
@@ -1281,13 +1283,15 @@ class SyncPersistenceDao {
     final smsCutoff = now - const Duration(hours: 24).inMilliseconds;
     const eligibility =
         'direction = ? AND sender_user_id = ? AND sender_device_id = ? AND '
-        '((message_type = ? AND replay_recorded_at <= ?) OR '
+        '((message_type IN (?, ?, ?) AND replay_recorded_at <= ?) OR '
         '(message_type = ? AND replay_recorded_at <= ?))';
     final args = [
       'outbox',
       userId,
       deviceId,
       'mirrorline.call.incoming.v1',
+      'mirrorline.call.status.v1',
+      'mirrorline.call.info.v1',
       callCutoff,
       'mirrorline.sms.incoming.v1',
       smsCutoff,

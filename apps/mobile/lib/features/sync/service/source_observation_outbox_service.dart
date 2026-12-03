@@ -1,4 +1,5 @@
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
@@ -33,6 +34,26 @@ final class SourceObservationOutboxService {
     lease: lease,
     purpose: SourcePurpose.callObservation,
     type: RelayCallObservation.messageType,
+    payload: event.encode(),
+    notAfter: event.notAfter,
+  );
+  Future<String> enqueueCallStatus(
+    RelayCallStatus event,
+    CapturedSourcePurposeLease lease,
+  ) => _enqueue(
+    lease: lease,
+    purpose: SourcePurpose.callObservation,
+    type: RelayCallStatus.messageType,
+    payload: event.encode(),
+    notAfter: event.notAfter,
+  );
+  Future<String> enqueueCallInfo(
+    RelayCallInfo event,
+    CapturedSourcePurposeLease lease,
+  ) => _enqueue(
+    lease: lease,
+    purpose: SourcePurpose.callObservation,
+    type: RelayCallInfo.messageType,
     payload: event.encode(),
     notAfter: event.notAfter,
   );

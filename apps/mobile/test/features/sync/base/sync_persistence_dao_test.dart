@@ -303,6 +303,24 @@ void main() {
         'mirrorline.call.incoming.v1',
         const Duration(seconds: -1),
       );
+      for (final (index, type) in [
+        (11, 'mirrorline.call.status.v1'),
+        (14, 'mirrorline.call.info.v1'),
+      ]) {
+        await seed(index, type, const Duration(minutes: 10));
+        await seed(
+          index + 1,
+          type,
+          const Duration(minutes: 10) - const Duration(milliseconds: 1),
+        );
+        await seed(
+          index + 2,
+          type,
+          const Duration(minutes: 10),
+          owner: otherUser,
+          target: otherDevice,
+        );
+      }
       now = start;
       expect(
         await dao.cleanupObservationOutbox(
@@ -310,17 +328,21 @@ void main() {
           deviceId: device,
           ownerCurrent: () => true,
         ),
-        2,
+        4,
       );
       final remainingIds = (await db.query(
         'relay_envelope',
       )).map((row) => row['message_id']).toSet();
       expect(remainingIds, {
-        for (final index in [2, 4, 5, 6, 7, 8, 9, 10])
+        for (final index in [2, 4, 5, 6, 7, 8, 9, 10, 12, 13, 15, 16])
           '00000000-0000-4000-8000-${index.toString().padLeft(12, '0')}',
       });
       final tombstones = await db.query('replay_tombstone');
-      expect(tombstones, hasLength(2));
+      expect(tombstones, hasLength(4));
+      expect(tombstones.map((row) => row['message_id']).toSet(), {
+        for (final index in [1, 3, 11, 14])
+          '00000000-0000-4000-8000-${index.toString().padLeft(12, '0')}',
+      });
       expect(
         tombstones.every(
           (row) => row['accepted_at'] == start.millisecondsSinceEpoch,
@@ -346,7 +368,7 @@ void main() {
         0,
       );
       now = start.add(const Duration(days: 8));
-      expect(await dao.cleanupReplay(), 2);
+      expect(await dao.cleanupReplay(), 4);
     },
   );
 

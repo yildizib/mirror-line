@@ -1,4 +1,5 @@
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 
@@ -26,7 +27,9 @@ final class SourceObservationLeaseGuard {
     required String peerDeviceId,
   }) =>
       (lease.purpose == SourcePurpose.callObservation &&
-              messageType == RelayCallObservation.messageType ||
+              (messageType == RelayCallObservation.messageType ||
+                  messageType == RelayCallStatus.messageType ||
+                  messageType == RelayCallInfo.messageType) ||
           lease.purpose == SourcePurpose.smsObservation &&
               messageType == RelaySmsIncomingPayload.messageType) &&
       peerDeviceId == lease.main &&
@@ -40,13 +43,17 @@ final class SourceObservationLeaseGuard {
     required String peerDeviceId,
     String? messageId,
   }) async {
-    final expectedType = switch (lease.purpose) {
-      SourcePurpose.callObservation => RelayCallObservation.messageType,
-      SourcePurpose.smsObservation => RelaySmsIncomingPayload.messageType,
-      _ => null,
+    final allowed = switch (lease.purpose) {
+      SourcePurpose.callObservation => {
+        RelayCallObservation.messageType,
+        RelayCallStatus.messageType,
+        RelayCallInfo.messageType,
+      }.contains(messageType),
+      SourcePurpose.smsObservation =>
+        messageType == RelaySmsIncomingPayload.messageType,
+      _ => false,
     };
-    if (expectedType == null ||
-        messageType != expectedType ||
+    if (!allowed ||
         peerDeviceId != lease.main ||
         !notAfter.isAfter(_clock()) ||
         (messageId != null && messageId.isEmpty) ||
