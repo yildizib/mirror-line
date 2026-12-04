@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logger/logger.dart';
 import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
@@ -18,6 +23,15 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _NoTokens implements AccountTokenStore {
+  @override
+  Future<AccountTokenSet?> read() async => null;
+  @override
+  Future<void> write(AccountTokenSet tokens) async {}
+  @override
+  Future<void> clear() async {}
+}
 
 class _PathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -220,6 +234,227 @@ void main() {
         throwsArgumentError,
       );
       expect(sent, isEmpty);
+    },
+  );
+
+  test('failed correlated insertion does not replace active owner', () async {
+    final facade = container().read(callFacadeProvider.notifier);
+    final now = DateTime.utc(2026, 1, 1);
+    const a = '11111111-1111-4111-8111-111111111111';
+    const b = '22222222-2222-4222-8222-222222222222';
+    await facade.handleNativeEvent(
+      {'state': 'RINGING', 'callGeneration': a},
+      id: 'a',
+      now: now,
+    );
+    final db = await AppDatabase.instance.database;
+    await db.execute(
+      "CREATE TRIGGER fail_call BEFORE INSERT ON call_event "
+      "WHEN NEW.id = 'fail' BEGIN SELECT RAISE(ABORT, 'failure'); END",
+    );
+    await facade.handleNativeEvent(
+      {'state': 'RINGING', 'callGeneration': b},
+      id: 'fail',
+      now: now,
+    );
+    await facade.handleNativeEvent(
+      {'state': 'MISSED', 'callGeneration': a},
+      id: 'unused',
+      now: now,
+    );
+    final rows = await facade.loadRecent(limit: 10);
+    expect(rows.single.id, 'a');
+    expect(rows.single.status, 'missed');
+    expect(sent.last.value['id'], 'a');
+  });
+
+  test('server-owned A cannot leak its late status to legacy B', () async {
+    final facade = container().read(callFacadeProvider.notifier);
+    final now = DateTime.utc(2026, 1, 1);
+    const a = '11111111-1111-4111-8111-111111111111';
+    const b = '22222222-2222-4222-8222-222222222222';
+    await facade.recordNativeRinging(
+      {'state': 'RINGING', 'callGeneration': a},
+      id: 'a',
+      now: now,
+    );
+    await facade.handleNativeEvent(
+      {'state': 'RINGING', 'callGeneration': b},
+      id: 'b',
+      now: now,
+    );
+    final before = sent.length;
+    await facade.handleNativeEvent(
+      {'state': 'MISSED', 'callGeneration': a},
+      id: 'unused',
+      now: now,
+    );
+    expect(sent, hasLength(before));
+    final rows = await facade.loadRecent(limit: 10);
+    expect(rows.singleWhere((row) => row.id == 'a').status, 'missed');
+    expect(rows.singleWhere((row) => row.id == 'b').status, 'ringing');
+  });
+
+  test('correlation does not survive facade disposal or reattach', () async {
+    final firstContainer = container();
+    final first = firstContainer.read(callFacadeProvider.notifier);
+    final now = DateTime.utc(2026, 1, 1);
+    const generation = '11111111-1111-4111-8111-111111111111';
+    await first.handleNativeEvent(
+      {'state': 'RINGING', 'callGeneration': generation},
+      id: 'a',
+      now: now,
+    );
+    firstContainer.dispose();
+    final second = container().read(callFacadeProvider.notifier);
+    final before = sent.length;
+    await second.handleNativeEvent(
+      {'state': 'MISSED', 'callGeneration': generation},
+      id: 'unused',
+      now: now,
+    );
+    expect((await second.loadRecent(limit: 10)).single.status, 'ringing');
+    expect(sent, hasLength(before));
+  });
+
+  test('device reset blocks stale transition before history reload', () async {
+    final ref = container();
+    final facade = ref.read(callFacadeProvider.notifier);
+    final now = DateTime.utc(2026, 1, 1);
+    const generation = '11111111-1111-4111-8111-111111111111';
+    await facade.handleNativeEvent(
+      {'state': 'RINGING', 'callGeneration': generation},
+      id: 'reset-call',
+      now: now,
+    );
+    final changed = Completer<void>();
+    final release = Completer<void>();
+    final db = await AppDatabase.instance.database;
+    final history = LocalHistoryFacade(
+      dao: SyncPersistenceDao.forDatabase(db),
+      tokenStore: _NoTokens(),
+      onChanged: () async {
+        changed.complete();
+        await release.future;
+        await facade.load();
+      },
+    );
+    final pending = history.resetForDevice();
+    await changed.future;
+    expect(await facade.loadRecent(limit: 10), isEmpty);
+    expect(ref.read(callFacadeProvider), hasLength(1));
+    final before = sent.length;
+    try {
+      await facade.handleNativeEvent(
+        {
+          'state': 'RINGING_UPDATE',
+          'callGeneration': generation,
+          'number': 'late',
+        },
+        id: 'unused',
+        now: now,
+      );
+      await facade.handleNativeEvent(
+        {'state': 'MISSED', 'callGeneration': generation},
+        id: 'unused',
+        now: now,
+      );
+      expect(sent, hasLength(before));
+      expect(await facade.loadRecent(limit: 10), isEmpty);
+    } finally {
+      release.complete();
+      await pending;
+    }
+  });
+
+  test('history reset invalidates old native associations', () async {
+    final facade = container().read(callFacadeProvider.notifier);
+    final now = DateTime.utc(2026, 1, 1);
+    const a = '11111111-1111-4111-8111-111111111111';
+    const b = '22222222-2222-4222-8222-222222222222';
+    await facade.handleNativeEvent(
+      {'state': 'RINGING', 'callGeneration': a},
+      id: 'a',
+      now: now,
+    );
+    await facade.removeAll();
+    await facade.handleNativeEvent(
+      {'state': 'RINGING', 'callGeneration': b},
+      id: 'b',
+      now: now,
+    );
+    final before = sent.length;
+    await facade.handleNativeEvent(
+      {'state': 'MISSED', 'callGeneration': a},
+      id: 'unused',
+      now: now,
+    );
+    final rows = await facade.loadRecent(limit: 10);
+    expect(rows.single.id, 'b');
+    expect(rows.single.status, 'ringing');
+    expect(sent, hasLength(before));
+  });
+
+  test(
+    'correlated late terminal updates A without changing active B',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      final now = DateTime.utc(2026, 1, 1);
+      const a = '11111111-1111-4111-8111-111111111111';
+      const b = '22222222-2222-4222-8222-222222222222';
+      Future<void> event(String state, String? generation, String id) =>
+          facade.handleNativeEvent(
+            {'state': state, 'callGeneration': ?generation},
+            id: id,
+            now: now,
+          );
+      await event('RINGING', a, 'call-a');
+      await event('RINGING', b, 'call-b');
+      await event('MISSED', a, 'unused');
+      var rows = await facade.loadRecent(limit: 10);
+      expect(rows.singleWhere((row) => row.id == 'call-a').status, 'missed');
+      expect(rows.singleWhere((row) => row.id == 'call-b').status, 'ringing');
+      expect(sent.last.value['id'], 'call-a');
+      await event('ANSWERED', b, 'unused');
+      rows = await facade.loadRecent(limit: 10);
+      expect(rows.singleWhere((row) => row.id == 'call-b').status, 'answered');
+      expect(sent.last.value['id'], 'call-b');
+    },
+  );
+
+  test(
+    'unknown, malformed, evicted and tokenless events cannot alter token call',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      final now = DateTime.utc(2026, 1, 1);
+      const a = '11111111-1111-4111-8111-111111111111';
+      const b = '22222222-2222-4222-8222-222222222222';
+      const c = '33333333-3333-4333-8333-333333333333';
+      Future<void> event(String state, String? generation, String id) =>
+          facade.handleNativeEvent(
+            {'state': state, 'callGeneration': ?generation},
+            id: id,
+            now: now,
+          );
+      await event('RINGING', a, 'a');
+      await event('RINGING', b, 'b');
+      await event('RINGING', c, 'c');
+      final before = sent.length;
+      await event('MISSED', a, 'unused');
+      await event('MISSED', 'malformed', 'unused');
+      await event('MISSED', null, 'unused');
+      await event('RINGING', c, 'duplicate');
+      final rows = await facade.loadRecent(limit: 10);
+      expect(rows, hasLength(3));
+      expect(rows.every((row) => row.status == 'ringing'), isTrue);
+      expect(sent, hasLength(before));
+      await event('MISSED', b, 'unused');
+      expect(
+        (await facade.loadRecent(
+          limit: 10,
+        )).singleWhere((row) => row.id == 'b').status,
+        'missed',
+      );
     },
   );
 

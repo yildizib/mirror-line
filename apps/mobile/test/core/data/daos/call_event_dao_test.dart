@@ -59,6 +59,54 @@ void main() {
     );
   }
 
+  test('correlated update rejects missing and replaced rows', () async {
+    final first = DateTime.utc(2026);
+    await dao.insert(makeEvent(id: 'same', timestamp: first));
+    expect(
+      await dao.updateCorrelatedNativeCall(
+        id: 'same',
+        createdAt: first.millisecondsSinceEpoch,
+        associationCurrent: () => true,
+        status: 'answered',
+      ),
+      isTrue,
+    );
+    await dao.insert(
+      makeEvent(id: 'same', timestamp: first.add(const Duration(seconds: 1))),
+    );
+    expect(
+      await dao.updateCorrelatedNativeCall(
+        id: 'same',
+        createdAt: first.millisecondsSinceEpoch,
+        associationCurrent: () => true,
+        status: 'ended',
+      ),
+      isFalse,
+    );
+    expect((await dao.getById('same'))?.status, 'missed');
+    await dao.delete('same');
+    expect(
+      await dao.updateCorrelatedNativeCall(
+        id: 'same',
+        createdAt: first.millisecondsSinceEpoch,
+        associationCurrent: () => true,
+        status: 'ended',
+      ),
+      isFalse,
+    );
+  });
+
+  test('getById returns only the exact decrypted call', () async {
+    final timestamp = DateTime.utc(2026);
+    await dao.insert(makeEvent(id: 'first', timestamp: timestamp));
+    await dao.insert(makeEvent(id: 'other', timestamp: timestamp));
+    final found = await dao.getById('first');
+    expect(found?.id, 'first');
+    expect(found?.number, '+15555550100');
+    expect(found?.contactName, 'Test');
+    expect(await dao.getById('missing'), isNull);
+  });
+
   test('getRecent returns newest-first and respects limit', () async {
     final base = DateTime(2025, 1, 1, 12);
     for (var i = 0; i < 30; i++) {

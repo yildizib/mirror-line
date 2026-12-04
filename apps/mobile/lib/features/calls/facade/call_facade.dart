@@ -52,6 +52,11 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
   // the right CallEvent.
   String? _activeCallId;
   bool _activeCallUsesLegacy = true;
+  String? _activeCallGeneration;
+  final _nativeCalls = <String, ({String id, bool legacy, int createdAt})>{};
+  static final _nativeGenerationPattern = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+  );
 
   // Serializes native call events (Source side only): the previous event
   // must fully complete -- including its awaited `sendCallNotification` /
@@ -161,6 +166,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
   Future<void> remove(String id) async {
     _cancelWatchdog(id);
     await _dao.delete(id);
+    _forgetNativeCalls({id});
     state = state.where((e) => e.id != id).toList();
   }
 
@@ -171,6 +177,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
       _cancelWatchdog(id);
       await _dao.delete(id);
     }
+    _forgetNativeCalls(idSet);
     state = state.where((e) => !idSet.contains(e.id)).toList();
   }
 
@@ -178,6 +185,9 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
   Future<void> removeAll() async {
     _cancelAllWatchdogs();
     await _dao.deleteAll();
+    _nativeCalls.clear();
+    _activeCallId = null;
+    _activeCallGeneration = null;
     state = [];
   }
 
@@ -221,8 +231,16 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     required DateTime now,
   }) async {
     final callState = (data['state'] as String?) ?? 'RINGING';
+    final hasGeneration = data.containsKey('callGeneration');
+    final value = data['callGeneration'];
+    if (hasGeneration &&
+        (value is! String || !_nativeGenerationPattern.hasMatch(value))) {
+      return;
+    }
+    final generation = hasGeneration ? value as String : null;
 
     if (callState == 'RINGING') {
+      if (generation != null && _nativeCalls.containsKey(generation)) return;
       final event = await _recordNativeRinging(
         data,
         id: id,
@@ -237,15 +255,23 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
       return;
     }
 
+    if (generation != null) {
+      await _handleCorrelatedNativeTransition(data, callState, generation);
+      return;
+    }
+
+    if (_activeCallGeneration != null) return;
+    final callId = _activeCallId;
+    if (callId == null) return;
+    final useLegacy = _activeCallUsesLegacy;
+
     if (callState == 'RINGING_UPDATE') {
       // Same call, e.g. the number/contact only resolved on a later
       // broadcast -- patch the existing entry, don't create a new one.
-      final callId = _activeCallId;
-      if (callId == null) return;
       final number = data['number'] as String?;
       final contactName = data['contactName'] as String?;
       await updateCallerInfo(callId, number: number, contactName: contactName);
-      if (_activeCallUsesLegacy) {
+      if (useLegacy) {
         await _sendOrQueue(MessageTypes.callInfo, {
           'id': callId,
           'number': ?number,
@@ -257,8 +283,6 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
 
     // ANSWERED / MISSED / ENDED: a state change for whichever call is
     // currently active, not a new call.
-    final callId = _activeCallId;
-    if (callId == null) return;
     final newStatus = switch (callState) {
       'ANSWERED' => 'answered',
       'MISSED' => 'missed',
@@ -267,11 +291,15 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     };
     if (newStatus == null) return;
 
-    final current = _findCall(callId);
+    final current = _findCall(callId) ?? await _dao.getById(callId);
     // Don't override a status we already know locally -- e.g. we just
     // rejected this call ourselves, and the resulting RINGING->IDLE
     // transition would otherwise relabel it "missed".
-    if (current == null || current.status == 'rejected') return;
+    if (current == null || current.direction != 'incoming') return;
+    if (current.status == 'rejected') {
+      if (callState != 'ANSWERED') _finishNativeCall(generation, callId);
+      return;
+    }
 
     // MISSED/ENDED can arrive with caller info the live broadcast never
     // resolved (see MirrorLineService.enrichFromCallLogThenNotify) --
@@ -281,7 +309,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     final contactName = data['contactName'] as String?;
     if (number != null || contactName != null) {
       await updateCallerInfo(callId, number: number, contactName: contactName);
-      if (_activeCallUsesLegacy) {
+      if (useLegacy) {
         await _sendOrQueue(MessageTypes.callInfo, {
           'id': callId,
           'number': ?number,
@@ -291,14 +319,14 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     }
 
     await updateStatus(callId, newStatus);
-    if (_activeCallUsesLegacy) {
+    if (useLegacy) {
       await _sendOrQueue(MessageTypes.callStatus, {
         'id': callId,
         'status': newStatus,
       });
     }
     if (callState != 'ANSWERED') {
-      _activeCallId = null;
+      _finishNativeCall(generation, callId);
     }
   }
 
@@ -344,10 +372,104 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
       status: 'ringing',
       createdAt: now,
     );
+    final rawGeneration = data['callGeneration'];
+    if (data.containsKey('callGeneration') &&
+        (rawGeneration is! String ||
+            !_nativeGenerationPattern.hasMatch(rawGeneration))) {
+      throw ArgumentError('Invalid call generation');
+    }
+    final generation = rawGeneration as String?;
+    if (generation != null && _nativeCalls.containsKey(generation)) {
+      throw StateError('Call generation already recorded');
+    }
+    await add(event);
     _activeCallId = id;
     _activeCallUsesLegacy = useLegacy;
-    await add(event);
+    _activeCallGeneration = generation;
+    if (generation != null) {
+      _nativeCalls[generation] = (
+        id: id,
+        legacy: useLegacy,
+        createdAt: event.createdAt.millisecondsSinceEpoch,
+      );
+      while (_nativeCalls.length > 2) {
+        _nativeCalls.remove(_nativeCalls.keys.first);
+      }
+    }
     return event;
+  }
+
+  Future<void> _handleCorrelatedNativeTransition(
+    Map<dynamic, dynamic> data,
+    String callState,
+    String generation,
+  ) async {
+    final association = _nativeCalls[generation];
+    if (association == null) return;
+    final status = switch (callState) {
+      'RINGING_UPDATE' => null,
+      'ANSWERED' => 'answered',
+      'MISSED' => 'missed',
+      'ENDED' => 'ended',
+      _ => '',
+    };
+    if (status == '') return;
+    final number = data['number'] as String?;
+    final contactName = data['contactName'] as String?;
+    bool current() => mounted && _nativeCalls[generation] == association;
+    final updated = await _dao.updateCorrelatedNativeCall(
+      id: association.id,
+      createdAt: association.createdAt,
+      associationCurrent: current,
+      status: status,
+      number: number,
+      contactName: contactName,
+    );
+    if (!updated || !current()) return;
+    state = state.map((event) {
+      if (event.id != association.id) return event;
+      return event.copyWith(
+        status: status,
+        number: number,
+        contactName: contactName,
+      );
+    }).toList();
+    if (status != null) _cancelWatchdog(association.id);
+    if (association.legacy &&
+        (callState == 'RINGING_UPDATE' ||
+            number != null ||
+            contactName != null)) {
+      await _sendOrQueue(MessageTypes.callInfo, {
+        'id': association.id,
+        'number': ?number,
+        'contact_name': ?contactName,
+      });
+    }
+    if (status != null && association.legacy && current()) {
+      await _sendOrQueue(MessageTypes.callStatus, {
+        'id': association.id,
+        'status': status,
+      });
+    }
+    if (status != null && callState != 'ANSWERED' && current()) {
+      _finishNativeCall(generation, association.id);
+    }
+  }
+
+  void _forgetNativeCalls(Set<String> ids) {
+    _nativeCalls.removeWhere((_, entry) => ids.contains(entry.id));
+    if (ids.contains(_activeCallId)) {
+      _activeCallId = null;
+      _activeCallGeneration = null;
+    }
+  }
+
+  void _finishNativeCall(String? generation, String callId) {
+    if (generation != null) _nativeCalls.remove(generation);
+    if (_activeCallId == callId) {
+      _activeCallId = null;
+      _activeCallGeneration = null;
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -432,7 +554,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
         // an unrelated live call instead of rejecting a ringing one.
         if (_isSource() && id != null && id == _activeCallId) {
           await TelephonyChannel.rejectCall();
-          _activeCallId = null;
+          _finishNativeCall(_activeCallGeneration, id);
         }
         if (id != null) {
           await updateStatus(id, 'rejected');
@@ -560,6 +682,9 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
 
   @override
   void dispose() {
+    _nativeCalls.clear();
+    _activeCallId = null;
+    _activeCallGeneration = null;
     _cancelAllWatchdogs();
     super.dispose();
   }

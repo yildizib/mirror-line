@@ -30,6 +30,17 @@ class CallEventDao {
     );
   }
 
+  Future<CallEvent?> getById(String id) async {
+    final db = await _database;
+    final rows = await db.query(
+      'call_event',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _fromStorage(rows.single);
+  }
+
   Future<List<CallEvent>> getAll() async {
     final db = await _database;
     final maps = await db.query(
@@ -77,6 +88,56 @@ class CallEventDao {
       offset: offset,
     );
     return Future.wait(maps.map(_fromStorage));
+  }
+
+  /// Updates only the exact locally admitted incoming row in one transaction.
+  /// This does not assign ownership to legacy rows or fence later transports.
+  Future<bool> updateCorrelatedNativeCall({
+    required String id,
+    required int createdAt,
+    required bool Function() associationCurrent,
+    String? status,
+    String? number,
+    String? contactName,
+  }) async {
+    final fields = <String, Object?>{};
+    if (number != null && number.isNotEmpty) fields['number'] = number;
+    if (contactName != null && contactName.isNotEmpty) {
+      fields['contact_name'] = contactName;
+    }
+    final encrypted = fields.isEmpty
+        ? <String, Object?>{}
+        : await LocalStorageCrypto.encryptFields(
+            await KeyStore.ensureLocalDatabaseKey(),
+            fields,
+            const ['number', 'contact_name'],
+          );
+    final db = await _database;
+    return db.transaction((txn) async {
+      if (!associationCurrent()) return false;
+      final rows = await txn.query(
+        'call_event',
+        columns: ['status'],
+        where: 'id = ? AND created_at = ? AND direction = ?',
+        whereArgs: [id, createdAt, 'incoming'],
+        limit: 1,
+      );
+      if (rows.isEmpty || rows.single['status'] == 'rejected') return false;
+      final values = <String, Object?>{
+        ...encrypted,
+        'status': status ?? rows.single['status'],
+      };
+      final changed = await txn.update(
+        'call_event',
+        values,
+        where: 'id = ? AND created_at = ? AND direction = ? AND status != ?',
+        whereArgs: [id, createdAt, 'incoming', 'rejected'],
+      );
+      if (!associationCurrent()) {
+        throw StateError('Native call association changed');
+      }
+      return changed == 1;
+    });
   }
 
   Future<void> updateStatus(String id, String status) async {
