@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/calls/ui/call_group_detail_screen.dart';
 import 'package:mirrorline/features/calls/ui_service/call_group_provider.dart'
-    show CallGroup, callGroupsPaginatedProvider;
+    show CallGroup, CallPresentation, callGroupsPaginatedProvider;
 import 'package:mirrorline/features/calls/ui_service/call_actions_controller.dart';
 import 'package:mirrorline/shared/widgets/empty_state.dart';
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart';
@@ -69,7 +68,11 @@ class CallsScreen extends ConsumerWidget {
     );
   }
 
-  void _handleReject(BuildContext context, WidgetRef ref, CallEvent call) {
+  void _handleReject(
+    BuildContext context,
+    WidgetRef ref,
+    CallPresentation call,
+  ) {
     ref.read(callActionsProvider).reject(call.id);
 
     ScaffoldMessenger.of(context).showSnackBar(

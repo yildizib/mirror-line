@@ -1,3 +1,5 @@
+import 'package:mirrorline/features/calls/service/call_history_service.dart';
+import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +18,23 @@ void main() {
   late _Sync sync;
 
   Future<void> show(WidgetTester tester, List<CallGroup> groups) async {
-    calls = _Calls(groups.expand((group) => group.calls).toList());
+    calls = _Calls(
+      groups
+          .expand((group) => group.calls)
+          .map(
+            (c) => CallEvent(
+              id: c.id,
+              direction: c.direction,
+              number: c.number,
+              contactName: c.contactName,
+              timestamp: c.timestamp,
+              encrypted: '',
+              status: c.status,
+              createdAt: c.timestamp,
+            ),
+          )
+          .toList(),
+    );
     sync = _Sync();
     await tester.pumpWidget(
       ProviderScope(
@@ -172,8 +190,11 @@ CallEvent _call(String id, String status, {bool old = false}) => CallEvent(
   createdAt: DateTime(2020),
 );
 
-CallGroup _group(String name, List<CallEvent> calls) =>
-    CallGroup(key: name, displayName: name, calls: calls);
+CallGroup _group(String name, List<CallEvent> calls) => CallGroup(
+  key: name,
+  displayName: name,
+  calls: calls.map((c) => CallPresentation.fromRecord(_record(c))).toList(),
+);
 
 class _Groups extends CallGroupPaginated {
   _Groups(super.ref, List<CallGroup> groups) {
@@ -216,3 +237,12 @@ class _Sync extends StateNotifier<bool> implements SyncFacade {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+CallHistoryRecord _record(CallEvent call) => CallHistoryRecord(
+  id: call.id,
+  direction: call.direction,
+  number: call.number,
+  contactName: call.contactName,
+  timestamp: call.timestamp,
+  status: call.status,
+);

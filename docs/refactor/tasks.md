@@ -1404,8 +1404,11 @@ or the notification lease as call/SMS authorization.
 
 ### C1. Whole-app inventory
 
-Call and Home grouped feed and pagination still require review of direct
-domain and facade imports. In the legacy SMS tab and thread, candidate
+Home grouped feed and pagination still require review of direct domain and
+facade imports. The legacy Calls group list and detail use CallHistoryService
+and presentation models; their scoped guard and regressions are in
+`apps/mobile/test/architecture_boundaries_test.dart` and
+`apps/mobile/test/features/calls/`. In the legacy SMS tab and thread, candidate
 `b418412a` routes reads and deletes through SmsHistoryService and presents
 thread rows through the UI service. The scoped guard covers five entry
 files. Whole-app conditional import and export enforcement remains open under C8.
@@ -1417,9 +1420,11 @@ files. Whole-app conditional import and export enforcement remains open under C8
   [transitive closure](mobile-dependency-closure.md). Native callbacks,
   external package internals and runtime overrides remain outside this static
   source inventory; composition purity and enforcement remain C7/C8 work.
-- [ ] Inventory every distributed composition site and its ownership. Named
-  composition entry points are recorded, but inline provider and constructor
-  wiring has not been exhaustively classified.
+- [x] Inventory distributed composition-site candidates and lexical owners.
+  Evidence: [composition inventory](mobile-composition-inventory.md), including
+  syntactic provider/override/access/constructor candidates, empty files and
+  independent broad-search review rows. Ambiguous receiver, type and ownership
+  bindings remain review items; C7 and C8 are not certified by this inventory.
 
 ### C2. Core classification
 

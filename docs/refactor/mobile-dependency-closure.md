@@ -62,6 +62,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/domain/relay_call_observation.dart`
 - `lib/features/calls/domain/relay_call_updates.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui/call_group_detail_screen.dart`
 - `lib/features/calls/ui/calls_screen.dart`
@@ -341,6 +342,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/domain/relay_call_observation.dart`
 - `lib/features/calls/domain/relay_call_updates.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui/call_group_detail_screen.dart`
 - `lib/features/calls/ui/calls_screen.dart`
@@ -660,6 +662,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/domain/relay_call_observation.dart`
 - `lib/features/calls/domain/relay_call_updates.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui/call_group_detail_screen.dart`
 - `lib/features/calls/ui/calls_screen.dart`
@@ -1697,6 +1700,72 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/shared/presentation/message_presentation_extensions.dart`
 - `lib/shared/presentation/message_presentation_mapper.dart`
 
+## `lib/features/calls/service/call_history_service.dart`
+
+- `lib/app/localization/locale_preference_facade.dart`
+- `lib/app/localization/locale_preference_store.dart`
+- `lib/app/localization/locale_service.dart`
+- `lib/core/data/database.dart`
+- `lib/core/platform/platform_capabilities.dart`
+- `lib/core/security/crypto_manager.dart`
+- `lib/core/security/key_store.dart`
+- `lib/core/security/local_storage_crypto.dart`
+- `lib/core/security/platform_secure_storage.dart`
+- `lib/core/security/security_constants.dart`
+- `lib/core/services/local_storage_migration.dart`
+- `lib/core/services/notification_service.dart`
+- `lib/core/services/verification_code_service.dart`
+- `lib/core/telephony/telephony_channel.dart`
+- `lib/features/calls/base/call_event_dao.dart`
+- `lib/features/calls/domain/call_event.dart`
+- `lib/features/calls/facade/call_facade.dart`
+- `lib/features/pairing/base/legacy_pairing_handshake_adapter.dart`
+- `lib/features/pairing/base/pairing_endpoint_selector.dart`
+- `lib/features/pairing/base/peer_dao.dart`
+- `lib/features/pairing/domain/local_pairing_identity.dart`
+- `lib/features/pairing/domain/pairing_identity_guard.dart`
+- `lib/features/pairing/domain/pairing_runtime_state.dart`
+- `lib/features/pairing/domain/peer.dart`
+- `lib/features/pairing/facade/legacy_pairing_dispatch.dart`
+- `lib/features/pairing/facade/pairing_facade.dart`
+- `lib/features/pairing/facade/peer_facade.dart`
+- `lib/features/settings/base/notification_preference_store.dart`
+- `lib/features/settings/facade/history_change_signal.dart`
+- `lib/features/settings/facade/notification_preference_facade.dart`
+- `lib/features/sms/base/sms_message_dao.dart`
+- `lib/features/sms/domain/sms_message.dart`
+- `lib/features/sms/facade/sms_facade.dart`
+- `lib/features/sync/base/connection_endpoint_guard.dart`
+- `lib/features/sync/base/connectivity_service.dart`
+- `lib/features/sync/base/force_connect_strategy.dart`
+- `lib/features/sync/base/known_network_dao.dart`
+- `lib/features/sync/base/legacy_lan/lan_beacon.dart`
+- `lib/features/sync/base/legacy_lan/legacy_lan_transport_adapter.dart`
+- `lib/features/sync/base/legacy_lan/message_protocol.dart`
+- `lib/features/sync/base/legacy_lan/pairing_socket.dart`
+- `lib/features/sync/base/legacy_lan/peer_discovery.dart`
+- `lib/features/sync/base/legacy_lan/socket_manager.dart`
+- `lib/features/sync/base/legacy_lan/subnet_scanner.dart`
+- `lib/features/sync/base/outbox/queue_service.dart`
+- `lib/features/sync/base/peer_discovery_coordinator.dart`
+- `lib/features/sync/base/queue_dao.dart`
+- `lib/features/sync/base/reconnect_scheduler.dart`
+- `lib/features/sync/base/transport_adapter.dart`
+- `lib/features/sync/base/transport_ports.dart`
+- `lib/features/sync/domain/queue_item.dart`
+- `lib/features/sync/facade/connection_status_facade.dart`
+- `lib/features/sync/facade/legacy_outbound_facade.dart`
+- `lib/features/sync/facade/legacy_queue_failure_event.dart`
+- `lib/features/sync/facade/message_router.dart`
+- `lib/features/sync/facade/native_event_ingress_facade.dart`
+- `lib/features/sync/facade/sync_facade.dart`
+- `lib/features/sync/facade/verified_product_event.dart`
+- `lib/l10n/app_localizations.dart`
+- `lib/l10n/app_localizations_en.dart`
+- `lib/l10n/app_localizations_tr.dart`
+- `lib/shared/presentation/message_presentation_extensions.dart`
+- `lib/shared/presentation/message_presentation_mapper.dart`
+
 ## `lib/features/calls/service/legacy_call_action_service.dart`
 
 - `lib/app/localization/locale_preference_facade.dart`
@@ -1781,6 +1850,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/base/call_event_dao.dart`
 - `lib/features/calls/domain/call_event.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui_service/call_actions_controller.dart`
 - `lib/features/calls/ui_service/call_group_provider.dart`
@@ -1855,6 +1925,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/base/call_event_dao.dart`
 - `lib/features/calls/domain/call_event.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui/call_group_detail_screen.dart`
 - `lib/features/calls/ui_service/call_actions_controller.dart`
@@ -2008,6 +2079,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/base/call_event_dao.dart`
 - `lib/features/calls/domain/call_event.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/pairing/base/legacy_pairing_handshake_adapter.dart`
 - `lib/features/pairing/base/pairing_endpoint_selector.dart`
 - `lib/features/pairing/base/peer_dao.dart`
@@ -2101,6 +2173,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/base/call_event_dao.dart`
 - `lib/features/calls/domain/call_event.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui/call_group_detail_screen.dart`
 - `lib/features/calls/ui_service/call_actions_controller.dart`
@@ -2226,6 +2299,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/domain/relay_call_observation.dart`
 - `lib/features/calls/domain/relay_call_updates.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui/call_group_detail_screen.dart`
 - `lib/features/calls/ui/calls_screen.dart`
@@ -2707,6 +2781,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/domain/relay_call_observation.dart`
 - `lib/features/calls/domain/relay_call_updates.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui/call_group_detail_screen.dart`
 - `lib/features/calls/ui/calls_screen.dart`
@@ -8171,6 +8246,10 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 
 - `lib/features/account/base/account_http_transport.dart`
 
+## `lib/features/sync/base/source_call_transport_store.dart`
+
+—
+
 ## `lib/features/sync/base/source_sms_capture_dao.dart`
 
 - `lib/core/data/database.dart`
@@ -8212,6 +8291,10 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/core/services/notification_service.dart`
 
 ## `lib/features/sync/domain/queue_item.dart`
+
+—
+
+## `lib/features/sync/domain/source_call_transport.dart`
 
 —
 
@@ -8837,6 +8920,34 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/sync/domain/stored_main_call_update.dart`
 - `lib/features/sync/domain/stored_relay_observation.dart`
 - `lib/features/sync/domain/sync_persistence_models.dart`
+
+## `lib/features/sync/facade/source_call_transport_facade.dart`
+
+- `lib/core/config/server_config.dart`
+- `lib/core/security/platform_secure_storage.dart`
+- `lib/core/security/secure_key_value_store.dart`
+- `lib/features/account/base/account_api_gateway.dart`
+- `lib/features/account/base/account_http_transport.dart`
+- `lib/features/account/base/io_account_http_transport.dart`
+- `lib/features/account/base/secure_account_token_store.dart`
+- `lib/features/account/domain/account_failure.dart`
+- `lib/features/account/domain/account_models.dart`
+- `lib/features/account/domain/terms_document.dart`
+- `lib/features/account/facade/account_composition_provider.dart`
+- `lib/features/account/facade/account_device_association_store.dart`
+- `lib/features/account/facade/account_session_facade.dart`
+- `lib/features/account/facade/account_token_store.dart`
+- `lib/features/account/facade/device_enrollment_facade.dart`
+- `lib/features/account/facade/terms_document_facade.dart`
+- `lib/features/key_lifecycle/base/device_key_vault.dart`
+- `lib/features/key_lifecycle/base/key_rotation_crypto.dart`
+- `lib/features/key_lifecycle/domain/key_lifecycle_models.dart`
+- `lib/features/sync/base/protocol_v1/canonical_json.dart`
+- `lib/features/sync/base/protocol_v1/protocol_crypto.dart`
+- `lib/features/sync/base/protocol_v1/protocol_error.dart`
+- `lib/features/sync/base/protocol_v1/signed_envelope.dart`
+- `lib/features/sync/base/source_call_transport_store.dart`
+- `lib/features/sync/domain/source_call_transport.dart`
 
 ## `lib/features/sync/facade/source_sms_capture_facade.dart`
 
@@ -10016,6 +10127,35 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/l10n/app_localizations_tr.dart`
 - `lib/shared/presentation/message_presentation_extensions.dart`
 - `lib/shared/presentation/message_presentation_mapper.dart`
+
+## `lib/features/sync/service/source_call_transport_service.dart`
+
+- `lib/core/config/server_config.dart`
+- `lib/core/security/platform_secure_storage.dart`
+- `lib/core/security/secure_key_value_store.dart`
+- `lib/features/account/base/account_api_gateway.dart`
+- `lib/features/account/base/account_http_transport.dart`
+- `lib/features/account/base/io_account_http_transport.dart`
+- `lib/features/account/base/secure_account_token_store.dart`
+- `lib/features/account/domain/account_failure.dart`
+- `lib/features/account/domain/account_models.dart`
+- `lib/features/account/domain/terms_document.dart`
+- `lib/features/account/facade/account_composition_provider.dart`
+- `lib/features/account/facade/account_device_association_store.dart`
+- `lib/features/account/facade/account_session_facade.dart`
+- `lib/features/account/facade/account_token_store.dart`
+- `lib/features/account/facade/device_enrollment_facade.dart`
+- `lib/features/account/facade/terms_document_facade.dart`
+- `lib/features/key_lifecycle/base/device_key_vault.dart`
+- `lib/features/key_lifecycle/base/key_rotation_crypto.dart`
+- `lib/features/key_lifecycle/domain/key_lifecycle_models.dart`
+- `lib/features/sync/base/protocol_v1/canonical_json.dart`
+- `lib/features/sync/base/protocol_v1/protocol_crypto.dart`
+- `lib/features/sync/base/protocol_v1/protocol_error.dart`
+- `lib/features/sync/base/protocol_v1/signed_envelope.dart`
+- `lib/features/sync/base/source_call_transport_store.dart`
+- `lib/features/sync/domain/source_call_transport.dart`
+- `lib/features/sync/facade/source_call_transport_facade.dart`
 
 ## `lib/features/sync/service/source_observation_lease_guard.dart`
 
@@ -11298,6 +11438,7 @@ Generated alongside the direct dependency inventory. Each source lists the sorte
 - `lib/features/calls/domain/relay_call_observation.dart`
 - `lib/features/calls/domain/relay_call_updates.dart`
 - `lib/features/calls/facade/call_facade.dart`
+- `lib/features/calls/service/call_history_service.dart`
 - `lib/features/calls/service/legacy_call_action_service.dart`
 - `lib/features/calls/ui/call_group_detail_screen.dart`
 - `lib/features/calls/ui/calls_screen.dart`

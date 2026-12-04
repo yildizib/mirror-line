@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/calls/domain/call_event.dart';
-import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
 import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/calls/ui_service/call_group_provider.dart'
-    show CallGroup, callGroupsProvider;
+    show CallGroup, CallPresentation, callGroupsProvider;
 import 'package:mirrorline/features/calls/ui_service/call_actions_controller.dart';
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart';
 
@@ -47,7 +45,7 @@ class CallGroupDetailScreen extends ConsumerWidget {
     }
     final resolvedGroup = group;
 
-    return SelectableListScaffold<CallEvent>(
+    return SelectableListScaffold<CallPresentation>(
       items: resolvedGroup.calls,
       itemKey: (event) => event.id,
       dateHeaderOf: (event) => event.timestamp,
@@ -92,7 +90,7 @@ class CallGroupDetailScreen extends ConsumerWidget {
 }
 
 class _CallDetailTile extends StatelessWidget {
-  final CallEvent event;
+  final CallPresentation event;
   final bool isSelecting;
   final bool isSelected;
   final VoidCallback? onTapSelect;
