@@ -1,16 +1,113 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/calls/domain/call_event.dart';
-import 'package:mirrorline/features/notifications/domain/notification_event.dart';
-import 'package:mirrorline/features/sms/domain/sms_message.dart';
-import 'package:mirrorline/features/calls/facade/call_facade.dart';
-import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
-import 'package:mirrorline/features/sms/facade/sms_facade.dart';
-import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
+import 'package:mirrorline/features/home/service/home_feed_service.dart';
+import 'package:mirrorline/features/calls/service/call_history_service.dart';
+import 'package:mirrorline/features/sms/service/sms_history_service.dart';
+import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
-export 'package:mirrorline/features/notifications/facade/notification_facade.dart'
-    show notificationFacadeProvider;
-export 'package:mirrorline/features/settings/facade/settings_gateways.dart';
+class HomeCallView {
+  const HomeCallView({
+    required this.id,
+    required this.direction,
+    required this.number,
+    required this.contactName,
+    required this.timestamp,
+    required this.status,
+  });
+  factory HomeCallView.fromRecord(CallHistoryRecord call) => HomeCallView(
+    id: call.id,
+    direction: call.direction,
+    number: call.number,
+    contactName: call.contactName,
+    timestamp: call.timestamp,
+    status: call.status,
+  );
+  final String id, direction, number, contactName, status;
+  final DateTime timestamp;
+  String get groupKey => contactName.isNotEmpty ? contactName : number;
+  String displayName(AppLocalizations l) => contactName.isNotEmpty
+      ? contactName
+      : number.isNotEmpty
+      ? number
+      : l.callUnknownNumber;
+  String statusLabel(AppLocalizations l) => switch (status) {
+    'ringing' => l.callStatusRinging,
+    'answered' => l.callStatusAnswered,
+    'missed' => l.callStatusMissed,
+    'rejected' => l.callStatusRejected,
+    'ended' => l.callStatusEnded,
+    'failed' => l.callStatusFailed,
+    _ => status,
+  };
+}
+
+class HomeSmsView {
+  const HomeSmsView({
+    required this.id,
+    required this.direction,
+    required this.address,
+    required this.contactName,
+    required this.body,
+    required this.timestamp,
+  });
+  factory HomeSmsView.fromRecord(SmsHistoryRecord sms) => HomeSmsView(
+    id: sms.id,
+    direction: sms.direction,
+    address: sms.address,
+    contactName: sms.contactName,
+    body: sms.body,
+    timestamp: sms.timestamp,
+  );
+  final String id, direction, address, contactName, body;
+  final DateTime timestamp;
+  String displayName(AppLocalizations l) => contactName.isNotEmpty
+      ? contactName
+      : address.isNotEmpty
+      ? address
+      : l.smsUnknownSender;
+}
+
+class HomeNotificationView {
+  const HomeNotificationView({
+    required this.id,
+    required this.packageName,
+    required this.appName,
+    required this.title,
+    required this.text,
+    required this.timestamp,
+  });
+  factory HomeNotificationView.fromRecord(
+    HomeNotificationRecord notification,
+  ) => HomeNotificationView(
+    id: notification.id,
+    packageName: notification.packageName,
+    appName: notification.appName,
+    title: notification.title,
+    text: notification.text,
+    timestamp: notification.timestamp,
+  );
+  final String id, packageName, appName, title, text;
+  final DateTime timestamp;
+  String get displayName => appName.isNotEmpty ? appName : packageName;
+}
+
+final homeFeedSessionActionsProvider = Provider<HomeFeedSessionActions>(
+  HomeFeedSessionActions.new,
+);
+
+class HomeFeedSessionActions {
+  HomeFeedSessionActions(this._ref);
+  final Ref _ref;
+  void clear() {
+    _ref.read(homeFeedServiceProvider).clearNotifications();
+    _ref.invalidate(homeFeedPaginatedProvider);
+  }
+
+  void reset() {
+    _ref.read(homeFeedServiceProvider).resetNotifications();
+    _ref.invalidate(homeFeedPaginatedProvider);
+  }
+}
 
 /// One entry in the unified Home Feed -- wraps a call, SMS or mirrored
 /// notification event so the feed can merge and sort all three by
@@ -22,7 +119,7 @@ sealed class HomeFeedItem {
 }
 
 class CallFeedItem extends HomeFeedItem {
-  final CallEvent event;
+  final HomeCallView event;
 
   CallFeedItem(this.event);
 
@@ -34,7 +131,7 @@ class CallFeedItem extends HomeFeedItem {
 }
 
 class SmsFeedItem extends HomeFeedItem {
-  final SmsMessage message;
+  final HomeSmsView message;
 
   SmsFeedItem(this.message);
 
@@ -46,7 +143,7 @@ class SmsFeedItem extends HomeFeedItem {
 }
 
 class NotificationFeedItem extends HomeFeedItem {
-  final NotificationEvent event;
+  final HomeNotificationView event;
 
   NotificationFeedItem(this.event);
 
@@ -57,14 +154,16 @@ class NotificationFeedItem extends HomeFeedItem {
   String get id => event.id;
 }
 
-/// Merges callFacadeProvider + smsFacadeProvider + notificationFacadeProvider
+/// Merges the three service-provided event streams
 /// into one chronological stream, newest first. Read-only by design (see
 /// HomeFeedScreen) -- this is a flat view for browsing, not a place to
 /// mutate any of the three underlying lists.
 final homeFeedProvider = Provider<List<HomeFeedItem>>((ref) {
-  final calls = ref.watch(callFacadeProvider);
-  final sms = ref.watch(smsFacadeProvider);
-  final notifications = ref.watch(notificationFacadeProvider);
+  final calls = ref.watch(homeFeedCallsProvider).map(HomeCallView.fromRecord);
+  final sms = ref.watch(homeFeedSmsProvider).map(HomeSmsView.fromRecord);
+  final notifications = ref
+      .watch(homeFeedNotificationsProvider)
+      .map(HomeNotificationView.fromRecord);
 
   final items = <HomeFeedItem>[
     ...calls.map(CallFeedItem.new),
@@ -88,19 +187,19 @@ final homeFeedPaginatedProvider =
     StateNotifierProvider<HomeFeedPaginated, PaginatedListState<HomeFeedItem>>((
       ref,
     ) {
-      ref.watch(historyChangeSignalProvider);
+      ref.watch(homeFeedHistoryResetProvider);
       final notifier = HomeFeedPaginated(
         ref,
         ref.watch(homeFeedFilterProvider),
       );
       Future.microtask(() => notifier.loadInitial());
-      ref.listen(callFacadeProvider, (_, _) {
+      ref.listen(homeFeedCallsProvider, (_, _) {
         Future.microtask(() => notifier.refresh());
       });
-      ref.listen(smsFacadeProvider, (_, _) {
+      ref.listen(homeFeedSmsProvider, (_, _) {
         Future.microtask(() => notifier.refresh());
       });
-      ref.listen(notificationFacadeProvider, (_, _) {
+      ref.listen(homeFeedNotificationsProvider, (_, _) {
         Future.microtask(() => notifier.refresh());
       });
       return notifier;
@@ -180,22 +279,25 @@ class HomeFeedPaginated
           case 0:
             batch =
                 (await ref
-                        .read(callFacadeProvider.notifier)
-                        .loadOlder(limit: kDefaultPageSize, offset: offset))
+                        .read(homeFeedServiceProvider)
+                        .calls(limit: kDefaultPageSize, offset: offset))
+                    .map(HomeCallView.fromRecord)
                     .map(CallFeedItem.new)
                     .toList();
           case 1:
             batch =
                 (await ref
-                        .read(smsFacadeProvider.notifier)
-                        .loadOlder(limit: kDefaultPageSize, offset: offset))
+                        .read(homeFeedServiceProvider)
+                        .sms(limit: kDefaultPageSize, offset: offset))
+                    .map(HomeSmsView.fromRecord)
                     .map(SmsFeedItem.new)
                     .toList();
           default:
             batch =
                 (await ref
-                        .read(notificationFacadeProvider.notifier)
-                        .loadOlder(limit: kDefaultPageSize, offset: offset))
+                        .read(homeFeedServiceProvider)
+                        .notifications(limit: kDefaultPageSize, offset: offset))
+                    .map(HomeNotificationView.fromRecord)
                     .map(NotificationFeedItem.new)
                     .toList();
         }

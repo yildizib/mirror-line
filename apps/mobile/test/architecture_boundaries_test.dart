@@ -43,6 +43,47 @@ void main() {
     expect(_historyUiViolations(ui, sources), isNotEmpty);
   });
 
+  test('Home feed respects the history UI boundary', () {
+    final sources = {
+      for (final file in Directory(
+        'lib',
+      ).listSync(recursive: true).whereType<File>())
+        if (file.path.endsWith('.dart'))
+          file.path.replaceAll('\\', '/'): file.readAsStringSync(),
+    };
+    for (final entry in [
+      'lib/features/home/ui/home_feed_screen.dart',
+      'lib/features/home/ui_service/home_feed_provider.dart',
+    ]) {
+      expect(sources, contains(entry));
+      expect(_historyUiViolations(entry, sources), isEmpty, reason: entry);
+    }
+  });
+
+  test('history boundary detects part, conditional and cyclic exports', () {
+    const entry = 'lib/features/home/ui/home_feed_screen.dart';
+    const api = 'lib/features/home/ui_service/api.dart';
+    final sources = <String, String>{
+      entry: "import '../ui_service/api.dart';",
+      api: "export 'bridge.dart';",
+      'lib/features/home/ui_service/bridge.dart': "export 'api.dart';",
+    };
+    expect(_historyUiViolations(entry, sources), isEmpty);
+    sources[entry] = "import 'dart:io';";
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
+    sources[entry] = "import 'package:mirrorline/core/network/socket.dart';";
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
+    sources[entry] = "import '../ui_service/api.dart';";
+    sources['lib/features/home/ui_service/bridge.dart'] =
+        "export 'api.dart' if (dart.library.io) '../facade/hidden.dart';";
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
+    sources['lib/features/home/ui_service/bridge.dart'] =
+        "part 'bridge_part.dart';";
+    sources['lib/features/home/ui_service/bridge_part.dart'] =
+        "export '../base/socket.dart';";
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
+  });
+
   test('shared theme stays in the UI layer', () {
     expect(File('lib/ui/core/theme.dart').existsSync(), isTrue);
     expect(File('lib/core/theme/theme.dart').existsSync(), isFalse);
@@ -534,19 +575,35 @@ List<String> _historyUiViolations(String entry, Map<String, String> sources) {
   final violations = <String>[];
   final visited = <String>{};
   void visit(String path, {required bool exportsOnly}) {
-    if (!visited.add(path)) return;
+    if (!visited.add('$path:$exportsOnly')) return;
     final source = sources[path];
     if (source == null) return;
     final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+    for (final part in unit.directives.whereType<PartDirective>()) {
+      final uri = part.uri.stringValue;
+      final target = uri == null ? null : _localTarget(path, uri);
+      if (target != null) visit(target, exportsOnly: exportsOnly);
+    }
     for (final directive in unit.directives.whereType<NamespaceDirective>()) {
       if (exportsOnly && directive is! ExportDirective) continue;
       for (final uri in [
         directive.uri.stringValue,
         ...directive.configurations.map((c) => c.uri.stringValue),
       ]) {
+        if (uri == 'dart:io' ||
+            uri == 'dart:ffi' ||
+            uri == 'package:flutter/services.dart' ||
+            (uri != null &&
+                (uri.startsWith('package:permission_handler/') ||
+                    uri.startsWith('package:sqflite/') ||
+                    uri.startsWith('package:cryptography/')))) {
+          violations.add('$path -> $uri');
+          continue;
+        }
         final target = uri == null ? null : _localTarget(path, uri);
         if (target == null) continue;
-        if (target.contains('/facade/') ||
+        if (target.startsWith('lib/core/') ||
+            target.contains('/facade/') ||
             target.contains('/base/') ||
             target.contains('/domain/') ||
             (entry.contains('/ui/') && target.contains('/service/'))) {

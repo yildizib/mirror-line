@@ -41,13 +41,11 @@ class AuthenticatedSessionController {
   }
 
   void _clearNotificationView() {
-    _ref.read(notificationFacadeProvider.notifier).clearSessionView();
-    _ref.invalidate(homeFeedPaginatedProvider);
+    _ref.read(homeFeedSessionActionsProvider).clear();
   }
 
   void _refreshNotificationView() {
-    _ref.invalidate(notificationFacadeProvider);
-    _ref.invalidate(homeFeedPaginatedProvider);
+    _ref.read(homeFeedSessionActionsProvider).reset();
   }
 
   void _invalidateSessionUi() {

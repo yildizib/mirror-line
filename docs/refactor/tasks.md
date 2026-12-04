@@ -1404,8 +1404,10 @@ or the notification lease as call/SMS authorization.
 
 ### C1. Whole-app inventory
 
-Home grouped feed and pagination still require review of direct domain and
-facade imports. The legacy Calls group list and detail use CallHistoryService
+The Home feed list uses Service-provided records for its three sources and
+UI-only presentation models; the scoped boundary is covered in
+`apps/mobile/test/architecture_boundaries_test.dart`. The legacy Calls group
+list and detail use CallHistoryService
 and presentation models; their scoped guard and regressions are in
 `apps/mobile/test/architecture_boundaries_test.dart` and
 `apps/mobile/test/features/calls/`. In the legacy SMS tab and thread, candidate
