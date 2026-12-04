@@ -1,12 +1,23 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
+import 'package:mirrorline/features/calls/facade/call_facade.dart';
+import 'package:mirrorline/features/sync/base/source_call_transport_store.dart';
+import 'package:mirrorline/features/sync/facade/source_call_transport_facade.dart';
+import 'package:mirrorline/features/sync/service/source_call_transport_service.dart';
+import 'package:mirrorline/features/sync/service/native_product_event_service.dart';
+import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
+import 'package:logger/logger.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_updates.dart';
 import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
 import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
@@ -560,6 +571,137 @@ void main() {
       consent: consent,
       clock: () => now,
     );
+    // Real production dispatch → guarded CallFacade → encrypted sequenced
+    // outbox → fake mailbox HTTP, with real two-device keys and SQLite.
+    FlutterSecureStorage.setMockInitialValues({});
+    databaseFactory = databaseFactoryFfi;
+    final oldPath = PathProviderPlatform.instance;
+    final tempPath = await Directory.systemTemp.createTemp(
+      'source_call_ingress',
+    );
+    PathProviderPlatform.instance = _CallPath(tempPath.path);
+    final policyPrefs = _CallPrefs();
+    final policyStore = SourceCallTransportStore(preferences: policyPrefs);
+    await policyStore.write(_user, _sender, 'server');
+    final productionRelay = relay(_sender, senderGateway, await dao());
+    final callTokens = _TokenStore()
+      ..value = const AccountTokenSet(
+        userId: _user,
+        deviceId: _sender,
+        accessToken: 'test-token',
+        refreshToken: 'test-refresh',
+      );
+    final callAccount = AccountSessionFacade(
+      gateway: _CallSourceDevices(),
+      tokenStore: callTokens,
+    );
+    final callSelection = SourceCallTransportService(
+      SourceCallTransportFacade(account: callAccount, store: policyStore),
+    );
+    var legacySends = 0;
+    var serverPosts = 0;
+    transport.onSend = () => serverPosts++;
+    transport.envelope = null;
+    final production = ProviderContainer(
+      overrides: [
+        nativeProductEventDispatcherProvider.overrideWith(
+          (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+        ),
+        sourceCallTransportServiceProvider.overrideWithValue(callSelection),
+        sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+        encryptedRelayFacadeProvider.overrideWith((_) async => productionRelay),
+        callFacadeProvider.overrideWith(
+          (ref) => CallFacade(
+            ref: ref,
+            logger: Logger(),
+            isSource: () => true,
+            sendOrQueue: (type, payload) async {
+              legacySends++;
+              return true;
+            },
+            guardedSendOrQueue: (type, payload, guard) async {
+              if (guard()) legacySends++;
+              return true;
+            },
+            notify:
+                ({
+                  required id,
+                  required title,
+                  required body,
+                  payload,
+                }) async {},
+          ),
+        ),
+      ],
+    );
+    final nativeDispatch = production.read(
+      nativeProductEventDispatcherProvider,
+    );
+    const nativeGeneration = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    await nativeDispatch('onCall', {
+      'state': 'RINGING',
+      'number': '123',
+      'callGeneration': nativeGeneration,
+    });
+    expect(serverPosts, 1);
+    expect(legacySends, 0);
+    expect(transport.envelope, isNotNull);
+    final savedNativeCalls = await production
+        .read(callFacadeProvider.notifier)
+        .loadRecent(limit: 10);
+    expect(savedNativeCalls, hasLength(1));
+    await nativeDispatch('onCall', {
+      'state': 'MISSED',
+      'callGeneration': nativeGeneration,
+    });
+    expect(serverPosts, 1);
+    expect(legacySends, 0);
+    expect(
+      (await production.read(callFacadeProvider.notifier).loadRecent(limit: 10))
+          .single
+          .status,
+      'ringing',
+    );
+    consent.withdraw(SourcePurpose.callObservation);
+    await nativeDispatch('onCall', {
+      'state': 'RINGING',
+      'callGeneration': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    });
+    expect(serverPosts, 1);
+    expect(legacySends, 0);
+    expect(
+      await production.read(callFacadeProvider.notifier).loadRecent(limit: 10),
+      hasLength(1),
+    );
+    expect(await consent.grant(SourcePurpose.callObservation), isTrue);
+
+    // A lost server response cannot switch the same episode to legacy or
+    // automatically repeat an uncertain send.
+    const lostGeneration = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    transport.loseSend = true;
+    await expectLater(
+      nativeDispatch('onCall', {
+        'state': 'RINGING',
+        'callGeneration': lostGeneration,
+      }),
+      throwsA(anything),
+    );
+    expect(serverPosts, 2);
+    await nativeDispatch('onCall', {
+      'state': 'MISSED',
+      'callGeneration': lostGeneration,
+    });
+    expect(serverPosts, 2);
+    expect(legacySends, 0);
+    production.dispose();
+    callSelection.dispose();
+    callAccount.dispose();
+    await AppDatabase.instance.close();
+    PathProviderPlatform.instance = oldPath;
+    await tempPath.delete(recursive: true);
+    transport.onSend = null;
+    transport.envelope = null;
+
     final callEvent = RelayCallObservation(
       callId: 'call',
       number: '',
@@ -5527,6 +5669,39 @@ void main() {
       );
     },
   );
+}
+
+class _CallPath extends PathProviderPlatform with MockPlatformInterfaceMixin {
+  _CallPath(this.path);
+  final String path;
+  @override
+  Future<String?> getApplicationDocumentsPath() async => path;
+}
+
+class _CallPrefs implements SharedPreferencesAsync {
+  final values = <String, String>{};
+  @override
+  Future<String?> getString(String key) async => values[key];
+  @override
+  Future<void> setString(String key, String value) async => values[key] = value;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CallSourceDevices implements AccountApiGateway {
+  @override
+  Future<List<Map<String, Object?>>> devices(String token) async => [
+    for (final (device, role) in [(_sender, 'SOURCE'), (_recipient, 'MAIN')])
+      {
+        'deviceId': device,
+        'role': role,
+        'displayName': 'Phone',
+        'status': 'ACTIVE',
+        'createdAt': '2026-01-01T00:00:00Z',
+      },
+  ];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _MainDevices implements AccountApiGateway {

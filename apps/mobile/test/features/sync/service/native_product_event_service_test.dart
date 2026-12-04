@@ -30,6 +30,11 @@ import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 import 'package:mirrorline/features/sync/service/source_sms_native_route_service.dart';
 import 'package:mirrorline/features/sync/service/foreground_sms_ingress_service.dart';
+import 'package:mirrorline/features/sync/service/source_call_transport_service.dart';
+import 'package:mirrorline/features/sync/domain/source_call_transport.dart';
+import 'package:mirrorline/features/sync/base/source_call_transport_store.dart';
+import 'package:mirrorline/features/sync/facade/source_call_transport_facade.dart';
+import 'package:mirrorline/features/sync/service/source_call_server_route_service.dart';
 
 class _AccountTokens implements AccountTokenStore {
   AccountTokenSet value = token('account-a');
@@ -45,6 +50,35 @@ class _AccountTokens implements AccountTokenStore {
   Future<void> write(AccountTokenSet token) async => value = token;
   @override
   Future<void> clear() async {}
+}
+
+class _NoTokens implements AccountTokenStore {
+  @override
+  Future<AccountTokenSet?> read() async => null;
+  @override
+  Future<void> write(AccountTokenSet token) async {}
+  @override
+  Future<void> clear() async {}
+}
+
+class _CallServer implements SourceCallServerRouteService {
+  int sends = 0;
+  bool fail = false;
+  @override
+  Future<void> send(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+    required CapturedSourcePurposeLease lease,
+    required bool Function() current,
+  }) async {
+    if (!current()) throw StateError('stale');
+    sends++;
+    if (fail) throw StateError('unconfirmed');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _AccountGateway implements AccountApiGateway {
@@ -105,6 +139,17 @@ class _Sync extends StateNotifier<bool> implements SyncFacade {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _CallSelection implements SourceCallTransportService {
+  @override
+  int get generation => 0;
+  @override
+  bool current(int generation) => true;
+  @override
+  Future<SourceCallTransport?> readLocal() async => null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Calls extends StateNotifier<List<CallEvent>> implements CallFacade {
   _Calls(this.events) : super([]);
   final List<String> events;
@@ -115,6 +160,16 @@ class _Calls extends StateNotifier<List<CallEvent>> implements CallFacade {
     required DateTime now,
     bool Function()? beforeSend,
   }) async => events.add('call:${data['id']}');
+  @override
+  Future<void> handleNativeEventGuarded(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+    required bool Function() current,
+  }) async {
+    if (current()) events.add('call:${data['id']}');
+  }
+
   @override
   Future<void> handleVerifiedEvent(
     String type,
@@ -385,6 +440,101 @@ void main() {
   });
 
   test(
+    'production call dispatcher keeps signed-out tokenless legacy behavior',
+    () async {
+      final events = <String>[];
+      final account = AccountSessionFacade(
+        gateway: _AccountGateway(),
+        tokenStore: _NoTokens(),
+      );
+      final selection = SourceCallTransportService(
+        SourceCallTransportFacade(
+          account: account,
+          store: SourceCallTransportStore(preferences: _Prefs()),
+        ),
+      );
+      final consent = SourcePurposeConsentService((_) async => null);
+      final container = ProviderContainer(
+        overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
+          sourceCallTransportServiceProvider.overrideWithValue(selection),
+          sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+          syncFacadeProvider.overrideWith((_) => _Sync()),
+          callFacadeProvider.overrideWith((_) => _Calls(events)),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        selection.dispose();
+        consent.dispose();
+        account.dispose();
+      });
+      final dispatch = container.read(nativeProductEventDispatcherProvider);
+      await dispatch('onCall', {'id': 'ring', 'state': 'RINGING'});
+      await dispatch('onCall', {'id': 'end', 'state': 'MISSED'});
+      expect(events, ['call:ring', 'call:end']);
+    },
+  );
+
+  test(
+    'production call dispatcher requires opt-in and call consent for server',
+    () async {
+      final events = <String>[];
+      final tokens = _AccountTokens();
+      final account = _ScopedAccount(tokens);
+      final store = SourceCallTransportStore(preferences: _Prefs());
+      await store.write('account-a', 'source', 'server');
+      final selection = SourceCallTransportService(
+        SourceCallTransportFacade(account: account, store: store),
+      );
+      final consent = SourcePurposeConsentService(
+        (_) async =>
+            const PurposeScope('account-a', 'source', 'main', 'session'),
+      )..foreground(true);
+      final route = _CallServer();
+      final container = ProviderContainer(
+        overrides: [
+          nativeProductEventDispatcherProvider.overrideWith(
+            (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
+          ),
+          sourceCallTransportServiceProvider.overrideWithValue(selection),
+          sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+          sourceCallServerRouteServiceProvider.overrideWith((_) async => route),
+          syncFacadeProvider.overrideWith((_) => _Sync()),
+          callFacadeProvider.overrideWith((_) => _Calls(events)),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        selection.dispose();
+        consent.dispose();
+        await account.changes.close();
+        account.backing.dispose();
+      });
+      final dispatch = container.read(nativeProductEventDispatcherProvider);
+      const a = '11111111-1111-4111-8111-111111111111';
+      const b = '22222222-2222-4222-8222-222222222222';
+      await dispatch('onCall', {'state': 'RINGING', 'callGeneration': a});
+      expect(route.sends, 0);
+      await consent.grant(SourcePurpose.callObservation);
+      await dispatch('onCall', {'state': 'MISSED', 'callGeneration': a});
+      await dispatch('onCall', {'state': 'RINGING', 'callGeneration': b});
+      expect(route.sends, 1);
+      await dispatch('onCall', {'id': 'tokenless', 'state': 'MISSED'});
+      expect(events, isEmpty);
+      consent.withdraw(SourcePurpose.callObservation);
+      await dispatch('onCall', {
+        'id': 'late',
+        'state': 'MISSED',
+        'callGeneration': b,
+      });
+      expect(events, isEmpty);
+    },
+  );
+
+  test(
     'production dispatcher routes product events and fences stale consent',
     () async {
       final events = <String>[];
@@ -396,6 +546,9 @@ void main() {
             (ref) => ref.read(nativeProductEventServiceProvider).dispatch,
           ),
           sourceSmsTransportServiceProvider.overrideWithValue(_Selection()),
+          sourceCallTransportServiceProvider.overrideWithValue(
+            _CallSelection(),
+          ),
           syncFacadeProvider.overrideWith((_) => _Sync()),
           callFacadeProvider.overrideWith((_) => _Calls(events)),
           smsFacadeProvider.overrideWith((_) => _Sms(events)),

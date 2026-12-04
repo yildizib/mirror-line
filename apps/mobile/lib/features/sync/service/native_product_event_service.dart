@@ -2,7 +2,6 @@ import 'package:mirrorline/features/sync/service/foreground_sms_ingress_service.
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
-import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'package:mirrorline/features/notifications/facade/notification_facade.dart';
 import 'package:mirrorline/features/sync/facade/sync_facade.dart';
@@ -12,6 +11,7 @@ import 'package:mirrorline/features/sync/service/notification_relay_service.dart
 import 'package:mirrorline/features/sync/domain/source_sms_transport.dart';
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 import 'package:mirrorline/features/sync/service/source_sms_native_route_service.dart';
+import 'package:mirrorline/features/sync/service/source_call_native_ingress_service.dart';
 
 final nativeProductEventServiceProvider = Provider<NativeProductEventService>(
   NativeProductEventService.new,
@@ -21,6 +21,10 @@ class NativeProductEventService {
   NativeProductEventService(this._ref);
   final Ref _ref;
   Future<void> dispatch(String type, Map<dynamic, dynamic> data) async {
+    if (type == 'onCall') {
+      await _ref.read(sourceCallNativeIngressServiceProvider).dispatch(data);
+      return;
+    }
     if (type == 'onSms') {
       await _dispatchSms(data);
       return;
@@ -37,11 +41,7 @@ class NativeProductEventService {
     final now = DateTime.now();
     final id = const Uuid().v4();
 
-    if (type == 'onCall') {
-      await _ref
-          .read(callFacadeProvider.notifier)
-          .handleNativeEvent(data, id: id, now: now);
-    } else if (type == 'onNotification') {
+    if (type == 'onNotification') {
       final selected = foregroundRelay;
       NotificationRelayCoordinator? relayCoordinator;
       try {

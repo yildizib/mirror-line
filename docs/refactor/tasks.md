@@ -778,8 +778,10 @@ or the notification lease as call/SMS authorization.
   fail closed. Android JVM tests cover the Service dispatch/onDestroy boundary;
   physical telephony, call-log behavior, and OS-managed restart remain open.
   No call transport selection or production server ingress is implied.
-- [ ] Add an independent Source call transport preference foundation scoped to
-  the authenticated account and active Source device. Distinguish missing
+- [x] Add an independent Source call transport preference foundation scoped to
+  the authenticated account and active Source device. PR #281 merged as
+  `59776589a`; [exact-head CI](https://github.com/yildizib/mirror-line/actions/runs/47290191353)
+  passed 8/8. Distinguish missing
   selection from invalid data or storage errors: a later production caller must
   retain the existing legacy authorization guard for missing selection, and
   fail closed on invalid/error. Explicit server selection never grants consent
@@ -792,6 +794,23 @@ or the notification lease as call/SMS authorization.
   a stalled writer therefore also delays new reads in that isolate. Overlapping
   same-scope writes use invocation-ordered intents, including while an older
   operation is still resolving its authenticated scope.
+
+- [ ] Connect the foreground incoming call ring to the selected server route,
+  with the separate call-observation grant, current session/role, trusted Main,
+  OS capability, captured generation and guarded SQLite admission. Explicit
+  server selection never falls back to LAN. Server-owned caller-info and status
+  updates are held; call parity, background/restart receive and physical-device
+  acceptance remain open. Legacy tokenless input continues under the existing
+  local Source and queue guard; ambiguous tokenless follow-ups cannot attach to
+  a tokened episode. A single strict versioned installation policy replaces the
+  unwired v1 preference, without migration of v1 (which had no product caller).
+  With no signed-in owner, a valid policy with no server choices preserves the
+  old Source guard; any server choice, corruption or read error blocks routing.
+  Selecting the last server scope back to legacy restores that legacy route.
+  Policy writes are serialized across scopes within the UI Dart isolate only;
+  other-isolate/process writers are unsupported. Preference persistence and
+  account changes are not one transaction. Committed records or accepted HTTP
+  requests cannot be recalled by later withdrawal.
 
 - [x] Characterize native SMS aggregation before choosing event identity. The
   owner JVM test shows two identical same-sender deliveries at 0 and 699 ms
