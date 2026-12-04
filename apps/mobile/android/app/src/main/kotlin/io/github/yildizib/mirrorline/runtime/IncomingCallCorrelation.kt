@@ -28,3 +28,16 @@ internal class IncomingCallCorrelation(
         active = false
     }
 }
+
+/** Fences callbacks already posted by one Service instance. */
+internal class IncomingCallDispatchFence {
+    @Volatile private var active = true
+
+    fun guard(action: () -> Unit): () -> Unit = {
+        if (active) action()
+    }
+
+    fun close() {
+        active = false
+    }
+}

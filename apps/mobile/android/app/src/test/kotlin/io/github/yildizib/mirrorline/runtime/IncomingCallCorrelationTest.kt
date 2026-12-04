@@ -50,4 +50,40 @@ class IncomingCallCorrelationTest {
         assertTrue(first.isNotBlank())
         assertNotEquals(first, second)
     }
+    @Test
+    fun `posted A callback retains A when B starts on same service`() {
+        var next = 0
+        val correlation = IncomingCallCorrelation { "token-${++next}" }
+        val fence = IncomingCallDispatchFence()
+        val messages = mutableListOf<Pair<String, String?>>()
+        val a = correlation.begin()
+        messages.add("RINGING" to a)
+        val terminalA = correlation.finish()
+        val delayed = fence.guard { messages.add("MISSED" to terminalA) }
+        val b = correlation.begin()
+        messages.add("RINGING" to b)
+        delayed()
+        assertEquals(
+            listOf("RINGING" to a, "RINGING" to b, "MISSED" to a),
+            messages,
+        )
+    }
+
+    @Test
+    fun `destroyed service cannot run already posted callback after replacement`() {
+        val old = IncomingCallCorrelation { "old" }
+        val oldFence = IncomingCallDispatchFence()
+        val events = mutableListOf<String>()
+        old.begin()
+        val oldTerminal = old.finish()
+        val queued = oldFence.guard { events.add(oldTerminal!!) }
+        oldFence.close()
+        val replacement = IncomingCallCorrelation { "new" }
+        val replacementFence = IncomingCallDispatchFence()
+        val newToken = replacement.begin()
+        replacementFence.guard { events.add(newToken) }()
+        queued()
+        assertEquals(listOf("new"), events)
+        assertNotEquals(oldTerminal, newToken)
+    }
 }

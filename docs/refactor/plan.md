@@ -152,5 +152,11 @@ opaque token for a new observed ringing episode and retain it across debounce
 and scheduled callbacks. A delayed terminal result for A must retain A's token
 after B begins. The token conveys no consent or transport choice; unresolved
 or outgoing events must not acquire authority from the current call.
-Preserve existing routing. Verify on the Android JVM, including service
-recreation. Physical-device checks are deferred.
+Preserve existing routing. Android JVM tests exercise the Service's posted
+call-log result dispatch and destruction fence, including a replacement Service;
+they do not establish physical telephony or call-log behavior. Physical-device
+checks are deferred. A bounded in-process association retains at most the active
+and previous call; unknown or evicted generations cannot update another call.
+A device-history reset can remove a call before the asynchronous reload; a
+transactional exact-row check blocks later correlated updates in that interval.
+The transaction and a later external LAN send do not form one atomic operation.

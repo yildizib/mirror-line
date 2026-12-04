@@ -68,6 +68,7 @@ class MirrorLineService : Service() {
     // "ringing" CallEvent itself -- native only reports the transition.
     private var lastCallState: String? = null
     private val callCorrelation = IncomingCallCorrelation()
+    private val callDispatchFence = IncomingCallDispatchFence()
 
     override fun onCreate() {
         super.onCreate()
@@ -100,6 +101,7 @@ class MirrorLineService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        callDispatchFence.close()
         unregisterReceivers()
         callCorrelation.invalidate()
         releaseLocks()
@@ -225,7 +227,6 @@ class MirrorLineService : Service() {
      * empty result here is simply a no-op.
      */
     private fun enrichFromCallLogThenNotify(context: Context, state: String, token: String?) {
-        val mainHandler = Handler(Looper.getMainLooper())
         val callEndedAt = System.currentTimeMillis()
         val task = callLogExecutor.submit {
             try {
@@ -244,15 +245,8 @@ class MirrorLineService : Service() {
                     info = CallLogResolver.latestEntry(context, sinceMs = callEndedAt)
                     if (info != null) break
                 }
-                mainHandler.post {
-                    val args = mutableMapOf<String, Any>("state" to state)
-                    if (token != null) args["callGeneration"] = token
-                    if (info != null) {
-                        args["number"] = info.number
-                        if (info.name.isNotEmpty()) args["contactName"] = info.name
-                    }
-                    invokeFlutter("onCall", args)
-                }
+                postEnrichedCall(state, token, info?.number, info?.name)
+
             } catch (e: Exception) {
                 Log.e("MirrorLine", "CallLog enrichment failed: ${e.message}", e)
             }
@@ -260,6 +254,23 @@ class MirrorLineService : Service() {
         synchronized(pendingCallLogTasks) {
             pendingCallLogTasks.add(task)
         }
+    }
+
+    /** Posts a captured result through this Service instance's lifecycle fence. */
+    private fun postEnrichedCall(
+        state: String,
+        token: String?,
+        number: String?,
+        contactName: String?,
+    ) {
+        val dispatch = callDispatchFence.guard {
+            val args = mutableMapOf<String, Any>("state" to state)
+            if (token != null) args["callGeneration"] = token
+            if (number != null) args["number"] = number
+            if (!contactName.isNullOrEmpty()) args["contactName"] = contactName
+            invokeFlutter("onCall", args)
+        }
+        callHandler.post { dispatch() }
     }
 
     /**
