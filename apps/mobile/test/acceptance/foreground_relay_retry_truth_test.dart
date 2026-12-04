@@ -3,7 +3,7 @@ import 'package:mirrorline/features/sync/service/notification_relay_service.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/settings/ui/foreground_notification_relay_route.dart';
 import 'package:mirrorline/features/settings/ui_service/foreground_notification_consent_controller.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';

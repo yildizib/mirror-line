@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 
 /// A divider with a centered date label, inserted between rows of a

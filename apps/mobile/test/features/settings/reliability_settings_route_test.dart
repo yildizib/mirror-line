@@ -8,7 +8,7 @@ import 'package:mirrorline/features/permissions/facade/permission_status_facade.
 import 'package:mirrorline/features/settings/ui/reliability_settings_route.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 class _Permissions implements PermissionGateway {
