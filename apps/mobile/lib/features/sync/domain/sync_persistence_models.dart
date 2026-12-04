@@ -7,6 +7,17 @@ enum DeviceKeyStatus { pending, active, retiring, retired, revoked }
 
 enum ReplayDisposition { accepted, idempotent, conflict }
 
+class RelayObservationCursor {
+  const RelayObservationCursor({
+    required this.observedAt,
+    required this.senderDeviceId,
+    required this.messageId,
+  });
+  final int observedAt;
+  final String senderDeviceId;
+  final String messageId;
+}
+
 enum LocalHistoryRetention {
   days7(7),
   days30(30),

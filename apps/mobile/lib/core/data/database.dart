@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
   static Database? _database;
-  static const int schemaVersion = 12;
+  static const int schemaVersion = 19;
 
   AppDatabase._internal();
 
@@ -129,6 +129,27 @@ class AppDatabase {
     if (oldVersion < 12 && newVersion >= 12) {
       await _createScopedHistoryPolicy(db);
     }
+    if (oldVersion < 13 && newVersion >= 13) {
+      await _createRelayObservationTables(db);
+    }
+    if (oldVersion < 14 && newVersion >= 14) {
+      await _createObservationCursorTable(db);
+    }
+    if (oldVersion < 15 && newVersion >= 15) {
+      await _createCallSequenceTable(db);
+    }
+    if (oldVersion < 16 && newVersion >= 16) {
+      await _createMainCallPendingTable(db);
+    }
+    if (oldVersion < 17 && newVersion >= 17) {
+      await _createMainCallIndexTable(db);
+    }
+    if (oldVersion < 18 && newVersion >= 18) {
+      await _createMainCallCheckpointTables(db);
+    }
+    if (oldVersion < 19 && newVersion >= 19) {
+      await _createSourceSmsCaptureTable(db);
+    }
   }
 
   /// Exposed (not private) so tests can create a fresh-install schema
@@ -206,6 +227,123 @@ class AppDatabase {
     await _createSyncPersistenceTables(db, includeDispatchClaim: version >= 9);
     if (version >= 10) await _createTestRelayTables(db);
     if (version >= 12) await _createScopedHistoryPolicy(db);
+    if (version >= 13) await _createRelayObservationTables(db);
+    if (version >= 14) await _createObservationCursorTable(db);
+    if (version >= 15) await _createCallSequenceTable(db);
+    if (version >= 16) await _createMainCallPendingTable(db);
+    if (version >= 17) await _createMainCallIndexTable(db);
+    if (version >= 18) await _createMainCallCheckpointTables(db);
+    if (version >= 19) await _createSourceSmsCaptureTable(db);
+  }
+
+  Future<void> _createSourceSmsCaptureTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS source_sms_capture (
+      owner_user_id TEXT NOT NULL, source_device_id TEXT NOT NULL,
+      event_id TEXT NOT NULL, encrypted_payload TEXT NOT NULL,
+      observed_at INTEGER NOT NULL,
+      PRIMARY KEY(owner_user_id, source_device_id, event_id)
+    )''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS source_sms_capture_order '
+      'ON source_sms_capture(owner_user_id, source_device_id, observed_at DESC, event_id DESC)',
+    );
+  }
+
+  Future<void> _createMainCallCheckpointTables(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS main_call_checkpoint (
+      owner_user_id TEXT NOT NULL, owner_device_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL, sender_device_id TEXT NOT NULL,
+      call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      incoming_message_id TEXT NOT NULL,
+      last_sequence INTEGER NOT NULL CHECK(last_sequence BETWEEN 0 AND 2147483647),
+      revision INTEGER NOT NULL CHECK(revision BETWEEN 1 AND 2147483647),
+      encrypted_payload TEXT NOT NULL CHECK(length(encrypted_payload) <= 16000),
+      PRIMARY KEY(owner_user_id, owner_device_id, sender_user_id, sender_device_id, call_token),
+      UNIQUE(owner_user_id, owner_device_id, sender_user_id, sender_device_id, incoming_message_id),
+      CHECK(owner_user_id = sender_user_id AND owner_device_id != sender_device_id)
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS main_call_consumed_update (
+      owner_user_id TEXT NOT NULL, owner_device_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL, sender_device_id TEXT NOT NULL,
+      call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      incoming_message_id TEXT NOT NULL,
+      sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 2147483647),
+      message_id TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest) = 32),
+      encrypted_proof TEXT NOT NULL CHECK(length(encrypted_proof) <= 16000),
+      PRIMARY KEY(owner_user_id, owner_device_id, sender_user_id, sender_device_id, call_token, sequence),
+      UNIQUE(sender_user_id, sender_device_id, message_id),
+      CHECK(owner_user_id = sender_user_id AND owner_device_id != sender_device_id)
+    )''');
+  }
+
+  Future<void> _createMainCallIndexTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS main_call_index (
+      owner_user_id TEXT NOT NULL, owner_device_id TEXT NOT NULL,
+      sender_device_id TEXT NOT NULL,
+      call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      incoming_message_id TEXT NOT NULL, observed_at INTEGER NOT NULL CHECK(observed_at >= 0),
+      PRIMARY KEY(owner_user_id, owner_device_id, sender_device_id, call_token),
+      UNIQUE(owner_user_id, owner_device_id, sender_device_id, incoming_message_id)
+    )''');
+  }
+
+  Future<void> _createMainCallPendingTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS main_call_pending (
+      owner_user_id TEXT NOT NULL, owner_device_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL, sender_device_id TEXT NOT NULL,
+      call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 2147483647),
+      message_id TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest) = 32),
+      encrypted_payload TEXT NOT NULL, deadline INTEGER NOT NULL,
+      created_at INTEGER NOT NULL CHECK(created_at >= 0 AND deadline > created_at),
+      PRIMARY KEY(owner_user_id, owner_device_id, sender_user_id,
+                  sender_device_id, call_token, sequence),
+      UNIQUE(sender_user_id, sender_device_id, message_id)
+    )''');
+  }
+
+  Future<void> _createCallSequenceTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS source_call_sequence (
+      user_id TEXT NOT NULL, source_device_id TEXT NOT NULL,
+      peer_device_id TEXT NOT NULL, call_token BLOB NOT NULL CHECK(length(call_token) = 32),
+      last_sequence INTEGER NOT NULL CHECK(last_sequence BETWEEN 0 AND 2147483647),
+      PRIMARY KEY(user_id, source_device_id, peer_device_id, call_token)
+    )''');
+  }
+
+  Future<void> _createObservationCursorTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS observation_mailbox_cursor (
+        user_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        cursor TEXT,
+        revision INTEGER NOT NULL CHECK(revision > 0),
+        PRIMARY KEY(user_id, device_id)
+      )
+    ''');
+  }
+
+  Future<void> _createRelayObservationTables(Database db) async {
+    for (final table in ['relay_call_observation', 'relay_sms_observation']) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS $table (
+          owner_user_id TEXT NOT NULL,
+          owner_device_id TEXT NOT NULL,
+          sender_user_id TEXT NOT NULL,
+          sender_device_id TEXT NOT NULL,
+          message_id TEXT NOT NULL,
+          encrypted_payload TEXT NOT NULL,
+          observed_at INTEGER NOT NULL,
+          PRIMARY KEY (owner_user_id, owner_device_id, sender_user_id,
+                       sender_device_id, message_id)
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS ${table}_owner_order ON $table '
+        '(owner_user_id, owner_device_id, observed_at DESC, '
+        'sender_device_id DESC, message_id DESC)',
+      );
+    }
   }
 
   Future<void> _createScopedHistoryPolicy(Database db) async {
@@ -318,12 +456,21 @@ class AppDatabase {
   /// Clears user data and restores the default local-history retention.
   @visibleForTesting
   Future<void> resetDatabase(Database db) => db.transaction((txn) async {
+    await txn.delete('relay_call_observation');
+    await txn.delete('relay_sms_observation');
+    await txn.delete('source_sms_capture');
     await txn.delete('scoped_history_policy');
     await txn.delete('test_relay_status');
     await txn.delete('test_relay_cursor');
+    await txn.delete('main_call_consumed_update');
+    await txn.delete('main_call_checkpoint');
+    await txn.delete('main_call_index');
+    await txn.delete('main_call_pending');
+    await txn.delete('source_call_sequence');
     await txn.delete('relay_envelope');
     await txn.delete('replay_tombstone');
     await txn.delete('mailbox_cursor');
+    await txn.delete('observation_mailbox_cursor');
     await txn.delete('device_key_version');
     await txn.delete('server_identity');
     await txn.delete('local_history_entry');

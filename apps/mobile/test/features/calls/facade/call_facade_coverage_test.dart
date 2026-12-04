@@ -7,7 +7,12 @@ import 'package:logger/logger.dart';
 import 'package:mirrorline/core/data/database.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
+import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
 import 'package:mirrorline/features/calls/facade/call_facade.dart';
+import 'package:mirrorline/features/permissions/service/source_purpose_consent_service.dart';
+import 'package:mirrorline/features/sync/facade/encrypted_relay_facade.dart';
+import 'package:mirrorline/features/sync/service/source_call_observation_service.dart';
+import 'package:mirrorline/features/sync/service/source_observation_outbox_service.dart';
 import 'package:mirrorline/features/sync/base/legacy_lan/message_protocol.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -21,6 +26,62 @@ class _PathProvider extends PathProviderPlatform
 
   @override
   Future<String?> getApplicationDocumentsPath() async => path;
+}
+
+class _Relay implements EncryptedRelayFacade {
+  @override
+  String get ownerUserId => 'user';
+  @override
+  String get ownerDeviceId => 'source';
+  RelayCallObservation? saved;
+  int sends = 0;
+  bool fail = false;
+
+  @override
+  Future<({String messageId, T guard})> enqueueSequencedCall<T>({
+    required String peerDeviceId,
+    required String callId,
+    required String messageType,
+    required List<int> Function(int sequence) buildPayload,
+    required T Function() newGuard,
+    required CallSmsAuthorization Function(T guard) authorization,
+    required bool Function(T guard, String id, String type, String peer)
+    admissionCurrent,
+  }) async {
+    if (fail) throw StateError('unavailable');
+    final guard = newGuard();
+    if (!await authorization(guard)(
+          messageType: messageType,
+          peerDeviceId: peerDeviceId,
+          messageId: 'message',
+        ) ||
+        !admissionCurrent(guard, 'message', messageType, peerDeviceId)) {
+      throw StateError('denied');
+    }
+    saved = RelayCallObservation.decode(buildPayload(0));
+    return (messageId: 'message', guard: guard);
+  }
+
+  @override
+  Future<bool> flushObservation({
+    required String messageId,
+    required String messageType,
+    required String peerDeviceId,
+    required CallSmsAuthorization authorize,
+  }) async {
+    if (!await authorize(
+      messageId: messageId,
+      messageType: messageType,
+      peerDeviceId: peerDeviceId,
+    )) {
+      throw StateError('denied');
+    }
+    sends++;
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -82,6 +143,84 @@ void main() {
     encrypted: '',
     status: status,
     createdAt: DateTime.utc(2026, 1, 1),
+  );
+
+  test(
+    'server ringing queues only; explicit retry sends, no LAN fallback',
+    () async {
+      final facade = container().read(callFacadeProvider.notifier);
+      final now = DateTime.utc(2026, 1, 1);
+      final consent = SourcePurposeConsentService(
+        (_) async => const PurposeScope('user', 'source', 'main', 'session'),
+      );
+      addTearDown(consent.dispose);
+      consent.foreground(true);
+      expect(await consent.grant(SourcePurpose.callObservation), isTrue);
+      final lease = consent.capture(SourcePurpose.callObservation)!;
+      final relay = _Relay();
+      final service = SourceCallObservationService(
+        calls: facade,
+        outbox: SourceObservationOutboxService(
+          relay: relay,
+          consent: consent,
+          clock: () => now,
+        ),
+      );
+      final id = await service.recordAndQueue(
+        {'state': 'RINGING', 'number': '123'},
+        id: 'call',
+        now: now,
+        lease: lease,
+      );
+      expect((await facade.loadRecent(limit: 10)).single.id, 'call');
+      expect(relay.saved!.callId, 'call');
+      expect(relay.saved!.notAfter, now.millisecondsSinceEpoch + 600000);
+      expect(relay.sends, 0);
+      expect(sent, isEmpty);
+      expect(await service.retry(id), isTrue);
+      expect(relay.sends, 1);
+      expect(sent, isEmpty);
+
+      // Server-selected ringing cannot leak later call transitions to LAN.
+      await facade.handleNativeEvent(
+        {'state': 'RINGING_UPDATE', 'contactName': 'Updated'},
+        id: 'ignored',
+        now: now,
+      );
+      await facade.handleNativeEvent(
+        {'state': 'MISSED', 'number': '123'},
+        id: 'ignored',
+        now: now,
+      );
+      expect((await facade.loadRecent(limit: 10)).single.status, 'missed');
+      expect(sent, isEmpty);
+
+      relay.fail = true;
+      await expectLater(
+        service.recordAndQueue(
+          {'state': 'RINGING'},
+          id: 'failed',
+          now: now,
+          lease: lease,
+        ),
+        throwsStateError,
+      );
+      expect(
+        (await facade.loadRecent(limit: 10)).map((e) => e.id),
+        contains('failed'),
+      );
+      expect(sent, isEmpty);
+      await expectLater(
+        service.recordAndQueue(
+          {'state': 'MISSED'},
+          id: 'status',
+          now: now,
+          lease: lease,
+        ),
+        throwsArgumentError,
+      );
+      expect(sent, isEmpty);
+    },
   );
 
   test(

@@ -51,6 +51,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
   // *transitions* without an id, so this is how they get matched back to
   // the right CallEvent.
   String? _activeCallId;
+  bool _activeCallUsesLegacy = true;
 
   // Serializes native call events (Source side only): the previous event
   // must fully complete -- including its awaited `sendCallNotification` /
@@ -222,21 +223,17 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     final callState = (data['state'] as String?) ?? 'RINGING';
 
     if (callState == 'RINGING') {
-      final number = (data['number'] as String?) ?? '';
-      final contactName = (data['contactName'] as String?) ?? '';
-      final event = CallEvent(
+      final event = await _recordNativeRinging(
+        data,
         id: id,
-        direction: 'incoming',
-        number: number,
-        contactName: contactName,
-        timestamp: now,
-        encrypted: '',
-        status: 'ringing',
-        createdAt: now,
+        now: now,
+        useLegacy: true,
       );
-      _activeCallId = id;
-      await add(event);
-      await sendCallNotification(number, id: id, contactName: contactName);
+      await sendCallNotification(
+        event.number,
+        id: event.id,
+        contactName: event.contactName,
+      );
       return;
     }
 
@@ -248,11 +245,13 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
       final number = data['number'] as String?;
       final contactName = data['contactName'] as String?;
       await updateCallerInfo(callId, number: number, contactName: contactName);
-      await _sendOrQueue(MessageTypes.callInfo, {
-        'id': callId,
-        'number': ?number,
-        'contact_name': ?contactName,
-      });
+      if (_activeCallUsesLegacy) {
+        await _sendOrQueue(MessageTypes.callInfo, {
+          'id': callId,
+          'number': ?number,
+          'contact_name': ?contactName,
+        });
+      }
       return;
     }
 
@@ -282,21 +281,73 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     final contactName = data['contactName'] as String?;
     if (number != null || contactName != null) {
       await updateCallerInfo(callId, number: number, contactName: contactName);
-      await _sendOrQueue(MessageTypes.callInfo, {
-        'id': callId,
-        'number': ?number,
-        'contact_name': ?contactName,
-      });
+      if (_activeCallUsesLegacy) {
+        await _sendOrQueue(MessageTypes.callInfo, {
+          'id': callId,
+          'number': ?number,
+          'contact_name': ?contactName,
+        });
+      }
     }
 
     await updateStatus(callId, newStatus);
-    await _sendOrQueue(MessageTypes.callStatus, {
-      'id': callId,
-      'status': newStatus,
-    });
+    if (_activeCallUsesLegacy) {
+      await _sendOrQueue(MessageTypes.callStatus, {
+        'id': callId,
+        'status': newStatus,
+      });
+    }
     if (callState != 'ANSWERED') {
       _activeCallId = null;
     }
+  }
+
+  /// Records one ringing event without choosing a transport. Callers must
+  /// route subsequent call transitions consistently with their chosen path.
+  Future<CallEvent> recordNativeRinging(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+  }) async {
+    if ((data['state'] as String? ?? 'RINGING') != 'RINGING') {
+      throw ArgumentError('Expected a ringing event');
+    }
+    final previous = _nativeEventQueue;
+    final completed = Completer<void>();
+    _nativeEventQueue = completed.future;
+    try {
+      if (previous != null) await previous;
+      return await _recordNativeRinging(
+        data,
+        id: id,
+        now: now,
+        useLegacy: false,
+      );
+    } finally {
+      completed.complete();
+    }
+  }
+
+  Future<CallEvent> _recordNativeRinging(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+    required bool useLegacy,
+  }) async {
+    final event = CallEvent(
+      id: id,
+      direction: 'incoming',
+      number: (data['number'] as String?) ?? '',
+      contactName: (data['contactName'] as String?) ?? '',
+      timestamp: now,
+      encrypted: '',
+      status: 'ringing',
+      createdAt: now,
+    );
+    _activeCallId = id;
+    _activeCallUsesLegacy = useLegacy;
+    await add(event);
+    return event;
   }
 
   // -----------------------------------------------------------------------

@@ -20,6 +20,8 @@ final smsFacadeProvider = StateNotifierProvider<SmsFacade, List<SmsMessage>>((
     logger: Logger(),
     isSource: () => connectionFacade.isSource,
     sendOrQueue: connectionFacade.sendOrQueue,
+    guardedSendOrQueue: (type, payload, current) =>
+        connectionFacade.sendOrQueue(type, payload, current: current),
     notify: connectionFacade.notify,
   );
 });
@@ -33,6 +35,7 @@ class SmsFacade extends StateNotifier<List<SmsMessage>> {
   final Logger _logger;
   final bool Function() _isSource;
   final SendOrQueue _sendOrQueue;
+  final GuardedSendOrQueue? _guardedSendOrQueue;
   final ShowNotification _notify;
 
   SmsFacade({
@@ -40,8 +43,11 @@ class SmsFacade extends StateNotifier<List<SmsMessage>> {
     required this._logger,
     required this._isSource,
     required this._sendOrQueue,
+    GuardedSendOrQueue? guardedSendOrQueue,
     required this._notify,
-  }) : super([]) {
+    // ignore: prefer_initializing_formals
+  }) : _guardedSendOrQueue = guardedSendOrQueue,
+       super([]) {
     load();
   }
 
@@ -190,6 +196,32 @@ class SmsFacade extends StateNotifier<List<SmsMessage>> {
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
+    bool Function()? beforeSend,
+  }) async {
+    final message = await recordNativeEvent(data, id: id, now: now);
+    if (beforeSend != null && !beforeSend()) return;
+    final payload = <String, dynamic>{
+      'id': message.id,
+      'address': message.address,
+      'contact_name': message.contactName,
+      'body': message.body,
+      'thread_id': message.threadId,
+      'timestamp': message.timestamp.millisecondsSinceEpoch,
+    };
+    final guarded = _guardedSendOrQueue;
+    if (beforeSend != null) {
+      if (guarded == null) return;
+      await guarded(MessageTypes.smsIncoming, payload, beforeSend);
+    } else {
+      await _sendOrQueue(MessageTypes.smsIncoming, payload);
+    }
+  }
+
+  /// Records a native incoming SMS without choosing a transport.
+  Future<SmsMessage> recordNativeEvent(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
   }) async {
     final address = (data['address'] as String?) ?? '';
     final contactName = (data['contactName'] as String?) ?? '';
@@ -208,14 +240,7 @@ class SmsFacade extends StateNotifier<List<SmsMessage>> {
       createdAt: now,
     );
     await add(message);
-    await _sendOrQueue(MessageTypes.smsIncoming, {
-      'id': id,
-      'address': address,
-      'contact_name': contactName,
-      'body': body,
-      'thread_id': threadId,
-      'timestamp': now.millisecondsSinceEpoch,
-    });
+    return message;
   }
 
   // -----------------------------------------------------------------------

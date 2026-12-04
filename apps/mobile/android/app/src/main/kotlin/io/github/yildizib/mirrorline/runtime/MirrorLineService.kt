@@ -16,7 +16,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.telephony.PhoneStateListener
-import android.telephony.SmsMessage
 import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -24,7 +23,6 @@ import androidx.core.content.ContextCompat
 import io.github.yildizib.mirrorline.bridge.MirrorLineChannel
 import io.github.yildizib.mirrorline.lifecycle.Watchdog
 import io.github.yildizib.mirrorline.runtime.MirrorLineService.Companion.RINGING_DEBOUNCE_MS
-import io.github.yildizib.mirrorline.runtime.MirrorLineService.Companion.SMS_DEBOUNCE_MS
 import io.github.yildizib.mirrorline.telephony.CallLogResolver
 import io.github.yildizib.mirrorline.telephony.ContactResolver
 import java.util.concurrent.ExecutorService
@@ -34,7 +32,7 @@ import java.util.concurrent.Future
 class MirrorLineService : Service() {
 
     private var phoneStateReceiver: BroadcastReceiver? = null
-    private var smsReceiver: BroadcastReceiver? = null
+    private val smsOwner = Any()
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -68,15 +66,6 @@ class MirrorLineService : Service() {
     // answered call ended). Dart correlates these with the currently
     // "ringing" CallEvent itself -- native only reports the transition.
     private var lastCallState: String? = null
-
-    // SMS parts for one logical (possibly multi-part) message can arrive
-    // as several separate broadcasts in quick succession. Buffered per
-    // sender and flushed as one notification after a short quiet period,
-    // instead of each broadcast becoming its own mirrored message.
-    private val smsHandler = Handler(Looper.getMainLooper())
-    private val pendingSms = HashMap<String, PendingSms>()
-
-    private data class PendingSms(var body: String, var contactName: String, val flush: Runnable)
 
     override fun onCreate() {
         super.onCreate()
@@ -422,29 +411,7 @@ class MirrorLineService : Service() {
             registerExported(phoneStateReceiver!!, filter)
         }
 
-        if (smsReceiver == null) {
-            smsReceiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    val bundle = intent.extras ?: return
-                    val pdus = bundle.get("pdus") as? Array<*> ?: return
-                    val format = bundle.getString("format")
-                    val messages = pdus.mapNotNull { pdu ->
-                        (pdu as? ByteArray)?.let { SmsMessage.createFromPdu(it, format) }
-                    }
-                    if (messages.isEmpty()) return
-
-                    messages
-                        .groupBy { it.displayOriginatingAddress ?: it.originatingAddress ?: "" }
-                        .forEach { (address, group) ->
-                            val body = group.joinToString("") { it.messageBody ?: "" }
-                            bufferSms(context, address, body)
-                        }
-                }
-            }
-            val filter = IntentFilter(android.provider.Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
-            filter.priority = 999
-            registerExported(smsReceiver!!, filter)
-        }
+        ProcessSmsReceiver.acquire(applicationContext, smsOwner)
 
         registerCallStateListener()
     }
@@ -503,40 +470,6 @@ class MirrorLineService : Service() {
         lastListenerNumber = null
     }
 
-    /**
-     * Multi-part (long) SMS, or a burst of quick separate texts from the
-     * same sender, can arrive as several distinct broadcasts a few hundred
-     * milliseconds apart. Coalesce same-sender broadcasts that land within
-     * [SMS_DEBOUNCE_MS] of each other into a single mirrored message
-     * instead of one per broadcast.
-     */
-    private fun bufferSms(context: Context, address: String, bodyPart: String) {
-        val existing = pendingSms[address]
-        if (existing != null) {
-            smsHandler.removeCallbacks(existing.flush)
-            existing.body += bodyPart
-            smsHandler.postDelayed(existing.flush, SMS_DEBOUNCE_MS)
-            return
-        }
-
-        lateinit var pending: PendingSms
-        val flush = Runnable {
-            pendingSms.remove(address)
-            invokeFlutter(
-                "onSms",
-                mapOf(
-                    "address" to address,
-                    "contactName" to pending.contactName,
-                    "body" to pending.body,
-                    "threadId" to ""
-                )
-            )
-        }
-        pending = PendingSms(bodyPart, ContactResolver.resolveName(context, address) ?: "", flush)
-        pendingSms[address] = pending
-        smsHandler.postDelayed(flush, SMS_DEBOUNCE_MS)
-    }
-
     private fun registerExported(receiver: BroadcastReceiver, filter: IntentFilter) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -557,14 +490,6 @@ class MirrorLineService : Service() {
         }
         phoneStateReceiver = null
 
-        smsReceiver?.let {
-            try {
-                unregisterReceiver(it)
-            } catch (_: IllegalArgumentException) {
-            }
-        }
-        smsReceiver = null
-
         unregisterCallStateListener()
 
         // Cancel any held RINGING so it doesn't fire after teardown. We
@@ -573,10 +498,7 @@ class MirrorLineService : Service() {
         // ongoing call's later transitions will be reported then.
         cancelRingingDebounce()
 
-        // Flush anything still buffered rather than silently dropping it,
-        // then cancel so nothing fires after teardown.
-        pendingSms.values.toList().forEach { smsHandler.removeCallbacks(it.flush) }
-        pendingSms.values.toList().forEach { it.flush.run() }
+        ProcessSmsReceiver.release(smsOwner)
     }
 
     private fun ensureChannel() {

@@ -1,6 +1,7 @@
 import 'package:mirrorline/features/settings/service/foreground_relay_service.dart';
 import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
 import 'package:mirrorline/features/sync/service/native_product_event_service.dart';
+import 'package:mirrorline/features/sync/service/native_event_ingress_service.dart';
 import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
 
 import 'dart:async';
@@ -308,6 +309,7 @@ void main() {
         sourceConsent,
       );
       final receiver = coordinator(_main, restartedMain, mainDao, mainConsent);
+      final legacyAdmissions = <String>[];
       final sourceUi = ProviderContainer(
         overrides: [
           nativeProductEventDispatcherProvider.overrideWith(
@@ -321,6 +323,23 @@ void main() {
           ),
           selectedPackagesServiceProvider.overrideWith(
             (ref) => {'example.app'},
+          ),
+          notificationFacadeProvider.overrideWith(
+            (ref) => NotificationFacade(
+              ref: ref,
+              logger: Logger(),
+              sendOrQueue: (type, payload) async {
+                legacyAdmissions.add(type);
+                return false;
+              },
+              notify:
+                  ({
+                    required id,
+                    required title,
+                    required body,
+                    payload,
+                  }) async {},
+            ),
           ),
           notificationRelayCoordinatorProvider.overrideWith(
             (ref) async => sender,
@@ -379,6 +398,7 @@ void main() {
       server.offline = true;
       // Deliver a synthetic OS callback through the production channel handler.
       final sync = sourceUi.read(syncFacadeProvider.notifier);
+      sourceUi.read(nativeEventIngressServiceProvider).start();
       await Future<void>.delayed(const Duration(milliseconds: 100));
       await sourceUi.read(watchedAppsProvider.notifier).load();
       final response = Completer<ByteData?>();
@@ -398,13 +418,7 @@ void main() {
             ),
             response.complete,
           );
-      await response.future;
-      // The native bridge acknowledges the callback before its async work ends.
-      final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (!(await sender.hasRetryableHeld()) &&
-          DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
+      expect(codec.decodeEnvelope((await response.future)!), isNull);
       final held = await sourceDao.pendingEnvelopes('outbox');
       expect(held, hasLength(1));
       expect(server.envelope, isNull);
@@ -413,6 +427,7 @@ void main() {
         isNot(contains('private title')),
       );
       expect(sourceConsent.hasHeld, isTrue);
+      expect(legacyAdmissions, isEmpty);
       server.offline = false;
       server.sourceRevoked = true;
       await sourceController.retry();
@@ -425,6 +440,7 @@ void main() {
       expect(server.accepted, hasLength(1));
       expect(await sourceDao.pendingEnvelopes('outbox'), hasLength(1));
       expect(sourceConsent.hasHeld, isTrue);
+      expect(legacyAdmissions, isEmpty);
       await sourceController.retry();
       expect(server.postBodies, hasLength(2));
       expect(server.postBodies[1], server.postBodies[0]);
@@ -434,6 +450,7 @@ void main() {
       addTearDown(sync.waitForQueueIdle);
       expect(jsonEncode(server.envelope), isNot(contains('private title')));
       expect(await sourceDao.pendingEnvelopes('outbox'), isEmpty);
+      expect(legacyAdmissions, isEmpty);
       final checker = mainUi.read(
         foregroundNotificationCheckControllerProvider,
       );

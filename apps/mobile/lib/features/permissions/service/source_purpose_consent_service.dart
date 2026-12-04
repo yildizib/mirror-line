@@ -16,9 +16,12 @@ class PurposeScope {
     this.user,
     this.source,
     this.main,
-    this.sessionFingerprint,
-  );
+    this.sessionFingerprint, {
+    this.sessionCurrent,
+  });
   final String user, source, main, sessionFingerprint;
+  final bool Function()? sessionCurrent;
+  bool get locallyCurrent => sessionCurrent?.call() ?? true;
   @override
   bool operator ==(Object other) =>
       other is PurposeScope &&
@@ -33,12 +36,36 @@ class PurposeScope {
 typedef PurposeScopeResolver =
     Future<PurposeScope?> Function(SourcePurpose purpose);
 
+/// Captured foreground grant. It exposes routing identity but never the
+/// session fingerprint; only its originating service can validate it.
+final class CapturedSourcePurposeLease {
+  CapturedSourcePurposeLease._(
+    this._owner,
+    this.purpose,
+    this.user,
+    this.source,
+    this.main,
+    this.generation,
+  );
+  final SourcePurposeConsentService _owner;
+  final SourcePurpose purpose;
+  final String user;
+  final String source;
+  final String main;
+  final int generation;
+}
+
 final sourcePurposeConsentServiceProvider =
     Provider<SourcePurposeConsentService>((ref) {
+      final account = ref.watch(accountSessionFacadeProvider);
       final service = SourcePurposeConsentService((purpose) async {
-        final account = ref.read(accountSessionFacadeProvider);
         final tokens = await account.tokenStore.read();
         if (tokens == null) return null;
+        final fence = await account.captureAuthenticatedSession(
+          userId: tokens.userId,
+          deviceId: tokens.deviceId,
+        );
+        if (fence == null) return null;
         final permissions = await ref
             .read(permissionStatusFacadeProvider)
             .check(false);
@@ -75,7 +102,8 @@ final sourcePurposeConsentServiceProvider =
             current.userId != tokens.userId ||
             current.deviceId != tokens.deviceId ||
             current.accessToken != tokens.accessToken ||
-            current.refreshToken != tokens.refreshToken) {
+            current.refreshToken != tokens.refreshToken ||
+            !await account.authenticatedSessionCurrent(fence)) {
           return null;
         }
         return PurposeScope(
@@ -89,9 +117,17 @@ final sourcePurposeConsentServiceProvider =
                 ),
               )
               .toString(),
+          sessionCurrent: () =>
+              account.authenticatedSessionInMemoryCurrent(fence),
         );
       });
-      ref.onDispose(service.dispose);
+      final subscription = account.sessionChanges.listen(
+        (_) => service.withdrawAll(),
+      );
+      ref.onDispose(() {
+        subscription.cancel();
+        service.dispose();
+      });
       return service;
     });
 
@@ -107,6 +143,66 @@ class SourcePurposeConsentService {
   Stream<void> get changes => _changes.stream;
   bool granted(SourcePurpose purpose) => _leases.containsKey(purpose);
   int? leaseGeneration(SourcePurpose purpose) => _leaseGenerations[purpose];
+
+  CapturedSourcePurposeLease? capture(SourcePurpose purpose) {
+    if (_disposed || !_foreground) return null;
+    final scope = _leases[purpose];
+    final generation = _leaseGenerations[purpose];
+    if (scope == null || generation == null || !scope.locallyCurrent) {
+      return null;
+    }
+    return CapturedSourcePurposeLease._(
+      this,
+      purpose,
+      scope.user,
+      scope.source,
+      scope.main,
+      generation,
+    );
+  }
+
+  /// Synchronous, in-memory fencing only. It does not resolve current OS,
+  /// account or trust state and must be paired with the asynchronous check.
+  bool capturedInMemoryCurrent(CapturedSourcePurposeLease lease) {
+    final scope = _leases[lease.purpose];
+    return identical(lease._owner, this) &&
+        !_disposed &&
+        _foreground &&
+        _leaseGenerations[lease.purpose] == lease.generation &&
+        scope != null &&
+        scope.locallyCurrent &&
+        scope.user == lease.user &&
+        scope.source == lease.source &&
+        scope.main == lease.main &&
+        lease.user.isNotEmpty &&
+        lease.source.isNotEmpty &&
+        lease.main.isNotEmpty &&
+        lease.source != lease.main;
+  }
+
+  /// Check the exact captured grant and routing target, including after any
+  /// asynchronous resolver work. A later regrant never revives an old lease.
+  Future<bool> capturedCurrent(
+    CapturedSourcePurposeLease lease, {
+    required SourcePurpose purpose,
+    required String user,
+    required String source,
+    required String main,
+  }) async {
+    if (!identical(lease._owner, this) ||
+        lease.purpose != purpose ||
+        lease.user != user ||
+        lease.source != source ||
+        lease.main != main ||
+        user.isEmpty ||
+        source.isEmpty ||
+        main.isEmpty ||
+        source == main) {
+      return false;
+    }
+    return current(purpose, leaseGeneration: lease.generation);
+  }
+
   void foreground(bool value) {
     _foreground = value;
     if (!value) withdrawAll();
@@ -140,7 +236,8 @@ class SourcePurposeConsentService {
     if (_disposed ||
         !_foreground ||
         generation != _generation ||
-        scope == null) {
+        scope == null ||
+        !scope.locallyCurrent) {
       return false;
     }
     _leases[purpose] = scope;
@@ -156,7 +253,9 @@ class SourcePurposeConsentService {
     final generation = _generation;
     if (_leaseGenerations[purpose] != leaseGeneration) return false;
     final scope = _leases[purpose];
-    if (_disposed || !_foreground || scope == null) return false;
+    if (_disposed || !_foreground || scope == null || !scope.locallyCurrent) {
+      return false;
+    }
     PurposeScope? current;
     try {
       current = await _resolve(purpose);
@@ -166,7 +265,8 @@ class SourcePurposeConsentService {
     if (_disposed ||
         !_foreground ||
         generation != _generation ||
-        _leaseGenerations[purpose] != leaseGeneration) {
+        _leaseGenerations[purpose] != leaseGeneration ||
+        !scope.locallyCurrent) {
       return false;
     }
     if (current != scope) {

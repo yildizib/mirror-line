@@ -271,6 +271,28 @@ void main() {
     },
   );
 
+  test('device reset facade invokes atomic relay data reset', () async {
+    const session = _HistoryTokens.current;
+    await dao.saveServerIdentity(session.userId, session.deviceId);
+    await db.insert('source_call_sequence', {
+      'user_id': session.userId,
+      'source_device_id': session.deviceId,
+      'peer_device_id': '33333333-3333-4333-8333-333333333333',
+      'call_token': Uint8List(32),
+      'last_sequence': 1,
+    });
+    var refreshes = 0;
+    final facade = LocalHistoryFacade(
+      dao: dao,
+      tokenStore: _HistoryTokens(),
+      onChanged: () async => refreshes++,
+    );
+    await facade.resetForDevice();
+    expect(await db.query('server_identity'), isEmpty);
+    expect(await db.query('source_call_sequence'), isEmpty);
+    expect(refreshes, 1);
+  });
+
   test('facade refreshes caches after committed changes only', () async {
     var refreshes = 0;
     final facade = LocalHistoryFacade(

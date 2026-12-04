@@ -23,8 +23,17 @@ object MirrorLineEngine {
     private const val ENGINE_ID = "mirrorline_shared_engine"
 
     @Synchronized
+    internal fun evictIfCurrent(engine: FlutterEngine) {
+        val cache = FlutterEngineCache.getInstance()
+        if (cache.get(ENGINE_ID) === engine) cache.remove(ENGINE_ID)
+    }
+
+    @Synchronized
     fun getOrCreate(context: Context): FlutterEngine {
-        FlutterEngineCache.getInstance().get(ENGINE_ID)?.let { return it }
+        FlutterEngineCache.getInstance().get(ENGINE_ID)?.let { engine ->
+            MirrorLineChannel.attach(context, engine)
+            return engine
+        }
 
         val engine = FlutterEngine(context.applicationContext)
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())

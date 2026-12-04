@@ -1,3 +1,6 @@
+import 'package:mirrorline/features/sync/ui_service/foreground_sms_ingress_controller.dart';
+import 'package:mirrorline/features/sync/ui_service/main_observation_foreground_controller.dart';
+import 'package:mirrorline/features/sync/ui_service/native_event_ingress_controller.dart';
 import 'dart:async';
 
 import 'package:mirrorline/features/permissions/ui_service/source_purpose_consent_controller.dart';
@@ -38,10 +41,16 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp>
     with WidgetsBindingObserver {
   StreamSubscription<int>? _consentSessionSubscription;
   late final SourcePurposeConsentController _purposeConsent;
+  late final NativeEventIngressController _nativeIngress;
+  late final Object _nativeIngressOwner;
+  late final ForegroundSmsIngressController _smsIngress;
+  late final MainObservationForegroundController _mainObservation;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _purposeConsent.foreground(state == AppLifecycleState.resumed);
+    _smsIngress.foreground(state == AppLifecycleState.resumed);
+    _mainObservation.foreground(state == AppLifecycleState.resumed);
   }
 
   final _navigator = GlobalKey<NavigatorState>();
@@ -67,8 +76,18 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _nativeIngress = ref.read(nativeEventIngressControllerProvider);
+    _nativeIngressOwner = _nativeIngress.start();
     _purposeConsent = ref.read(sourcePurposeConsentControllerProvider);
+    _smsIngress = ref.read(foregroundSmsIngressControllerProvider);
+    _mainObservation = ref.read(mainObservationForegroundControllerProvider);
     _purposeConsent.foreground(
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
+    _smsIngress.foreground(
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
+    _mainObservation.foreground(
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
     );
     _consentSessionSubscription = ref
@@ -187,6 +206,9 @@ class _MirrorLineAppState extends ConsumerState<MirrorLineApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _smsIngress.foreground(false);
+    _mainObservation.foreground(false);
+    _nativeIngress.stop(_nativeIngressOwner);
     _consentSessionSubscription?.cancel();
     _purposeConsent.foreground(false);
     unawaited(_uriSubscription?.cancel());

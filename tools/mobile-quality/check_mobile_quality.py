@@ -114,6 +114,7 @@ def _empty_source_evidence(evidence_path, root, expected):
         "typedef_only",
         "abstract_interface",
         "abstract_final_constant_container",
+        "plain_enum",
     }
     for entry in document["sources"]:
         if not isinstance(entry, dict) or set(entry) != {

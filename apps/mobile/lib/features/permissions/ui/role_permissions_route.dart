@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mirrorline/features/permissions/ui_service/source_purpose_consent_controller.dart';
+import 'package:mirrorline/features/permissions/ui_service/source_sms_transport_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
@@ -20,6 +21,7 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
   SourceConsentPurpose? _unavailable;
   PermissionKind? _failedAction;
   bool _settingsFailed = false;
+  bool _transportWriteFailed = false;
 
   @override
   void initState() {
@@ -42,15 +44,18 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
   }
 
   void _refresh({bool clearErrors = true}) {
-    if (clearErrors && (_failedAction != null || _settingsFailed)) {
+    if (clearErrors &&
+        (_failedAction != null || _settingsFailed || _transportWriteFailed)) {
       setState(() {
         _failedAction = null;
         _settingsFailed = false;
+        _transportWriteFailed = false;
       });
     }
     ref.invalidate(permissionStatusProvider(widget.isMain));
     if (!widget.isMain) {
       unawaited(ref.read(sourcePurposeConsentControllerProvider).refresh());
+      ref.invalidate(sourceSmsTransportControllerProvider);
     }
   }
 
@@ -288,10 +293,145 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
           Text(
             approvedText(
               context,
-              'Onaylar yalnızca uygulama açıkken geçerlidir. Sunucu üzerinden çağrı ve SMS aktarımı henüz etkin değil.',
-              'Consent lasts only while the app is in the foreground. Server-based call and SMS forwarding is not yet enabled.',
+              'Onaylar yalnızca uygulama açıkken geçerlidir. SMS aktarım yolu seçimi onay vermez. Sunucu üzerinden arama aktarımı henüz etkin değil.',
+              'Consent lasts only while the app is in the foreground. Choosing an SMS transport does not grant consent. Server-based call forwarding is not yet enabled.',
             ),
           ),
+          const SizedBox(height: 12),
+          if (ref.watch(sourceSmsPreRecordWarningProvider).valueOrNull == true)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                approvedText(
+                  context,
+                  'En az bir gelen SMS sunucu üzerinden aktarım için kaydedilemedi. Sunucu SMS aktarım yolu seçimini ve onayını kontrol edin; gerekirse gönderenden yeniden göndermesini isteyin.',
+                  'At least one incoming SMS could not be recorded for server forwarding. Check the current server SMS transport and consent; ask the sender to resend if needed.',
+                ),
+              ),
+            ),
+          if (ref.watch(sourceSmsOutcomeUnconfirmedProvider).valueOrNull ==
+              true)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                approvedText(
+                  context,
+                  'Bir SMS aktarımının sonucu doğrulanamadı.',
+                  'An SMS forwarding result could not be confirmed.',
+                ),
+              ),
+            ),
+          Text(approvedText(context, 'SMS aktarım yolu', 'SMS transport')),
+          ref
+              .watch(sourceSmsTransportControllerProvider)
+              .when(
+                skipLoadingOnRefresh: false,
+                skipLoadingOnReload: false,
+                loading: () => Text(
+                  approvedText(
+                    context,
+                    'Seçim yükleniyor…',
+                    'Loading selection…',
+                  ),
+                ),
+                error: (_, _) => Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    approvedText(
+                      context,
+                      'SMS seçimi kullanılamıyor.',
+                      'SMS selection unavailable.',
+                    ),
+                  ),
+                ),
+                data: (selected) => _transportWriteFailed
+                    ? Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          approvedText(
+                            context,
+                            'SMS seçimi kaydedilemedi. Durumu yenile.',
+                            'Could not save SMS selection. Refresh status.',
+                          ),
+                        ),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (selected == null)
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                approvedText(
+                                  context,
+                                  'SMS aktarım yolu seçilmedi. Seçim yapılana kadar aktarım durur.',
+                                  'No SMS transport selected. Forwarding is paused until you choose one.',
+                                ),
+                              ),
+                            ),
+                          RadioGroup<SourceSmsTransport>(
+                            groupValue: selected,
+                            onChanged: _busy
+                                ? (_) {}
+                                : (transport) async {
+                                    if (transport == null ||
+                                        transport == selected) {
+                                      return;
+                                    }
+                                    setState(() => _busy = true);
+                                    try {
+                                      await ref.read(
+                                        sourceSmsTransportSelectionProvider,
+                                      )(transport);
+                                    } catch (_) {
+                                      if (mounted) {
+                                        setState(
+                                          () => _transportWriteFailed = true,
+                                        );
+                                      }
+                                    }
+                                    if (mounted) {
+                                      setState(() => _busy = false);
+                                    }
+                                  },
+                            child: Column(
+                              children: [
+                                for (final transport
+                                    in SourceSmsTransport.values)
+                                  RadioListTile<SourceSmsTransport>(
+                                    value: transport,
+                                    enabled: !_busy,
+                                    title: Text(
+                                      transport == SourceSmsTransport.legacy
+                                          ? approvedText(
+                                              context,
+                                              'Yerel bağlantı',
+                                              'Local connection',
+                                            )
+                                          : approvedText(
+                                              context,
+                                              'Sunucu',
+                                              'Server',
+                                            ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (selected == SourceSmsTransport.server &&
+                              !ref
+                                  .watch(sourcePurposeConsentControllerProvider)
+                                  .granted(SourceConsentPurpose.smsObservation))
+                            Text(
+                              approvedText(
+                                context,
+                                'Sunucu SMS aktarımı uygulama açıkken verilen onay olmadan engellenir.',
+                                'Server SMS forwarding is blocked without consent while the app is open.',
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
           for (final purpose in SourceConsentPurpose.values)
             Builder(
               builder: (context) {

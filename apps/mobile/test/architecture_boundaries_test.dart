@@ -33,6 +33,23 @@ void main() {
     );
   });
 
+  test(
+    'history Service composition uses only Facade and Service dependencies',
+    () {
+      final source = File(
+        'lib/features/sync/service/main_observation_history_dependencies.dart',
+      ).readAsStringSync();
+      expect(source, isNot(contains('/base/')));
+      expect(source, isNot(contains('/core/')));
+      expect(source, isNot(contains('package:cryptography/')));
+      expect(source, isNot(contains('encryptedRelayDaoProvider')));
+      expect(
+        source,
+        isNot(contains('mainObservationHistoryKeyLoaderProvider')),
+      );
+    },
+  );
+
   test('production code never uses the test-only raw sync socket', () {
     final violations = <String>[];
     for (final file in Directory(
@@ -165,6 +182,10 @@ void main() {
       'lib/features/settings/ui_service/foreground_notification_consent_controller.dart',
       'lib/features/settings/ui_service/foreground_notification_relay_controller.dart',
       'lib/features/sync/ui_service/connection_status_provider.dart',
+      'lib/features/sync/ui_service/main_observation_history_controller.dart',
+      'lib/features/sync/ui_service/main_call_history_controller.dart',
+      'lib/features/sync/ui_service/main_observation_foreground_controller.dart',
+      'lib/features/sync/ui_service/main_sms_history_controller.dart',
       'lib/features/settings/ui_service/legacy_settings_controller.dart',
     ];
     final sources = {
@@ -185,6 +206,26 @@ void main() {
     }
     expect(violations, isEmpty, reason: 'Migrated LAN UI-service boundaries');
   });
+
+  test(
+    'call history UI service rejects facade and transitive export bypasses',
+    () {
+      const entry =
+          'lib/features/sync/ui_service/main_call_history_controller.dart';
+      final actual = File(entry).readAsStringSync();
+      final sources = <String, String>{
+        entry: actual,
+        'lib/features/sync/service/leak.dart':
+            "export '../facade/hidden.dart';",
+        'lib/features/sync/facade/hidden.dart': '',
+      };
+      expect(_layerViolations(entry, sources, uiService: true), isEmpty);
+      sources[entry] = "$actual\nimport '../facade/hidden.dart';";
+      expect(_layerViolations(entry, sources, uiService: true), isNotEmpty);
+      sources[entry] = "$actual\nimport '../service/leak.dart';";
+      expect(_layerViolations(entry, sources, uiService: true), isNotEmpty);
+    },
+  );
 
   test('migrated LAN UI actions expose no facade shortcuts', () {
     final sources = {

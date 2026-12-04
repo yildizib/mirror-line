@@ -1,3 +1,5 @@
+import 'package:mirrorline/features/sync/service/native_event_ingress_service.dart';
+import 'package:mirrorline/features/sync/facade/native_event_ingress_facade.dart';
 import 'package:mirrorline/features/sync/facade/native_product_event_dispatcher.dart';
 import 'package:mirrorline/features/sync/service/native_product_event_service.dart';
 import 'package:mirrorline/features/sync/service/notification_relay_service.dart';
@@ -210,6 +212,7 @@ void main() {
         ],
       );
       facade = container.read(syncFacadeProvider.notifier);
+      container.read(nativeEventIngressServiceProvider).start();
       await _settleFacadeStartup();
       await container.read(watchedAppsProvider.notifier).load();
       final consent = container.read(foregroundNotificationConsentProvider);
@@ -281,21 +284,23 @@ void main() {
       coordinator.failure = NotificationRelayFailureKind.held;
       coordinator.inspectionStarted = Completer<void>();
       coordinator.inspectionGate = Completer<bool>();
-      await emit();
+      final firstInspection = emit();
       await coordinator.inspectionStarted!.future;
       consent.stop();
       start();
       coordinator.inspectionGate!.complete(true);
+      await firstInspection;
       // Drain the inspection continuation and bridge catch before asserting.
       await Future<void>(() {});
       expect(consent.failed, isFalse);
       coordinator.inspectionStarted = Completer<void>();
       coordinator.inspectionGate = Completer<bool>();
-      await emit();
+      final secondInspection = emit();
       await coordinator.inspectionStarted!.future;
       consent.stop();
       start();
       coordinator.inspectionGate!.completeError(StateError('late failure'));
+      await secondInspection;
       await Future<void>(() {});
       expect(consent.failed, isFalse);
       coordinator.inspectionGate = null;
@@ -336,6 +341,7 @@ void main() {
         ],
       );
       facade = container.read(syncFacadeProvider.notifier);
+      container.read(nativeEventIngressServiceProvider).start();
       await _settleFacadeStartup();
       await container.read(watchedAppsProvider.notifier).load();
       final consent = container.read(foregroundNotificationConsentProvider);
@@ -373,22 +379,24 @@ void main() {
               as _DelayedNotificationFacade;
       notifications.entered = Completer<void>();
       notifications.gate = Completer<void>();
-      await emit();
+      final firstNotification = emit();
       await notifications.entered!.future;
       consent.stop();
       start();
       notifications.gate!.complete();
+      await firstNotification;
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(providerStarted.isCompleted, isFalse);
       expect(coordinator.calls, 0);
       notifications.entered = Completer<void>();
       notifications.gate = null;
-      await emit();
+      final secondNotification = emit();
       await notifications.entered!.future;
       await providerStarted.future;
       consent.stop();
       start();
       providerGate.complete(coordinator);
+      await secondNotification;
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(coordinator.calls, 0);
       expect(consent.failed, isFalse);
@@ -455,6 +463,9 @@ void main() {
     await facade.refresh();
     facade.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await facade.forceReconnect();
+    final ingress = container.read(nativeEventIngressFacadeProvider);
+    ingress.start((_, _) {});
+    addTearDown(ingress.stop);
     final reply = Completer<ByteData?>();
     const codec = StandardMethodCodec();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -760,6 +771,95 @@ void main() {
     await stopped;
     expect(facade.socketManagerForTesting, isNull);
     expect(container.read(connectionStatusProvider).serverRunning, isFalse);
+  });
+
+  test('unscoped queued SMS stays held while other types flush', () async {
+    container.dispose();
+    final port = await _availableLoopbackPort();
+    final clientKey = await Ed25519().newKeyPair();
+    final clientPublic = base64Encode(
+      (await clientKey.extractPublicKey()).bytes,
+    );
+    await KeyStore.setSelfIdentity(
+      id: 'coverage-source-device',
+      deviceName: 'Coverage Source',
+      role: 'source',
+    );
+    final sourcePublic = await KeyStore.ensureDeviceKeyPair();
+    await _storeSourceSession(port: port, publicKey: clientPublic);
+    await QueueService().enqueue(
+      MessageTypes.smsIncoming,
+      '{"id":"private-sms"}',
+    );
+    await QueueService().enqueue(MessageTypes.callIncoming, '{"id":"call"}');
+    await QueueService().enqueue(MessageTypes.smsStatus, '{"id":"status"}');
+    await QueueService().enqueue(
+      MessageTypes.smsIncoming,
+      '{"id":"other-sms"}',
+    );
+    await QueueService().enqueue(MessageTypes.smsOutgoing, '{"id":"outgoing"}');
+    await QueueService().enqueue(
+      MessageTypes.notificationMirrored,
+      '{"id":"notification"}',
+    );
+    container = ProviderContainer();
+    facade = container.read(syncFacadeProvider.notifier);
+    await facade.refresh();
+    final received = <MirrorMessage>[];
+    Future<LegacyLanTransportAdapter> connect() async {
+      final client = LegacyLanTransportAdapter(onMessage: received.add);
+      client
+        ..requireAuthIdentity()
+        ..setAuthIdentity(
+          peerPublicKeyBase64: sourcePublic,
+          localKeyPair: clientKey,
+          localDeviceId: 'coverage-source-peer',
+          peerDeviceId: 'coverage-source-device',
+        );
+      expect(
+        await client.connect(
+          InternetAddress.loopbackIPv4.address,
+          port,
+          SecretKey(List<int>.filled(32, 1)),
+        ),
+        isTrue,
+      );
+      return client;
+    }
+
+    final first = await connect();
+    await _settleFacadeStartup();
+    await facade.waitForQueueIdle();
+    await _settleFacadeStartup();
+    final expected = [
+      MessageTypes.callIncoming,
+      MessageTypes.smsStatus,
+      MessageTypes.smsOutgoing,
+      MessageTypes.notificationMirrored,
+    ];
+    expect(received.map((item) => item.type), expected);
+    final db = await AppDatabase.instance.database;
+    var rows = await db.query('offline_queue');
+    expect(rows, hasLength(2));
+    expect(
+      rows.every((row) => row['type'] == MessageTypes.smsIncoming),
+      isTrue,
+    );
+    expect(rows.every((row) => row['retry_count'] == 0), isTrue);
+    await first.disconnect();
+    await _settleFacadeStartup();
+    final second = await connect();
+    addTearDown(second.disconnect);
+    await _settleFacadeStartup();
+    await facade.waitForQueueIdle();
+    rows = await db.query('offline_queue');
+    expect(rows, hasLength(2));
+    expect(
+      rows.every((row) => row['type'] == MessageTypes.smsIncoming),
+      isTrue,
+    );
+    expect(rows.every((row) => row['retry_count'] == 0), isTrue);
+    expect(received.map((item) => item.type), expected);
   });
 
   for (final scenario in [
@@ -1549,6 +1649,9 @@ void main() {
       final port = await _availableLoopbackPort();
       await _storeSourceSession(port: port);
       await facade.refresh();
+      final ingress = container.read(nativeEventIngressFacadeProvider);
+      ingress.start((_, _) {});
+      addTearDown(ingress.stop);
       final codec = const StandardMethodCodec();
       final reply = Completer<ByteData?>();
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:mirrorline/core/platform/platform_capabilities.dart';
 
@@ -25,6 +27,15 @@ class TelephonyChannel {
       throw Exception('Failed to stop telephony listener: ${e.message}');
     }
   }
+
+  static Future<bool> startForegroundSmsIngress(String epoch) async =>
+      await _channel.invokeMethod<bool>('startForegroundSmsIngress', {
+        'epoch': epoch,
+      }) ??
+      false;
+
+  static Future<void> stopForegroundSmsIngress(String epoch) =>
+      _channel.invokeMethod<void>('stopForegroundSmsIngress', {'epoch': epoch});
 
   static Future<bool> rejectCall() async {
     try {
@@ -192,9 +203,13 @@ class TelephonyChannel {
     }
   }
 
-  static void setEventHandler(
-    void Function(String type, Map<dynamic, dynamic> data) handler,
+  static Object? _eventOwner;
+
+  static Object setEventHandler(
+    FutureOr<void> Function(String type, Map<dynamic, dynamic> data) handler,
   ) {
+    final owner = Object();
+    _eventOwner = owner;
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'onCall':
@@ -202,11 +217,18 @@ class TelephonyChannel {
         case 'onNotification':
         case 'onNotificationRemoved':
         case 'onNetworkChanged':
-          handler(call.method, (call.arguments as Map? ?? {}));
+          await handler(call.method, (call.arguments as Map? ?? {}));
           return null;
         default:
           return null;
       }
     });
+    return owner;
+  }
+
+  static void clearEventHandler(Object owner) {
+    if (!identical(_eventOwner, owner)) return;
+    _eventOwner = null;
+    _channel.setMethodCallHandler(null);
   }
 }

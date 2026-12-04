@@ -117,6 +117,13 @@ class _Relay implements EncryptedRelayFacade {
     required String messageType,
     required List<int> plaintext,
     Future<void> Function()? beforeStore,
+    CallSmsAuthorization? authorizeCallSms,
+    bool Function({
+      required String messageId,
+      required String messageType,
+      required String peerDeviceId,
+    })?
+    admissionCurrent,
   }) async {
     await beforeStore!();
     if (failEnqueue) throw StateError('store failed');
@@ -194,6 +201,13 @@ class _StoredRelay implements EncryptedRelayFacade {
     required String messageType,
     required List<int> plaintext,
     Future<void> Function()? beforeStore,
+    CallSmsAuthorization? authorizeCallSms,
+    bool Function({
+      required String messageId,
+      required String messageType,
+      required String peerDeviceId,
+    })?
+    admissionCurrent,
   }) async {
     await beforeStore!();
     final id = ids[index++];
@@ -215,6 +229,13 @@ class _StoredRelay implements EncryptedRelayFacade {
         digest: Uint8List(32),
         createdAt: DateTime.now(),
       ),
+      admissionCurrent: admissionCurrent == null
+          ? null
+          : () => admissionCurrent(
+              messageId: id,
+              messageType: messageType,
+              peerDeviceId: peerDeviceId,
+            ),
     );
     return id;
   }

@@ -88,4 +88,30 @@ void main() {
     expect(queue.calls, hasLength(1));
     expect(logged, isFalse);
   });
+  test(
+    'withdrawal during failed native send prevents new LAN queue admission',
+    () async {
+      final queue = _Queue();
+      final started = Completer<void>();
+      final sent = Completer<bool>();
+      var current = true;
+      final facade = LegacyOutboundFacade(
+        send: (_, _) {
+          started.complete();
+          return sent.future;
+        },
+        queue: queue,
+      );
+      final operation = facade.sendOrQueue(
+        'sms_incoming',
+        {},
+        current: () => current,
+      );
+      await started.future;
+      current = false;
+      sent.complete(false);
+      expect(await operation, isFalse);
+      expect(queue.calls, isEmpty);
+    },
+  );
 }

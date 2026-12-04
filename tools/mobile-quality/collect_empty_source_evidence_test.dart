@@ -21,6 +21,7 @@ void main(List<String> arguments) {
       'features/account/facade/account_token_store.dart',
       'features/sync/base/transport_adapter.dart',
       'features/sync/base/transport_ports.dart',
+      'features/sync/domain/source_sms_transport.dart',
     }),
     'Current declaration-only sources must be proven',
   );
@@ -38,6 +39,26 @@ void main(List<String> arguments) {
     File('${temp.path}/mixed.dart').writeAsStringSync(
       'abstract interface class Port { void run(); } void run() {}\n',
     );
+    File('${temp.path}/plain.dart').writeAsStringSync('enum Mode { a, b }\n');
+    final plain = (collect(temp)['sources']! as List)
+        .cast<Map<String, Object>>();
+    _expect(
+      plain.length == 1 && plain.single['kind'] == 'plain_enum',
+      'A plain enum must be proven',
+    );
+    File('${temp.path}/plain.dart').deleteSync();
+    File('${temp.path}/enum_method.dart')
+        .writeAsStringSync('enum Mode { a; int get value => 1; }\n');
+    File('${temp.path}/enum_constructor.dart').writeAsStringSync(
+      'enum Mode { a(1); const Mode(this.value); final int value; }\n',
+    );
+    File('${temp.path}/enum_mixed.dart')
+        .writeAsStringSync('enum Mode { a } void execute() {}\n');
+    File('${temp.path}/enum_field.dart').writeAsStringSync(
+      'enum Mode { a; static final value = DateTime.now(); }\n',
+    );
+    File('${temp.path}/enum_metadata.dart')
+        .writeAsStringSync('@Deprecated("old") enum Mode { a }\n');
     _expect(
       (collect(temp)['sources']! as List).isEmpty,
       'Executable constructors, getters, non-const fields, and mixed units '
