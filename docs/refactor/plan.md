@@ -143,3 +143,14 @@ and ACK within an attempt. After an uncertain outcome stop. A new foreground
 check obtains fresh authority and examines its own current head. Retry an ACK
 only when the same signed receipt has exact durable proof. A different head is
 a new item. The existing facade drain keeps its established page semantics.
+
+### B7 Android incoming call lifecycle prerequisite
+
+Before routing a foreground Source call through the server, correlate Android
+callbacks belonging to the same observed incoming call episode. Create an
+opaque token for a new observed ringing episode and retain it across debounce
+and scheduled callbacks. A delayed terminal result for A must retain A's token
+after B begins. The token conveys no consent or transport choice; unresolved
+or outgoing events must not acquire authority from the current call.
+Preserve existing routing. Verify on the Android JVM, including service
+recreation. Physical-device checks are deferred.
