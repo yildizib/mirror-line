@@ -46,10 +46,9 @@ class SmsScreen extends ConsumerWidget {
       deleteConfirm: (selected) => l.smsDeleteConfirmBody(selected.length),
       deletedMessage: l.smsDeleted,
       onDeleteSelected: (context, selected) async {
-        final notifier = ref.read(smsFacadeProvider.notifier);
-        for (final thread in selected) {
-          await notifier.removeThread(thread.address);
-        }
+        await ref
+            .read(smsHistoryActionsProvider)
+            .removeThreads(selected.map((thread) => thread.address));
       },
     );
   }
