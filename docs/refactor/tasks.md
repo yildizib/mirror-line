@@ -1417,9 +1417,11 @@ files. Whole-app conditional import and export enforcement remains open under C8
   [transitive closure](mobile-dependency-closure.md). Native callbacks,
   external package internals and runtime overrides remain outside this static
   source inventory; composition purity and enforcement remain C7/C8 work.
-- [ ] Inventory every distributed composition site and its ownership. Named
-  composition entry points are recorded, but inline provider and constructor
-  wiring has not been exhaustively classified.
+- [x] Inventory distributed composition-site candidates and lexical owners.
+  Evidence: [composition inventory](mobile-composition-inventory.md), including
+  syntactic provider/override/access/constructor candidates, empty files and
+  independent broad-search review rows. Ambiguous receiver, type and ownership
+  bindings remain review items; C7 and C8 are not certified by this inventory.
 
 ### C2. Core classification
 

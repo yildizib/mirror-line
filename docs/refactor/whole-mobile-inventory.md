@@ -19,8 +19,10 @@ and native callbacks are outside this Dart-source graph.
 These paths are relative to `apps/mobile/lib`; direct and transitive dependencies
 for each are in the generated inventory. In addition to these named roots,
 Riverpod provider declarations are distributed throughout features and can
-compose dependencies inline: this catalog does not claim all constructors are
-centralized or that the shell is wiring-only.
+compose dependencies inline. The [composition-site inventory](mobile-composition-inventory.md)
+records syntactic candidates and lexical owners across all source files, plus
+independently searched unresolved lines. It does not claim receiver resolution,
+centralized constructors or a wiring-only shell.
 
 | Entry point | Current responsibility |
 | --- | --- |
@@ -49,8 +51,8 @@ Two examples of inline composition outside files named `composition` are
 provider combines account state, foreground relay, compactor and policy/receive
 services, and `features/sync/service/source_sms_native_route_service.dart`,
 whose provider combines encrypted relay, source consent, SMS facade and outbox
-observation services. These are examples; the separate C1 composition-site
-checklist item remains open until all inline sites have been classified.
+observation services. These are examples; ambiguous candidate bindings remain review items in the
+composition inventory and are not treated as proven runtime edges.
 
 On Android, `android/app/src/main/AndroidManifest.xml` declares `MainActivity`,
 `MirrorLineService`, `MirrorLineNotificationListener`, `BootReceiver` and
