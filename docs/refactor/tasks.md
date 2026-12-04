@@ -1385,13 +1385,16 @@ domain and facade imports. In the legacy SMS tab and thread, candidate
 thread rows through the UI service. The scoped guard covers five entry
 files. Whole-app conditional import and export enforcement remains open under C8.
 
-- [x] Inventory app shell and all ten feature areas, including conditional and
-  transitive import/export dependencies and their composition roots. Evidence:
+- [x] Inventory Dart source dependencies for the app shell and all ten feature
+  areas, including conditional and transitive import/export dependencies. Evidence:
   [whole-mobile-inventory.md](whole-mobile-inventory.md) and the generated
   [Dart dependency inventory](mobile-dependency-inventory.md) and
   [transitive closure](mobile-dependency-closure.md). Native callbacks,
   external package internals and runtime overrides remain outside this static
   source inventory; composition purity and enforcement remain C7/C8 work.
+- [ ] Inventory every distributed composition site and its ownership. Named
+  composition entry points are recorded, but inline provider and constructor
+  wiring has not been exhaustively classified.
 
 ### C2. Core classification
 

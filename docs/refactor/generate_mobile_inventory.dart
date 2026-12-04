@@ -79,7 +79,7 @@ overrides are outside this static source graph. Re-run after source changes.
     out.writeln();
   }
   File('../../docs/refactor/mobile-dependency-inventory.md')
-      .writeAsStringSync(out.toString());
+      .writeAsStringSync('${out.toString().trimRight()}\n');
   final reach = StringBuffer(
     '# Mobile Dart transitive dependency closure (#253)\n\n'
     'Generated alongside the direct dependency inventory. Each source lists '
@@ -99,7 +99,7 @@ overrides are outside this static source graph. Re-run after source changes.
     reach.writeln();
   }
   File('../../docs/refactor/mobile-dependency-closure.md')
-      .writeAsStringSync(reach.toString());
+      .writeAsStringSync('${reach.toString().trimRight()}\n');
 }
 
 String? localTarget(String source, String value) {

@@ -36,6 +36,32 @@ centralized or that the shell is wiring-only.
 | `features/sync/facade/relay_mailbox_composition_provider.dart` | Mailbox transport, session token and facade. |
 | `features/sync/facade/replay_retention_composition_provider.dart` | Replay retention facade wiring. |
 
+The process root is `main.dart`: its three overrides connect legacy queue
+failure, verified product and native product dispatcher providers to their
+respective Service `dispatch` methods. `_initialize` also opens the database
+and initializes notifications directly. `app/app.dart` is a UI/lifecycle entry,
+not an exempt wiring-only root: it starts native ingress, consent and foreground
+controllers, listens to account transitions and initial/streamed incoming URIs,
+and watches locale state.
+
+Two examples of inline composition outside files named `composition` are
+`features/sync/service/main_observation_foreground_service.dart`, whose
+provider combines account state, foreground relay, compactor and policy/receive
+services, and `features/sync/service/source_sms_native_route_service.dart`,
+whose provider combines encrypted relay, source consent, SMS facade and outbox
+observation services. These are examples; the separate C1 composition-site
+checklist item remains open until all inline sites have been classified.
+
+On Android, `android/app/src/main/AndroidManifest.xml` declares `MainActivity`,
+`MirrorLineService`, `MirrorLineNotificationListener`, `BootReceiver` and
+`WatchdogReceiver`. The activity, boot/watchdog receivers and service can use
+`runtime/MirrorLineEngine.kt`; that engine attaches `bridge/MirrorLineChannel.kt`.
+Native service/listener events reach Dart through the channel and native ingress;
+`main.dart` supplies the native product dispatcher implementation. See the
+corresponding Kotlin files under `android/app/src/main/kotlin/io/github/yildizib/mirrorline/`
+and `features/sync/service/native_event_ingress_service.dart`. This is a scoped
+entry-point map, not an exhaustive audit of Android callbacks or iOS behavior.
+
 The ten feature areas are `account`, `calls`, `home`, `key_lifecycle`,
 `notifications`, `pairing`, `permissions`, `settings`, `sms` and `sync`.
 Each is enumerated file by file in the generated inventory. Existing Home and
