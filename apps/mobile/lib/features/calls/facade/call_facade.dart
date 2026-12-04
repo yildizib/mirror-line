@@ -53,7 +53,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
   String? _activeCallId;
   bool _activeCallUsesLegacy = true;
   String? _activeCallGeneration;
-  final _nativeCalls = <String, ({String id, bool legacy})>{};
+  final _nativeCalls = <String, ({String id, bool legacy, int createdAt})>{};
   static final _nativeGenerationPattern = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   );
@@ -255,16 +255,15 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
       return;
     }
 
-    final association = generation == null ? null : _nativeCalls[generation];
-    if (generation != null && association == null) return;
-    if (generation == null && _activeCallGeneration != null) return;
-    final callId = association?.id ?? _activeCallId;
-    if (callId == null) return;
-    final useLegacy = association?.legacy ?? _activeCallUsesLegacy;
     if (generation != null) {
-      final stored = _findCall(callId) ?? await _dao.getById(callId);
-      if (stored == null || stored.direction != 'incoming') return;
+      await _handleCorrelatedNativeTransition(data, callState, generation);
+      return;
     }
+
+    if (_activeCallGeneration != null) return;
+    final callId = _activeCallId;
+    if (callId == null) return;
+    final useLegacy = _activeCallUsesLegacy;
 
     if (callState == 'RINGING_UPDATE') {
       // Same call, e.g. the number/contact only resolved on a later
@@ -388,12 +387,73 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     _activeCallUsesLegacy = useLegacy;
     _activeCallGeneration = generation;
     if (generation != null) {
-      _nativeCalls[generation] = (id: id, legacy: useLegacy);
+      _nativeCalls[generation] = (
+        id: id,
+        legacy: useLegacy,
+        createdAt: event.createdAt.millisecondsSinceEpoch,
+      );
       while (_nativeCalls.length > 2) {
         _nativeCalls.remove(_nativeCalls.keys.first);
       }
     }
     return event;
+  }
+
+  Future<void> _handleCorrelatedNativeTransition(
+    Map<dynamic, dynamic> data,
+    String callState,
+    String generation,
+  ) async {
+    final association = _nativeCalls[generation];
+    if (association == null) return;
+    final status = switch (callState) {
+      'RINGING_UPDATE' => null,
+      'ANSWERED' => 'answered',
+      'MISSED' => 'missed',
+      'ENDED' => 'ended',
+      _ => '',
+    };
+    if (status == '') return;
+    final number = data['number'] as String?;
+    final contactName = data['contactName'] as String?;
+    bool current() => mounted && _nativeCalls[generation] == association;
+    final updated = await _dao.updateCorrelatedNativeCall(
+      id: association.id,
+      createdAt: association.createdAt,
+      associationCurrent: current,
+      status: status,
+      number: number,
+      contactName: contactName,
+    );
+    if (!updated || !current()) return;
+    state = state.map((event) {
+      if (event.id != association.id) return event;
+      return event.copyWith(
+        status: status,
+        number: number,
+        contactName: contactName,
+      );
+    }).toList();
+    if (status != null) _cancelWatchdog(association.id);
+    if (association.legacy &&
+        (callState == 'RINGING_UPDATE' ||
+            number != null ||
+            contactName != null)) {
+      await _sendOrQueue(MessageTypes.callInfo, {
+        'id': association.id,
+        'number': ?number,
+        'contact_name': ?contactName,
+      });
+    }
+    if (status != null && association.legacy && current()) {
+      await _sendOrQueue(MessageTypes.callStatus, {
+        'id': association.id,
+        'status': status,
+      });
+    }
+    if (status != null && callState != 'ANSWERED' && current()) {
+      _finishNativeCall(generation, association.id);
+    }
   }
 
   void _forgetNativeCalls(Set<String> ids) {

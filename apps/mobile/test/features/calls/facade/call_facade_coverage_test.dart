@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logger/logger.dart';
 import 'package:mirrorline/core/data/database.dart';
+import 'package:mirrorline/features/account/domain/account_models.dart';
+import 'package:mirrorline/features/account/facade/account_token_store.dart';
+import 'package:mirrorline/features/settings/facade/local_history_facade.dart';
+import 'package:mirrorline/features/sync/base/sync_persistence_dao.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/features/calls/domain/relay_call_observation.dart';
@@ -18,6 +23,15 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _NoTokens implements AccountTokenStore {
+  @override
+  Future<AccountTokenSet?> read() async => null;
+  @override
+  Future<void> write(AccountTokenSet tokens) async {}
+  @override
+  Future<void> clear() async {}
+}
 
 class _PathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -301,6 +315,56 @@ void main() {
     );
     expect((await second.loadRecent(limit: 10)).single.status, 'ringing');
     expect(sent, hasLength(before));
+  });
+
+  test('device reset blocks stale transition before history reload', () async {
+    final ref = container();
+    final facade = ref.read(callFacadeProvider.notifier);
+    final now = DateTime.utc(2026, 1, 1);
+    const generation = '11111111-1111-4111-8111-111111111111';
+    await facade.handleNativeEvent(
+      {'state': 'RINGING', 'callGeneration': generation},
+      id: 'reset-call',
+      now: now,
+    );
+    final changed = Completer<void>();
+    final release = Completer<void>();
+    final db = await AppDatabase.instance.database;
+    final history = LocalHistoryFacade(
+      dao: SyncPersistenceDao.forDatabase(db),
+      tokenStore: _NoTokens(),
+      onChanged: () async {
+        changed.complete();
+        await release.future;
+        await facade.load();
+      },
+    );
+    final pending = history.resetForDevice();
+    await changed.future;
+    expect(await facade.loadRecent(limit: 10), isEmpty);
+    expect(ref.read(callFacadeProvider), hasLength(1));
+    final before = sent.length;
+    try {
+      await facade.handleNativeEvent(
+        {
+          'state': 'RINGING_UPDATE',
+          'callGeneration': generation,
+          'number': 'late',
+        },
+        id: 'unused',
+        now: now,
+      );
+      await facade.handleNativeEvent(
+        {'state': 'MISSED', 'callGeneration': generation},
+        id: 'unused',
+        now: now,
+      );
+      expect(sent, hasLength(before));
+      expect(await facade.loadRecent(limit: 10), isEmpty);
+    } finally {
+      release.complete();
+      await pending;
+    }
   });
 
   test('history reset invalidates old native associations', () async {

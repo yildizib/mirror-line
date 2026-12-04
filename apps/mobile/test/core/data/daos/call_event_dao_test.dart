@@ -59,6 +59,43 @@ void main() {
     );
   }
 
+  test('correlated update rejects missing and replaced rows', () async {
+    final first = DateTime.utc(2026);
+    await dao.insert(makeEvent(id: 'same', timestamp: first));
+    expect(
+      await dao.updateCorrelatedNativeCall(
+        id: 'same',
+        createdAt: first.millisecondsSinceEpoch,
+        associationCurrent: () => true,
+        status: 'answered',
+      ),
+      isTrue,
+    );
+    await dao.insert(
+      makeEvent(id: 'same', timestamp: first.add(const Duration(seconds: 1))),
+    );
+    expect(
+      await dao.updateCorrelatedNativeCall(
+        id: 'same',
+        createdAt: first.millisecondsSinceEpoch,
+        associationCurrent: () => true,
+        status: 'ended',
+      ),
+      isFalse,
+    );
+    expect((await dao.getById('same'))?.status, 'missed');
+    await dao.delete('same');
+    expect(
+      await dao.updateCorrelatedNativeCall(
+        id: 'same',
+        createdAt: first.millisecondsSinceEpoch,
+        associationCurrent: () => true,
+        status: 'ended',
+      ),
+      isFalse,
+    );
+  });
+
   test('getById returns only the exact decrypted call', () async {
     final timestamp = DateTime.utc(2026);
     await dao.insert(makeEvent(id: 'first', timestamp: timestamp));
