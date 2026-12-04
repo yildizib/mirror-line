@@ -362,10 +362,17 @@ or the notification lease as call/SMS authorization.
 
 | Task | Owner | Criteria | Completion evidence | Status |
 | --- | --- | --- | --- | --- |
-| B5.H1 | Developer | H1–H3 | Main entry and read-only scoped history candidate | Sürüyor |
-| B5.H2 | Tester | H1–H3 | Independent route, owner and pagination regressions | Bekliyor |
-| B5.H3 | Reviewer and Architect | H1–H3 | Candidate review against layer contract | Bekliyor |
-| B5.H4 | PO and Developer | H1–H3 | Accepted candidate, CI and merge | Bekliyor |
+| B5.H1 | Developer | H1–H3 | Main entry and read-only scoped history in #275 | Tamamlandı |
+| B5.H2 | Tester | H1–H3 | Independent route, owner and pagination regressions for #275 | Tamamlandı |
+| B5.H3 | Reviewer and Architect | H1–H3 | Candidate review against layer contract for #275 | Tamamlandı |
+| B5.H4 | PO and Developer | H1–H3 | PR #275 merged as 5164da1f4 | Tamamlandı |
+
+| Task | Owner | Scope | Status |
+| --- | --- | --- | --- |
+| B5.D1 | Developer | K1–K4; 1,889 tests, analyzers, format and debug APK passed | Tamamlandı |
+| B5.D2 | Tester | Independent ordering, failure and budget checks | Tamamlandı |
+| B5.D3 | Reviewer and Architect | K1–K4 candidate reviewed; legacy guard restored | Tamamlandı |
+| B5.D4 | PO and Developer | PO accepted; exact-head CI and merge pending | Sürüyor |
 
 
 - [x] Characterize the legacy call/SMS SQLite histories: both lack account and
