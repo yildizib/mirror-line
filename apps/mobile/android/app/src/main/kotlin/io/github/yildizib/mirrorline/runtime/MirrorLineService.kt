@@ -58,6 +58,7 @@ class MirrorLineService : Service() {
     // enrichment path backfill it -- same fallback as before.
     private val callHandler = Handler(Looper.getMainLooper())
     private var pendingRinging: Runnable? = null
+    private var pendingRingingToken: String? = null
     private var pendingRingingNumber: String = ""
     private var pendingRingingContact: String = ""
 
@@ -66,6 +67,7 @@ class MirrorLineService : Service() {
     // answered call ended). Dart correlates these with the currently
     // "ringing" CallEvent itself -- native only reports the transition.
     private var lastCallState: String? = null
+    private val callCorrelation = IncomingCallCorrelation()
 
     override fun onCreate() {
         super.onCreate()
@@ -99,6 +101,7 @@ class MirrorLineService : Service() {
 
     override fun onDestroy() {
         unregisterReceivers()
+        callCorrelation.invalidate()
         releaseLocks()
 
         // Cancel any in-flight CallLog enrichment tasks
@@ -221,7 +224,7 @@ class MirrorLineService : Service() {
      * CallEvent.copyWith) only ever improves on what it already has -- an
      * empty result here is simply a no-op.
      */
-    private fun enrichFromCallLogThenNotify(context: Context, state: String) {
+    private fun enrichFromCallLogThenNotify(context: Context, state: String, token: String?) {
         val mainHandler = Handler(Looper.getMainLooper())
         val callEndedAt = System.currentTimeMillis()
         val task = callLogExecutor.submit {
@@ -243,6 +246,7 @@ class MirrorLineService : Service() {
                 }
                 mainHandler.post {
                     val args = mutableMapOf<String, Any>("state" to state)
+                    if (token != null) args["callGeneration"] = token
                     if (info != null) {
                         args["number"] = info.number
                         if (info.name.isNotEmpty()) args["contactName"] = info.name
@@ -267,18 +271,21 @@ class MirrorLineService : Service() {
      * call is reported as-is and the existing callInfo/call-log
      * enrichment path still backfills it later.
      */
-    private fun startRingingDebounce(number: String, contactName: String) {
+    private fun startRingingDebounce(number: String, contactName: String, token: String) {
         cancelRingingDebounce()
         pendingRingingNumber = number
         pendingRingingContact = contactName
+        pendingRingingToken = token
         val r = Runnable {
             pendingRinging = null
+            pendingRingingToken = null
             invokeFlutter(
                 "onCall",
                 mapOf(
                     "number" to pendingRingingNumber,
                     "contactName" to pendingRingingContact,
-                    "state" to "RINGING"
+                    "state" to "RINGING",
+                    "callGeneration" to token
                 )
             )
         }
@@ -294,6 +301,7 @@ class MirrorLineService : Service() {
      * merges it into the tracked call as before.
      */
     private fun feedRingingUpdate(number: String, contactName: String) {
+        val token = callCorrelation.activeToken()
         val empty = number.isBlank()
         if (empty && contactName.isBlank()) return
         val pending = pendingRinging
@@ -303,19 +311,19 @@ class MirrorLineService : Service() {
             return
         }
         // Already reported -- behave like the old RINGING_UPDATE path.
-        invokeFlutter(
-            "onCall",
-            mapOf(
-                "number" to number,
-                "contactName" to contactName,
-                "state" to "RINGING_UPDATE"
-            )
+        val args = mutableMapOf<String, Any>(
+            "number" to number,
+            "contactName" to contactName,
+            "state" to "RINGING_UPDATE"
         )
+        if (token != null) args["callGeneration"] = token
+        invokeFlutter("onCall", args)
     }
 
     private fun cancelRingingDebounce() {
         pendingRinging?.let { callHandler.removeCallbacks(it) }
         pendingRinging = null
+        pendingRingingToken = null
         pendingRingingNumber = ""
         pendingRingingContact = ""
     }
@@ -329,16 +337,17 @@ class MirrorLineService : Service() {
      */
     private fun flushPendingRinging() {
         val r = pendingRinging ?: return
+        val token = pendingRingingToken
         callHandler.removeCallbacks(r)
         pendingRinging = null
-        invokeFlutter(
-            "onCall",
-            mapOf(
-                "number" to pendingRingingNumber,
-                "contactName" to pendingRingingContact,
-                "state" to "RINGING"
-            )
+        pendingRingingToken = null
+        val args = mutableMapOf<String, Any>(
+            "number" to pendingRingingNumber,
+            "contactName" to pendingRingingContact,
+            "state" to "RINGING"
         )
+        if (token != null) args["callGeneration"] = token
+        invokeFlutter("onCall", args)
         pendingRingingNumber = ""
         pendingRingingContact = ""
     }
@@ -365,7 +374,8 @@ class MirrorLineService : Service() {
                             // resolved) for the call already being tracked.
                             val isNewCall = previous != TelephonyManager.EXTRA_STATE_RINGING
                             if (isNewCall) {
-                                startRingingDebounce(number, contactName)
+                                val token = callCorrelation.begin()
+                                startRingingDebounce(number, contactName, token)
                             } else {
                                 // A repeat RINGING for the already-tracked
                                 // call. If this one carries a number and we
@@ -387,7 +397,11 @@ class MirrorLineService : Service() {
                                 // ringing call to mark answered; otherwise
                                 // the ANSWERED transition would be dropped.
                                 flushPendingRinging()
-                                invokeFlutter("onCall", mapOf("state" to "ANSWERED"))
+                                val args = mutableMapOf<String, Any>("state" to "ANSWERED")
+                                callCorrelation.activeToken()?.let { args["callGeneration"] = it }
+                                invokeFlutter("onCall", args)
+                            } else if (previous != TelephonyManager.EXTRA_STATE_OFFHOOK) {
+                                callCorrelation.invalidate()
                             }
                         }
                         TelephonyManager.EXTRA_STATE_IDLE -> {
@@ -398,10 +412,10 @@ class MirrorLineService : Service() {
                             when (previous) {
                                 TelephonyManager.EXTRA_STATE_RINGING -> {
                                     flushPendingRinging()
-                                    enrichFromCallLogThenNotify(context, "MISSED")
+                                    enrichFromCallLogThenNotify(context, "MISSED", callCorrelation.finish())
                                 }
                                 TelephonyManager.EXTRA_STATE_OFFHOOK ->
-                                    enrichFromCallLogThenNotify(context, "ENDED")
+                                    enrichFromCallLogThenNotify(context, "ENDED", callCorrelation.finish())
                             }
                         }
                     }
