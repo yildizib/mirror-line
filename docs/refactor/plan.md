@@ -103,3 +103,13 @@ registration across restart. Activity recreation alone does not restart Dart.
 K3. Reattaching an Activity to a live engine preserves its grant. Late
 destruction cannot remove the replacement engine or cancel its grant.
 Other telephony capabilities remain available through an isolate restart.
+
+### B7 Source SMS warning acceptance (#198)
+
+A Source user with server SMS selected sees a content-free pre-record warning
+when the selected route is unavailable (W1), or an unconfirmed-result warning
+when the send fails (W2). Neither failure sends to LAN. Invalidating ownership
+clears both warnings and a late result must not publish them for a new owner
+(W3). Verify the production dispatch, UI service and permissions route
+together, with platform and network boundaries substituted. The architect
+identified separate service and widget tests that did not cover that chain.

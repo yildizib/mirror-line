@@ -22,3 +22,14 @@ Reviewer and Architect examined this candidate and reported no blocker.
 Developer passed both analyzers, 1,792 Flutter tests and the debug APK on
 the same production sources. The final change extends one Android test.
 Physical device coverage remains tracked by #196. On PR revision f90f4d37, [CI](https://github.com/yildizib/mirror-line/actions/runs/47238012995) passed all eight checks with 1,878 mobile tests, zero skipped, 91.388877% aggregate coverage, Android JVM tests and release APK. Independent-network pairing and forwarding require two Android devices. At the time of this handoff, adb listed zero.
+
+## B7 Source SMS warnings — 2026-12-04
+
+Following merge of #255 into develop, W1–W3 passed independent review and
+testing on fixture SHA256 a95706cadd29c14f41b1e4b2992a334a30bbd10fdc2644ddbfe84394c194ceaa.
+The four cases exercise the production dispatcher and permissions UI with
+storage/relay boundaries substituted. Local QA passed 1,882 Flutter tests,
+format, both analyzers and debug APK. The architect confirmed the production
+selection, ingress, observation and UI service boundaries. PO accepted the
+fixture. At candidate submission 3/4 delivery tasks are complete; W4 is CI
+and merge into develop. Physical pairing/forwarding remains open under #196.
