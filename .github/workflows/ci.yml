@@ -353,10 +353,19 @@ jobs:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: "3.47.1"
+      - name: Select Java for Flutter and Gradle
+        run: |
+          flutter config --jdk-dir "$JAVA_HOME"
+          java -version
+          cd android && ./gradlew --version
       - run: flutter pub get
       - name: Build APK
         run: flutter build apk --debug --dart-define-from-file=config/production.json
