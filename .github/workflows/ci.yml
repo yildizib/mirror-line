@@ -365,12 +365,14 @@ jobs:
         run: |
           flutter config --jdk-dir "$JAVA_HOME"
           java -version
-          cd android && ./gradlew --version
       - run: flutter pub get
       - name: Build APK
         run: flutter build apk --debug --dart-define-from-file=config/production.json
       - name: Android JVM unit tests
-        run: cd android && ./gradlew :app:testDebugUnitTest
+        run: |
+          cd android
+          ./gradlew --version
+          ./gradlew :app:testDebugUnitTest
       - name: Compile production release APK
         run: flutter build apk --release --dart-define-from-file=config/production.json
 
