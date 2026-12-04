@@ -50,27 +50,4 @@ class LegacyPairingService {
     await _ref.read(syncFacadeProvider.notifier).refresh();
     return true;
   }
-
-  Future<void> send({
-    required String scannedId,
-    required String scannedIp,
-    required int scannedPort,
-    required String scannedKeyBase64,
-    required String scannedDeviceName,
-    required String scannedPublicKey,
-    required String myIp,
-  }) async {
-    await _ref
-        .read(pairingFacadeProvider.notifier)
-        .sendRequest(
-          scannedId: scannedId,
-          scannedIp: scannedIp,
-          scannedPort: scannedPort,
-          scannedKeyBase64: scannedKeyBase64,
-          scannedDeviceName: scannedDeviceName,
-          scannedPublicKey: scannedPublicKey,
-          myIp: myIp,
-        );
-    await _ref.read(syncFacadeProvider.notifier).refresh();
-  }
 }

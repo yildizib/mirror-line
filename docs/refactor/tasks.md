@@ -909,6 +909,10 @@ or the notification lease as call/SMS authorization.
 
 ### B9. Legacy transport removal
 
+- [x] Remove the unused `PairingController.sendPairingRequest` entry and its
+  sole service delegation, `LegacyPairingService.send`. Retained facade and
+  handshake paths are unchanged; the remaining LAN retirement stays open.
+
 - [ ] After B1, remove only replaced LAN discovery, UDP/subnet scan, direct TCP,
   reconnect and related UI with their production references and tests updated.
   Retire the A3 legacy scanner-handshake injection seam as part of this removal.
