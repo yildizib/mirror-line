@@ -867,6 +867,17 @@ or the notification lease as call/SMS authorization.
   flight. A failed native stop keeps old events fail-closed; the pending-stop
   token survives Service and ProviderContainer instances within one Dart isolate.
   Recovery from a new Dart engine in the same Android process remains open.
+
+  | Task | Owner | Criteria | Dependency | Completion evidence | Status |
+  | --- | --- | --- | --- | --- | --- |
+  | B7.E1 | Developer | K1–K3 | Architecture decision | Fixed candidate and local QA | Sürüyor |
+  | B7.E2 | Tester | K1–K3 | Fixed revision | Independent candidate results | Sürüyor |
+  | B7.E3 | Reviewer and Mimar | K1–K3 | Fixed revision | Candidate review and architecture opinion | Engelli — real bridge lifecycle coverage pending |
+  | B7.E4 | PO and Developer | K1–K3 | B7.E2–E3 | Accepted revision on PR and passing CI | Bekliyor |
+
+
+  B7.E1 — Candidate 16442ddb/a5a6d697/70968b64/7235b687 returned to Developer: Reviewer and Mimar require evidence through the registered bridge handler and lifecycle listener.
+
   Foreground consent loss, POST uncertainty, process restart and retry
   authority, Main receive/history UI and physical parity remain open.
 - [x] Resolve and verify the mobile-quality collection gate on the exact head.

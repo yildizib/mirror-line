@@ -89,3 +89,17 @@ contract across the entire mobile app. Move shared theme and presentation from
 `lib/core/theme`. UI services expose their view models.
 Keep the app composition root wiring-only. Preserve behavior and run affected
 regressions, full mobile QA, coverage and exact-head CI before completion.
+
+### B7 foreground SMS receiver ownership (#198)
+
+K1. Replacing the Flutter engine withdraws its server SMS grant and pending
+server events while preserving the legacy receiver owner. A newly attached
+engine can start ingress after the normal permission and consent checks.
+K2. After a same-engine Dart restart, pending old starts must be rejected
+before receiver registration. The foreground SMS grant may resume on a
+distinct engine. Android cannot identify the originating isolate of a call
+first received after restart, so the PO chose to disarm same-engine SMS
+registration across restart. Activity recreation alone does not restart Dart.
+K3. Reattaching an Activity to a live engine preserves its grant. Late
+destruction cannot remove the replacement engine or cancel its grant.
+Other telephony capabilities remain available through an isolate restart.

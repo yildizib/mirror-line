@@ -18,6 +18,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.github.yildizib.mirrorline.lifecycle.OemAutoStart
 import io.github.yildizib.mirrorline.notifications.InstalledAppsResolver
 import io.github.yildizib.mirrorline.notifications.MirrorLineNotificationListener
+import io.github.yildizib.mirrorline.runtime.MirrorLineEngine
 import io.github.yildizib.mirrorline.runtime.MirrorLineService
 import io.github.yildizib.mirrorline.runtime.ProcessSmsReceiver
 import io.github.yildizib.mirrorline.telephony.ContactResolver
@@ -44,6 +45,9 @@ object MirrorLineChannel {
 
     var channel: MethodChannel? = null
         private set
+
+    private val smsSession = SmsEngineSession(ProcessSmsReceiver::stopServer)
+    private var attachedEngine: FlutterEngine? = null
 
     private var activityRef: WeakReference<MainActivity>? = null
 
@@ -81,12 +85,34 @@ object MirrorLineChannel {
     }
 
     fun attach(context: Context, engine: FlutterEngine) {
-        if (channel != null) return
+        if (attachedEngine === engine) return
+        smsSession.attach(engine)
+        channel?.setMethodCallHandler(null)
+        attachedEngine = engine
+        engine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {
+            override fun onPreEngineRestart() {
+                smsSession.restart(engine)
+            }
+
+            override fun onEngineWillDestroy() {
+                MirrorLineEngine.evictIfCurrent(engine)
+                if (attachedEngine !== engine) return
+                smsSession.detach(engine)
+                channel?.setMethodCallHandler(null)
+                channel = null
+                attachedEngine = null
+            }
+        })
         val appContext = context.applicationContext
+        val smsGeneration = smsSession.generation()
         val methodChannel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL_NAME)
         channel = methodChannel
 
         methodChannel.setMethodCallHandler { call, result ->
+            if (!smsSession.isCurrent(engine)) {
+                result.error("ENGINE_DETACHED", "Flutter engine detached", null)
+                return@setMethodCallHandler
+            }
             when (call.method) {
                 "startListening", "startService" -> {
                     ensureAndStart(appContext)
@@ -104,8 +130,14 @@ object MirrorLineChannel {
                         result.error("SMS_PERMISSION_DENIED", "SMS permission unavailable", null)
                     } else {
                         try {
-                            ProcessSmsReceiver.startServer(appContext, epoch)
-                            result.success(true)
+                            val started = smsSession.start(engine, smsGeneration, epoch) {
+                                ProcessSmsReceiver.startServer(appContext, epoch)
+                            }
+                            if (started) {
+                                result.success(true)
+                            } else {
+                                result.error("SMS_ENGINE_RESTARTED", "SMS ingress unavailable after engine restart", null)
+                            }
                         } catch (_: Exception) {
                             result.error("SMS_INGRESS_UNAVAILABLE", "SMS receiver unavailable", null)
                         }
@@ -117,6 +149,7 @@ object MirrorLineChannel {
                         result.error("INVALID_EPOCH", "SMS ingress epoch required", null)
                     } else {
                         ProcessSmsReceiver.stopServer(epoch)
+                        smsSession.stopped(engine, epoch)
                         result.success(null)
                     }
                 }
