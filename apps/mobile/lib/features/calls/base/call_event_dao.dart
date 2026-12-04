@@ -30,6 +30,17 @@ class CallEventDao {
     );
   }
 
+  Future<CallEvent?> getById(String id) async {
+    final db = await _database;
+    final rows = await db.query(
+      'call_event',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _fromStorage(rows.single);
+  }
+
   Future<List<CallEvent>> getAll() async {
     final db = await _database;
     final maps = await db.query(
