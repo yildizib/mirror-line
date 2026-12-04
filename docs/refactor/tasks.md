@@ -768,6 +768,31 @@ or the notification lease as call/SMS authorization.
 
 ### B7. No silent LAN fallback
 
+- [x] Correlate Android incoming call generations before server routing:
+  PR [#280](https://github.com/yildizib/mirror-line/pull/280) merged as
+  `154a251c1`; exact-head [CI](https://github.com/yildizib/mirror-line/actions/runs/47286306830)
+  passed 8/8. Native callbacks use process-local opaque tokens, and the Dart
+  consumer retains at most two admitted call associations. A deleted call row
+  cannot be updated or forwarded from stale memory after device reset. Posted
+  callbacks from a destroyed Service are fenced. Unknown or evicted generations
+  fail closed. Android JVM tests cover the Service dispatch/onDestroy boundary;
+  physical telephony, call-log behavior, and OS-managed restart remain open.
+  No call transport selection or production server ingress is implied.
+- [ ] Add an independent Source call transport preference foundation scoped to
+  the authenticated account and active Source device. Distinguish missing
+  selection from invalid data or storage errors: a later production caller must
+  retain the existing legacy authorization guard for missing selection, and
+  fail closed on invalid/error. Explicit server selection never grants consent
+  or permits LAN fallback. Selection, UI, native dispatch and call parity remain
+  separate work; test session changes, ABA and same-scope write ordering.
+  Preferences IO and session changes are not cross-store atomic; serialization
+  in this slice is limited to one Dart isolate. An isolate-wide revision
+  invalidates captured choices when any writer starts. Reads fail closed while
+  any call preference write is pending, including a write for another scope;
+  a stalled writer therefore also delays new reads in that isolate. Overlapping
+  same-scope writes use invocation-ordered intents, including while an older
+  operation is still resolving its authenticated scope.
+
 - [x] Characterize native SMS aggregation before choosing event identity. The
   owner JVM test shows two identical same-sender deliveries at 0 and 699 ms
   become one concatenated `hellohello` emission at 1399 ms; deliveries after
