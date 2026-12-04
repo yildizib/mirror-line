@@ -31,6 +31,8 @@ final class MainSelectedCallUpdateService {
 
   Future<MainSelectedCallUpdateResult> process({
     String? cursor,
+    bool blockOnAnyGap = false,
+    UnifiedObservationItem? capturedItem,
     required UnifiedObservationItem? Function(List<UnifiedObservationItem>)
     select,
     required Future<void> Function() beforeRequest,
@@ -70,24 +72,30 @@ final class MainSelectedCallUpdateService {
       }
 
       await check();
-      final page = await _relay.scanUnifiedObservationPage(
-        cursor: cursor,
-        beforeRequest: check,
-      );
-      await check();
-      if (page.items.any(
-        (item) =>
-            item.kind == UnifiedObservationKind.unknown ||
-            item.kind == UnifiedObservationKind.unrelated,
-      )) {
-        return MainSelectedCallUpdateResult.blockedUnowned;
+      UnifiedObservationItem? item = capturedItem;
+      if (item == null) {
+        final page = await _relay.scanUnifiedObservationPage(
+          cursor: cursor,
+          beforeRequest: check,
+        );
+        await check();
+        if (page.items.any(
+          (candidate) =>
+              candidate.kind == UnifiedObservationKind.unknown ||
+              candidate.kind == UnifiedObservationKind.unrelated,
+        )) {
+          return MainSelectedCallUpdateResult.blockedUnowned;
+        }
+        item = select(page.items);
+        await check();
+        final index = item == null
+            ? -1
+            : page.items.indexWhere((candidate) => identical(candidate, item));
+        if (item == null) return MainSelectedCallUpdateResult.noSelection;
+        if (index < 0) throw StateError('Selected update unavailable.');
       }
-      final item = select(page.items);
-      await check();
-      if (item == null) return MainSelectedCallUpdateResult.noSelection;
-      if (!page.items.any((candidate) => identical(candidate, item)) ||
-          (item.kind != UnifiedObservationKind.callStatus &&
-              item.kind != UnifiedObservationKind.callInfo)) {
+      if (item.kind != UnifiedObservationKind.callStatus &&
+          item.kind != UnifiedObservationKind.callInfo) {
         throw StateError('Selected update unavailable.');
       }
       final scanned = await _relay.bindUnifiedObservation(
@@ -131,6 +139,11 @@ final class MainSelectedCallUpdateService {
       await check();
       if (compacted == MainCallCompactionResult.staleOrBackpressure) {
         return MainSelectedCallUpdateResult.staleOrBackpressure;
+      }
+      if (blockOnAnyGap &&
+          (compacted == MainCallCompactionResult.compactedWithGap ||
+              compacted == MainCallCompactionResult.blockedGap)) {
+        return MainSelectedCallUpdateResult.blockedGap;
       }
       final evidence = await _relay.inspectConsumedCallUpdate(
         scanned,

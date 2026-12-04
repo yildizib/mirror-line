@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/account/facade/account_composition_provider.dart';
 import 'package:mirrorline/features/sync/facade/main_foreground_relay_composition.dart';
+import 'package:mirrorline/features/sync/facade/encrypted_relay_composition_provider.dart';
 import 'package:mirrorline/features/sync/service/main_observation_policy_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_receive_service.dart';
 
@@ -29,6 +30,7 @@ final mainObservationForegroundServiceProvider =
             }
             final receiver = MainObservationReceiveService(
               relay: () async => composition.relay,
+              compactor: ref.read(mainCallCompactionFacadeProvider),
               policy: MainObservationPolicyService(
                 account: account,
                 keys: () async => composition.keys,

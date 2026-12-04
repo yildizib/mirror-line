@@ -126,3 +126,20 @@ because the legacy thread route uses addresses and can send replies.
 
 Physical phone checks are deferred by the product owner. Automated acceptance
 and preservation of account, key, consent and history data still apply.
+
+### B5 Main foreground call-update receive
+
+K1: an authorized status/info update at the mailbox head can progress
+through scoped staging, compaction and durable-proof ACK. Read again from
+the head before dispatching following observations.
+K2: stop on unknown ownership, missing sequence, conflict or lost authority
+without acknowledging a later event or advancing the shared cursor.
+K3: bound reads over the entire foreground operation, including any recheck.
+A receipt confirmed as acknowledged cannot repeatedly consume the budget.
+K4: lost ACK stops this operation. A later attempt must verify the signed
+item, current authority and exact durable proof before retrying the ACK.
+Keep the exact owner-bound receipt from scan through staging, compaction
+and ACK within an attempt. After an uncertain outcome stop. A new foreground
+check obtains fresh authority and examines its own current head. Retry an ACK
+only when the same signed receipt has exact durable proof. A different head is
+a new item. The existing facade drain keeps its established page semantics.
