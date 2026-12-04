@@ -12,7 +12,7 @@ final mainSmsHistoryControllerProvider =
     ChangeNotifierProvider.autoDispose<MainSmsHistoryController>((ref) {
       return MainSmsHistoryController(
         service: ref.watch(mainSmsObservationHistoryServiceProvider),
-        invalidations: ref.watch(mainObservationHistoryInvalidationsProvider),
+        invalidations: ref.watch(mainSmsHistoryInvalidationsProvider),
       );
     });
 
@@ -57,12 +57,14 @@ class PresentedMainSms {
     required this.body,
     required this.observedAt,
     required this.sourceKey,
+    required this.sourceOrdinal,
     required this.threadKey,
     this.sourceLabel,
   });
   final String address, contactName, body;
   final int observedAt;
   final SmsSourceKey sourceKey;
+  final int sourceOrdinal;
   final SmsThreadKey threadKey;
   final String? sourceLabel;
 }
@@ -73,7 +75,10 @@ class MainSmsHistoryController extends ChangeNotifier {
     required MainSmsObservationHistoryService? service,
     Stream<void>? invalidations,
   }) : _service = service {
-    _subscription = invalidations?.listen((_) => clear());
+    _subscription = invalidations?.listen((_) {
+      invalidated = true;
+      clear();
+    });
   }
 
   final MainSmsObservationHistoryService? _service;
@@ -84,14 +89,17 @@ class MainSmsHistoryController extends ChangeNotifier {
   List<PresentedMainSms> get items => _items;
   bool loading = false;
   bool unavailable = false;
+  bool invalidated = false;
   bool get hasMore => _next != null;
   int _generation = 0;
   bool _disposed = false;
   Object _scope = Object();
+  final _sourceOrdinals = <SmsSourceKey, int>{};
 
   void clear() {
     _generation++;
     _scope = Object();
+    _sourceOrdinals.clear();
     _reader = null;
     _next = null;
     _items = const [];
@@ -166,6 +174,10 @@ class MainSmsHistoryController extends ChangeNotifier {
           body: item.body,
           observedAt: item.observedAt,
           sourceKey: source,
+          sourceOrdinal: _sourceOrdinals.putIfAbsent(
+            source,
+            () => _sourceOrdinals.length + 1,
+          ),
           threadKey: SmsThreadKey._(source, kind, value),
           sourceLabel: item.sourceLabel,
         );
@@ -188,6 +200,7 @@ class MainSmsHistoryController extends ChangeNotifier {
     _reader = null;
     _next = null;
     _items = const [];
+    _sourceOrdinals.clear();
     loading = false;
     unavailable = false;
     _subscription?.cancel();

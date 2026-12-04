@@ -95,6 +95,9 @@ void main() {
     expect(first[0].sourceKey, isNot(first[1].sourceKey));
     expect(first[0].sourceLabel, 'Phone');
     expect(first[1].sourceLabel, 'Phone');
+    expect(first[0].sourceOrdinal, 1);
+    expect(first[1].sourceOrdinal, 2);
+    expect(first[2].sourceOrdinal, 1);
     expect(first[0].threadKey, isNot(first[1].threadKey));
     expect(first[3].threadKey, isNot(first[4].threadKey));
     expect(first[2].threadKey, isNot(first[5].threadKey));
@@ -112,6 +115,7 @@ void main() {
     );
     await more;
     expect(controller.items[8].sourceKey, first[0].sourceKey);
+    expect(controller.items[8].sourceOrdinal, 1);
     expect(controller.items[8].threadKey, first[0].threadKey);
     expect(controller.items[9].threadKey, first[2].threadKey);
     expect(controller.items[10].threadKey, isNot(first[3].threadKey));
@@ -127,6 +131,7 @@ void main() {
     );
     await reopening;
     expect(controller.items.single.sourceKey, isNot(first[0].sourceKey));
+    expect(controller.items.single.sourceOrdinal, 1);
     expect(controller.items.single.threadKey, isNot(first[0].threadKey));
   });
 

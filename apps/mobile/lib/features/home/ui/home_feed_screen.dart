@@ -16,8 +16,13 @@ import 'package:mirrorline/shared/widgets/approved_components.dart';
 /// notification row opens its individual detail; delete/multi-select remains
 /// in the per-type screens.
 class HomeFeedScreen extends ConsumerWidget {
-  const HomeFeedScreen({this.onOpenNotificationCheck, super.key});
+  const HomeFeedScreen({
+    this.onOpenNotificationCheck,
+    this.onOpenScopedSmsHistory,
+    super.key,
+  });
   final VoidCallback? onOpenNotificationCheck;
+  final VoidCallback? onOpenScopedSmsHistory;
 
   Widget _withCheck(BuildContext context, Widget content) {
     if (onOpenNotificationCheck == null) return content;
@@ -93,6 +98,13 @@ class HomeFeedScreen extends ConsumerWidget {
             ],
           ),
         ),
+        if (filter == HomeFeedFilter.sms && onOpenScopedSmsHistory != null)
+          TextButton(
+            onPressed: onOpenScopedSmsHistory,
+            child: Text(
+              approvedText(context, 'Kaynak SMS geçmişi', 'Source SMS history'),
+            ),
+          ),
         Expanded(child: _content(context, ref)),
       ],
     );
