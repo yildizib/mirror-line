@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/permissions/facade/permission_status_facade.dart';
 import 'package:mirrorline/features/permissions/ui/source_permission_onboarding_route.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';

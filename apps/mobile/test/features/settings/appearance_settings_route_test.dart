@@ -6,7 +6,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/settings/facade/appearance_preference_facade.dart';
 import 'package:mirrorline/features/settings/ui/appearance_settings_route.dart';
 import 'package:mirrorline/features/settings/ui_service/appearance_preference_controller.dart';

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/sync/ui_service/connection_status_provider.dart';
 import 'package:mirrorline/features/settings/ui/legacy_connection_copy.dart';
 import 'package:mirrorline/features/settings/ui/diagnostics_screen.dart';

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
 import 'package:mirrorline/features/notifications/ui/notification_event_detail_route.dart';
 import 'package:mirrorline/features/notifications/ui_service/notification_detail_provider.dart';

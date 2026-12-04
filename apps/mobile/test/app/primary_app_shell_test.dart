@@ -43,7 +43,7 @@ import 'package:mirrorline/features/pairing/ui_service/server_pairing_controller
 import 'package:mirrorline/features/pairing/ui_service/source_enrollment_pairing_provider.dart';
 import 'package:mirrorline/features/pairing/ui_service/source_role_activation_controller.dart';
 import 'package:mirrorline/features/sync/base/protocol_v1/canonical_json.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
 import 'package:mirrorline/features/account/ui_service/authenticated_session_controller.dart';
 import 'package:mirrorline/features/sms/ui/sms_thread_screen.dart';

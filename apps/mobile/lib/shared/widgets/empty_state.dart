@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 
 class EmptyState extends StatelessWidget {
   final IconData icon;

@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/authenticated_app_shell.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
 import 'package:mirrorline/app/primary_app_shell.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/core/services/notification_service.dart';
 import 'package:mirrorline/features/account/domain/account_models.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';

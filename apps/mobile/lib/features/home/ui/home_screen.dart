@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/calls/ui/calls_screen.dart';
 import 'package:mirrorline/features/sync/ui/widgets/connection_banner.dart';
 import 'package:mirrorline/features/home/ui/home_feed_screen.dart';
