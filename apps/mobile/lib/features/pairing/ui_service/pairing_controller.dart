@@ -41,26 +41,4 @@ class PairingController {
   Future<bool> acceptPairingRequest() async {
     return _ref.read(legacyPairingServiceProvider).accept();
   }
-
-  Future<void> sendPairingRequest({
-    required String scannedId,
-    required String scannedIp,
-    required int scannedPort,
-    required String scannedKeyBase64,
-    required String scannedDeviceName,
-    required String scannedPublicKey,
-    required String myIp,
-  }) async {
-    await _ref
-        .read(legacyPairingServiceProvider)
-        .send(
-          scannedId: scannedId,
-          scannedIp: scannedIp,
-          scannedPort: scannedPort,
-          scannedKeyBase64: scannedKeyBase64,
-          scannedDeviceName: scannedDeviceName,
-          scannedPublicKey: scannedPublicKey,
-          myIp: myIp,
-        );
-  }
 }
