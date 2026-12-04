@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/sms/domain/sms_message.dart';
 import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart'
-    show smsThreadDetailPaginatedProvider;
+    show SmsPresentationMessage, smsThreadDetailPaginatedProvider;
 import 'package:mirrorline/features/sms/ui_service/sms_connection_status_provider.dart';
 import 'package:mirrorline/features/sms/ui_service/sms_actions_controller.dart';
 import 'package:mirrorline/features/sms/ui/widgets/sms_bubble.dart';
@@ -56,7 +55,7 @@ class _SmsThreadScreenState extends ConsumerState<SmsThreadScreen> {
     }
   }
 
-  Future<void> _send(SmsMessage lastMessage) async {
+  Future<void> _send(SmsPresentationMessage lastMessage) async {
     final actions = ref.read(smsActionsProvider);
     if (!actions.connected) return;
     final text = _controller.text.trim();

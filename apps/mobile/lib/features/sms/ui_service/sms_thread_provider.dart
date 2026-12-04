@@ -1,13 +1,49 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/sms/domain/sms_message.dart';
+import 'package:mirrorline/features/sms/service/sms_history_service.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
-import 'package:mirrorline/features/sms/facade/sms_facade.dart';
-import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
 import 'package:mirrorline/shared/pagination/grouped_paginated_notifier.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
-export 'package:mirrorline/features/sms/facade/sms_facade.dart'
-    show SmsFacade, smsFacadeProvider;
+class SmsPresentationMessage {
+  const SmsPresentationMessage({
+    required this.id,
+    required this.threadId,
+    required this.address,
+    required this.contactName,
+    required this.body,
+    required this.direction,
+    required this.status,
+    required this.timestamp,
+  });
+  factory SmsPresentationMessage.fromRecord(SmsHistoryRecord record) =>
+      SmsPresentationMessage(
+        id: record.id,
+        threadId: record.threadId,
+        address: record.address,
+        contactName: record.contactName,
+        body: record.body,
+        direction: record.direction,
+        status: record.status,
+        timestamp: record.timestamp,
+      );
+  final String id, threadId, address, contactName, body, direction, status;
+  final DateTime timestamp;
+}
+
+final smsHistoryActionsProvider = Provider<SmsHistoryActions>(
+  SmsHistoryActions.new,
+);
+
+class SmsHistoryActions {
+  SmsHistoryActions(this.ref);
+  final Ref ref;
+  Future<void> removeThreads(Iterable<String> addresses) async {
+    final service = ref.read(smsHistoryServiceProvider);
+    for (final address in addresses) {
+      await service.removeThread(address);
+    }
+  }
+}
 
 /// Every message exchanged with a single address, grouped so the SMS
 /// screen can read as a normal conversation list instead of one flat,
@@ -15,7 +51,7 @@ export 'package:mirrorline/features/sms/facade/sms_facade.dart'
 class SmsThread {
   final String address;
   final String contactName;
-  final List<SmsMessage> messages; // chronological, oldest first
+  final List<SmsPresentationMessage> messages; // chronological, oldest first
 
   /// Display name (contact name if resolved, else address, else
   /// placeholder), already localized at thread-build time.
@@ -28,18 +64,20 @@ class SmsThread {
     required this.displayName,
   });
 
-  SmsMessage get lastMessage => messages.last;
+  SmsPresentationMessage get lastMessage => messages.last;
 }
 
-/// Derives conversations from smsFacadeProvider's flat list, grouped by
+/// Derives conversations from SMS history's flat list, grouped by
 /// address -- native never supplies a real Android thread id (see
 /// MirrorLineService, which always sends threadId ""), so address is the
 /// only key that reliably ties a reply to the message it answers. Sorted
 /// most-recently-active conversation first.
 final smsThreadsProvider = Provider<List<SmsThread>>((ref) {
-  final messages = ref.watch(smsFacadeProvider);
+  final messages = ref
+      .watch(smsHistoryRecordsProvider)
+      .map(SmsPresentationMessage.fromRecord);
   final l = appL10n(ref);
-  final byAddress = <String, List<SmsMessage>>{};
+  final byAddress = <String, List<SmsPresentationMessage>>{};
   for (final m in messages) {
     (byAddress[m.address] ??= []).add(m);
   }
@@ -71,53 +109,56 @@ final smsThreadsPaginatedProvider =
     StateNotifierProvider<SmsThreadPaginated, PaginatedListState<SmsThread>>((
       ref,
     ) {
-      ref.watch(historyChangeSignalProvider);
+      ref.watch(smsHistoryResetProvider);
       final notifier = SmsThreadPaginated(ref);
       Future.microtask(() => notifier.loadInitial());
-      ref.listen(smsFacadeProvider, (_, _) {
+      ref.listen(smsHistoryRecordsProvider, (_, _) {
         Future.microtask(() => notifier.refresh());
       });
       return notifier;
     });
 
 class SmsThreadPaginated
-    extends GroupedPaginatedNotifier<SmsMessage, SmsThread> {
+    extends GroupedPaginatedNotifier<SmsPresentationMessage, SmsThread> {
   SmsThreadPaginated(super.ref);
 
   @override
-  Future<List<SmsMessage>> fetchRecent({required int limit}) {
-    final facade = ref.read(smsFacadeProvider.notifier);
-    return facade.loadRecent(limit: limit, since: yesterdayStart());
+  Future<List<SmsPresentationMessage>> fetchRecent({required int limit}) async {
+    final service = ref.read(smsHistoryServiceProvider);
+    return (await service.recent(
+      limit: limit,
+      since: yesterdayStart(),
+    )).map(SmsPresentationMessage.fromRecord).toList();
   }
 
   @override
-  Future<List<SmsMessage>> fetchOlder({
+  Future<List<SmsPresentationMessage>> fetchOlder({
     required int limit,
     required int offset,
-  }) {
-    final facade = ref.read(smsFacadeProvider.notifier);
-    return facade.loadOlder(
+  }) async {
+    final service = ref.read(smsHistoryServiceProvider);
+    return (await service.older(
       limit: limit,
       offset: offset,
       before: yesterdayStart(),
-    );
+    )).map(SmsPresentationMessage.fromRecord).toList();
   }
 
   @override
-  String groupKeyOf(SmsMessage msg) => msg.address;
+  String groupKeyOf(SmsPresentationMessage msg) => msg.address;
 
   @override
   String groupKeyOfGroup(SmsThread group) => group.address;
 
   @override
-  List<SmsMessage> eventsOfGroup(SmsThread group) => group.messages;
+  List<SmsPresentationMessage> eventsOfGroup(SmsThread group) => group.messages;
 
   @override
-  bool isRecentEvent(SmsMessage event) =>
+  bool isRecentEvent(SmsPresentationMessage event) =>
       !event.timestamp.isBefore(yesterdayStart());
 
   @override
-  SmsThread buildGroup(String key, List<SmsMessage> events) {
+  SmsThread buildGroup(String key, List<SmsPresentationMessage> events) {
     final l = appL10n(ref);
     final sorted = events.toList()
       ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
@@ -191,22 +232,22 @@ class SmsThreadPaginated
 final smsThreadDetailPaginatedProvider =
     StateNotifierProvider.family<
       SmsThreadDetailPaginated,
-      PaginatedListState<SmsMessage>,
+      PaginatedListState<SmsPresentationMessage>,
       String
     >((ref, address) {
-      ref.watch(historyChangeSignalProvider);
+      ref.watch(smsHistoryResetProvider);
       final notifier = SmsThreadDetailPaginated(ref, address);
       Future.microtask(() => notifier.loadInitial());
-      ref.listen(smsFacadeProvider, (_, _) {
+      ref.listen(smsHistoryRecordsProvider, (_, _) {
         Future.microtask(() => notifier.refresh());
       });
       return notifier;
     });
 
 class SmsThreadDetailPaginated
-    extends StateNotifier<PaginatedListState<SmsMessage>> {
+    extends StateNotifier<PaginatedListState<SmsPresentationMessage>> {
   SmsThreadDetailPaginated(this.ref, this.address)
-    : super(PaginatedListState<SmsMessage>());
+    : super(PaginatedListState<SmsPresentationMessage>());
 
   final Ref ref;
   final String address;
@@ -215,13 +256,13 @@ class SmsThreadDetailPaginated
     if (!mounted || state.isLoading) return;
     state = state.copyWith(isLoading: true);
     try {
-      final facade = ref.read(smsFacadeProvider.notifier);
-      final all = await facade.loadRecentByAddress(
+      final service = ref.read(smsHistoryServiceProvider);
+      final all = (await service.recentByAddress(
         address: address,
         limit: kDefaultPageSize,
-      );
+      )).map(SmsPresentationMessage.fromRecord).toList();
       if (!mounted) return;
-      state = PaginatedListState<SmsMessage>(
+      state = PaginatedListState<SmsPresentationMessage>(
         items: all,
         isLoading: false,
         hasLoadedInitial: true,
@@ -239,15 +280,15 @@ class SmsThreadDetailPaginated
     if (!mounted || state.isLoading || state.hasReachedEnd) return;
     state = state.copyWith(isLoading: true);
     try {
-      final facade = ref.read(smsFacadeProvider.notifier);
-      final older = await facade.loadOlderByAddress(
+      final service = ref.read(smsHistoryServiceProvider);
+      final older = (await service.olderByAddress(
         address: address,
         limit: kDefaultPageSize,
         offset: state.pageOffset,
-      );
+      )).map(SmsPresentationMessage.fromRecord).toList();
       if (!mounted) return;
       final merged = [...older, ...state.items];
-      state = PaginatedListState<SmsMessage>(
+      state = PaginatedListState<SmsPresentationMessage>(
         items: merged,
         isLoading: false,
         hasLoadedInitial: state.hasLoadedInitial,
@@ -268,15 +309,15 @@ class SmsThreadDetailPaginated
     if (!mounted) return;
     state = state.copyWith(isLoading: true);
     try {
-      final facade = ref.read(smsFacadeProvider.notifier);
-      final fresh = await facade.loadRecentByAddress(
+      final service = ref.read(smsHistoryServiceProvider);
+      final fresh = (await service.recentByAddress(
         address: address,
         limit: kDefaultPageSize,
-      );
+      )).map(SmsPresentationMessage.fromRecord).toList();
       if (!mounted) return;
       final merged = dedupeById([...fresh, ...state.items], (m) => m.id)
         ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-      state = PaginatedListState<SmsMessage>(
+      state = PaginatedListState<SmsPresentationMessage>(
         items: merged,
         isLoading: false,
         hasLoadedInitial: true,

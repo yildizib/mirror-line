@@ -1,3 +1,4 @@
+import 'package:mirrorline/features/sms/facade/sms_facade.dart';
 import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -357,5 +358,64 @@ void main() {
     await notifier.refresh();
 
     expect(container.read(smsThreadsPaginatedProvider).items, isEmpty);
+  });
+  test(
+    'bulk delete follows selected address order and retains other threads',
+    () async {
+      final container = buildContainer();
+      final facade = container.read(smsFacadeProvider.notifier);
+      await facade.load();
+      for (final address in ['+111', '+222', '+333']) {
+        await facade.add(
+          makeMessage(id: address, timestamp: DateTime.now(), address: address),
+        );
+      }
+      await container.read(smsHistoryActionsProvider).removeThreads([
+        '+111',
+        '+222',
+      ]);
+      expect(facade.state.map((message) => message.address), ['+333']);
+      expect(
+        (await facade.loadRecent(limit: 10)).map((message) => message.address),
+        ['+333'],
+      );
+    },
+  );
+  test('facade changes automatically refresh list and detail', () async {
+    final container = buildContainer();
+    final facade = container.read(smsFacadeProvider.notifier);
+    await facade.load();
+    await facade.add(
+      makeMessage(
+        id: 'reply-auto',
+        timestamp: DateTime.now(),
+        address: '+111',
+        direction: 'outgoing',
+        status: 'pending',
+      ),
+    );
+    final listSub = container.listen(smsThreadsPaginatedProvider, (_, _) {});
+    final detailSub = container.listen(
+      smsThreadDetailPaginatedProvider('+111'),
+      (_, _) {},
+    );
+    addTearDown(listSub.close);
+    addTearDown(detailSub.close);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await facade.updateStatus('reply-auto', 'sent');
+    for (var i = 0; i < 50; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final list = container.read(smsThreadsPaginatedProvider).items;
+      final detail = container
+          .read(smsThreadDetailPaginatedProvider('+111'))
+          .items;
+      if (list.isNotEmpty &&
+          detail.isNotEmpty &&
+          list.single.lastMessage.status == 'sent' &&
+          detail.single.status == 'sent') {
+        return;
+      }
+    }
+    fail('SMS state update did not refresh list and detail');
   });
 }

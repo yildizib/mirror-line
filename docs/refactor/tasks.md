@@ -1379,9 +1379,11 @@ or the notification lease as call/SMS authorization.
 
 ### C1. Whole-app inventory
 
-Call/SMS/Home grouped feed and pagination UI services still import domain
-models and facade providers; these read-model shortcuts are not covered by the
-initial #252 action boundary and remain open for this whole-app sweep.
+Call and Home grouped feed and pagination still require review of direct
+domain and facade imports. In the legacy SMS tab and thread, candidate
+`b418412a` routes reads and deletes through SmsHistoryService and presents
+thread rows through the UI service. The scoped guard covers five entry
+files. Whole-app conditional imports and exports remain open under C8.
 
 - [ ] Inventory app shell and all ten feature areas, including conditional and
   transitive import/export dependencies and their composition roots.

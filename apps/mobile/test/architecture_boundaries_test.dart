@@ -8,6 +8,41 @@ import 'package:mirrorline/core/services/verification_code_service.dart';
 import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart';
 
 void main() {
+  test('legacy SMS history UI and UI service reject lower-layer shortcuts', () {
+    final sources = {
+      for (final file in Directory(
+        'lib',
+      ).listSync(recursive: true).whereType<File>())
+        if (file.path.endsWith('.dart'))
+          file.path.replaceAll('\\', '/'): file.readAsStringSync(),
+    };
+    const entries = [
+      'lib/features/sms/ui/sms_screen.dart',
+      'lib/features/sms/ui/sms_thread_screen.dart',
+      'lib/features/sms/ui/widgets/sms_bubble.dart',
+      'lib/features/sms/ui/widgets/sms_thread_tile.dart',
+      'lib/features/sms/ui_service/sms_thread_provider.dart',
+    ];
+    for (final entry in entries) {
+      expect(_smsHistoryViolations(entry, sources), isEmpty, reason: entry);
+    }
+    const entry = 'lib/features/sms/ui_service/sms_thread_provider.dart';
+    final actual = sources[entry]!;
+    sources[entry] = "$actual\nimport '../facade/sms_facade.dart';";
+    expect(_smsHistoryViolations(entry, sources), isNotEmpty);
+    sources[entry] = "$actual\nimport '../service/leak.dart';";
+    sources['lib/features/sms/service/leak.dart'] =
+        "export '../facade/sms_facade.dart';";
+    expect(_smsHistoryViolations(entry, sources), isNotEmpty);
+    sources[entry] =
+        "$actual\nimport '../domain/sms_message.dart' if (dart.library.io) '../facade/sms_facade.dart';";
+    expect(_smsHistoryViolations(entry, sources), isNotEmpty);
+    const ui = 'lib/features/sms/ui/sms_screen.dart';
+    sources[ui] =
+        "${sources[ui]}\nimport '../service/sms_history_service.dart';";
+    expect(_smsHistoryViolations(ui, sources), isNotEmpty);
+  });
+
   test('shared theme stays in the UI layer', () {
     expect(File('lib/ui/core/theme.dart').existsSync(), isTrue);
     expect(File('lib/core/theme/theme.dart').existsSync(), isFalse);
@@ -467,6 +502,38 @@ Iterable<File> _dartFilesBelow(String root, String pathSegment) =>
 /// Check local import/export directives using the Dart parser, including all
 /// conditional URIs and transitive exports. Package imports outside this app
 /// are framework/tooling dependencies, not application layer edges.
+List<String> _smsHistoryViolations(String entry, Map<String, String> sources) {
+  final violations = <String>[];
+  final visited = <String>{};
+  void visit(String path, {required bool exportsOnly}) {
+    if (!visited.add(path)) return;
+    final source = sources[path];
+    if (source == null) return;
+    final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+    for (final directive in unit.directives.whereType<NamespaceDirective>()) {
+      if (exportsOnly && directive is! ExportDirective) continue;
+      for (final uri in [
+        directive.uri.stringValue,
+        ...directive.configurations.map((c) => c.uri.stringValue),
+      ]) {
+        final target = uri == null ? null : _localTarget(path, uri);
+        if (target == null) continue;
+        if (target.contains('/facade/') ||
+            target.contains('/base/') ||
+            target.contains('/domain/') ||
+            (entry.contains('/ui/') && target.contains('/service/'))) {
+          violations.add('$path -> $target');
+        } else {
+          visit(target, exportsOnly: true);
+        }
+      }
+    }
+  }
+
+  visit(entry, exportsOnly: false);
+  return violations;
+}
+
 List<String> _layerViolations(
   String entry,
   Map<String, String> sources, {
@@ -548,9 +615,6 @@ List<String> _actionUiViolations(String entry, Map<String, String> sources) {
       'CallGroup',
       'callGroupsProvider',
       'callGroupsPaginatedProvider',
-    },
-    'lib/features/sms/ui_service/sms_thread_provider.dart': {
-      'smsThreadDetailPaginatedProvider',
     },
   };
   const deferredViews = {

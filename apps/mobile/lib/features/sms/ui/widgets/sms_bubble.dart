@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:mirrorline/features/sms/domain/sms_message.dart';
-import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
+import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart'
+    show SmsPresentationMessage;
 import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 
 class SmsBubble extends StatelessWidget {
-  final SmsMessage message;
+  final SmsPresentationMessage message;
 
   const SmsBubble({required this.message, super.key});
 
@@ -51,7 +51,14 @@ class SmsBubble extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               isOutgoing
-                  ? '${_formatTime(message.timestamp)} · ${message.statusLabel(l)}'
+                  ? '${_formatTime(message.timestamp)} · ${switch (message.status) {
+                      'received' => l.smsStatusReceived,
+                      'sent' => l.smsStatusSent,
+                      'delivered' => l.smsStatusDelivered,
+                      'pending' => l.smsStatusSending,
+                      'failed' => l.smsStatusFailed,
+                      _ => message.status,
+                    }}'
                   : _formatTime(message.timestamp),
               style: TextStyle(
                 fontSize: 11,
