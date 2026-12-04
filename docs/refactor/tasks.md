@@ -360,6 +360,14 @@ or the notification lease as call/SMS authorization.
 
 ### B5. Inbound replay and ACK
 
+| Task | Owner | Criteria | Completion evidence | Status |
+| --- | --- | --- | --- | --- |
+| B5.H1 | Developer | H1–H3 | Main entry and read-only scoped history candidate | Sürüyor |
+| B5.H2 | Tester | H1–H3 | Independent route, owner and pagination regressions | Bekliyor |
+| B5.H3 | Reviewer and Architect | H1–H3 | Candidate review against layer contract | Bekliyor |
+| B5.H4 | PO and Developer | H1–H3 | Accepted candidate, CI and merge | Bekliyor |
+
+
 - [x] Characterize the legacy call/SMS SQLite histories: both lack account and
   device owner columns, and equal IDs replace earlier rows. Evidence:
   `apps/mobile/test/features/sync/base/legacy_observation_storage_boundary_test.dart`.
@@ -800,7 +808,7 @@ or the notification lease as call/SMS authorization.
 | B7.W1 | Developer | W1–W3 | Fixture a95706ca, full local suite 1,882 passed | Tamamlandı |
 | B7.W2 | Tester | W1–W3 | Independent fixture 4/4 passed | Tamamlandı |
 | B7.W3 | Reviewer and Architect | W1–W3 | Reviewer and Architect accepted a95706ca | Tamamlandı |
-| B7.W4 | PO and Developer | W1–W3 | PO accepted fixture; CI and merge pending | Sürüyor |
+| B7.W4 | PO and Developer | W1–W3 | PR #273 merged as fcd9dc662; CI 8/8 | Tamamlandı |
 
 - [ ] Validate the narrow Source SMS selection and dispatcher foundation. A
   foreground-scoped, content-free warning reports a missing server route

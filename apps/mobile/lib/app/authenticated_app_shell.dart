@@ -26,6 +26,7 @@ import 'package:mirrorline/features/settings/ui/main_notification_preferences_ro
 import 'package:mirrorline/features/settings/ui/passive_diagnostics_route.dart';
 import 'package:mirrorline/features/settings/ui/release_information_route.dart';
 import 'package:mirrorline/features/sync/ui/relay_test_route.dart';
+import 'package:mirrorline/features/sync/ui/main_sms_history_route.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
 
 Future<bool> _leaveExpiredSession(
@@ -59,6 +60,9 @@ class AuthenticatedAppShell extends ConsumerWidget {
     // than by whether the security detail route happens to be visible.
     ref.watch(keyLifecycleControllerProvider);
     return HomeScreen(
+      onOpenScopedSmsHistory: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const MainSmsHistoryRoute())),
       onRelayTest: () => Navigator.of(
         context,
       ).push(MaterialPageRoute(builder: (_) => const RelayTestRoute())),

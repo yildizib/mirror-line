@@ -24,6 +24,7 @@ class HomeScreen extends ConsumerStatefulWidget {
     this.onRelayTest,
     this.onPermissions,
     this.onRoleSettings,
+    this.onOpenScopedSmsHistory,
     super.key,
   });
 
@@ -32,6 +33,7 @@ class HomeScreen extends ConsumerStatefulWidget {
   final VoidCallback? onAddSource;
   final VoidCallback? onRelayTest;
   final VoidCallback? onPermissions;
+  final VoidCallback? onOpenScopedSmsHistory;
   final void Function(Future<void> Function() signOut)? onRoleSettings;
 
   @override
@@ -252,6 +254,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               index: _selectedIndex,
               children: [
                 HomeFeedScreen(
+                  onOpenScopedSmsHistory: widget.onOpenScopedSmsHistory,
                   onOpenNotificationCheck: () =>
                       setState(() => _selectedIndex = 3),
                 ),

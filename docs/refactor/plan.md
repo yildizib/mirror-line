@@ -113,3 +113,16 @@ clears both warnings and a late result must not publish them for a new owner
 (W3). Verify the production dispatch, UI service and permissions route
 together, with platform and network boundaries substituted. The architect
 identified separate service and widget tests that did not cover that chain.
+
+### B5 Main SMS history integration (#198)
+
+The authenticated Main user can open server SMS history from the existing
+Inbox SMS filter (H1). The page reads the scoped SMS UI service, preserves
+Source identity when addresses match and uses its bounded pagination (H2).
+A role or account change clears visible data and late pages cannot restore
+the old account's content (H3). Present loading, empty and recoverable error
+states in English and Turkish. The architect chose a read-only destination
+because the legacy thread route uses addresses and can send replies.
+
+Physical phone checks are deferred by the product owner. Automated acceptance
+and preservation of account, key, consent and history data still apply.
