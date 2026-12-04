@@ -342,6 +342,15 @@ class EncryptedRelayFacade {
   static const int unifiedItemRetentionBytes =
       SignedEnvelope.maxEncodedSize * 4 + 1024;
 
+  /// Opaque mailbox receipt identity for invocation-local progress tracking.
+  /// It grants no authority to process or acknowledge the item.
+  String unifiedReceiptIdentity(UnifiedObservationItem item) {
+    if (!identical(item._owner, this)) {
+      throw const RelayMailboxException('ENVELOPE_INVALID');
+    }
+    return item._message.receipt.envelopeId;
+  }
+
   /// Only checks Facade ownership and receipt expiry; neither authenticates the
   /// envelope nor grants authority to stage, ACK, or advance a cursor.
   bool unifiedObservationReceiptCurrent(UnifiedObservationItem item) {

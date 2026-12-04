@@ -19,6 +19,7 @@ import 'package:mirrorline/features/sync/service/main_selected_call_update_servi
 import 'package:mirrorline/features/sync/service/main_observation_lookahead_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_foreground_service.dart';
 import 'package:mirrorline/features/sync/service/main_observation_receive_service.dart';
+import 'package:mirrorline/features/sync/service/main_observation_policy_service.dart';
 import 'package:mirrorline/features/sync/facade/main_foreground_relay_composition.dart';
 import 'package:mirrorline/features/sms/domain/relay_sms_payload.dart';
 import 'package:mirrorline/core/security/local_storage_crypto.dart';
@@ -1397,10 +1398,15 @@ void main() {
         next: null,
       ),
     };
+    var invokedOnUnowned = false;
     expect(
-      await processSelected((items) => items.last),
+      await processSelected((items) {
+        invokedOnUnowned = true;
+        throw StateError('Selector must not run on an unowned page');
+      }),
       MainSelectedCallUpdateResult.blockedUnowned,
     );
+    expect(invokedOnUnowned, isFalse);
     transport.pages = null;
     compactPolicy = false;
     await expectLater(
@@ -1528,6 +1534,19 @@ void main() {
       await processSelected((items) => items.last),
       MainSelectedCallUpdateResult.blockedGap,
     );
+    final beforeGapAck = transport.acks;
+    expect(
+      await selectedUpdates.process(
+        blockOnAnyGap: true,
+        select: (items) => items.first,
+        beforeRequest: () async {},
+        authorizeUpdate: updateAllowed,
+        authorizeCompaction: scopedPolicy,
+        sessionCurrent: scopeFence,
+      ),
+      MainSelectedCallUpdateResult.blockedGap,
+    );
+    expect(transport.acks, beforeGapAck);
     // The selected already-consumed first update remains ACKable even when
     // another pending update blocks compaction on a gap.
     expect(
@@ -4178,8 +4197,9 @@ void main() {
           userId: _user,
           deviceId: _recipient,
         );
+      final foregroundDevices = _MainDevices();
       final foregroundAccount = AccountSessionFacade(
-        gateway: _MainDevices(),
+        gateway: foregroundDevices,
         tokenStore: foregroundStore,
       );
       final foregroundContainer = ProviderContainer(
@@ -4236,6 +4256,215 @@ void main() {
         revision: 1,
       ));
       foreground.foreground(false);
+      final orderedDao = await dao();
+      final orderedRelay = relay(_recipient, receiverGateway, orderedDao);
+      transport.receiptByMessage.clear();
+      transport.acknowledgedReceipts.clear();
+      transport.repacking = [encoded(callEnvelope)];
+      await orderedRelay.drainFreshObservationPages(
+        beforeRequest: guard,
+        authorize: allow,
+        admissionCurrent: capturedSession,
+        maxPages: 2,
+      );
+      final prefixSms = <SignedEnvelope>[];
+      for (var i = 0; i < 2; i++) {
+        prefixSms.add(
+          await keys(_sender, senderGateway).encryptForPeer(
+            peerDeviceId: _recipient,
+            messageType: RelaySmsIncomingPayload.messageType,
+            plaintext: RelaySmsIncomingPayload(
+              id: 'prefix-$i',
+              address: '',
+              contactName: '',
+              body: '',
+              threadId: '',
+              timestamp: now.millisecondsSinceEpoch,
+              notAfter: now.millisecondsSinceEpoch + 600000,
+            ).encode(),
+          ),
+        );
+      }
+      transport.repacking = [
+        ...prefixSms.map(encoded),
+        encoded(sequenceOne),
+        encoded(mixedSms),
+      ];
+      transport.ackPaths.clear();
+      transport.repackingCursors.clear();
+      final orderedReceiver = MainObservationReceiveService(
+        relay: () async => orderedRelay,
+        policy: MainObservationPolicyService(
+          account: foregroundAccount,
+          keys: () async => keys(_recipient, receiverGateway),
+          clock: () => now,
+        ),
+        compactor: MainCallCompactionFacade(
+          dao: orderedDao,
+          keyLoader: KeyStore.ensureLocalDatabaseKey,
+        ),
+      );
+      final firstBudget = await orderedReceiver.checkNow(maxPages: 1);
+      expect(firstBudget.status, MainObservationCheckStatus.more);
+      expect(firstBudget.pages, 1);
+      expect(firstBudget.processed, 3);
+      expect(transport.repackingCursors, hasLength(1));
+      expect(transport.ackPaths, hasLength(3));
+      for (var i = 0; i < 2; i++) {
+        expect(
+          transport.ackPaths[i],
+          contains(transport.receiptByMessage[prefixSms[i].messageId]),
+        );
+      }
+      expect(
+        transport.ackPaths[2],
+        contains(transport.receiptByMessage[sequenceOne.messageId]),
+      );
+      transport.repackingCursors.clear();
+      final orderedResult = await orderedReceiver.checkNow(maxPages: 2);
+      expect(orderedResult.status, MainObservationCheckStatus.quiescent);
+      expect(orderedResult.pages, 2);
+      expect(orderedResult.processed, 1);
+      expect(transport.repackingCursors, hasLength(2));
+      expect(transport.ackPaths, hasLength(4));
+      expect(
+        transport.ackPaths.last,
+        contains(transport.receiptByMessage[mixedSms.messageId]),
+      );
+      expect(transport.repackingCursors, everyElement(isNull));
+
+      // A different signed update reusing the consumed sequence is a replay
+      // conflict and cannot acknowledge itself or the following SMS.
+      final conflicting = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelayCallStatus.messageType,
+        plaintext: RelayCallStatus(
+          callId: 'coordinator',
+          sequence: 1,
+          status: 'ended',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      transport.repacking = [encoded(conflicting), encoded(foregroundItem)];
+      transport.ackPaths.clear();
+      await expectLater(orderedReceiver.checkNow(), throwsA(anything));
+      expect(transport.ackPaths, isEmpty);
+
+      // A lost ACK ends this run before the following SMS. The server did
+      // accept the ACK here, so the next fresh run sees only the SMS.
+      transport.repacking = [encoded(mixedUpdate), encoded(foregroundItem)];
+      transport.ackPaths.clear();
+      transport.loseAck = true;
+      await expectLater(orderedReceiver.checkNow(), throwsA(anything));
+      expect(transport.ackPaths, hasLength(1));
+      expect(
+        transport.ackPaths.single,
+        contains(transport.receiptByMessage[mixedUpdate.messageId]),
+      );
+      expect(
+        (await orderedReceiver.checkNow()).status,
+        MainObservationCheckStatus.quiescent,
+      );
+      expect(transport.ackPaths, hasLength(2));
+
+      // When the server did not accept the lost ACK, retry proves the exact
+      // consumed update before ACKing it and then advances to the SMS.
+      final sequenceThree = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelayCallInfo.messageType,
+        plaintext: RelayCallInfo(
+          callId: 'coordinator',
+          sequence: 3,
+          number: '123',
+          contactName: 'Contact',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      final retrySms = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelaySmsIncomingPayload.messageType,
+        plaintext: RelaySmsIncomingPayload(
+          id: 'retry-sms',
+          address: '',
+          contactName: '',
+          body: '',
+          threadId: '',
+          timestamp: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      transport.repacking = [encoded(sequenceThree), encoded(retrySms)];
+      transport.ackPaths.clear();
+      transport.simulateAckPurge = false;
+      transport.loseAck = true;
+      await expectLater(orderedReceiver.checkNow(), throwsA(anything));
+      expect(transport.ackPaths, hasLength(1));
+      transport.simulateAckPurge = true;
+      expect(
+        (await orderedReceiver.checkNow()).status,
+        MainObservationCheckStatus.quiescent,
+      );
+      expect(transport.ackPaths, hasLength(3));
+
+      final sequenceFour = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelayCallStatus.messageType,
+        plaintext: RelayCallStatus(
+          callId: 'coordinator',
+          sequence: 5,
+          status: 'ended',
+          observedAt: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      final blockedSms = await keys(_sender, senderGateway).encryptForPeer(
+        peerDeviceId: _recipient,
+        messageType: RelaySmsIncomingPayload.messageType,
+        plaintext: RelaySmsIncomingPayload(
+          id: 'blocked-sms',
+          address: '',
+          contactName: '',
+          body: '',
+          threadId: '',
+          timestamp: now.millisecondsSinceEpoch,
+          notAfter: now.millisecondsSinceEpoch + 600000,
+        ).encode(),
+      );
+      transport.repacking = [encoded(sequenceFour), encoded(blockedSms)];
+      transport.ackPaths.clear();
+      final gapResult = await orderedReceiver.checkNow();
+      expect(gapResult.status, MainObservationCheckStatus.blockedCallUpdate);
+      expect(gapResult.processed, 0);
+      expect(transport.ackPaths, isEmpty);
+      transport.repacking = [
+        {...encoded(sequenceFour), 'messageType': 'mirrorline.call.unknown.v1'},
+        encoded(blockedSms),
+      ];
+      final unknownResult = await orderedReceiver.checkNow();
+      expect(unknownResult.status, MainObservationCheckStatus.blockedUnowned);
+      expect(transport.ackPaths, isEmpty);
+      transport.repacking = [encoded(sequenceFour), encoded(blockedSms)];
+      foregroundDevices.sourceStatus = 'REVOKED';
+      await expectLater(orderedReceiver.checkNow(), throwsA(anything));
+      expect(transport.ackPaths, isEmpty);
+      foregroundDevices.sourceStatus = 'ACTIVE';
+
+      // A server that keeps returning an acknowledged head is detected within
+      // one invocation and cannot cause a second ACK.
+      transport.repacking = [encoded(blockedSms)];
+      transport.simulateAckPurge = false;
+      await expectLater(orderedReceiver.checkNow(), throwsStateError);
+      expect(transport.ackPaths, hasLength(1));
+      transport.simulateAckPurge = true;
+      transport.ackPaths.clear();
+      transport.beforePull = () async {
+        transport.beforePull = null;
+        await foregroundAccount.logout();
+      };
+      await expectLater(orderedReceiver.checkNow(), throwsStateError);
+      expect(transport.ackPaths, isEmpty);
       foregroundContainer.dispose();
       await freshDao.deleteRelayObservations(
         userId: _user,
@@ -5301,6 +5530,7 @@ void main() {
 }
 
 class _MainDevices implements AccountApiGateway {
+  String sourceStatus = 'ACTIVE';
   @override
   Future<Map<String, Object?>> login(Map<String, Object?> request) async => {
     'tokens': {
@@ -5317,7 +5547,7 @@ class _MainDevices implements AccountApiGateway {
         'deviceId': device,
         'role': role,
         'displayName': 'Phone',
-        'status': 'ACTIVE',
+        'status': role == 'SOURCE' ? sourceStatus : 'ACTIVE',
         'createdAt': '2026-11-29T00:00:00Z',
       },
   ];

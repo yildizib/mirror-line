@@ -104,6 +104,33 @@ class MainObservationScanPolicy {
     await _devices();
   }
 
+  Future<bool> authorizeCompaction({
+    required String ownerUserId,
+    required String mainDeviceId,
+    required String sourceDeviceId,
+  }) async {
+    try {
+      if (ownerUserId != _user ||
+          mainDeviceId != _device ||
+          sourceDeviceId.isEmpty ||
+          sourceDeviceId == _device) {
+        return false;
+      }
+      final devices = await _devices();
+      return devices
+              .where(
+                (d) =>
+                    d.deviceId == sourceDeviceId &&
+                    d.role == 'SOURCE' &&
+                    d.status == 'ACTIVE',
+              )
+              .length ==
+          1;
+    } catch (_) {
+      return false;
+    }
+  }
+
   ObservationAuthorization get authorize => _authorization(callUpdates: false);
 
   /// Separate unwired policy for status/info staging; no ACK authority.

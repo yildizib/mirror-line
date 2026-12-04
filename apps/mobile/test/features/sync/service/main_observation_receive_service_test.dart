@@ -109,19 +109,27 @@ class _Relay implements EncryptedRelayFacade {
   String get ownerDeviceId => 'm';
   int calls = 0;
   Completer<void>? gate;
-  ObservationDrainStatus status = ObservationDrainStatus.quiescent;
   @override
-  Future<ObservationDrainResult> drainFreshObservationPages({
+  Future<UnifiedObservationPage> scanUnifiedObservationPage({
+    String? cursor,
     required Future<void> Function() beforeRequest,
-    required ObservationAuthorization authorize,
-    required bool Function() admissionCurrent,
-    int maxPages = 20,
   }) async {
     calls++;
     await beforeRequest();
     if (gate != null) await gate!.future;
     await beforeRequest();
-    return ObservationDrainResult(status, 1, 0);
+    final delegate = EncryptedRelayFacade(
+      keys: _Keys(),
+      mailbox: RelayMailboxFacade(
+        userId: 'u',
+        deviceId: 'm',
+        gateway: RelayMailboxGateway(_EmptyMailbox()),
+        accessToken: () async => 'a',
+      ),
+      dao: SyncPersistenceDao(),
+      sessionCurrent: () async => true,
+    );
+    return delegate.scanUnifiedObservationPage(beforeRequest: beforeRequest);
   }
 
   @override
@@ -462,7 +470,7 @@ void main() {
   });
 
   test(
-    'provider explicit check preserves statuses and rejects missing Main',
+    'provider explicit check reports empty head and rejects missing Main',
     () async {
       final store = _Tokens();
       final gateway = _Gateway();
@@ -482,15 +490,12 @@ void main() {
       addTearDown(sub.close);
       final service = sub.read();
       expect(relay.calls, 0);
-      for (final status in ObservationDrainStatus.values) {
-        relay.status = status;
-        final result = await service.checkNow(maxPages: 2);
-        expect(result.status.name, status.name);
-        expect(result.pages, 1);
-      }
+      final result = await service.checkNow(maxPages: 2);
+      expect(result.status, MainObservationCheckStatus.quiescent);
+      expect(result.pages, 1);
       gateway.status = 'REVOKED';
       await expectLater(service.checkNow(), throwsStateError);
-      expect(relay.calls, ObservationDrainStatus.values.length);
+      expect(relay.calls, 1);
       await expectLater(service.checkNow(maxPages: 21), throwsArgumentError);
     },
   );
