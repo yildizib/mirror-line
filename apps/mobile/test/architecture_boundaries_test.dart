@@ -24,23 +24,23 @@ void main() {
       'lib/features/sms/ui_service/sms_thread_provider.dart',
     ];
     for (final entry in entries) {
-      expect(_smsHistoryViolations(entry, sources), isEmpty, reason: entry);
+      expect(_historyUiViolations(entry, sources), isEmpty, reason: entry);
     }
     const entry = 'lib/features/sms/ui_service/sms_thread_provider.dart';
     final actual = sources[entry]!;
     sources[entry] = "$actual\nimport '../facade/sms_facade.dart';";
-    expect(_smsHistoryViolations(entry, sources), isNotEmpty);
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
     sources[entry] = "$actual\nimport '../service/leak.dart';";
     sources['lib/features/sms/service/leak.dart'] =
         "export '../facade/sms_facade.dart';";
-    expect(_smsHistoryViolations(entry, sources), isNotEmpty);
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
     sources[entry] =
         "$actual\nimport '../domain/sms_message.dart' if (dart.library.io) '../facade/sms_facade.dart';";
-    expect(_smsHistoryViolations(entry, sources), isNotEmpty);
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
     const ui = 'lib/features/sms/ui/sms_screen.dart';
     sources[ui] =
         "${sources[ui]}\nimport '../service/sms_history_service.dart';";
-    expect(_smsHistoryViolations(ui, sources), isNotEmpty);
+    expect(_historyUiViolations(ui, sources), isNotEmpty);
   });
 
   test('shared theme stays in the UI layer', () {
@@ -349,22 +349,50 @@ void main() {
     expect(_homeStatusBypasses('void f() { syncFacadeProvider; }'), isNotEmpty);
   });
 
-  test('read-model allowlist cannot expose action facade providers', () {
+  test('call history UI service exposes no facade via exports', () {
     const view = 'lib/features/calls/ui/calls_screen.dart';
     const group = 'lib/features/calls/ui_service/call_group_provider.dart';
     final sources = <String, String>{
-      view: "import '../ui_service/call_group_provider.dart' show CallGroup;",
-      group: "export '../facade/call_facade.dart' show callFacadeProvider;",
+      view: "import '../ui_service/call_group_provider.dart';",
+      group: '',
     };
     expect(_actionUiViolations(view, sources), isEmpty);
-    sources[view] = "import '../ui_service/call_group_provider.dart';";
+    sources[group] =
+        "export '../facade/call_facade.dart' show callFacadeProvider;";
     expect(_actionUiViolations(view, sources), isNotEmpty);
+    sources[group] = '';
     sources[view] =
-        "import '../ui_service/call_group_provider.dart' show CallGroup, callFacadeProvider;";
+        "import '../ui_service/call_group_provider.dart'; void f() { syncFacadeProvider; }";
     expect(_actionUiViolations(view, sources), isNotEmpty);
-    sources[view] =
-        "import '../ui_service/call_group_provider.dart' show CallGroup; void f() { syncFacadeProvider; }";
-    expect(_actionUiViolations(view, sources), isNotEmpty);
+  });
+
+  test('legacy call history rejects facade and domain bypasses', () {
+    final sources = {
+      for (final file in Directory(
+        'lib',
+      ).listSync(recursive: true).whereType<File>())
+        if (file.path.endsWith('.dart'))
+          file.path.replaceAll('\\', '/'): file.readAsStringSync(),
+    };
+    const entries = [
+      'lib/features/calls/ui/calls_screen.dart',
+      'lib/features/calls/ui/call_group_detail_screen.dart',
+      'lib/features/calls/ui_service/call_group_provider.dart',
+    ];
+    for (final entry in entries) {
+      expect(_historyUiViolations(entry, sources), isEmpty, reason: entry);
+    }
+    const entry = 'lib/features/calls/ui_service/call_group_provider.dart';
+    final original = sources[entry]!;
+    sources[entry] = "$original\nimport '../facade/call_facade.dart';";
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
+    sources[entry] = "$original\nimport '../service/leak.dart';";
+    sources['lib/features/calls/service/leak.dart'] =
+        "export '../facade/call_facade.dart';";
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
+    sources[entry] =
+        "$original\nimport '../service/leak.dart' if (dart.library.io) '../domain/call_event.dart';";
+    expect(_historyUiViolations(entry, sources), isNotEmpty);
   });
 
   test('production Source activation uses its UI-service action boundary', () {
@@ -502,7 +530,7 @@ Iterable<File> _dartFilesBelow(String root, String pathSegment) =>
 /// Check local import/export directives using the Dart parser, including all
 /// conditional URIs and transitive exports. Package imports outside this app
 /// are framework/tooling dependencies, not application layer edges.
-List<String> _smsHistoryViolations(String entry, Map<String, String> sources) {
+List<String> _historyUiViolations(String entry, Map<String, String> sources) {
   final violations = <String>[];
   final visited = <String>{};
   void visit(String path, {required bool exportsOnly}) {
@@ -610,11 +638,6 @@ List<String> _actionUiViolations(String entry, Map<String, String> sources) {
   const readModels = <String, Set<String>>{
     'lib/features/settings/ui_service/settings_controller.dart': {
       'settingsControllerProvider',
-    },
-    'lib/features/calls/ui_service/call_group_provider.dart': {
-      'CallGroup',
-      'callGroupsProvider',
-      'callGroupsPaginatedProvider',
     },
   };
   const deferredViews = {

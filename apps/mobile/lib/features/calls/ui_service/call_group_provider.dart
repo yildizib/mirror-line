@@ -1,15 +1,46 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mirrorline/features/calls/domain/call_event.dart';
-import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
+import 'package:mirrorline/features/calls/service/call_history_service.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
-import 'package:mirrorline/features/calls/facade/call_facade.dart';
-import 'package:mirrorline/features/settings/facade/history_change_signal.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/pagination/grouped_paginated_notifier.dart';
 import 'package:mirrorline/shared/pagination/paginated_list_state.dart';
 
-export 'package:mirrorline/features/calls/facade/call_facade.dart'
-    show CallFacade, callFacadeProvider, callEventMapProvider;
+class CallPresentation {
+  const CallPresentation({
+    required this.id,
+    required this.direction,
+    required this.number,
+    required this.contactName,
+    required this.timestamp,
+    required this.status,
+  });
+  factory CallPresentation.fromRecord(CallHistoryRecord call) =>
+      CallPresentation(
+        id: call.id,
+        direction: call.direction,
+        number: call.number,
+        contactName: call.contactName,
+        timestamp: call.timestamp,
+        status: call.status,
+      );
+  final String id, direction, number, contactName, status;
+  final DateTime timestamp;
+  String get groupKey => contactName.isNotEmpty ? contactName : number;
+  String displayName(AppLocalizations l) => contactName.isNotEmpty
+      ? contactName
+      : number.isNotEmpty
+      ? number
+      : l.callUnknownNumber;
+  String statusLabel(AppLocalizations l) => switch (status) {
+    'ringing' => l.callStatusRinging,
+    'answered' => l.callStatusAnswered,
+    'missed' => l.callStatusMissed,
+    'rejected' => l.callStatusRejected,
+    'ended' => l.callStatusEnded,
+    'failed' => l.callStatusFailed,
+    _ => status,
+  };
+}
 
 /// All calls from the same number (or the same unknown-number placeholder
 /// when no number was resolved), grouped so the calls list can show one
@@ -17,7 +48,7 @@ export 'package:mirrorline/features/calls/facade/call_facade.dart'
 /// recent timestamp, like a normal phone app's recents tab.
 class CallGroup {
   /// The grouping key: contact name if known, else the raw number, else ''
-  /// for unresolved calls (see [CallEvent.groupKey]). All calls in this
+  /// for unresolved calls (see [CallPresentation.groupKey]). All calls in this
   /// group share this identity.
   final String key;
 
@@ -26,7 +57,7 @@ class CallGroup {
   final String displayName;
 
   /// Every call in this group, newest first.
-  final List<CallEvent> calls;
+  final List<CallPresentation> calls;
 
   CallGroup({
     required this.key,
@@ -34,13 +65,13 @@ class CallGroup {
     required this.calls,
   });
 
-  CallEvent get lastCall => calls.first;
+  CallPresentation get lastCall => calls.first;
 
   int get count => calls.length;
 
   /// The currently ringing call, if any. The UI uses the same event both to
   /// decide whether Reject is available and to target that action.
-  CallEvent? get activeCall =>
+  CallPresentation? get activeCall =>
       calls.where((c) => c.status == 'ringing').firstOrNull;
 
   bool get hasActive => activeCall != null;
@@ -53,13 +84,15 @@ class CallGroup {
   }
 }
 
-/// Derives call groups from callFacadeProvider's flat list, grouped by
+/// Derives call groups from call history's flat list, grouped by
 /// identity (contact name -> number -> unknown). Sorted with the most
 /// recently active group first.
 final callGroupsProvider = Provider<List<CallGroup>>((ref) {
-  final calls = ref.watch(callFacadeProvider);
+  final calls = ref
+      .watch(callHistoryRecordsProvider)
+      .map(CallPresentation.fromRecord);
   final l = appL10n(ref);
-  final byKey = <String, List<CallEvent>>{};
+  final byKey = <String, List<CallPresentation>>{};
 
   for (final call in calls) {
     (byKey[call.groupKey] ??= []).add(call);
@@ -86,53 +119,56 @@ final callGroupsPaginatedProvider =
     StateNotifierProvider<CallGroupPaginated, PaginatedListState<CallGroup>>((
       ref,
     ) {
-      ref.watch(historyChangeSignalProvider);
+      ref.watch(callHistoryResetProvider);
       final notifier = CallGroupPaginated(ref);
       Future.microtask(() => notifier.loadInitial());
-      ref.listen(callFacadeProvider, (_, _) {
+      ref.listen(callHistoryRecordsProvider, (_, _) {
         Future.microtask(() => notifier.refresh());
       });
       return notifier;
     });
 
 class CallGroupPaginated
-    extends GroupedPaginatedNotifier<CallEvent, CallGroup> {
+    extends GroupedPaginatedNotifier<CallPresentation, CallGroup> {
   CallGroupPaginated(super.ref);
 
   @override
-  Future<List<CallEvent>> fetchRecent({required int limit}) {
-    final facade = ref.read(callFacadeProvider.notifier);
-    return facade.loadRecent(limit: limit, since: yesterdayStart());
+  Future<List<CallPresentation>> fetchRecent({required int limit}) async {
+    final service = ref.read(callHistoryServiceProvider);
+    return (await service.recent(
+      limit: limit,
+      since: yesterdayStart(),
+    )).map(CallPresentation.fromRecord).toList();
   }
 
   @override
-  Future<List<CallEvent>> fetchOlder({
+  Future<List<CallPresentation>> fetchOlder({
     required int limit,
     required int offset,
-  }) {
-    final facade = ref.read(callFacadeProvider.notifier);
-    return facade.loadOlder(
+  }) async {
+    final service = ref.read(callHistoryServiceProvider);
+    return (await service.older(
       limit: limit,
       offset: offset,
       before: yesterdayStart(),
-    );
+    )).map(CallPresentation.fromRecord).toList();
   }
 
   @override
-  String groupKeyOf(CallEvent event) => event.groupKey;
+  String groupKeyOf(CallPresentation event) => event.groupKey;
 
   @override
   String groupKeyOfGroup(CallGroup group) => group.key;
 
   @override
-  List<CallEvent> eventsOfGroup(CallGroup group) => group.calls;
+  List<CallPresentation> eventsOfGroup(CallGroup group) => group.calls;
 
   @override
-  bool isRecentEvent(CallEvent event) =>
+  bool isRecentEvent(CallPresentation event) =>
       !event.timestamp.isBefore(yesterdayStart());
 
   @override
-  CallGroup buildGroup(String key, List<CallEvent> events) {
+  CallGroup buildGroup(String key, List<CallPresentation> events) {
     final l = appL10n(ref);
     final sorted = events.toList()
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));

@@ -1404,8 +1404,11 @@ or the notification lease as call/SMS authorization.
 
 ### C1. Whole-app inventory
 
-Call and Home grouped feed and pagination still require review of direct
-domain and facade imports. In the legacy SMS tab and thread, candidate
+Home grouped feed and pagination still require review of direct domain and
+facade imports. The legacy Calls group list and detail use CallHistoryService
+and presentation models; their scoped guard and regressions are in
+`apps/mobile/test/architecture_boundaries_test.dart` and
+`apps/mobile/test/features/calls/`. In the legacy SMS tab and thread, candidate
 `b418412a` routes reads and deletes through SmsHistoryService and presents
 thread rows through the UI service. The scoped guard covers five entry
 files. Whole-app conditional import and export enforcement remains open under C8.

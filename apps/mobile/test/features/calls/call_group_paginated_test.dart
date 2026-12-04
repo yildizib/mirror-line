@@ -1,3 +1,5 @@
+import 'package:mirrorline/features/calls/service/call_history_service.dart';
+import 'package:mirrorline/features/calls/facade/call_facade.dart';
 import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -344,11 +346,17 @@ void main() {
       key: 'Alice',
       displayName: 'Alice',
       calls: [
-        makeEvent(id: 'newer', timestamp: now),
-        makeEvent(
-          id: 'ringing',
-          timestamp: now.subtract(const Duration(minutes: 1)),
-          status: 'ringing',
+        CallPresentation.fromRecord(
+          _record(makeEvent(id: 'newer', timestamp: now)),
+        ),
+        CallPresentation.fromRecord(
+          _record(
+            makeEvent(
+              id: 'ringing',
+              timestamp: now.subtract(const Duration(minutes: 1)),
+              status: 'ringing',
+            ),
+          ),
         ),
       ],
     );
@@ -356,4 +364,43 @@ void main() {
     expect(group.hasActive, isTrue);
     expect(group.activeCall?.id, 'ringing');
   });
+  test(
+    'facade state updates automatically refresh the paginated view',
+    () async {
+      final container = buildContainer();
+      final facade = container.read(callFacadeProvider.notifier);
+      await facade.load();
+      await facade.add(
+        makeEvent(
+          id: 'auto-call',
+          timestamp: DateTime.now(),
+          status: 'ringing',
+        ),
+      );
+      final subscription = container.listen(
+        callGroupsPaginatedProvider,
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await facade.updateStatus('auto-call', 'answered');
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        final items = container.read(callGroupsPaginatedProvider).items;
+        if (items.isNotEmpty && items.single.lastCall.status == 'answered') {
+          return;
+        }
+      }
+      fail('Call facade update did not refresh the group');
+    },
+  );
 }
+
+CallHistoryRecord _record(CallEvent call) => CallHistoryRecord(
+  id: call.id,
+  direction: call.direction,
+  number: call.number,
+  contactName: call.contactName,
+  timestamp: call.timestamp,
+  status: call.status,
+);
