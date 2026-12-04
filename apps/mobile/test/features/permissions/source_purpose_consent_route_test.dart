@@ -8,6 +8,7 @@ import 'package:mirrorline/features/permissions/service/source_purpose_consent_s
 import 'package:mirrorline/features/permissions/ui/role_permissions_route.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/features/permissions/ui_service/source_sms_transport_controller.dart';
+import 'package:mirrorline/features/permissions/ui_service/source_call_transport_controller.dart';
 import 'package:mirrorline/features/sync/service/source_sms_transport_service.dart';
 
 class _ChangingTransport implements SourceSmsTransportService {
@@ -117,6 +118,47 @@ void main() {
       expect(find.text(message), findsNothing);
     });
   }
+
+  testWidgets('call transport is explicit and does not grant call consent', (
+    tester,
+  ) async {
+    SourceCallTransport? selection;
+    final consent = SourcePurposeConsentService(
+      (_) async => const PurposeScope('u', 's', 'm', 'session'),
+    )..foreground(true);
+    addTearDown(consent.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sourcePurposeConsentServiceProvider.overrideWithValue(consent),
+          permissionStatusProvider(false).overrideWith((ref) async => {}),
+          sourceCallTransportControllerProvider.overrideWith(
+            (ref) async => selection,
+          ),
+          sourceCallTransportSelectionProvider.overrideWith(
+            (ref) => (value) async {
+              selection = value;
+              ref.invalidate(sourceCallTransportControllerProvider);
+            },
+          ),
+        ],
+        child: const MaterialApp(home: RolePermissionsRoute(isMain: false)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final server = find.text('Forward calls through server');
+    await tester.ensureVisible(server);
+    await tester.tap(server);
+    await tester.pumpAndSettle();
+    expect(selection, SourceCallTransport.server);
+    expect(consent.granted(SourcePurpose.callObservation), isFalse);
+    expect(
+      find.textContaining(
+        'Call status and caller information updates are not yet forwarded',
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('SMS choice is separate from consent and handles write failure', (
     tester,
@@ -313,8 +355,8 @@ void main() {
       expect(
         find.text(
           language == 'tr'
-              ? 'Onaylar yalnızca uygulama açıkken geçerlidir. SMS aktarım yolu seçimi onay vermez. Sunucu üzerinden arama aktarımı henüz etkin değil.'
-              : 'Consent lasts only while the app is in the foreground. Choosing an SMS transport does not grant consent. Server-based call forwarding is not yet enabled.',
+              ? 'Onaylar yalnızca uygulama açıkken geçerlidir. Aktarım yolu seçimi onay vermez.'
+              : 'Consent lasts only while the app is in the foreground. Choosing a transport does not grant consent.',
         ),
         findsOneWidget,
       );

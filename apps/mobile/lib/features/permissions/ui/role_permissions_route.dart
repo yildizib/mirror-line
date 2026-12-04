@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mirrorline/features/permissions/ui_service/source_purpose_consent_controller.dart';
 import 'package:mirrorline/features/permissions/ui_service/source_sms_transport_controller.dart';
+import 'package:mirrorline/features/permissions/ui_service/source_call_transport_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/permissions/ui_service/permission_status_controller.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';
@@ -22,6 +23,7 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
   PermissionKind? _failedAction;
   bool _settingsFailed = false;
   bool _transportWriteFailed = false;
+  bool _callTransportWriteFailed = false;
 
   @override
   void initState() {
@@ -45,17 +47,22 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
 
   void _refresh({bool clearErrors = true}) {
     if (clearErrors &&
-        (_failedAction != null || _settingsFailed || _transportWriteFailed)) {
+        (_failedAction != null ||
+            _settingsFailed ||
+            _transportWriteFailed ||
+            _callTransportWriteFailed)) {
       setState(() {
         _failedAction = null;
         _settingsFailed = false;
         _transportWriteFailed = false;
+        _callTransportWriteFailed = false;
       });
     }
     ref.invalidate(permissionStatusProvider(widget.isMain));
     if (!widget.isMain) {
       unawaited(ref.read(sourcePurposeConsentControllerProvider).refresh());
       ref.invalidate(sourceSmsTransportControllerProvider);
+      ref.invalidate(sourceCallTransportControllerProvider);
     }
   }
 
@@ -293,8 +300,8 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
           Text(
             approvedText(
               context,
-              'Onaylar yalnızca uygulama açıkken geçerlidir. SMS aktarım yolu seçimi onay vermez. Sunucu üzerinden arama aktarımı henüz etkin değil.',
-              'Consent lasts only while the app is in the foreground. Choosing an SMS transport does not grant consent. Server-based call forwarding is not yet enabled.',
+              'Onaylar yalnızca uygulama açıkken geçerlidir. Aktarım yolu seçimi onay vermez.',
+              'Consent lasts only while the app is in the foreground. Choosing a transport does not grant consent.',
             ),
           ),
           const SizedBox(height: 12),
@@ -427,6 +434,109 @@ class _RolePermissionsRouteState extends ConsumerState<RolePermissionsRoute>
                                 context,
                                 'Sunucu SMS aktarımı uygulama açıkken verilen onay olmadan engellenir.',
                                 'Server SMS forwarding is blocked without consent while the app is open.',
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+          const SizedBox(height: 12),
+          Text(approvedText(context, 'Arama aktarım yolu', 'Call transport')),
+          ref
+              .watch(sourceCallTransportControllerProvider)
+              .when(
+                skipLoadingOnRefresh: false,
+                skipLoadingOnReload: false,
+                loading: () => Text(
+                  approvedText(
+                    context,
+                    'Arama seçimi yükleniyor…',
+                    'Loading call selection…',
+                  ),
+                ),
+                error: (_, _) => Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    approvedText(
+                      context,
+                      'Arama seçimi kullanılamıyor.',
+                      'Call selection unavailable.',
+                    ),
+                  ),
+                ),
+                data: (selected) => _callTransportWriteFailed
+                    ? Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          approvedText(
+                            context,
+                            'Arama seçimi kaydedilemedi. Durumu yenile.',
+                            'Could not save call selection. Refresh status.',
+                          ),
+                        ),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (selected == null)
+                            Text(
+                              approvedText(
+                                context,
+                                'Seçim yapılmadığında mevcut yerel bağlantı kuralları uygulanır.',
+                                'Without a selection, the existing local connection rules apply.',
+                              ),
+                            ),
+                          RadioGroup<SourceCallTransport>(
+                            groupValue: selected,
+                            onChanged: _busy
+                                ? (_) {}
+                                : (choice) async {
+                                    if (choice == null || choice == selected) {
+                                      return;
+                                    }
+                                    setState(() => _busy = true);
+                                    try {
+                                      await ref.read(
+                                        sourceCallTransportSelectionProvider,
+                                      )(choice);
+                                    } catch (_) {
+                                      if (mounted) {
+                                        setState(
+                                          () =>
+                                              _callTransportWriteFailed = true,
+                                        );
+                                      }
+                                    }
+                                    if (mounted) setState(() => _busy = false);
+                                  },
+                            child: Column(
+                              children: [
+                                for (final choice in SourceCallTransport.values)
+                                  RadioListTile<SourceCallTransport>(
+                                    value: choice,
+                                    enabled: !_busy,
+                                    title: Text(
+                                      choice == SourceCallTransport.legacy
+                                          ? approvedText(
+                                              context,
+                                              'Aramaları yerel bağlantıyla aktar',
+                                              'Forward calls over local connection',
+                                            )
+                                          : approvedText(
+                                              context,
+                                              'Aramaları sunucuyla aktar',
+                                              'Forward calls through server',
+                                            ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (selected == SourceCallTransport.server)
+                            Text(
+                              approvedText(
+                                context,
+                                'Sunucu yolu yalnız uygulama açıkken onayla gelen aramayı aktarır. Arama durumu ve arayan bilgisi güncellemeleri henüz aktarılmaz.',
+                                'With foreground consent, the server route forwards incoming ringing only. Call status and caller information updates are not yet forwarded.',
                               ),
                             ),
                         ],

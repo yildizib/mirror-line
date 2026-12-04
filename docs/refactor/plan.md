@@ -160,3 +160,22 @@ and previous call; unknown or evicted generations cannot update another call.
 A device-history reset can remove a call before the asynchronous reload; a
 transactional exact-row check blocks later correlated updates in that interval.
 The transaction and a later external LAN send do not form one atomic operation.
+
+
+### B7 foreground Source incoming call ring (#198)
+
+An explicit call transport selection and a separate foreground call-observation
+consent are independent. A server-selected incoming ring uses the captured
+session, route revision, trusted Main and OS capability; missing or stale
+consent never selects LAN. Server-owned follow-up status and caller information
+are not sent or passed to the legacy handler in this slice. A valid local
+installation policy with no server choices permits existing signed-out legacy
+Source behavior. Unknown, corrupt or unreadable policy fails closed. Returning
+all configured scopes to legacy restores that ownerless legacy behavior.
+
+One strict v2 policy value is read and updated under a process-local Dart-isolate
+queue. Android's default DataStore commits one set operation; cross-isolate or
+cross-process writers are outside this slice. No v1 preference migration is
+needed because the v1 foundation had no product caller. Physical parity,
+status/info delivery, automatic background/restart reception and LAN retirement
+remain separate work.

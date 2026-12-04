@@ -231,7 +231,7 @@ void main() {
       preferences.afterWrite = null;
       tokens.value = _Tokens.token('u', 's');
       expect(await service.read(), SourceCallTransport.legacy);
-      await store.write('u', 's', 'invalid');
+      preferences.values[SourceCallTransportStore.policyKey] = '{bad';
       await expectLater(service.read(), throwsStateError);
     },
   );
@@ -378,7 +378,7 @@ void main() {
     expect(await service.read(), SourceCallTransport.server);
   });
 
-  test('different scope proceeds during an unrelated blocked write', () async {
+  test('concurrent scopes preserve both choices in one policy', () async {
     final prefs = _Preferences();
     final firstTokens = _Tokens();
     final secondTokens = _Tokens()..value = _Tokens.token('other', 's');
@@ -409,10 +409,12 @@ void main() {
     final gate = prefs.blockWrite!;
     final held = first.select(SourceCallTransport.legacy);
     await prefs.writeEntered!.future;
-    await second.select(SourceCallTransport.server);
+    final next = second.select(SourceCallTransport.server);
     await expectLater(second.read(), throwsStateError);
     gate.complete();
     await held;
+    await next;
+    expect(await first.read(), SourceCallTransport.legacy);
     expect(await second.read(), SourceCallTransport.server);
   });
 
@@ -579,6 +581,103 @@ void main() {
       gate.complete();
       await expectLater(old, throwsStateError);
       expect(await newService.read(), SourceCallTransport.server);
+    },
+  );
+
+  test(
+    'local routing distinguishes missing, server and unknown owner',
+    () async {
+      final prefs = _Preferences();
+      final tokens = _Tokens();
+      final account = _Account(tokens)..failList = true;
+      final store = SourceCallTransportStore(preferences: prefs);
+      final service = SourceCallTransportService(
+        SourceCallTransportFacade(account: account, store: store),
+      );
+      addTearDown(() async {
+        service.dispose();
+        await account.changes.close();
+        account.backing.dispose();
+      });
+      expect(await service.readLocal(), isNull);
+      await store.write('u', 's', 'legacy');
+      expect(await service.readLocal(), SourceCallTransport.legacy);
+      await store.write('u', 's', 'server');
+      expect(await service.readLocal(), SourceCallTransport.server);
+      tokens.value = null;
+      await expectLater(service.readLocal(), throwsStateError);
+      await store.write('u', 's', 'legacy');
+      expect(await service.readLocal(), isNull);
+      prefs.values[SourceCallTransportStore.policyKey] =
+          '{"version":2,"choices":{"bad":"legacy"}}';
+      await expectLater(service.readLocal(), throwsStateError);
+    },
+  );
+
+  test(
+    'ownerless route only allows a fully valid policy without server scopes',
+    () async {
+      final prefs = _Preferences();
+      final tokens = _Tokens()..value = null;
+      final account = _Account(tokens);
+      final store = SourceCallTransportStore(preferences: prefs);
+      final service = SourceCallTransportService(
+        SourceCallTransportFacade(account: account, store: store),
+      );
+      addTearDown(() async {
+        service.dispose();
+        await account.changes.close();
+        account.backing.dispose();
+      });
+      expect(await service.readLocal(), isNull);
+      await store.write('a', 's', 'legacy');
+      await store.write('b', 's', 'server');
+      await expectLater(service.readLocal(), throwsStateError);
+      await store.write('b', 's', 'legacy');
+      expect(await service.readLocal(), isNull);
+      final key = SourceCallTransportStore.policyKey;
+      for (final bad in [
+        '{',
+        '{"version":2.0,"choices":{}}',
+        '{"version":2,"version":2,"choices":{}}',
+        '{"version":3,"choices":{}}',
+        '{"version":2,"choices":{"bad":"legacy"}}',
+        '{"version":2,"choices":{},"extra":true}',
+      ]) {
+        prefs.values[key] = bad;
+        await expectLater(service.readLocal(), throwsStateError);
+      }
+      prefs.failRead = true;
+      await expectLater(service.readLocal(), throwsStateError);
+    },
+  );
+
+  test(
+    'local policy read rejects account transition while awaiting IO',
+    () async {
+      final prefs = _Preferences();
+      final tokens = _Tokens();
+      final account = _Account(tokens);
+      final service = SourceCallTransportService(
+        SourceCallTransportFacade(
+          account: account,
+          store: SourceCallTransportStore(preferences: prefs),
+        ),
+      );
+      addTearDown(() async {
+        service.dispose();
+        await account.changes.close();
+        account.backing.dispose();
+      });
+      prefs.blockRead = Completer<void>();
+      prefs.readEntered = Completer<void>();
+      final gate = prefs.blockRead!;
+      final stale = expectLater(service.readLocal(), throwsStateError);
+      await prefs.readEntered!.future;
+      tokens.value = null;
+      account.changes.add(null);
+      gate.complete();
+      await stale;
     },
   );
 

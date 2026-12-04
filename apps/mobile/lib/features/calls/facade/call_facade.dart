@@ -1,3 +1,5 @@
+// ignore_for_file: prefer_initializing_formals
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +24,8 @@ final callFacadeProvider = StateNotifierProvider<CallFacade, List<CallEvent>>((
     logger: Logger(),
     isSource: () => connectionFacade.isSource,
     sendOrQueue: connectionFacade.sendOrQueue,
+    guardedSendOrQueue: (type, payload, current) =>
+        connectionFacade.sendOrQueue(type, payload, current: current),
     notify: connectionFacade.notify,
   );
 });
@@ -44,6 +48,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
   final Logger _logger;
   final bool Function() _isSource;
   final SendOrQueue _sendOrQueue;
+  final GuardedSendOrQueue? _guardedSendOrQueue;
   final ShowNotification _notify;
 
   // The Dart-generated id of the call currently ringing (or, once
@@ -91,8 +96,10 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     required this._logger,
     required this._isSource,
     required this._sendOrQueue,
+    GuardedSendOrQueue? guardedSendOrQueue,
     required this._notify,
-  }) : super([]) {
+  }) : _guardedSendOrQueue = guardedSendOrQueue,
+       super([]) {
     load();
   }
 
@@ -205,6 +212,21 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
+  }) => _queueNativeEvent(data, id: id, now: now);
+
+  /// The guard belongs to the captured route and is rechecked at send/queue.
+  Future<void> handleNativeEventGuarded(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+    required bool Function() current,
+  }) => _queueNativeEvent(data, id: id, now: now, current: current);
+
+  Future<void> _queueNativeEvent(
+    Map<dynamic, dynamic> data, {
+    required String id,
+    required DateTime now,
+    bool Function()? current,
   }) {
     final previous = _nativeEventQueue;
     final completer = Completer<void>();
@@ -212,7 +234,8 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
 
     Future<void> run() async {
       if (previous != null) await previous;
-      await _handleNativeEventImpl(data, id: id, now: now);
+      if (current != null && !current()) return;
+      await _handleNativeEventImpl(data, id: id, now: now, current: current);
     }
 
     return run()
@@ -229,7 +252,9 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
+    bool Function()? current,
   }) async {
+    if (current != null && !current()) return;
     final callState = (data['state'] as String?) ?? 'RINGING';
     final hasGeneration = data.containsKey('callGeneration');
     final value = data['callGeneration'];
@@ -246,17 +271,26 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
         id: id,
         now: now,
         useLegacy: true,
+        current: current,
       );
-      await sendCallNotification(
-        event.number,
-        id: event.id,
-        contactName: event.contactName,
-      );
+      if (current != null && !current()) return;
+      await _sendNative(MessageTypes.callIncoming, {
+        'id': event.id,
+        'number': event.number,
+        if (event.contactName.isNotEmpty) 'contact_name': event.contactName,
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      }, current);
+
       return;
     }
 
     if (generation != null) {
-      await _handleCorrelatedNativeTransition(data, callState, generation);
+      await _handleCorrelatedNativeTransition(
+        data,
+        callState,
+        generation,
+        current,
+      );
       return;
     }
 
@@ -272,11 +306,11 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
       final contactName = data['contactName'] as String?;
       await updateCallerInfo(callId, number: number, contactName: contactName);
       if (useLegacy) {
-        await _sendOrQueue(MessageTypes.callInfo, {
+        await _sendNative(MessageTypes.callInfo, {
           'id': callId,
           'number': ?number,
           'contact_name': ?contactName,
-        });
+        }, current);
       }
       return;
     }
@@ -291,12 +325,13 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     };
     if (newStatus == null) return;
 
-    final current = _findCall(callId) ?? await _dao.getById(callId);
+    final existingCall = _findCall(callId) ?? await _dao.getById(callId);
+    if (current != null && !current()) return;
     // Don't override a status we already know locally -- e.g. we just
     // rejected this call ourselves, and the resulting RINGING->IDLE
     // transition would otherwise relabel it "missed".
-    if (current == null || current.direction != 'incoming') return;
-    if (current.status == 'rejected') {
+    if (existingCall == null || existingCall.direction != 'incoming') return;
+    if (existingCall.status == 'rejected') {
       if (callState != 'ANSWERED') _finishNativeCall(generation, callId);
       return;
     }
@@ -310,20 +345,20 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     if (number != null || contactName != null) {
       await updateCallerInfo(callId, number: number, contactName: contactName);
       if (useLegacy) {
-        await _sendOrQueue(MessageTypes.callInfo, {
+        await _sendNative(MessageTypes.callInfo, {
           'id': callId,
           'number': ?number,
           'contact_name': ?contactName,
-        });
+        }, current);
       }
     }
 
     await updateStatus(callId, newStatus);
     if (useLegacy) {
-      await _sendOrQueue(MessageTypes.callStatus, {
+      await _sendNative(MessageTypes.callStatus, {
         'id': callId,
         'status': newStatus,
-      });
+      }, current);
     }
     if (callState != 'ANSWERED') {
       _finishNativeCall(generation, callId);
@@ -336,6 +371,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     Map<dynamic, dynamic> data, {
     required String id,
     required DateTime now,
+    bool Function()? current,
   }) async {
     if ((data['state'] as String? ?? 'RINGING') != 'RINGING') {
       throw ArgumentError('Expected a ringing event');
@@ -345,12 +381,20 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     _nativeEventQueue = completed.future;
     try {
       if (previous != null) await previous;
-      return await _recordNativeRinging(
+      if (current != null && !current()) {
+        throw StateError('Call route unavailable');
+      }
+      final event = await _recordNativeRinging(
         data,
         id: id,
         now: now,
         useLegacy: false,
+        current: current,
       );
+      if (current != null && !current()) {
+        throw StateError('Call route unavailable');
+      }
+      return event;
     } finally {
       completed.complete();
     }
@@ -361,6 +405,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     required String id,
     required DateTime now,
     required bool useLegacy,
+    bool Function()? current,
   }) async {
     final event = CallEvent(
       id: id,
@@ -382,7 +427,13 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     if (generation != null && _nativeCalls.containsKey(generation)) {
       throw StateError('Call generation already recorded');
     }
-    await add(event);
+    if (current == null) {
+      await add(event);
+    } else {
+      await _dao.insertGuarded(event, current);
+      if (!current() || !mounted) throw StateError('Call route unavailable');
+      state = [...state, event];
+    }
     _activeCallId = id;
     _activeCallUsesLegacy = useLegacy;
     _activeCallGeneration = generation;
@@ -403,6 +454,7 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     Map<dynamic, dynamic> data,
     String callState,
     String generation,
+    bool Function()? routeCurrent,
   ) async {
     final association = _nativeCalls[generation];
     if (association == null) return;
@@ -416,7 +468,10 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
     if (status == '') return;
     final number = data['number'] as String?;
     final contactName = data['contactName'] as String?;
-    bool current() => mounted && _nativeCalls[generation] == association;
+    bool current() =>
+        mounted &&
+        (routeCurrent?.call() ?? true) &&
+        _nativeCalls[generation] == association;
     final updated = await _dao.updateCorrelatedNativeCall(
       id: association.id,
       createdAt: association.createdAt,
@@ -439,21 +494,33 @@ class CallFacade extends StateNotifier<List<CallEvent>> {
         (callState == 'RINGING_UPDATE' ||
             number != null ||
             contactName != null)) {
-      await _sendOrQueue(MessageTypes.callInfo, {
+      await _sendNative(MessageTypes.callInfo, {
         'id': association.id,
         'number': ?number,
         'contact_name': ?contactName,
-      });
+      }, routeCurrent == null ? null : current);
     }
     if (status != null && association.legacy && current()) {
-      await _sendOrQueue(MessageTypes.callStatus, {
+      await _sendNative(MessageTypes.callStatus, {
         'id': association.id,
         'status': status,
-      });
+      }, routeCurrent == null ? null : current);
     }
     if (status != null && callState != 'ANSWERED' && current()) {
       _finishNativeCall(generation, association.id);
     }
+  }
+
+  Future<bool> _sendNative(
+    String type,
+    Map<String, dynamic> payload,
+    bool Function()? current,
+  ) {
+    if (current == null) return _sendOrQueue(type, payload);
+    if (!current()) return Future.value(false);
+    final guarded = _guardedSendOrQueue;
+    if (guarded == null) return Future.value(false);
+    return guarded(type, payload, current);
   }
 
   void _forgetNativeCalls(Set<String> ids) {

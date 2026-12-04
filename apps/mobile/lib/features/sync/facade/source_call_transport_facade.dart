@@ -135,6 +135,52 @@ class SourceCallTransportFacade {
     }, current: captureCurrent);
   }
 
+  /// Local-only route lookup. A missing session may use legacy only when the
+  /// entire strictly decoded installation policy contains no server choice.
+  /// A session transition or unreadable/malformed policy always fails closed.
+  Future<SourceCallTransport?> readLocal({
+    required bool Function() current,
+  }) async {
+    final revision = _sharedRevision;
+    bool captureCurrent() =>
+        current() && _sharedRevision == revision && _pendingWrites == 0;
+    if (!captureCurrent()) throw StateError('Call selection unavailable');
+    final tokens = await _account.tokenStore.read();
+    if (!captureCurrent()) throw StateError('Call selection unavailable');
+    if (tokens == null) {
+      final hasServer = await _store.hasServerChoice();
+      if (!captureCurrent() ||
+          await _account.tokenStore.read() != null ||
+          !captureCurrent() ||
+          hasServer) {
+        throw StateError('Call selection unavailable');
+      }
+      return null;
+    }
+    if (tokens.userId.isEmpty || tokens.deviceId.isEmpty) {
+      throw StateError('Call selection unavailable');
+    }
+    final fence = await _account.captureAuthenticatedSession(
+      userId: tokens.userId,
+      deviceId: tokens.deviceId,
+    );
+    if (fence == null || !captureCurrent()) {
+      throw StateError('Call selection unavailable');
+    }
+    final value = await _store.read(tokens.userId, tokens.deviceId);
+    if (!captureCurrent() ||
+        !await _account.authenticatedSessionCurrent(fence) ||
+        !captureCurrent()) {
+      throw StateError('Call selection unavailable');
+    }
+    return switch (value) {
+      null => null,
+      'legacy' => SourceCallTransport.legacy,
+      'server' => SourceCallTransport.server,
+      _ => throw StateError('Invalid call transport'),
+    };
+  }
+
   /// A post-write session loss throws; storage and session are not atomic.
   Future<void> select(
     SourceCallTransport transport, {

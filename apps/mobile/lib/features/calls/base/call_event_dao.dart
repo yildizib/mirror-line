@@ -30,6 +30,28 @@ class CallEventDao {
     );
   }
 
+  /// Admits a newly captured call only while its synchronous route fence is
+  /// current on both sides of the SQLite insert. A lost guard rolls back.
+  Future<void> insertGuarded(CallEvent event, bool Function() current) async {
+    if (!current()) throw StateError('Call route unavailable');
+    final values = await LocalStorageCrypto.encryptFields(
+      await KeyStore.ensureLocalDatabaseKey(),
+      event.toJson(),
+      const ['number', 'contact_name'],
+    );
+    final db = await _database;
+    if (!current()) throw StateError('Call route unavailable');
+    await db.transaction((txn) async {
+      if (!current()) throw StateError('Call route unavailable');
+      await txn.insert(
+        'call_event',
+        values,
+        conflictAlgorithm: ConflictAlgorithm.abort,
+      );
+      if (!current()) throw StateError('Call route unavailable');
+    });
+  }
+
   Future<CallEvent?> getById(String id) async {
     final db = await _database;
     final rows = await db.query(

@@ -23,8 +23,14 @@ final class SourceCallObservationService {
     required String id,
     required DateTime now,
     required CapturedSourcePurposeLease lease,
+    bool Function()? current,
   }) async {
-    final event = await _calls.recordNativeRinging(data, id: id, now: now);
+    final event = await _calls.recordNativeRinging(
+      data,
+      id: id,
+      now: now,
+      current: current,
+    );
     final observedAt = event.timestamp.millisecondsSinceEpoch;
     return _outbox.enqueueCall(
       RelayCallObservation(

@@ -49,6 +49,15 @@ class SourceCallTransportService {
     return value;
   }
 
+  /// Local-only route read; no preference value itself grants a transport.
+  Future<SourceCallTransport?> readLocal() async {
+    final generation = this.generation;
+    if (!current(generation)) throw StateError('Call selection unavailable');
+    final value = await _facade.readLocal(current: () => current(generation));
+    if (!current(generation)) throw StateError('Call selection unavailable');
+    return value;
+  }
+
   Future<void> select(SourceCallTransport value) async {
     if (_disposed || _changing) throw StateError('Call selection unavailable');
     final generation = ++_generation;

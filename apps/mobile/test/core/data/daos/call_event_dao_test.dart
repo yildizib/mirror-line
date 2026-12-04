@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -95,6 +96,49 @@ void main() {
       isFalse,
     );
   });
+
+  test('guard revoked during insert rolls back the new row', () async {
+    final event = makeEvent(id: 'guarded', timestamp: DateTime.utc(2026));
+    var checks = 0;
+    await expectLater(
+      dao.insertGuarded(event, () => ++checks < 4),
+      throwsStateError,
+    );
+    expect(checks, 4);
+    expect(await dao.getById('guarded'), isNull);
+  });
+
+  test(
+    'guard revoked while waiting for the database prevents insertion',
+    () async {
+      final db = await AppDatabase.instance.database;
+      final locked = Completer<void>();
+      final release = Completer<void>();
+      final holder = db.transaction((txn) async {
+        locked.complete();
+        await release.future;
+      });
+      await locked.future;
+      final ready = Completer<void>();
+      var checks = 0;
+      var allowed = true;
+      final pending = dao.insertGuarded(
+        makeEvent(id: 'waiting', timestamp: DateTime.utc(2026)),
+        () {
+          checks++;
+          if (checks == 2) ready.complete();
+          return allowed;
+        },
+      );
+      final failure = expectLater(pending, throwsStateError);
+      await ready.future;
+      allowed = false;
+      release.complete();
+      await holder;
+      await failure;
+      expect(await dao.getById('waiting'), isNull);
+    },
+  );
 
   test('getById returns only the exact decrypted call', () async {
     final timestamp = DateTime.utc(2026);
