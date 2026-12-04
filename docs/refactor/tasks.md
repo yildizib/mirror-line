@@ -795,6 +795,13 @@ or the notification lease as call/SMS authorization.
   passed 8/8 with 1,808 mobile tests, zero skipped, 91.249587% aggregate
   coverage, Android JVM and release APK.
 
+| Task | Owner | Criteria | Completion evidence | Status |
+| --- | --- | --- | --- | --- |
+| B7.W1 | Developer | W1–W3 | Fixture a95706ca, full local suite 1,882 passed | Tamamlandı |
+| B7.W2 | Tester | W1–W3 | Independent fixture 4/4 passed | Tamamlandı |
+| B7.W3 | Reviewer and Architect | W1–W3 | Reviewer and Architect accepted a95706ca | Tamamlandı |
+| B7.W4 | PO and Developer | W1–W3 | PO accepted fixture; CI and merge pending | Sürüyor |
+
 - [ ] Validate the narrow Source SMS selection and dispatcher foundation. A
   foreground-scoped, content-free warning reports a missing server route
   before recording. A separate warning reports an unconfirmed outcome when the
