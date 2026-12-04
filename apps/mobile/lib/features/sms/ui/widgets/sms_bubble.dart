@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mirrorline/features/sms/domain/sms_message.dart';
 import 'package:mirrorline/shared/presentation/message_presentation_extensions.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 
 class SmsBubble extends StatelessWidget {

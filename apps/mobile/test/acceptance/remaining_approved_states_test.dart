@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/account/ui/account_screens.dart';
 import 'package:mirrorline/features/account/ui/startup_screens.dart';
 import 'package:mirrorline/features/account/ui/widgets/auth_widgets.dart';

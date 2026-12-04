@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/home/ui/source_status_route.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/home/ui_service/source_status_provider.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:mirrorline/shared/widgets/approved_components.dart';

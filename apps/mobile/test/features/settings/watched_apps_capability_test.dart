@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/settings/ui/watched_apps_screen.dart';
 import 'package:mirrorline/features/settings/ui_service/settings_controller.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeController implements SettingsController {

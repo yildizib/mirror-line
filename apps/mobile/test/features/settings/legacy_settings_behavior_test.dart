@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/app/localization/locale_service.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/pairing/domain/peer.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mirrorline/features/pairing/facade/peer_facade.dart';

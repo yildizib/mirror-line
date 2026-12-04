@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart';
 
 class SmsThreadTile extends StatelessWidget {

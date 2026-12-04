@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/home/ui/home_screen.dart';
 
 /// Shown once on cold start: a short branded animation, then hands off to

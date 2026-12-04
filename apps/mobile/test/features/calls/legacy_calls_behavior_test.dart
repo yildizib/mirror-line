@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/features/calls/ui/call_group_detail_screen.dart';
 import 'package:mirrorline/features/calls/ui/calls_screen.dart';

@@ -36,7 +36,7 @@ import 'package:mirrorline/core/services/verification_code_service.dart'
 import 'package:mirrorline/core/telephony/installed_apps_channel.dart'
     as library_21;
 import 'package:mirrorline/core/telephony/telephony_channel.dart' as library_22;
-import 'package:mirrorline/core/theme/theme.dart' as library_23;
+import 'package:mirrorline/ui/core/theme.dart' as library_23;
 import 'package:mirrorline/features/account/base/account_api_gateway.dart'
     as library_24;
 import 'package:mirrorline/features/account/base/account_http_transport.dart'

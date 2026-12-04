@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/account/facade/account_session_facade.dart';
 import 'package:mirrorline/features/account/ui_service/source_self_unpair_controller.dart';
 import 'package:mirrorline/features/pairing/ui/source_self_unpair_route.dart';

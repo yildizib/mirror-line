@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mirrorline/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/notifications/ui_service/notification_group_provider.dart';
 import 'package:mirrorline/shared/widgets/selectable_list_scaffold.dart';
 

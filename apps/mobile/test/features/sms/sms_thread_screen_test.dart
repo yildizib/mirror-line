@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirrorline/features/sms/domain/sms_message.dart';
-import 'package:mirrorline/core/theme/theme.dart';
+import 'package:mirrorline/ui/core/theme.dart';
 import 'package:mirrorline/features/sms/ui/sms_screen.dart';
 import 'package:mirrorline/features/sms/ui_service/sms_thread_provider.dart';
 import 'package:mirrorline/features/sms/ui_service/sms_connection_status_provider.dart';

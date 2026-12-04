@@ -8,6 +8,33 @@ import 'package:mirrorline/core/services/verification_code_service.dart';
 import 'package:mirrorline/shared/presentation/message_presentation_mapper.dart';
 
 void main() {
+  test('shared theme stays in the UI layer', () {
+    expect(File('lib/ui/core/theme.dart').existsSync(), isTrue);
+    expect(File('lib/core/theme/theme.dart').existsSync(), isFalse);
+    final violations = <String>[];
+    for (final file in Directory(
+      'lib',
+    ).listSync(recursive: true).whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      final path = file.path.replaceAll('\\', '/');
+      if (!path.startsWith('lib/core/') &&
+          !RegExp(
+            r'^lib/features/[^/]+/(base|domain|facade|service|ui_service)/',
+          ).hasMatch(path)) {
+        continue;
+      }
+      final unit = parseString(content: file.readAsStringSync()).unit;
+      for (final directive in unit.directives.whereType<UriBasedDirective>()) {
+        final uri = directive.uri.stringValue;
+        if (uri != null &&
+            _localTarget(path, uri) == 'lib/ui/core/theme.dart') {
+          violations.add('$path: $uri');
+        }
+      }
+    }
+    expect(violations, isEmpty);
+  });
+
   test('Settings LAN actions use their Service contracts', () {
     final source = File(
       'lib/features/settings/ui_service/settings_controller.dart',
@@ -529,7 +556,7 @@ List<String> _actionUiViolations(String entry, Map<String, String> sources) {
   const deferredViews = {
     'lib/features/calls/domain/call_event.dart',
     'lib/features/sms/domain/sms_message.dart',
-    'lib/core/theme/theme.dart',
+    'lib/ui/core/theme.dart',
     'lib/app/localization/locale_service.dart',
     'lib/shared/presentation/message_presentation_extensions.dart',
   };
