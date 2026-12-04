@@ -1383,15 +1383,25 @@ Call and Home grouped feed and pagination still require review of direct
 domain and facade imports. In the legacy SMS tab and thread, candidate
 `b418412a` routes reads and deletes through SmsHistoryService and presents
 thread rows through the UI service. The scoped guard covers five entry
-files. Whole-app conditional imports and exports remain open under C8.
+files. Whole-app conditional import and export enforcement remains open under C8.
 
-- [ ] Inventory app shell and all ten feature areas, including conditional and
-  transitive import/export dependencies and their composition roots.
+- [x] Inventory Dart source dependencies for the app shell and all ten feature
+  areas, including conditional and transitive import/export dependencies. Evidence:
+  [whole-mobile-inventory.md](whole-mobile-inventory.md) and the generated
+  [Dart dependency inventory](mobile-dependency-inventory.md) and
+  [transitive closure](mobile-dependency-closure.md). Native callbacks,
+  external package internals and runtime overrides remain outside this static
+  source inventory; composition purity and enforcement remain C7/C8 work.
+- [ ] Inventory every distributed composition site and its ownership. Named
+  composition entry points are recorded, but inline provider and constructor
+  wiring has not been exhaustively classified.
 
 ### C2. Core classification
 
-- [ ] Classify `core` by responsibility: platform, IO and crypto into Base;
-  product orchestration into Service; visual code into the UI layer.
+- [x] Classify `core` by responsibility: platform, IO and crypto into Base;
+  product orchestration into Service; visual code into the UI layer. Evidence:
+  [core classification](whole-mobile-inventory.md#core-responsibility-classification);
+  mixed migration and notification responsibilities still need boundary work.
 
 ### C3. Base and facade
 
@@ -1409,7 +1419,10 @@ files. Whole-app conditional imports and exports remain open under C8.
 
 ### C6. UI and theme
 
-- [ ] Move shared theme/presentation from `lib/core/theme` to `lib/ui/core`.
+- [x] Move the shared theme from `lib/core/theme/theme.dart` to
+  `lib/ui/core/theme.dart`. Evidence: #274; scoped location and lower-layer
+  import guard in `apps/mobile/test/architecture_boundaries_test.dart`.
+- [ ] Review the remaining shared presentation code for its UI-layer home.
 - [ ] Make UI depend on UI services and same-layer UI code only; UI must not
   import `lib/core/theme` after the move.
 
