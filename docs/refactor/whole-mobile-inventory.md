@@ -1,38 +1,75 @@
 # Whole mobile inventory (issue #253)
 
-Snapshot of `apps/mobile/lib` at the start of C1/C2. Paths below are evidence
-of responsibilities and entry points, not a complete conditional or transitive
-import/export graph. The full closure and composition audit remain open.
+Snapshot at `develop` 06ada3a27 plus the inventory branch. The generated
+[dependency inventory](mobile-dependency-inventory.md) records all 307 Dart
+files in `apps/mobile/lib`, all direct Dart import/export/part URIs (including
+relative paths, conditional alternatives and show/hide combinators), and the
+size of each project-local transitive closure. The generated
+[closure inventory](mobile-dependency-closure.md) lists the reachable local
+files for every source. Each row's outgoing edges can
+be followed through the corresponding target row to inspect an import or export
+chain. The list covers `main.dart`, the app shell, all ten feature directories,
+`core`, `shared`, `ui`, `l10n` and `src`. It is a static union of alternatives,
+not proof of runtime selection or architectural compliance. External package
+internals, generated native/plugin code, reflection, runtime provider overrides
+and native callbacks are outside this Dart-source graph.
 
-| Area | Representative paths and responsibility |
+## Composition entry points
+
+These paths are relative to `apps/mobile/lib`; direct and transitive dependencies
+for each are in the generated inventory. In addition to these named roots,
+Riverpod provider declarations are distributed throughout features and can
+compose dependencies inline: this catalog does not claim all constructors are
+centralized or that the shell is wiring-only.
+
+| Entry point | Current responsibility |
 | --- | --- |
-| App shell | `app/app.dart`, `app/authenticated_app_shell.dart`, `app/primary_app_shell.dart`: application startup, authenticated routing and primary shell; `app/localization/` supplies locale wiring. |
-| Account | `features/account/facade/account_session_facade.dart`, `ui_service/account_controller.dart`, `ui/`: session and account screens. |
-| Calls | `features/calls/facade/call_facade.dart`, `ui_service/call_group_provider.dart`, `ui/`: call data, actions and grouped views. |
-| Home | `features/home/facade/source_permissions_facade.dart`, `ui_service/home_feed_provider.dart`, `ui/`: source status and main feed. |
-| Key lifecycle | `features/key_lifecycle/base/`, `facade/key_lifecycle_facade.dart`, `ui_service/key_lifecycle_controller.dart`: key lifecycle and its presentation state. |
-| Notifications | `features/notifications/facade/notification_facade.dart`, `ui_service/notification_group_provider.dart`, `ui/`: notification data and views. |
-| Pairing | `features/pairing/facade/pairing_facade.dart`, `facade/server_pairing_facade.dart`, `ui_service/`, `ui/`: legacy and server pairing. |
-| Permissions | `features/permissions/facade/permission_status_facade.dart`, `service/`, `ui_service/`, `ui/`: permissions status and onboarding. |
-| Settings | `features/settings/facade/`, `service/`, `ui_service/settings_controller.dart`, `ui/`: settings capabilities, actions and screens. |
-| SMS | `features/sms/base/`, `facade/`, `ui_service/`, `ui/`: SMS persistence/actions and threads. |
-| Sync | `features/sync/base/`, `facade/`, `service/`, `ui_service/`, `ui/`: relay, synchronization and connection presentation. `src/sync/facade/` also exists. |
+| `main.dart` | Creates `ProviderScope`, overrides three event dispatchers and starts database/notification initialization. |
+| `app/app.dart` | Application, initialization, account/session and routing composition. |
+| `app/authenticated_app_shell.dart`, `app/primary_app_shell.dart`, `app/main_source_devices_route.dart` | Authenticated and role-specific shell and route wiring. |
+| `features/account/facade/account_composition_provider.dart` | HTTP transport, account gateway, secure token/device stores, account and terms facades. |
+| `features/key_lifecycle/facade/key_lifecycle_composition_provider.dart` | Key lifecycle transport, token store and facade. |
+| `features/pairing/facade/source_enrollment_pairing_composition_provider.dart` | Source enrollment session, transport, vault and pairing facade. |
+| `features/sync/facade/encrypted_relay_composition_provider.dart` | Encrypted relay persistence, compaction and facade providers. |
+| `features/sync/facade/main_foreground_relay_composition.dart` | Foreground transport, authenticated session, keys, mailbox and relay. |
+| `features/sync/facade/main_observation_history_composition_provider.dart` | Main call/SMS observation history facades and key loader. |
+| `features/sync/facade/relay_mailbox_composition_provider.dart` | Mailbox transport, session token and facade. |
+| `features/sync/facade/replay_retention_composition_provider.dart` | Replay retention facade wiring. |
 
-## Core classification and unresolved boundaries
+The ten feature areas are `account`, `calls`, `home`, `key_lifecycle`,
+`notifications`, `pairing`, `permissions`, `settings`, `sms` and `sync`.
+Each is enumerated file by file in the generated inventory. Existing Home and
+Call read-model facade/domain shortcuts remain review items; the legacy SMS
+list/detail slice was scoped separately in #278. The inventory includes edges,
+not an approval of the direction of those edges.
 
-`core/config/server_config.dart`, `core/data/database.dart`, `core/platform/`,
-`core/security/` and `core/telephony/` provide configuration, storage, platform
-or cryptography capabilities and are Base candidates. `core/services/` mixes
-platform-facing services with migration and verification responsibilities; each
-needs a caller and ownership review before moving it. The shared visual theme is
-UI code and now lives in `ui/core/theme.dart`; `shared/widgets/` and
-`shared/presentation/` also require a separate responsibility review.
+## Core responsibility classification
 
-Composition providers are distributed in feature facades and app shell; their
-transitive imports, conditional imports and exports have not been exhaustively
-mapped. Call/SMS/Home grouped feed and pagination UI services retain known
-read-model and facade shortcuts (see `tasks.md`, C1). UI, UI-service, Service,
-Facade and Base edges across all ten areas still require the whole-graph audit;
-this inventory does not certify their compliance. Native callbacks and external
-packages are also outside this snapshot. Existing LAN evidence is scoped in
-`lan-inventory.md`.
+These are classifications and proposed boundary homes, not claims that files
+have already moved or that mixed responsibilities can be moved safely as units.
+
+| Current `lib/core` path | Observed responsibility | Boundary classification |
+| --- | --- | --- |
+| `config/server_config.dart` | Server endpoint configuration. | Base/configuration input. |
+| `data/database.dart` | SQLite database, schema creation and upgrades. | Base/storage IO. |
+| `platform/platform_capabilities.dart` | Platform and feature capability queries/results. | Base/platform capability; presentation of results remains above it. |
+| `security/crypto_manager.dart` | Encryption, decryption, digest and verification primitives. | Base/crypto. |
+| `security/key_store.dart` | Secure persisted identities, peer and local keys, migration state. | Base/secure storage; lifecycle sequencing still needs ownership review. |
+| `security/local_storage_crypto.dart` | Local-field encryption/decryption and encoding. | Base/crypto. |
+| `security/platform_secure_storage.dart` | Platform secure-storage configuration. | Base/platform storage. |
+| `security/secure_key_value_store.dart` | Secure key/value contract and Flutter adapter. | Base/storage port and adapter. |
+| `security/security_constants.dart` | Cryptographic and security constants. | Base/security constants. |
+| `services/incoming_uri_source.dart` | Initial and streaming application link source. | Base/platform IO contract and adapter. |
+| `services/local_storage_migration.dart` | Coordinates key preparation, checkpointed batching, SQLite transactions and encryption. | Mixed migration orchestration and Base IO/crypto: separate Service policy from Base operations only after ownership review. |
+| `services/notification_service.dart` | Notification plugin, payload encoding and tap router. | Mixed Base/plugin IO and navigation-event coordination; UI navigation belongs above Base. |
+| `services/permission_service.dart` | Platform permission queries, requests and settings intents. | Base/platform IO; product consent/onboarding orchestration belongs in Service. |
+| `services/verification_code_service.dart` | Injectable verification-code contract and crypto-backed implementation. | Base/crypto adapter; caller ownership needs review. |
+| `telephony/installed_apps_channel.dart` | Installed-app metadata/icon platform channel. | Base/native IO. |
+| `telephony/telephony_channel.dart` | Native call/SMS/listener platform operations. | Base/native IO. |
+
+`lib/ui/core/theme.dart` is the shared visual theme; it was relocated from
+`lib/core/theme/theme.dart` in #274. `shared/widgets/` and
+`shared/presentation/` remain separately located and need their own layer
+review. The graph captures source directives, not behavior hidden in service
+locators, generated native callbacks, or external dependencies; C3–C8 remain
+open until their separate boundary audits and guards are complete.

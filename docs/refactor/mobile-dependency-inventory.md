@@ -1,7 +1,7 @@
 # Mobile Dart dependency inventory (#253)
 
 Generated from every Dart file under `apps/mobile/lib` using the Dart Analyzer
-AST. Each row lists direct import/export/part URI alternatives, with relative
+AST. Each row lists direct import/export/part URI alternatives and show/hide combinators, with relative
 and `package:mirrorline/` URIs resolved to `lib/` paths. The transitive count
 is the union of all reachable project-local alternatives, including export
 chains and parts; cycles exclude the starting file. Conditional alternatives
@@ -408,7 +408,7 @@ Reachable local files: 8.
 
 - import: `package:flutter/material.dart`
 - import: `lib/features/account/domain/account_models.dart`
-- import: `lib/features/account/ui/security_screens.dart`
+- import (show localActivityTime): `lib/features/account/ui/security_screens.dart`
 - import: `lib/shared/widgets/approved_components.dart`
 
 ## `lib/features/account/ui/account_screens.dart`
@@ -418,7 +418,7 @@ Reachable local files: 6.
 - import: `package:flutter/material.dart`
 - import: `lib/features/account/ui/widgets/auth_widgets.dart`
 - import: `lib/l10n/app_localizations.dart`
-- import: `lib/shared/widgets/approved_components.dart`
+- import (show approvedText): `lib/shared/widgets/approved_components.dart`
 
 ## `lib/features/account/ui/forgot_password_route.dart`
 
@@ -629,7 +629,7 @@ Reachable local files: 71.
 - import: `lib/features/calls/domain/call_event.dart`
 - import: `lib/shared/presentation/message_presentation_extensions.dart`
 - import: `lib/ui/core/theme.dart`
-- import: `lib/features/calls/ui_service/call_group_provider.dart`
+- import (show CallGroup, callGroupsProvider): `lib/features/calls/ui_service/call_group_provider.dart`
 - import: `lib/features/calls/ui_service/call_actions_controller.dart`
 - import: `lib/shared/widgets/selectable_list_scaffold.dart`
 
@@ -643,7 +643,7 @@ Reachable local files: 73.
 - import: `lib/features/calls/domain/call_event.dart`
 - import: `lib/ui/core/theme.dart`
 - import: `lib/features/calls/ui/call_group_detail_screen.dart`
-- import: `lib/features/calls/ui_service/call_group_provider.dart`
+- import (show CallGroup, callGroupsPaginatedProvider): `lib/features/calls/ui_service/call_group_provider.dart`
 - import: `lib/features/calls/ui_service/call_actions_controller.dart`
 - import: `lib/shared/widgets/empty_state.dart`
 - import: `lib/shared/widgets/selectable_list_scaffold.dart`
@@ -678,7 +678,7 @@ Reachable local files: 65.
 - import: `lib/l10n/app_localizations.dart`
 - import: `lib/shared/pagination/grouped_paginated_notifier.dart`
 - import: `lib/shared/pagination/paginated_list_state.dart`
-- export: `lib/features/calls/facade/call_facade.dart`
+- export (show CallFacade, callFacadeProvider, callEventMapProvider): `lib/features/calls/facade/call_facade.dart`
 
 ## `lib/features/home/facade/source_permissions_facade.dart`
 
@@ -687,7 +687,7 @@ Reachable local files: 3.
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
 - import: `package:permission_handler/permission_handler.dart`
 - import: `lib/core/platform/platform_capabilities.dart`
-- import: `lib/features/permissions/facade/permission_status_facade.dart`
+- import (show PermissionState, PermissionStatusFacade, SystemPermissionStatusGateway, permissionStatusFacadeProvider): `lib/features/permissions/facade/permission_status_facade.dart`
 
 ## `lib/features/home/ui/home_feed_screen.dart`
 
@@ -751,7 +751,7 @@ Reachable local files: 136.
 - import: `package:flutter/material.dart`
 - import: `lib/features/permissions/ui/permission_screens.dart`
 - import: `lib/features/home/ui/source_privacy_overview_screen.dart`
-- import: `lib/features/home/ui_service/source_status_provider.dart`
+- import (show SourcePermissionFact): `lib/features/home/ui_service/source_status_provider.dart`
 - import: `lib/shared/widgets/approved_components.dart`
 
 ## `lib/features/home/ui/source_status_route.dart`
@@ -797,7 +797,7 @@ Reachable local files: 93.
 - import: `lib/features/sms/facade/sms_facade.dart`
 - import: `lib/features/settings/facade/history_change_signal.dart`
 - import: `lib/shared/pagination/paginated_list_state.dart`
-- export: `lib/features/notifications/facade/notification_facade.dart`
+- export (show notificationFacadeProvider): `lib/features/notifications/facade/notification_facade.dart`
 - export: `lib/features/settings/facade/settings_gateways.dart`
 
 ## `lib/features/home/ui_service/source_status_provider.dart`
@@ -808,10 +808,10 @@ Reachable local files: 130.
 - import: `lib/features/home/facade/source_permissions_facade.dart`
 - import: `lib/features/account/ui_service/account_controller_provider.dart`
 - import: `lib/features/settings/ui_service/settings_controller.dart`
-- export: `lib/features/home/facade/source_permissions_facade.dart`
-- export: `lib/features/permissions/facade/permission_status_facade.dart`
-- export: `lib/features/settings/ui_service/settings_controller.dart`
-- import: `lib/features/permissions/facade/permission_status_facade.dart`
+- export (show SourcePermission, sourcePermissionsFacadeProvider): `lib/features/home/facade/source_permissions_facade.dart`
+- export (show PermissionState): `lib/features/permissions/facade/permission_status_facade.dart`
+- export (show SettingsActionResult): `lib/features/settings/ui_service/settings_controller.dart`
+- import (show PermissionState): `lib/features/permissions/facade/permission_status_facade.dart`
 
 ## `lib/features/key_lifecycle/base/device_key_vault.dart`
 
@@ -954,7 +954,7 @@ Reachable local files: 94.
 
 - import: `package:flutter/material.dart`
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
-- import: `lib/features/account/ui/security_screens.dart`
+- import (show localActivityTime): `lib/features/account/ui/security_screens.dart`
 - import: `lib/features/notifications/ui_service/notification_detail_provider.dart`
 - import: `lib/shared/widgets/approved_components.dart`
 
@@ -1011,7 +1011,7 @@ Reachable local files: 92.
 - import: `lib/features/settings/facade/history_change_signal.dart`
 - import: `lib/shared/pagination/grouped_paginated_notifier.dart`
 - import: `lib/shared/pagination/paginated_list_state.dart`
-- export: `lib/features/notifications/facade/notification_facade.dart`
+- export (show NotificationFacade, notificationFacadeProvider): `lib/features/notifications/facade/notification_facade.dart`
 
 ## `lib/features/notifications/ui_service/notification_navigation_service.dart`
 
@@ -1258,7 +1258,7 @@ Reachable local files: 1.
 - import: `package:flutter/foundation.dart`
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
 - import: `lib/features/pairing/facade/camera_permission_facade.dart`
-- export: `lib/features/pairing/facade/camera_permission_facade.dart`
+- export (show CameraPermissionState): `lib/features/pairing/facade/camera_permission_facade.dart`
 
 ## `lib/features/pairing/ui_service/pairing_controller.dart`
 
@@ -1388,7 +1388,7 @@ Reachable local files: 3.
 
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
 - import: `lib/features/permissions/facade/permission_status_facade.dart`
-- export: `lib/features/permissions/facade/permission_status_facade.dart`
+- export (show PermissionActionResult, PermissionKind, PermissionState, permissionStatusFacadeProvider): `lib/features/permissions/facade/permission_status_facade.dart`
 
 ## `lib/features/permissions/ui_service/source_purpose_consent_controller.dart`
 
@@ -1676,7 +1676,7 @@ Reachable local files: 130.
 - import: `package:flutter/material.dart`
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
 - import: `lib/features/settings/ui_service/legacy_settings_controller.dart`
-- import: `lib/features/settings/ui_service/settings_controller.dart`
+- import (show settingsControllerProvider): `lib/features/settings/ui_service/settings_controller.dart`
 - import: `lib/l10n/app_localizations.dart`
 
 ## `lib/features/settings/ui/settings_action_feedback.dart`
@@ -1701,7 +1701,7 @@ Reachable local files: 145.
 - import: `lib/features/settings/ui/diagnostics_screen.dart`
 - import: `lib/features/settings/ui/history_settings_route.dart`
 - import: `lib/features/settings/ui/approved_settings_screens.dart`
-- import: `lib/features/settings/ui_service/settings_controller.dart`
+- import (show settingsControllerProvider): `lib/features/settings/ui_service/settings_controller.dart`
 - import: `lib/features/settings/ui_service/legacy_settings_controller.dart`
 - import: `lib/features/settings/ui/watched_apps_screen.dart`
 - import: `lib/features/settings/ui/settings_action_feedback.dart`
@@ -1757,7 +1757,7 @@ Reachable local files: 3.
 
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
 - import: `lib/features/settings/facade/notification_preference_facade.dart`
-- export: `lib/features/settings/facade/notification_preference_facade.dart`
+- export (show NotificationPreferenceKind, NotificationPreferences): `lib/features/settings/facade/notification_preference_facade.dart`
 
 ## `lib/features/settings/ui_service/release_information_controller.dart`
 
@@ -1783,9 +1783,9 @@ Reachable local files: 128.
 - import: `lib/features/settings/facade/local_storage_facade.dart`
 - import: `lib/features/settings/service/foreground_relay_service.dart`
 - import: `lib/features/settings/service/legacy_settings_service.dart`
-- export: `lib/features/settings/facade/settings_platform_facade.dart`
+- export (show SettingsNativeOperations): `lib/features/settings/facade/settings_platform_facade.dart`
 - export: `lib/features/settings/facade/settings_gateways.dart`
-- export: `lib/core/platform/platform_capabilities.dart`
+- export (show PlatformCapabilities, PlatformActionResult): `lib/core/platform/platform_capabilities.dart`
 
 ## `lib/features/sms/base/sms_message_dao.dart`
 
@@ -1870,7 +1870,7 @@ Reachable local files: 75.
 - import: `lib/l10n/app_localizations.dart`
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
 - import: `lib/ui/core/theme.dart`
-- import: `lib/features/sms/ui_service/sms_thread_provider.dart`
+- import (show SmsPresentationMessage, smsThreadDetailPaginatedProvider): `lib/features/sms/ui_service/sms_thread_provider.dart`
 - import: `lib/features/sms/ui_service/sms_connection_status_provider.dart`
 - import: `lib/features/sms/ui_service/sms_actions_controller.dart`
 - import: `lib/features/sms/ui/widgets/sms_bubble.dart`
@@ -1881,7 +1881,7 @@ Reachable local files: 75.
 Reachable local files: 68.
 
 - import: `package:flutter/material.dart`
-- import: `lib/features/sms/ui_service/sms_thread_provider.dart`
+- import (show SmsPresentationMessage): `lib/features/sms/ui_service/sms_thread_provider.dart`
 - import: `lib/ui/core/theme.dart`
 - import: `lib/l10n/app_localizations.dart`
 
@@ -2218,8 +2218,8 @@ Reachable local files: 32.
 - import: `dart:convert`
 - import: `dart:typed_data`
 - import: `package:crypto/crypto.dart`
-- import: `package:flutter/foundation.dart`
-- import: `package:cryptography/cryptography.dart`
+- import (show listEquals): `package:flutter/foundation.dart`
+- import (show SecretBoxAuthenticationError, SecretKey): `package:cryptography/cryptography.dart`
 - import: `lib/core/security/key_store.dart`
 - import: `lib/core/security/local_storage_crypto.dart`
 - import: `lib/features/sync/domain/stored_relay_observation.dart`
@@ -2260,7 +2260,7 @@ Reachable local files: 16.
 - import: `dart:convert`
 - import: `dart:typed_data`
 - import: `package:cryptography/cryptography.dart`
-- import: `package:flutter/foundation.dart`
+- import (show listEquals): `package:flutter/foundation.dart`
 - import: `lib/core/security/key_store.dart`
 - import: `lib/core/security/local_storage_crypto.dart`
 - import: `lib/features/calls/domain/main_call_update_fold.dart`
@@ -2276,7 +2276,7 @@ Reachable local files: 18.
 
 - import: `dart:convert`
 - import: `package:cryptography/cryptography.dart`
-- import: `package:flutter/foundation.dart`
+- import (show listEquals, Uint8List): `package:flutter/foundation.dart`
 - import: `lib/core/security/key_store.dart`
 - import: `lib/core/security/local_storage_crypto.dart`
 - import: `lib/features/calls/domain/main_call_update_fold.dart`
@@ -2323,7 +2323,7 @@ Reachable local files: 18.
 
 - import: `dart:convert`
 - import: `package:cryptography/cryptography.dart`
-- import: `package:flutter/foundation.dart`
+- import (show listEquals): `package:flutter/foundation.dart`
 - import: `lib/core/security/key_store.dart`
 - import: `lib/core/security/local_storage_crypto.dart`
 - import: `lib/features/calls/domain/main_call_update_fold.dart`
@@ -2417,7 +2417,7 @@ Reachable local files: 40.
 - import: `lib/features/sync/facade/notification_consent_lease.dart`
 - import: `lib/features/sync/base/sync_persistence_dao.dart`
 - import: `lib/features/sync/facade/encrypted_relay_facade.dart`
-- import: `lib/features/sync/facade/relay_mailbox_facade.dart`
+- import (show RelayMailboxException): `lib/features/sync/facade/relay_mailbox_facade.dart`
 
 ## `lib/features/sync/facade/relay_mailbox_composition_provider.dart`
 
@@ -2438,7 +2438,7 @@ Reachable local files: 5.
 - import: `dart:convert`
 - import: `lib/features/sync/base/protocol_v1/signed_envelope.dart`
 - import: `lib/features/sync/base/relay_mailbox_gateway.dart`
-- export: `lib/features/sync/base/relay_mailbox_gateway.dart`
+- export (show RelayMailboxException): `lib/features/sync/base/relay_mailbox_gateway.dart`
 
 ## `lib/features/sync/facade/relay_test_facade.dart`
 
@@ -2856,7 +2856,7 @@ Reachable local files: 4.
 Reachable local files: 63.
 
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
-- import: `lib/features/sync/service/legacy_sync_service.dart`
+- import (hide LegacyConnectionError, LegacyConnectionStatus, LegacyDiscovery): `lib/features/sync/service/legacy_sync_service.dart`
 
 ## `lib/features/sync/ui_service/foreground_sms_ingress_controller.dart`
 
@@ -3055,7 +3055,7 @@ Reachable local files: 5.
 Reachable local files: 22.
 
 - import: `package:cryptography/cryptography.dart`
-- import: `package:flutter/foundation.dart`
+- import (show internal): `package:flutter/foundation.dart`
 - import: `lib/core/security/local_storage_crypto.dart`
 - import: `lib/features/account/domain/account_failure.dart`
 - import: `lib/features/account/domain/account_models.dart`
