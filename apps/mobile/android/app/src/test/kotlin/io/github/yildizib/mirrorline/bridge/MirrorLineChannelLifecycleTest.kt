@@ -90,6 +90,18 @@ class MirrorLineChannelLifecycleTest {
         replacement.attach()
         FlutterEngineCache.getInstance().put("mirrorline_shared_engine", replacement.engine)
         assertEquals(true, replacement.start("second"))
+        try {
+            first.start("late-old")
+            fail("Expected detached engine rejection")
+        } catch (error: FlutterException) {
+            assertEquals("ENGINE_DETACHED", error.code)
+        }
+        assertEquals(baseline + 1, shadowOf(app).registeredReceivers.size)
+        replacement.call("stopForegroundSmsIngress", mapOf("epoch" to "late-old"))
+        assertEquals(baseline + 1, shadowOf(app).registeredReceivers.size)
+        replacement.call("stopForegroundSmsIngress", mapOf("epoch" to "second"))
+        assertEquals(baseline, shadowOf(app).registeredReceivers.size)
+        assertEquals(true, replacement.start("second"))
         first.listener.onEngineWillDestroy()
         assertEquals(baseline + 1, shadowOf(app).registeredReceivers.size)
         assertNotNull(FlutterEngineCache.getInstance().get("mirrorline_shared_engine"))
