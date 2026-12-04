@@ -522,6 +522,23 @@ Layer: `facade`; AST sites: 8; broad candidate lines for review: 1.
 - L31 | `callEventMapProvider.calls` | provider access or invalidation candidate | `ref.watch(callFacadeProvider)`
 - L43 | `CallFacade` | review: `final Ref _ref;`
 
+## `lib/features/calls/service/call_history_service.dart`
+
+Layer: `service`; AST sites: 11; broad candidate lines for review: 1.
+
+- L30 | `<top-level>` | provider declaration | `callHistoryServiceProvider = Provider<CallHistoryService>(CallHistoryService.new)`
+- L30 | `callHistoryServiceProvider` | composition constructor candidate | `Provider<CallHistoryService>(CallHistoryService.new)`
+- L31 | `callHistoryServiceProvider` | composition constructor tear-off candidate | `CallHistoryService.new`
+- L33 | `<top-level>` | provider declaration | `callHistoryRecordsProvider = Provider<List<CallHistoryRecord>>((ref) => ref.watch(callFacadeProvider).map(_historyRecord).toList())`
+- L33 | `callHistoryRecordsProvider` | composition constructor candidate | `Provider<List<CallHistoryRecord>>((ref) => ref.watch(callFacadeProvider).map(_historyRecord).toList())`
+- L34 | `callHistoryRecordsProvider` | provider access or invalidation candidate | `ref.watch(callFacadeProvider)`
+- L36 | `<top-level>` | provider declaration | `callHistoryResetProvider = Provider<int>((ref) => ref.watch(historyChangeSignalProvider))`
+- L36 | `callHistoryResetProvider` | composition constructor candidate | `Provider<int>((ref) => ref.watch(historyChangeSignalProvider))`
+- L37 | `callHistoryResetProvider` | provider access or invalidation candidate | `ref.watch(historyChangeSignalProvider)`
+- L48 | `CallHistoryService.recent` | provider access or invalidation candidate | `_ref.read(callFacadeProvider.notifier)`
+- L59 | `CallHistoryService.older` | provider access or invalidation candidate | `_ref.read(callFacadeProvider.notifier)`
+- L42 | `CallHistoryService` | review: `final Ref _ref;`
+
 ## `lib/features/calls/service/legacy_call_action_service.dart`
 
 Layer: `service`; AST sites: 6; broad candidate lines for review: 1.
@@ -538,24 +555,24 @@ Layer: `service`; AST sites: 6; broad candidate lines for review: 1.
 
 Layer: `ui`; AST sites: 2; broad candidate lines for review: 4.
 
-- L30 | `CallGroupDetailScreen.build.groups` | provider access or invalidation candidate | `ref.watch(callGroupsProvider)`
-- L86 | `CallGroupDetailScreen.build` | provider access or invalidation candidate | `ref.read(callActionsProvider)`
-- L8 | `<top-level>` | review: `show CallGroup, callGroupsProvider;`
-- L17 | `CallGroupDetailScreen` | review: `/// live group from [callGroupsProvider] on every build, so deletes on`
-- L26 | `CallGroupDetailScreen.build` | review: `Widget build(BuildContext context, WidgetRef ref) {`
-- L62 | `CallGroupDetailScreen.build` | review: `// callGroupsProvider, so \`group\` would already be null above.`
+- L28 | `CallGroupDetailScreen.build.groups` | provider access or invalidation candidate | `ref.watch(callGroupsProvider)`
+- L84 | `CallGroupDetailScreen.build` | provider access or invalidation candidate | `ref.read(callActionsProvider)`
+- L6 | `<top-level>` | review: `show CallGroup, CallPresentation, callGroupsProvider;`
+- L15 | `CallGroupDetailScreen` | review: `/// live group from [callGroupsProvider] on every build, so deletes on`
+- L24 | `CallGroupDetailScreen.build` | review: `Widget build(BuildContext context, WidgetRef ref) {`
+- L60 | `CallGroupDetailScreen.build` | review: `// callGroupsProvider, so \`group\` would already be null above.`
 
 ## `lib/features/calls/ui/calls_screen.dart`
 
 Layer: `ui`; AST sites: 4; broad candidate lines for review: 3.
 
-- L18 | `CallsScreen.build.groupsState` | provider access or invalidation candidate | `ref.watch(callGroupsPaginatedProvider)`
-- L26 | `CallsScreen.build` | provider access or invalidation candidate | `ref.read(callGroupsPaginatedProvider.notifier)`
-- L65 | `CallsScreen.build` | provider access or invalidation candidate | `ref.read(callActionsProvider)`
-- L73 | `CallsScreen._handleReject` | provider access or invalidation candidate | `ref.read(callActionsProvider)`
-- L8 | `<top-level>` | review: `show CallGroup, callGroupsPaginatedProvider;`
-- L17 | `CallsScreen.build` | review: `Widget build(BuildContext context, WidgetRef ref) {`
-- L72 | `CallsScreen._handleReject` | review: `void _handleReject(BuildContext context, WidgetRef ref, CallEvent call) {`
+- L17 | `CallsScreen.build.groupsState` | provider access or invalidation candidate | `ref.watch(callGroupsPaginatedProvider)`
+- L25 | `CallsScreen.build` | provider access or invalidation candidate | `ref.read(callGroupsPaginatedProvider.notifier)`
+- L64 | `CallsScreen.build` | provider access or invalidation candidate | `ref.read(callActionsProvider)`
+- L76 | `CallsScreen._handleReject` | provider access or invalidation candidate | `ref.read(callActionsProvider)`
+- L7 | `<top-level>` | review: `show CallGroup, CallPresentation, callGroupsPaginatedProvider;`
+- L16 | `CallsScreen.build` | review: `Widget build(BuildContext context, WidgetRef ref) {`
+- L73 | `CallsScreen._handleReject` | review: `WidgetRef ref,`
 
 ## `lib/features/calls/ui/widgets/call_card.dart`
 
@@ -576,23 +593,21 @@ Layer: `ui_service`; AST sites: 5; broad candidate lines for review: 1.
 
 ## `lib/features/calls/ui_service/call_group_provider.dart`
 
-Layer: `ui_service`; AST sites: 12; broad candidate lines for review: 3.
+Layer: `ui_service`; AST sites: 12; broad candidate lines for review: 1.
 
-- L59 | `<top-level>` | provider declaration | `callGroupsProvider = Provider<List<CallGroup>>((ref) {final calls = ref.watch(callFacadeProvider); final l = appL10n(ref); final byKey = <String, List<CallEvent>>{}; for (final call in calls) {(byKey[call.groupKey] ??= []).add(call);} final groups = byKey.entries.map((entry) {final sorted = entry.value.toList()..sort((a, b) => b.timestamp.compareTo(a.timestamp)); return CallGroup(key: entry.key, displayName: sorted.first.displayName(l), calls: sorted);}).toList(); groups.sort((a, b) => b.lastCall.timestamp.compareTo(a.lastCall.timestamp)); return groups;})`
-- L59 | `callGroupsProvider` | composition constructor candidate | `Provider<List<CallGroup>>((ref) {final calls = ref.watch(callFacadeProvider); final l = appL10n(ref); final byKey = <String, List<CallEvent>>{}; for (final call in calls) {(byKey[call.groupKey] ??= []).add(call);} final groups = byKey.entries.map((entry) {final sorted = entry.value.toList()..sort((a, b) => b.timestamp.compareTo(a.timestamp)); return CallGroup(key: entry.key, displayName: sorted.first.displayName(l), calls: sorted);}).toList(); groups.sort((a, b) => b.lastCall.timestamp.compareTo(a.lastCall.timestamp)); return groups;})`
-- L60 | `callGroupsProvider.calls` | provider access or invalidation candidate | `ref.watch(callFacadeProvider)`
-- L71 | `callGroupsProvider.groups` | composition constructor candidate | `CallGroup(key: entry.key, displayName: sorted.first.displayName(l), calls: sorted)`
-- L85 | `<top-level>` | provider declaration | `callGroupsPaginatedProvider = StateNotifierProvider<CallGroupPaginated, PaginatedListState<CallGroup>>((ref) {ref.watch(historyChangeSignalProvider); final notifier = CallGroupPaginated(ref); Future.microtask(() => notifier.loadInitial()); ref.listen(callFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());}); return notifier;})`
-- L86 | `callGroupsPaginatedProvider` | composition constructor candidate | `StateNotifierProvider<CallGroupPaginated, PaginatedListState<CallGroup>>((ref) {ref.watch(historyChangeSignalProvider); final notifier = CallGroupPaginated(ref); Future.microtask(() => notifier.loadInitial()); ref.listen(callFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());}); return notifier;})`
-- L89 | `callGroupsPaginatedProvider` | provider access or invalidation candidate | `ref.watch(historyChangeSignalProvider)`
-- L90 | `callGroupsPaginatedProvider.notifier` | composition constructor candidate | `CallGroupPaginated(ref)`
-- L92 | `callGroupsPaginatedProvider` | provider access or invalidation candidate | `ref.listen(callFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());})`
-- L93 | `callGroupsPaginatedProvider` | provider access or invalidation candidate | `notifier.refresh()`
-- L104 | `CallGroupPaginated.fetchRecent.facade` | provider access or invalidation candidate | `ref.read(callFacadeProvider.notifier)`
-- L113 | `CallGroupPaginated.fetchOlder.facade` | provider access or invalidation candidate | `ref.read(callFacadeProvider.notifier)`
-- L12 | `<top-level>` | review: `show CallFacade, callFacadeProvider, callEventMapProvider;`
-- L56 | `<top-level>` | review: `/// Derives call groups from callFacadeProvider's flat list, grouped by`
-- L82 | `<top-level>` | review: `/// Paginated version of [callGroupsProvider].`
+- L90 | `<top-level>` | provider declaration | `callGroupsProvider = Provider<List<CallGroup>>((ref) {final calls = ref.watch(callHistoryRecordsProvider).map(CallPresentation.fromRecord); final l = appL10n(ref); final byKey = <String, List<CallPresentation>>{}; for (final call in calls) {(byKey[call.groupKey] ??= []).add(call);} final groups = byKey.entries.map((entry) {final sorted = entry.value.toList()..sort((a, b) => b.timestamp.compareTo(a.timestamp)); return CallGroup(key: entry.key, displayName: sorted.first.displayName(l), calls: sorted);}).toList(); groups.sort((a, b) => b.lastCall.timestamp.compareTo(a.lastCall.timestamp)); return groups;})`
+- L90 | `callGroupsProvider` | composition constructor candidate | `Provider<List<CallGroup>>((ref) {final calls = ref.watch(callHistoryRecordsProvider).map(CallPresentation.fromRecord); final l = appL10n(ref); final byKey = <String, List<CallPresentation>>{}; for (final call in calls) {(byKey[call.groupKey] ??= []).add(call);} final groups = byKey.entries.map((entry) {final sorted = entry.value.toList()..sort((a, b) => b.timestamp.compareTo(a.timestamp)); return CallGroup(key: entry.key, displayName: sorted.first.displayName(l), calls: sorted);}).toList(); groups.sort((a, b) => b.lastCall.timestamp.compareTo(a.lastCall.timestamp)); return groups;})`
+- L91 | `callGroupsProvider.calls` | provider access or invalidation candidate | `ref.watch(callHistoryRecordsProvider)`
+- L104 | `callGroupsProvider.groups` | composition constructor candidate | `CallGroup(key: entry.key, displayName: sorted.first.displayName(l), calls: sorted)`
+- L118 | `<top-level>` | provider declaration | `callGroupsPaginatedProvider = StateNotifierProvider<CallGroupPaginated, PaginatedListState<CallGroup>>((ref) {ref.watch(callHistoryResetProvider); final notifier = CallGroupPaginated(ref); Future.microtask(() => notifier.loadInitial()); ref.listen(callHistoryRecordsProvider, (_, _) {Future.microtask(() => notifier.refresh());}); return notifier;})`
+- L119 | `callGroupsPaginatedProvider` | composition constructor candidate | `StateNotifierProvider<CallGroupPaginated, PaginatedListState<CallGroup>>((ref) {ref.watch(callHistoryResetProvider); final notifier = CallGroupPaginated(ref); Future.microtask(() => notifier.loadInitial()); ref.listen(callHistoryRecordsProvider, (_, _) {Future.microtask(() => notifier.refresh());}); return notifier;})`
+- L122 | `callGroupsPaginatedProvider` | provider access or invalidation candidate | `ref.watch(callHistoryResetProvider)`
+- L123 | `callGroupsPaginatedProvider.notifier` | composition constructor candidate | `CallGroupPaginated(ref)`
+- L125 | `callGroupsPaginatedProvider` | provider access or invalidation candidate | `ref.listen(callHistoryRecordsProvider, (_, _) {Future.microtask(() => notifier.refresh());})`
+- L126 | `callGroupsPaginatedProvider` | provider access or invalidation candidate | `notifier.refresh()`
+- L137 | `CallGroupPaginated.fetchRecent.service` | provider access or invalidation candidate | `ref.read(callHistoryServiceProvider)`
+- L149 | `CallGroupPaginated.fetchOlder.service` | provider access or invalidation candidate | `ref.read(callHistoryServiceProvider)`
+- L115 | `<top-level>` | review: `/// Paginated version of [callGroupsProvider].`
 
 ## `lib/features/home/facade/source_permissions_facade.dart`
 
@@ -2048,6 +2063,12 @@ Layer: `base`; AST sites: 0; broad candidate lines for review: 0.
 
 —
 
+## `lib/features/sync/base/source_call_transport_store.dart`
+
+Layer: `base`; AST sites: 0; broad candidate lines for review: 0.
+
+—
+
 ## `lib/features/sync/base/source_sms_capture_dao.dart`
 
 Layer: `base`; AST sites: 0; broad candidate lines for review: 0.
@@ -2079,6 +2100,12 @@ Layer: `base`; AST sites: 0; broad candidate lines for review: 0.
 —
 
 ## `lib/features/sync/domain/queue_item.dart`
+
+Layer: `domain`; AST sites: 0; broad candidate lines for review: 0.
+
+—
+
+## `lib/features/sync/domain/source_call_transport.dart`
 
 Layer: `domain`; AST sites: 0; broad candidate lines for review: 0.
 
@@ -2328,6 +2355,18 @@ Layer: `facade`; AST sites: 4; broad candidate lines for review: 0.
 Layer: `facade`; AST sites: 0; broad candidate lines for review: 0.
 
 —
+
+## `lib/features/sync/facade/source_call_transport_facade.dart`
+
+Layer: `facade`; AST sites: 7; broad candidate lines for review: 0.
+
+- L13 | `<top-level>` | provider declaration | `sourceCallTransportFacadeProvider = Provider<SourceCallTransportFacade>((ref) => SourceCallTransportFacade(account: ref.read(accountSessionFacadeProvider), store: SourceCallTransportStore()))`
+- L13 | `sourceCallTransportFacadeProvider` | composition constructor candidate | `Provider<SourceCallTransportFacade>((ref) => SourceCallTransportFacade(account: ref.read(accountSessionFacadeProvider), store: SourceCallTransportStore()))`
+- L14 | `sourceCallTransportFacadeProvider` | composition constructor candidate | `SourceCallTransportFacade(account: ref.read(accountSessionFacadeProvider), store: SourceCallTransportStore())`
+- L15 | `sourceCallTransportFacadeProvider` | provider access or invalidation candidate | `ref.read(accountSessionFacadeProvider)`
+- L16 | `sourceCallTransportFacadeProvider` | composition constructor candidate | `SourceCallTransportStore()`
+- L71 | `SourceCallTransportFacade._withScope.tokens` | provider access or invalidation candidate | `_account.tokenStore.read()`
+- L128 | `SourceCallTransportFacade.read.value` | provider access or invalidation candidate | `_store.read(user, device)`
 
 ## `lib/features/sync/facade/source_sms_capture_facade.dart`
 
@@ -2654,6 +2693,17 @@ Layer: `service`; AST sites: 0; broad candidate lines for review: 0.
 
 —
 
+## `lib/features/sync/service/source_call_transport_service.dart`
+
+Layer: `service`; AST sites: 6; broad candidate lines for review: 0.
+
+- L7 | `<top-level>` | provider declaration | `sourceCallTransportServiceProvider = Provider<SourceCallTransportService>((ref) {final service = SourceCallTransportService(ref.read(sourceCallTransportFacadeProvider)); ref.onDispose(service.dispose); return service;})`
+- L7 | `sourceCallTransportServiceProvider` | composition constructor candidate | `Provider<SourceCallTransportService>((ref) {final service = SourceCallTransportService(ref.read(sourceCallTransportFacadeProvider)); ref.onDispose(service.dispose); return service;})`
+- L9 | `sourceCallTransportServiceProvider.service` | composition constructor candidate | `SourceCallTransportService(ref.read(sourceCallTransportFacadeProvider))`
+- L10 | `sourceCallTransportServiceProvider.service` | provider access or invalidation candidate | `ref.read(sourceCallTransportFacadeProvider)`
+- L21 | `SourceCallTransportService.SourceCallTransportService` | provider access or invalidation candidate | `_facade.sessionChanges.listen((_) {_generation++; SourceCallTransportFacade.invalidateSharedRevision();})`
+- L47 | `SourceCallTransportService.read.value` | provider access or invalidation candidate | `_facade.read(current: () => current(generation))`
+
 ## `lib/features/sync/service/source_observation_lease_guard.dart`
 
 Layer: `service`; AST sites: 0; broad candidate lines for review: 0.
@@ -2946,4 +2996,4 @@ Layer: `ui`; AST sites: 0; broad candidate lines for review: 0.
 
 —
 
-Files: 307; AST sites: 1149; broad unmatched review lines: 94.
+Files: 312; AST sites: 1173; broad unmatched review lines: 93.

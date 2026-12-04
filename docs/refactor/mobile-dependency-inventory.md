@@ -18,11 +18,11 @@ but not traversed. Generated files already present in `lib` are included;
 native code, dynamic callbacks, external package internals and runtime provider
 overrides are outside this static source graph. Re-run after source changes.
 
-Files: 307; local direct edges: 1004.
+Files: 312; local direct edges: 1009.
 
 ## `lib/app/app.dart`
 
-Reachable local files: 278.
+Reachable local files: 279.
 
 - import: `lib/features/sync/ui_service/foreground_sms_ingress_controller.dart`
 - import: `lib/features/sync/ui_service/main_observation_foreground_controller.dart`
@@ -49,7 +49,7 @@ Reachable local files: 278.
 
 ## `lib/app/authenticated_app_shell.dart`
 
-Reachable local files: 262.
+Reachable local files: 263.
 
 - import: `dart:async`
 - import: `package:flutter/material.dart`
@@ -116,7 +116,7 @@ Reachable local files: 35.
 
 ## `lib/app/primary_app_shell.dart`
 
-Reachable local files: 262.
+Reachable local files: 263.
 
 - import: `lib/features/home/ui_service/home_feed_provider.dart`
 - import: `dart:async`
@@ -610,6 +610,15 @@ Reachable local files: 61.
 - import: `lib/features/sync/base/transport_ports.dart`
 - import: `package:uuid/uuid.dart`
 
+## `lib/features/calls/service/call_history_service.dart`
+
+Reachable local files: 63.
+
+- import: `package:flutter_riverpod/flutter_riverpod.dart`
+- import: `lib/features/calls/domain/call_event.dart`
+- import: `lib/features/calls/facade/call_facade.dart`
+- import: `lib/features/settings/facade/history_change_signal.dart`
+
 ## `lib/features/calls/service/legacy_call_action_service.dart`
 
 Reachable local files: 62.
@@ -621,29 +630,26 @@ Reachable local files: 62.
 
 ## `lib/features/calls/ui/call_group_detail_screen.dart`
 
-Reachable local files: 71.
+Reachable local files: 72.
 
 - import: `package:flutter/material.dart`
 - import: `lib/l10n/app_localizations.dart`
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
-- import: `lib/features/calls/domain/call_event.dart`
-- import: `lib/shared/presentation/message_presentation_extensions.dart`
 - import: `lib/ui/core/theme.dart`
-- import (show CallGroup, callGroupsProvider): `lib/features/calls/ui_service/call_group_provider.dart`
+- import (show CallGroup, CallPresentation, callGroupsProvider): `lib/features/calls/ui_service/call_group_provider.dart`
 - import: `lib/features/calls/ui_service/call_actions_controller.dart`
 - import: `lib/shared/widgets/selectable_list_scaffold.dart`
 
 ## `lib/features/calls/ui/calls_screen.dart`
 
-Reachable local files: 73.
+Reachable local files: 74.
 
 - import: `package:flutter/material.dart`
 - import: `lib/l10n/app_localizations.dart`
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
-- import: `lib/features/calls/domain/call_event.dart`
 - import: `lib/ui/core/theme.dart`
 - import: `lib/features/calls/ui/call_group_detail_screen.dart`
-- import (show CallGroup, callGroupsPaginatedProvider): `lib/features/calls/ui_service/call_group_provider.dart`
+- import (show CallGroup, CallPresentation, callGroupsPaginatedProvider): `lib/features/calls/ui_service/call_group_provider.dart`
 - import: `lib/features/calls/ui_service/call_actions_controller.dart`
 - import: `lib/shared/widgets/empty_state.dart`
 - import: `lib/shared/widgets/selectable_list_scaffold.dart`
@@ -667,18 +673,14 @@ Reachable local files: 63.
 
 ## `lib/features/calls/ui_service/call_group_provider.dart`
 
-Reachable local files: 65.
+Reachable local files: 66.
 
 - import: `package:flutter_riverpod/flutter_riverpod.dart`
-- import: `lib/features/calls/domain/call_event.dart`
-- import: `lib/shared/presentation/message_presentation_extensions.dart`
+- import: `lib/features/calls/service/call_history_service.dart`
 - import: `lib/app/localization/locale_service.dart`
-- import: `lib/features/calls/facade/call_facade.dart`
-- import: `lib/features/settings/facade/history_change_signal.dart`
 - import: `lib/l10n/app_localizations.dart`
 - import: `lib/shared/pagination/grouped_paginated_notifier.dart`
 - import: `lib/shared/pagination/paginated_list_state.dart`
-- export (show CallFacade, callFacadeProvider, callEventMapProvider): `lib/features/calls/facade/call_facade.dart`
 
 ## `lib/features/home/facade/source_permissions_facade.dart`
 
@@ -691,7 +693,7 @@ Reachable local files: 3.
 
 ## `lib/features/home/ui/home_feed_screen.dart`
 
-Reachable local files: 117.
+Reachable local files: 118.
 
 - import: `package:flutter/material.dart`
 - import: `lib/l10n/app_localizations.dart`
@@ -708,7 +710,7 @@ Reachable local files: 117.
 
 ## `lib/features/home/ui/home_screen.dart`
 
-Reachable local files: 177.
+Reachable local files: 178.
 
 - import: `package:flutter/material.dart`
 - import: `lib/l10n/app_localizations.dart`
@@ -769,7 +771,7 @@ Reachable local files: 139.
 
 ## `lib/features/home/ui/splash_screen.dart`
 
-Reachable local files: 178.
+Reachable local files: 179.
 
 - import: `dart:async`
 - import: `package:flutter/material.dart`
@@ -2093,6 +2095,14 @@ Reachable local files: 1.
 
 - import: `lib/features/account/base/account_http_transport.dart`
 
+## `lib/features/sync/base/source_call_transport_store.dart`
+
+Reachable local files: 0.
+
+- import: `dart:convert`
+- import: `package:crypto/crypto.dart`
+- import: `package:shared_preferences/shared_preferences.dart`
+
 ## `lib/features/sync/base/source_sms_capture_dao.dart`
 
 Reachable local files: 8.
@@ -2147,6 +2157,12 @@ Reachable local files: 1.
 - import: `lib/core/services/notification_service.dart`
 
 ## `lib/features/sync/domain/queue_item.dart`
+
+Reachable local files: 0.
+
+—
+
+## `lib/features/sync/domain/source_call_transport.dart`
 
 Reachable local files: 0.
 
@@ -2469,6 +2485,19 @@ Reachable local files: 15.
 - import: `package:logger/logger.dart`
 - import: `lib/features/sync/base/sync_persistence_dao.dart`
 
+## `lib/features/sync/facade/source_call_transport_facade.dart`
+
+Reachable local files: 25.
+
+- import: `dart:async`
+- import: `package:flutter_riverpod/flutter_riverpod.dart`
+- import: `lib/features/account/domain/account_failure.dart`
+- import: `lib/features/account/domain/account_models.dart`
+- import: `lib/features/account/facade/account_composition_provider.dart`
+- import: `lib/features/account/facade/account_session_facade.dart`
+- import: `lib/features/sync/base/source_call_transport_store.dart`
+- import: `lib/features/sync/domain/source_call_transport.dart`
+
 ## `lib/features/sync/facade/source_sms_capture_facade.dart`
 
 Reachable local files: 9.
@@ -2749,6 +2778,15 @@ Reachable local files: 107.
 - import: `lib/features/permissions/service/source_purpose_consent_service.dart`
 - import: `lib/features/sync/service/source_observation_outbox_service.dart`
 
+## `lib/features/sync/service/source_call_transport_service.dart`
+
+Reachable local files: 26.
+
+- import: `dart:async`
+- import: `package:flutter_riverpod/flutter_riverpod.dart`
+- import: `lib/features/sync/domain/source_call_transport.dart`
+- import: `lib/features/sync/facade/source_call_transport_facade.dart`
+
 ## `lib/features/sync/service/source_observation_lease_guard.dart`
 
 Reachable local files: 34.
@@ -2960,7 +2998,7 @@ Reachable local files: 2.
 
 ## `lib/main.dart`
 
-Reachable local files: 286.
+Reachable local files: 287.
 
 - import: `package:flutter/material.dart`
 - import: `package:flutter_riverpod/flutter_riverpod.dart`

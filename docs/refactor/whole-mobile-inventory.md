@@ -1,7 +1,7 @@
 # Whole mobile inventory (issue #253)
 
-Snapshot at `develop` 06ada3a27 plus the inventory branch. The generated
-[dependency inventory](mobile-dependency-inventory.md) records all 307 Dart
+Snapshot at `develop` 59776589a plus the inventory and Calls changes. The generated
+[dependency inventory](mobile-dependency-inventory.md) records all 312 Dart
 files in `apps/mobile/lib`, all direct Dart import/export/part URIs (including
 relative paths, conditional alternatives and show/hide combinators), and the
 size of each project-local transitive closure. The generated
@@ -66,9 +66,9 @@ entry-point map, not an exhaustive audit of Android callbacks or iOS behavior.
 
 The ten feature areas are `account`, `calls`, `home`, `key_lifecycle`,
 `notifications`, `pairing`, `permissions`, `settings`, `sms` and `sync`.
-Each is enumerated file by file in the generated inventory. Existing Home and
-Call read-model facade/domain shortcuts remain review items; the legacy SMS
-list/detail slice was scoped separately in #278. The inventory includes edges,
+Each is enumerated file by file in the generated inventory. The Home feed
+read-model facade/domain shortcuts remain review items; the legacy SMS and
+Calls list/detail slices have scoped Service boundaries. The inventory includes edges,
 not an approval of the direction of those edges.
 
 ## Core responsibility classification
