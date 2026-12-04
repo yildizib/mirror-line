@@ -10,8 +10,7 @@ Product Owner owns acceptance. [Plan](plan.md) · [Tasks](tasks.md) · [Draft PR
 
 ## Güncel devir notu
 
-2026-12-04. B7.E1–E3 completed, 3/4 leaf tasks. B7.E4 tracks delivery
-and CI on [PR #255](https://github.com/yildizib/mirror-line/pull/255).
+2026-12-04. B7.E1–E4 completed, 4/4 leaf tasks. The accepted Android change passed CI on [PR #255](https://github.com/yildizib/mirror-line/pull/255).
 The parent B7 and physical two-device acceptance remain open.
 
 ## Son kabul
@@ -22,5 +21,4 @@ Independent Tester passed 11/11 Android JVM tests on Java 21, with zero skips.
 Reviewer and Architect examined this candidate and reported no blocker.
 Developer passed both analyzers, 1,792 Flutter tests and the debug APK on
 the same production sources. The final change extends one Android test.
-Physical device coverage remains tracked by #196. The next delivery action
-is to publish the accepted candidate on the existing draft and verify CI.
+Physical device coverage remains tracked by #196. On PR revision f90f4d37, [CI](https://github.com/yildizib/mirror-line/actions/runs/47238012995) passed all eight checks with 1,878 mobile tests, zero skipped, 91.388877% aggregate coverage, Android JVM tests and release APK. Independent-network pairing and forwarding require two Android devices. At the time of this handoff, adb listed zero.

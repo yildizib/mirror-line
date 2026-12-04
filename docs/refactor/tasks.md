@@ -866,14 +866,14 @@ or the notification lease as call/SMS authorization.
   Selection changes cannot recall a legacy send or queued work already in
   flight. A failed native stop keeps old events fail-closed; the pending-stop
   token survives Service and ProviderContainer instances within one Dart isolate.
-  Recovery from a new Dart engine in the same Android process remains open.
+  Recovery on a distinct engine in the same Android process passed the controlled Android lifecycle tests. Real-device acceptance remains open.
 
   | Task | Owner | Criteria | Dependency | Completion evidence | Status |
   | --- | --- | --- | --- | --- | --- |
   | B7.E1 | Developer | K1–K3 | Architecture decision | f324082 + fixture f1fad317, local mobile QA | Tamamlandı |
   | B7.E2 | Tester | K1–K3 | Fixed revision | Java 21 JVM suite passed 11/11, zero skipped | Tamamlandı |
   | B7.E3 | Reviewer and Mimar | K1–K3 | Fixed revision | Reviewer and Mimar accepted fixture f1fad317 | Tamamlandı |
-  | B7.E4 | PO and Developer | K1–K3 | B7.E2–E3 | Accepted revision on PR and passing CI | Sürüyor |
+  | B7.E4 | PO and Developer | K1–K3 | B7.E2–E3 | f90f4d37, [CI 8/8](https://github.com/yildizib/mirror-line/actions/runs/47238012995) | Tamamlandı |
 
 
   B7.E1 — Candidate 16442ddb/a5a6d697/70968b64/7235b687 returned to Developer: Reviewer and Mimar require evidence through the registered bridge handler and lifecycle listener. Closed on fixture f1fad317 with independent JVM and architecture review.
