@@ -4,19 +4,23 @@ Product Owner owns acceptance. [Plan](plan.md) · [Tasks](tasks.md) · [Draft PR
 
 | Criterion | Expected behavior | Candidate evidence | Status |
 | --- | --- | --- | --- |
-| K1 | Replacement withdraws the old server grant and preserves legacy ownership | Awaiting independent test | UNKNOWN |
-| K2 | Late SMS start from a restarted engine cannot register the receiver | Awaiting independent test | UNKNOWN |
-| K3 | Activity reattachment preserves a live grant and stale destruction cannot affect the new engine | Awaiting independent test and review | UNKNOWN |
+| K1 | Replacement withdraws the old server grant and preserves legacy ownership | Independent Java 21 lifecycle and receiver tests on fixture f1fad317 | PASS |
+| K2 | Late SMS start from a restarted engine cannot register the receiver | Independent Java 21 lifecycle and receiver tests on fixture f1fad317 | PASS |
+| K3 | Activity reattachment preserves a live grant and stale destruction cannot affect the new engine | Robolectric receiver count, cache and telephony reply, plus independent review | PASS |
 
 ## Güncel devir notu
 
-2026-12-04. B7.E1 resumed from the uncommitted Android bridge, engine,
-session and session test in the #198 worktree. Existing remote revision
-`cc20f4af`. The architect approved disarming SMS start on a restarted engine
-until a distinct engine is attached. Current slice 0/4 leaf tasks accepted.
-Developer prepares the candidate, followed by independent test and review
-of the same revision. Physical parity belongs to #196.
+2026-12-04. B7.E1–E3 completed, 3/4 leaf tasks. B7.E4 tracks delivery
+and CI on [PR #255](https://github.com/yildizib/mirror-line/pull/255).
+The parent B7 and physical two-device acceptance remain open.
 
 ## Son kabul
 
-Pending fixed revision, independent reports and Product Owner decision.
+Product Owner accepts the bounded Android lifecycle change on f324082 plus
+fixture SHA256 f1fad317cd84d84dc56b97ba1ac14ad7b6e552caf4d49d4d0d508e32a68fc965.
+Independent Tester passed 11/11 Android JVM tests on Java 21, with zero skips.
+Reviewer and Architect examined this candidate and reported no blocker.
+Developer passed both analyzers, 1,792 Flutter tests and the debug APK on
+the same production sources. The final change extends one Android test.
+Physical device coverage remains tracked by #196. The next delivery action
+is to publish the accepted candidate on the existing draft and verify CI.

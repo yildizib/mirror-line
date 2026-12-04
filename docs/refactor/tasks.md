@@ -870,13 +870,13 @@ or the notification lease as call/SMS authorization.
 
   | Task | Owner | Criteria | Dependency | Completion evidence | Status |
   | --- | --- | --- | --- | --- | --- |
-  | B7.E1 | Developer | K1–K3 | Architecture decision | Fixed candidate and local QA | Sürüyor |
-  | B7.E2 | Tester | K1–K3 | Fixed revision | Independent candidate results | Sürüyor |
-  | B7.E3 | Reviewer and Mimar | K1–K3 | Fixed revision | Candidate review and architecture opinion | Engelli — real bridge lifecycle coverage pending |
-  | B7.E4 | PO and Developer | K1–K3 | B7.E2–E3 | Accepted revision on PR and passing CI | Bekliyor |
+  | B7.E1 | Developer | K1–K3 | Architecture decision | f324082 + fixture f1fad317, local mobile QA | Tamamlandı |
+  | B7.E2 | Tester | K1–K3 | Fixed revision | Java 21 JVM suite passed 11/11, zero skipped | Tamamlandı |
+  | B7.E3 | Reviewer and Mimar | K1–K3 | Fixed revision | Reviewer and Mimar accepted fixture f1fad317 | Tamamlandı |
+  | B7.E4 | PO and Developer | K1–K3 | B7.E2–E3 | Accepted revision on PR and passing CI | Sürüyor |
 
 
-  B7.E1 — Candidate 16442ddb/a5a6d697/70968b64/7235b687 returned to Developer: Reviewer and Mimar require evidence through the registered bridge handler and lifecycle listener.
+  B7.E1 — Candidate 16442ddb/a5a6d697/70968b64/7235b687 returned to Developer: Reviewer and Mimar require evidence through the registered bridge handler and lifecycle listener. Closed on fixture f1fad317 with independent JVM and architecture review.
 
   Foreground consent loss, POST uncertainty, process restart and retry
   authority, Main receive/history UI and physical parity remain open.
