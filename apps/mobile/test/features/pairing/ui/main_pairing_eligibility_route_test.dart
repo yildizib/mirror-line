@@ -16,9 +16,11 @@ class _Facade implements ServerPairingFacade {
   Completer<ServerPairingResult<PairingEligibility>>? pending;
   int current = 0;
   int creates = 0;
+  int checks = 0;
   bool eligible = true;
   @override
   Future<ServerPairingResult<PairingEligibility>> eligibility() async {
+    checks++;
     if (pending != null) return pending!.future;
     return ServerPairingSuccess(
       PairingEligibility(
@@ -83,6 +85,16 @@ void main() {
         ),
       );
       expect(presenter.destination, PairingDestination.eligibility);
+      final checking = locale == 'tr'
+          ? 'Eşleştirme uygunluğu kontrol ediliyor…'
+          : 'Checking pairing availability…';
+      expect(find.text(checking), findsOneWidget);
+      expect(
+        tester.getSemantics(find.text(checking)).flagsCollection.isLiveRegion,
+        isTrue,
+      );
+      expect(find.bySemanticsLabel(checking), findsOneWidget);
+      expect(facade.checks, 1);
       await presenter.create();
       expect(facade.creates, 0);
       facade.pending!.complete(
@@ -90,14 +102,34 @@ void main() {
           ServerPairingFailure(ServerPairingFailureCode.unavailable),
         ),
       );
-      facade.pending = null;
       await tester.pump();
+      expect(
+        find.text(
+          locale == 'tr'
+              ? 'Eşleştirme şu anda başlatılamıyor.'
+              : 'Pairing can’t be started right now.',
+        ),
+        findsOneWidget,
+      );
       expect(
         find.text(locale == 'tr' ? 'Tekrar dene' : 'Try again'),
         findsOneWidget,
       );
+      facade.pending = Completer();
       await tester.tap(find.text(locale == 'tr' ? 'Tekrar dene' : 'Try again'));
       await tester.pump();
+      expect(find.text(checking), findsOneWidget);
+      await presenter.loadEligibility();
+      expect(facade.checks, 2);
+      facade.pending!.complete(
+        const ServerPairingSuccess(
+          PairingEligibility(
+            capacity: PairingCapacity(current: 0, maximum: 5),
+            eligible: true,
+          ),
+        ),
+      );
+      facade.pending = null;
       await tester.pump();
       expect(
         find.text(
@@ -189,4 +221,38 @@ void main() {
       });
     }
   }
+
+  testWidgets('disposed eligibility route ignores late completion', (
+    tester,
+  ) async {
+    final facade = _Facade()..pending = Completer();
+    final presenter = PairingFlowPresenter(
+      controller: ServerPairingController(facade),
+      isMain: true,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ApprovedPairingFlow(
+            presenter: presenter,
+            onExit: () {},
+            onCompleted: () {},
+            onManageDevices: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    presenter.dispose();
+    facade.pending!.complete(
+      const ServerPairingSuccess(
+        PairingEligibility(
+          capacity: PairingCapacity(current: 0, maximum: 5),
+          eligible: true,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }

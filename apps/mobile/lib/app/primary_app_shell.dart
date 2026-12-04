@@ -418,6 +418,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   Future<void> _activateSource() async {
     if (_route == _AccountRoute.sourceActivating) return;
     setState(() => _route = _AccountRoute.sourceActivating);
+    final visit = _routeVisit;
     SourceRoleActivationResult result;
     try {
       result = await ref
@@ -426,7 +427,11 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
     } catch (_) {
       result = SourceRoleActivationResult.unavailable;
     }
-    if (!mounted) return;
+    if (!mounted ||
+        _route != _AccountRoute.sourceActivating ||
+        visit != _routeVisit) {
+      return;
+    }
     setState(() {
       _route = result == SourceRoleActivationResult.activated
           ? (_returningSource
@@ -519,8 +524,32 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
       _AccountRoute.sourcePermissions => SourcePermissionOnboardingRoute(
         onCompleted: () => setState(() => _route = _AccountRoute.sourceStatus),
       ),
-      _AccountRoute.sourceActivating => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      _AccountRoute.sourceActivating => Scaffold(
+        body: Center(
+          child: Semantics(
+            liveRegion: true,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(
+                  semanticsLabel: approvedText(
+                    context,
+                    'Kaynak hazırlanıyor',
+                    'Preparing Source',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  approvedText(
+                    context,
+                    'Kaynak hazırlanıyor…',
+                    'Preparing Source…',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
       _AccountRoute.sourceActivationFailed => ApprovedPage(
         title: approvedText(

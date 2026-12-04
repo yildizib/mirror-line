@@ -230,6 +230,51 @@ void main() {
   });
 
   test(
+    'type filter reads older selected records beyond the merged first page',
+    () async {
+      final container = buildContainer();
+      final calls = container.read(callFacadeProvider.notifier);
+      final sms = container.read(smsFacadeProvider.notifier);
+      await calls.load();
+      await sms.load();
+      final now = DateTime.utc(2026);
+      for (var i = 0; i < 30; i++) {
+        await calls.add(
+          makeCall('call-$i', now.subtract(Duration(minutes: i))),
+        );
+      }
+      await sms.add(
+        makeSms('older-sms', now.subtract(const Duration(days: 1))),
+      );
+      container.read(homeFeedFilterProvider.notifier).state =
+          HomeFeedFilter.sms;
+      final feed = container.read(homeFeedPaginatedProvider.notifier);
+      await feed.loadInitial();
+      expect(container.read(homeFeedPaginatedProvider).items.map((e) => e.id), [
+        'older-sms',
+      ]);
+      expect(container.read(homeFeedPaginatedProvider).hasReachedEnd, isTrue);
+    },
+  );
+
+  test('switching filters discards an older in-flight page', () async {
+    final container = buildContainer(failingCalls: true);
+    final calls = container.read(callFacadeProvider.notifier) as _FailingCalls;
+    await calls.load();
+    calls.hold = Completer<void>();
+    final old = container.read(homeFeedPaginatedProvider.notifier);
+    final pending = old.loadInitial();
+    await Future<void>.delayed(Duration.zero);
+    container.read(homeFeedFilterProvider.notifier).state = HomeFeedFilter.sms;
+    final current = container.read(homeFeedPaginatedProvider.notifier);
+    await current.loadInitial();
+    calls.hold!.complete();
+    await pending;
+    expect(container.read(homeFeedPaginatedProvider).items, isEmpty);
+    expect(container.read(homeFeedPaginatedProvider).hasLoadedInitial, isTrue);
+  });
+
+  test(
     'failed continuation retries the same boundary and refresh retains rows',
     () async {
       final container = buildContainer(failingCalls: true);

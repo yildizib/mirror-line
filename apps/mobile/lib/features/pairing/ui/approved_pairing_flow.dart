@@ -54,12 +54,33 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
   bool _cameraError = false;
   bool _cameraUnavailable = false;
   int _cameraRevision = 0;
+  int _scannerGeneration = 0;
   bool _scanLocked = false;
   bool _invalidScan = false;
 
-  Future<void> _detected(String raw) async {
-    if (!mounted || !_scanning || _scanLocked || widget.presenter.busy) return;
-    setState(() => _scanLocked = true);
+  bool _scannerCurrent(int generation, PairingFlowPresenter presenter) =>
+      mounted &&
+      generation == _scannerGeneration &&
+      identical(presenter, widget.presenter) &&
+      _scanning &&
+      presenter.destination == PairingDestination.manual;
+
+  Future<void> _detected(
+    String raw,
+    int generation,
+    PairingFlowPresenter presenter,
+  ) async {
+    if (!_scannerCurrent(generation, presenter) ||
+        _scanLocked ||
+        presenter.busy) {
+      return;
+    }
+    setState(() {
+      _scanLocked = true;
+      _scannerGeneration++;
+      _cameraRevision++;
+    });
+    final operationGeneration = _scannerGeneration;
     Map<String, Object?> payload = {};
     try {
       final decoded = jsonDecode(raw);
@@ -67,9 +88,13 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
     } on FormatException {
       // The presenter reports invalid codes without exposing scanned content.
     }
-    final presenter = widget.presenter;
     await presenter.redeemQr(payload);
-    if (!mounted || presenter != widget.presenter || !_scanning) return;
+    if (!mounted ||
+        operationGeneration != _scannerGeneration ||
+        !identical(presenter, widget.presenter) ||
+        !_scanning) {
+      return;
+    }
     if (presenter.destination == PairingDestination.invalidCode) {
       setState(() => _scanning = false);
     } else if (presenter.destination == PairingDestination.manual) {
@@ -81,6 +106,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
 
   void _manual() {
     setState(() {
+      _scannerGeneration++;
       _scanning = false;
       _scanLocked = false;
       _invalidScan = false;
@@ -99,6 +125,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
   void didUpdateWidget(ApprovedPairingFlow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.presenter != widget.presenter) {
+      _scannerGeneration++;
       _scanning = !widget.presenter.isMain;
       _showLimit = false;
       _showSecurity = false;
@@ -113,6 +140,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
 
   @override
   void dispose() {
+    _scannerGeneration++;
     WidgetsBinding.instance.removeObserver(this);
     widget.presenter.stop();
     super.dispose();
@@ -125,21 +153,29 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
   }
 
   Future<void> _refreshCamera() async {
+    final generation = _scannerGeneration;
+    final presenter = widget.presenter;
     final controller = ref.read(cameraPermissionControllerProvider);
     await controller.refresh();
-    if (mounted &&
+    if (_scannerCurrent(generation, presenter) &&
         !_cameraUnavailable &&
         controller.state == CameraPermissionState.granted) {
       setState(() {
+        _scannerGeneration++;
         _cameraError = false;
         _cameraRevision++;
       });
     }
   }
 
-  void _cameraFailed(bool permissionDenied) {
-    if (_cameraError || !mounted) return;
+  void _cameraFailed(
+    bool permissionDenied,
+    int generation,
+    PairingFlowPresenter presenter,
+  ) {
+    if (_cameraError || !_scannerCurrent(generation, presenter)) return;
     setState(() {
+      _scannerGeneration++;
       _cameraError = true;
       _cameraUnavailable = !permissionDenied;
     });
@@ -157,6 +193,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
       listenable: widget.presenter,
       builder: (context, _) {
         final presenter = widget.presenter;
+        final scannerGeneration = _scannerGeneration;
         final role = presenter.isMain ? PairingRole.main : PairingRole.source;
         final name =
             widget.sourceName ??
@@ -222,6 +259,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
                   onNewCode: () {
                     presenter.retryCode();
                     setState(() {
+                      _scannerGeneration++;
                       _scanning = true;
                       _scanLocked = false;
                       _invalidScan = false;
@@ -249,12 +287,15 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
                   invalid: _invalidScan,
                   settingsFailed: camera?.settingsFailed ?? false,
                   onCameraRetry: () => setState(() {
+                    _scannerGeneration++;
                     _cameraError = false;
                     _cameraUnavailable = false;
                     _cameraRevision++;
                   }),
                   onSettings: () => unawaited(camera!.openSettings()),
                   onScan: () => setState(() {
+                    _scannerGeneration++;
+                    _cameraRevision++;
                     _scanLocked = false;
                     _invalidScan = false;
                   }),
@@ -264,25 +305,47 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
                       ? const SizedBox.shrink()
                       : widget.scannerWithErrorBuilder?.call(
                               context,
-                              _detected,
-                              _cameraFailed,
+                              (raw) =>
+                                  _detected(raw, scannerGeneration, presenter),
+                              (denied) => _cameraFailed(
+                                denied,
+                                scannerGeneration,
+                                presenter,
+                              ),
                             ) ??
-                            widget.scannerBuilder?.call(context, _detected) ??
+                            widget.scannerBuilder?.call(
+                              context,
+                              (raw) =>
+                                  _detected(raw, scannerGeneration, presenter),
+                            ) ??
                             _PairingQrCamera(
                               key: ValueKey(_cameraRevision),
-                              onDetected: _detected,
-                              onError: _cameraFailed,
+                              onDetected: (raw) =>
+                                  _detected(raw, scannerGeneration, presenter),
+                              onError: (denied) => _cameraFailed(
+                                denied,
+                                scannerGeneration,
+                                presenter,
+                              ),
                             ),
                 ),
                 PairingDestination.manual => ManualCodeScreen(
                   phase: presenter.busy
                       ? PairingPhase.submitting
-                      : presenter.invalidCode
-                      ? PairingPhase.invalid
-                      : PairingPhase.active,
+                      : switch (presenter.codeFailure) {
+                          PairingCodeFailure.invalid => PairingPhase.invalid,
+                          PairingCodeFailure.expired => PairingPhase.expired,
+                          PairingCodeFailure.used => PairingPhase.codeUsed,
+                          null => PairingPhase.active,
+                        },
                   onSubmit: presenter.redeemManual,
+                  onEdited: presenter.retryCode,
                   onBack: cancel,
-                  onScan: () => setState(() => _scanning = true),
+                  onScan: () => setState(() {
+                    _scannerGeneration++;
+                    _cameraRevision++;
+                    _scanning = true;
+                  }),
                 ),
                 PairingDestination.code => MainPairingCodeScreen(
                   payload: presenter.qrPayload ?? '',
@@ -323,7 +386,7 @@ class _ApprovedPairingFlowState extends ConsumerState<ApprovedPairingFlow>
                   onManage: widget.onManageDevices,
                 ),
                 PairingDestination.alreadyPaired => AlreadyPairedScreen(
-                  phase: PairingPhase.connected,
+                  phase: PairingPhase.connectionUnknown,
                   onRemove: widget.onRemoveConnection ?? widget.onManageDevices,
                 ),
                 PairingDestination.failed => PairingFailureScreen(

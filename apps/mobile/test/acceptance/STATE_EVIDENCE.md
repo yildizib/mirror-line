@@ -55,7 +55,7 @@ The current-scope states are listed as in `apps/mobile/test/fixtures/approved_sc
 | SP08 | — | available, enabled, unavailable |
 | SP09 | — | all active, partial, needs attention |
 | M01 | cached: [main:173](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L173) | loading, populated, empty, failed |
-| M02 | — | all, one Source, no Sources |
+| M02 | Local event types: [widget test](../features/home/home_feed_recovery_test.dart), [CI run 47135033897](https://github.com/yildizib/mirror-line/actions/runs/47135033897) | one Source, no Sources; server history |
 | M03 | retry: [main:173](../../../../apps/mobile/test/features/home/approved_main_screens_test.dart#L173) | loading more, end |
 | M04 | — | ringing, answered, missed, ended, stale action |
 | M05 | — | loading, populated, empty, failed |
@@ -103,6 +103,20 @@ The current-scope states are listed as in `apps/mobile/test/fixtures/approved_sc
 
 The audit is intentionally conservative and incomplete: additional tests may cover unverified entries. Review each assertion against the approved screen contract and add state-specific rendered checks before treating a gap as closed.
 
+P05 has a stable localized live warning as the visible countdown approaches
+expiry. The production-presenter transition test passed in
+[code-head CI run 47142256439](https://github.com/yildizib/mirror-line/actions/runs/47142256439):
+8/8 checks, 1,521 mobile tests, zero skipped, 89.959453% aggregate coverage,
+Android JVM tests and the release APK. Physical screen-reader and device
+acceptance remain open.
+
+P11 Source activation now has a localized visible and live processing state.
+The production-shell test covers delayed failure and retry in both languages.
+[Code-head CI run 47136992992](https://github.com/yildizib/mirror-line/actions/runs/47136992992)
+passed 8/8 checks, including 1,515 mobile tests with zero skipped and
+89.932920% aggregate coverage, Android JVM tests and the release APK. This
+does not establish complete pairing success or physical-device acceptance.
+
 ## Supplementary rendered assertions
 
 The following suites address the original audit gaps. The original matrix above
@@ -142,6 +156,38 @@ File: [`account_pairing_state_evidence_test.dart`](account_pairing_state_evidenc
 | P15 | failed | P15 failed authentication P16 removed P17 verified |
 | P16 | default | P15 failed authentication P16 removed P17 verified |
 | P17 | verified | P15 failed authentication P16 removed P17 verified |
+
+P06 production scanner callback fencing has an EN/TR widget regression for
+manual re-entry, retry, presenter replacement and disposal. The focused suite
+passed 12/12 locally; physical scanner acceptance remains open. A network
+request already started by the presenter is not cancelled by the scanner
+callback fence.
+
+P01–P02 production Main pairing entry presents a localized live preparation
+status and Back while presenter composition is pending. EN/TR production-route
+tests cover late completion after exit and unavailable retry; this does not
+establish server readiness. Physical-device acceptance remains open.
+
+P02 production Main eligibility now presents one localized live checking
+status with decorative skeletons. Focused delayed failure/retry route and
+fixture suites passed 29/29 locally; the full mobile suite passed 1,534 tests.
+Physical-device acceptance remains open.
+
+P09 comparison pending now shows one localized live processing status in the
+production route. EN/TR delayed-action and fixture focused suites passed 53/53
+locally; the full mobile suite passed 1,547 tests. This does not establish
+server confirmation or physical-device acceptance.
+
+P10 Main review pending now retains the disabled Confirm label and displays a
+localized live processing status. Focused route and fixture suites passed
+58/58 locally; the full mobile suite passed 1,552 tests. Server confirmation
+and physical-device acceptance remain open.
+
+For an uncertain confirmation, P12 Retry returns to the P09 comparison screen
+while recovery is pending. EN/TR production-route tests for both roles verify
+its live status, disabled actions, one recovery and no second confirmation.
+The focused suite passed 47/47 and the full mobile suite passed 1,565 tests
+locally. Live server and physical-device acceptance remain open.
 
 ### Permissions, Main and Source
 
@@ -232,8 +278,16 @@ tests. These additions address the widget-level qualifications above:
 | X07 | Default, submitting, failed inside a test-created modal | settings/feedback: X07 modal sheet default submitting failed reauthentication |
 | X08 | Distinct device skeleton geometry | settings/feedback: X08 skeleton form event device and conversation geometry |
 
-P07 intentionally retains the approved combined invalid-or-expired copy.
+P07 previously used combined invalid-or-expired copy; the current manual
+route uses distinct localized inline invalid, expired and used feedback.
+The production-route and fixture focused suites passed 39/39 locally, including
+editing and retry; the full mobile suite passed 1,533 tests. Physical-device
+acceptance remains open.
 P13 uses the generic Main label in live pairing when a trusted name is absent.
+The production already-paired result reports Main connection status as unknown;
+EN/TR focused route and fixture suites passed 128/128 locally and the full
+mobile suite passed 1,556 tests. It does not establish live connectivity or
+physical-device acceptance.
 The capability tests establish presentation and interactions; they
 do not establish manufacturer-specific auto-start state or persisted live
 forwarding. The SS02 and SS08 production navigation, production X07 sheet,
@@ -676,6 +730,13 @@ acceptance is established by these fixtures.
 
 ### S05 selected apps follow-up
 
+The production search-empty state includes a localized clear-search action and
+live feedback. The focused EN/TR widget test covers clearing without changing
+saved selection. [Code-head CI run 47137780633](https://github.com/yildizib/mirror-line/actions/runs/47137780633)
+passed 8/8 checks, including 1,516 mobile tests with zero skipped and
+89.919211% aggregate coverage, Android JVM tests and the release APK. This
+does not establish physical device inventory or complete S05 acceptance.
+
 [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart) exercises
 Source Settings navigation and Back in English and Turkish.
 [`watched_apps_capability_test.dart`](../features/settings/watched_apps_capability_test.dart)
@@ -727,6 +788,16 @@ reappears on returning to A: [`main_inbox_persisted_route_test.dart`](main_inbox
 This test seeds a stored event and does not claim to exercise network delivery.
 Full M01/M03 visual parity, Source badges, physical-device behavior and other
 approved states remain open.
+
+### M02 local event-type filters
+
+The production Home feed exposes All, Calls, SMS and Apps filters for activity
+saved on this phone. The English and Turkish widget test covers selection,
+reset and the filtered empty state. Exact code-head CI run 47135033897 passed
+8/8 checks, including 1,518 mobile tests with zero skipped and 89.930467%
+aggregate coverage, Android JVM tests and the release APK. Source selection,
+the one-Source and no-Sources states, and server history remain unverified.
+This local-only slice does not complete M02.
 
 ### M08 production notification detail follow-up
 
@@ -827,10 +898,12 @@ See [`primary_app_shell_test.dart`](../app/primary_app_shell_test.dart).
 
 [`source_self_unpair_route_test.dart`](../features/pairing/ui/source_self_unpair_route_test.dart)
 uses a controller substitute to cover English and Turkish warning, pending,
-uncertain result, confirmed result, accessible error announcement, and local
-cleanup retry. [`source_self_unpair_test.dart`](../features/account/source_self_unpair_test.dart)
+uncertain and unavailable results, retained password on retryable errors,
+password clearing on confirmed removal, invalidation and cleanup, accessible
+error announcement, and local cleanup retry. [`source_self_unpair_test.dart`](../features/account/source_self_unpair_test.dart)
 exercises the account boundary with simulated HTTP and storage, including
-strict 204 handling, account changes, cleanup retry without another DELETE, and
+strict 204 handling, unavailable non-Source identity without DELETE or identity
+clearing, account changes, cleanup retry without another DELETE, and
 explicit re-enrollment after verified revoked-device login. Server integration
 tests separately exercise authorization and the self-revocation contract. The
 confirmed result directs the user to sign in and enroll again; it does not

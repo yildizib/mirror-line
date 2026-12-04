@@ -20,6 +20,7 @@ enum PairingPhase {
   codeUsed,
   submitting,
   connected,
+  connectionUnknown,
   mainUnavailable,
   genericFailure,
   rejected,
@@ -68,12 +69,23 @@ class PairingCopy {
   String get invalid => tr
       ? 'Kod geçersiz veya süresi dolmuş. Ana Telefonda yeni bir kod oluştur.'
       : 'This code is invalid or expired. Generate a new code on the Main Phone.';
+  String get manualInvalid => tr
+      ? 'Kod geçersiz. Kodu kontrol edip tekrar dene.'
+      : 'This code is invalid. Check it and try again.';
+  String get manualExpired => tr
+      ? 'Kodun süresi doldu. Ana Telefonda yeni bir kod oluşturulmasını iste.'
+      : 'This code has expired. Ask the Main Phone to generate a new code.';
+  String get manualUsed => tr
+      ? 'Bu kod zaten kullanıldı. Ana Telefonda yeni bir kod oluşturulmasını iste.'
+      : 'This code has already been used. Ask the Main Phone to generate a new code.';
   String get compare => tr ? 'Kodları karşılaştır' : 'Compare the codes';
   String get compareBody => tr
       ? 'Her iki telefonda da aynı kodun göründüğünden emin ol.'
       : 'Make sure the same code appears on both phones.';
   String get matches => tr ? 'Kodlar eşleşiyor' : 'Codes match';
   String get mismatch => tr ? 'Kodlar eşleşmiyor' : 'Codes don’t match';
+  String get stepProcessing =>
+      tr ? 'Bu eşleştirme adımı işleniyor…' : 'Processing this pairing step…';
   String get success => tr ? 'Kaynak Telefon eklendi' : 'Source Phone added';
   String get failed =>
       tr ? 'Eşleştirme tamamlanamadı.' : 'Pairing couldn’t be completed.';
@@ -86,6 +98,9 @@ class PairingCopy {
   String get alreadyBody => tr
       ? 'Yeni bir Ana ile eşleştirmeden önce mevcut bağlantıyı kaldır.'
       : 'Remove the current connection before pairing with a new Main.';
+  String get mainConnectionUnknown => tr
+      ? 'Ana Telefon bağlantı durumu bilinmiyor.'
+      : 'Main Phone connection status is unknown.';
   String get password => tr ? 'Parola' : 'Password';
   String get confirm => tr ? 'Onayla' : 'Confirm';
   String get done => tr ? 'Tamam' : 'Done';
@@ -263,9 +278,13 @@ class PairingEligibilityScreen extends StatelessWidget {
     return PairingPage(
       title: c.devices,
       children: [
-        if (phase == PairingPhase.checking)
-          ...List.generate(3, (_) => const _Skeleton())
-        else ...[
+        if (phase == PairingPhase.checking) ...[
+          Semantics(liveRegion: true, child: Text(c.checking)),
+          ...List.generate(
+            3,
+            (_) => const ExcludeSemantics(child: _Skeleton()),
+          ),
+        ] else ...[
           PairingMessage(text: c.unavailable),
           FilledButton(onPressed: onRetry, child: Text(c.retry)),
         ],
@@ -377,9 +396,15 @@ class MainPairingCodeScreen extends StatelessWidget {
             ),
           ),
         if (!expired && !refreshing) const SizedBox(height: 8),
-        if (phase == PairingPhase.expiring)
-          PairingMessage(text: c.expires(remaining), warning: true)
-        else if (expired || refreshing)
+        if (phase == PairingPhase.expiring) ...[
+          PairingMessage(
+            text: c.tr
+                ? 'Kodun süresi yakında dolacak.'
+                : 'The code expires soon.',
+            warning: true,
+          ),
+          Text(c.expires(remaining), textAlign: TextAlign.center),
+        ] else if (expired || refreshing)
           const SizedBox.shrink()
         else
           Text(c.expires(remaining), textAlign: TextAlign.center),
@@ -505,12 +530,14 @@ class ManualCodeScreen extends StatefulWidget {
     required this.onSubmit,
     required this.onBack,
     this.onScan,
+    this.onEdited,
     super.key,
   });
   final PairingPhase phase;
   final ValueChanged<String> onSubmit;
   final VoidCallback onBack;
   final VoidCallback? onScan;
+  final VoidCallback? onEdited;
   @override
   State<ManualCodeScreen> createState() => _ManualCodeScreenState();
 }
@@ -532,9 +559,6 @@ class _ManualCodeScreenState extends State<ManualCodeScreen> {
     return PairingPage(
       title: c.manual,
       children: [
-        if (widget.phase == PairingPhase.invalid ||
-            widget.phase == PairingPhase.expired)
-          PairingMessage(text: c.invalid, warning: true),
         const SizedBox(height: 12),
         Text(c.pairingCode),
         const SizedBox(height: 4),
@@ -575,14 +599,17 @@ class _ManualCodeScreenState extends State<ManualCodeScreen> {
               ),
               TextField(
                 controller: controller,
-                enabled: !busy,
+                readOnly: busy,
                 keyboardType: TextInputType.text,
                 textCapitalization: TextCapitalization.characters,
                 inputFormatters: [
                   const _TransferCodeFormatter(),
                   LengthLimitingTextInputFormatter(_codeLength),
                 ],
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) {
+                  setState(() {});
+                  widget.onEdited?.call();
+                },
                 textInputAction: TextInputAction.done,
                 style: const TextStyle(color: Colors.transparent),
                 cursorColor: Colors.transparent,
@@ -594,6 +621,19 @@ class _ManualCodeScreenState extends State<ManualCodeScreen> {
             ],
           ),
         ),
+        if (widget.phase == PairingPhase.invalid ||
+            widget.phase == PairingPhase.expired ||
+            widget.phase == PairingPhase.codeUsed) ...[
+          const SizedBox(height: 8),
+          PairingMessage(
+            text: switch (widget.phase) {
+              PairingPhase.expired => c.manualExpired,
+              PairingPhase.codeUsed => c.manualUsed,
+              _ => c.manualInvalid,
+            },
+            warning: true,
+          ),
+        ],
         const SizedBox(height: 16),
         FilledButton(
           onPressed: busy || !ready
@@ -718,7 +758,12 @@ class VerificationComparisonScreen extends StatelessWidget {
           onPressed: busy ? null : onMismatch,
           child: Text(c.mismatch),
         ),
-        if (busy) const Center(child: CircularProgressIndicator()),
+        if (busy) ...[
+          Semantics(liveRegion: true, child: Text(c.stepProcessing)),
+          const ExcludeSemantics(
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
         if (onSecurity != null)
           TextButton(
             onPressed: busy ? null : onSecurity,
@@ -754,14 +799,14 @@ class ReviewSourceScreen extends StatelessWidget {
         const SizedBox(height: 24),
         FilledButton(
           onPressed: submitting ? null : onConfirm,
-          child: submitting
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(c.confirm),
+          child: Text(c.confirm),
         ),
+        if (submitting) ...[
+          Semantics(liveRegion: true, child: Text(c.stepProcessing)),
+          const ExcludeSemantics(
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
         if (onSecurity != null)
           TextButton(
             onPressed: submitting ? null : onSecurity,
@@ -895,11 +940,16 @@ class AlreadyPairedScreen extends StatelessWidget {
               ? mainName!.trim()
               : (c.tr ? 'Ana Telefon' : 'Main Phone'),
           icon: Icons.phone_android,
-          status: FeatureStatusLabel(
-            phase == PairingPhase.mainUnavailable
-                ? ApprovedStatus.unavailable
-                : ApprovedStatus.active,
-          ),
+          status: phase == PairingPhase.connectionUnknown
+              ? Semantics(
+                  liveRegion: true,
+                  child: Text(c.mainConnectionUnknown),
+                )
+              : FeatureStatusLabel(
+                  phase == PairingPhase.mainUnavailable
+                      ? ApprovedStatus.unavailable
+                      : ApprovedStatus.active,
+                ),
         ),
         const SizedBox(height: 20),
         FilledButton(onPressed: onRemove, child: Text(c.remove)),
@@ -1102,15 +1152,12 @@ class PairingSecurityStatusScreen extends StatelessWidget {
 class _Skeleton extends StatelessWidget {
   const _Skeleton();
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: PairingCopy.of(context).checking,
-    child: Container(
-      height: 64,
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
-      ),
+  Widget build(BuildContext context) => Container(
+    height: 64,
+    margin: const EdgeInsets.only(bottom: 12),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(14),
     ),
   );
 }

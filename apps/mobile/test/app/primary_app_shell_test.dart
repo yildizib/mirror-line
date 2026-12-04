@@ -1,6 +1,7 @@
 import 'package:mirrorline/features/account/ui_service/source_self_unpair_controller.dart';
 import 'package:mirrorline/features/pairing/ui/source_self_unpair_route.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
 import 'dart:async';
 
 import 'package:cryptography/cryptography.dart';
@@ -610,12 +611,12 @@ class _PairingSigner implements ServerPairingProofSigner {
 
 class _FailOnceSourceActivator implements SourceRoleActivator {
   int calls = 0;
+  final first = Completer<SourceRoleActivationResult>();
+  final second = Completer<SourceRoleActivationResult>();
   @override
   Future<SourceRoleActivationResult> activate() async {
     calls++;
-    return calls == 1
-        ? SourceRoleActivationResult.unavailable
-        : SourceRoleActivationResult.activated;
+    return calls == 1 ? first.future : second.future;
   }
 }
 
@@ -1483,6 +1484,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(AlreadyPairedScreen), findsOneWidget);
+        expect(
+          find.text(
+            tr
+                ? 'Ana Telefon bağlantı durumu bilinmiyor.'
+                : 'Main Phone connection status is unknown.',
+          ),
+          findsOneWidget,
+        );
         await tester.tap(
           find.text(
             tr ? 'Mevcut bağlantıyı kaldır' : 'Remove current connection',
@@ -3106,8 +3115,31 @@ void main() {
           );
           await tester.pumpAndSettle();
           await tester.tap(find.text(tr ? 'Devam et' : 'Continue'));
-          await tester.pumpAndSettle();
+          await tester.pump();
           expect(activator.calls, 1);
+          final progressText = tr
+              ? 'Kaynak hazırlanıyor…'
+              : 'Preparing Source…';
+          expect(find.text(progressText), findsOneWidget);
+          expect(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is Semantics &&
+                  widget.properties.liveRegion == true &&
+                  widget.child is Column,
+            ),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<CircularProgressIndicator>(
+                  find.byType(CircularProgressIndicator),
+                )
+                .semanticsLabel,
+            tr ? 'Kaynak hazırlanıyor' : 'Preparing Source',
+          );
+          activator.first.complete(SourceRoleActivationResult.unavailable);
+          await tester.pumpAndSettle();
           expect(
             find.text(
               tr
@@ -3140,6 +3172,11 @@ void main() {
                   : (tr ? 'Eşleştirmeye dön' : 'Back to pairing'),
             ),
           );
+          await tester.pump();
+          if (retry) {
+            expect(find.text(progressText), findsOneWidget);
+            activator.second.complete(SourceRoleActivationResult.activated);
+          }
           await tester.pumpAndSettle();
           expect(activator.calls, retry ? 2 : 1);
           if (retry) {
@@ -3161,6 +3198,53 @@ void main() {
       );
     }
   }
+
+  testWidgets('disposed shell ignores delayed Source activation', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      const {
+        'tokens': {
+          'accessToken': 'a',
+          'refreshToken': 'r',
+          'userId': 'u',
+          'deviceId': 'd',
+        },
+      },
+      devicesResponse: const [
+        {
+          'deviceId': 'd',
+          'role': 'SOURCE',
+          'status': 'ACTIVE',
+          'displayName': 'Source phone',
+          'createdAt': '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    final pairing = presenter(
+      main: false,
+      state: completed(ServerPairingRole.source),
+    );
+    final activator = _FailOnceSourceActivator();
+    addTearDown(pairing.dispose);
+    await show(
+      tester,
+      gateway.response,
+      gateway: gateway,
+      sourcePairingPresenter: pairing,
+      sourceRoleActivator: activator,
+    );
+    await loginForRelay(tester);
+    await tester.tap(find.text('Resume pairing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    expect(find.text('Preparing Source…'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    activator.first.complete(SourceRoleActivationResult.activated);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('returning Source activates only after recovered completion', (
     tester,

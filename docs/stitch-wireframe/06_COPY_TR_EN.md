@@ -95,15 +95,20 @@ code route. It does not assert that an email was delivered or offer a resend.
 | pairing.expires | Kod {time} içinde sona erecek | Code expires in {time} |
 | pairing.refresh | Yeni kod oluştur | Generate new code |
 | pairing.invalid | Kod geçersiz veya süresi dolmuş. Ana Telefonda yeni bir kod oluştur. | This code is invalid or expired. Generate a new code on the Main Phone. |
+| pairing.manualInvalid | Kod geçersiz. Kodu kontrol edip tekrar dene. | This code is invalid. Check it and try again. |
+| pairing.manualExpired | Kodun süresi doldu. Ana Telefonda yeni bir kod oluşturulmasını iste. | This code has expired. Ask the Main Phone to generate a new code. |
+| pairing.manualUsed | Bu kod zaten kullanıldı. Ana Telefonda yeni bir kod oluşturulmasını iste. | This code has already been used. Ask the Main Phone to generate a new code. |
 | pairing.compareTitle | Kodları karşılaştır | Compare the codes |
 | pairing.compareBody | Her iki telefonda da aynı kodun göründüğünden emin ol. | Make sure the same code appears on both phones. |
 | pairing.matches | Kodlar eşleşiyor | Codes match |
 | pairing.mismatch | Kodlar eşleşmiyor | Codes don’t match |
+| pairing.stepProcessing | Bu eşleştirme adımı işleniyor… | Processing this pairing step… |
 | pairing.success | Kaynak Telefon eklendi | Source Phone added |
 | pairing.failed | Eşleştirme tamamlanamadı. | Pairing couldn’t be completed. |
 | pairing.retry | Tekrar dene | Try again |
 | pairing.alreadyTitle | Bu Kaynak zaten bir Ana Telefona bağlı | This Source is already connected to a Main Phone |
 | pairing.alreadyBody | Yeni bir Ana ile eşleştirmeden önce mevcut bağlantıyı kaldır. | Remove the current connection before pairing with a new Main. |
+| pairing.mainConnectionUnknown | Ana Telefon bağlantı durumu bilinmiyor. | Main Phone connection status is unknown. |
 | pairing.removeConnection | Mevcut bağlantıyı kaldır | Remove current connection |
 
 ## Main permissions
