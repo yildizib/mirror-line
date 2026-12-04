@@ -263,6 +263,9 @@ void main() {
     final container = buildContainer(failingCalls: true);
     final calls = container.read(callFacadeProvider.notifier) as _FailingCalls;
     await calls.load();
+    final sms = container.read(smsFacadeProvider.notifier);
+    await sms.load();
+    await sms.add(makeSms('new-filter-sms', DateTime.utc(2026)));
     calls.hold = Completer<void>();
     final old = container.read(homeFeedPaginatedProvider.notifier);
     final pending = old.loadInitial();
@@ -270,9 +273,16 @@ void main() {
     container.read(homeFeedFilterProvider.notifier).state = HomeFeedFilter.sms;
     final current = container.read(homeFeedPaginatedProvider.notifier);
     await current.loadInitial();
+    expect(
+      container.read(homeFeedPaginatedProvider).items.map((item) => item.id),
+      ['new-filter-sms'],
+    );
     calls.hold!.complete();
     await pending;
-    expect(container.read(homeFeedPaginatedProvider).items, isEmpty);
+    expect(
+      container.read(homeFeedPaginatedProvider).items.map((item) => item.id),
+      ['new-filter-sms'],
+    );
     expect(container.read(homeFeedPaginatedProvider).hasLoadedInitial, isTrue);
   });
 
@@ -647,5 +657,36 @@ void main() {
     await notifier.refresh();
 
     expect(container.read(homeFeedPaginatedProvider).items, isEmpty);
+  });
+  test('all three source changes automatically refresh Home', () async {
+    final container = buildContainer();
+    final calls = container.read(callFacadeProvider.notifier);
+    final sms = container.read(smsFacadeProvider.notifier);
+    final notifications = container.read(notificationFacadeProvider.notifier);
+    await Future.wait([calls.load(), sms.load(), notifications.load()]);
+    final subscription = container.listen(homeFeedPaginatedProvider, (_, _) {});
+    addTearDown(subscription.close);
+    final notifier = container.read(homeFeedPaginatedProvider.notifier);
+    await notifier.loadInitial();
+    final now = DateTime.utc(2026);
+    await calls.add(makeCall('auto-call', now));
+    await sms.add(
+      makeSms('auto-sms', now.subtract(const Duration(seconds: 1))),
+    );
+    await notifications.add(
+      makeNotif('auto-notification', now.subtract(const Duration(seconds: 2))),
+    );
+    for (var i = 0; i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final ids = container
+          .read(homeFeedPaginatedProvider)
+          .items
+          .map((item) => item.id)
+          .toSet();
+      if (ids.containsAll({'auto-call', 'auto-sms', 'auto-notification'})) {
+        return;
+      }
+    }
+    fail('Home did not refresh all three source updates');
   });
 }

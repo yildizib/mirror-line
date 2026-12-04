@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirrorline/features/calls/domain/call_event.dart';
 import 'package:mirrorline/features/notifications/domain/notification_event.dart';
 import 'package:mirrorline/features/notifications/ui/notification_event_detail_route.dart';
 import 'package:mirrorline/features/notifications/ui_service/notification_detail_provider.dart';
@@ -138,15 +137,13 @@ void main() {
             hasError: true,
             items: [
               CallFeedItem(
-                CallEvent(
+                HomeCallView(
                   id: 'call',
                   direction: 'incoming',
                   number: '+111',
                   contactName: 'Alice',
                   timestamp: date,
-                  encrypted: '',
                   status: 'missed',
-                  createdAt: date,
                 ),
               ),
             ],
@@ -202,16 +199,13 @@ void main() {
         expect(opened, isTrue);
         final date = DateTime.utc(2026);
         final item = NotificationFeedItem(
-          NotificationEvent(
+          HomeNotificationView(
             id: 'relay:test',
-            nativeId: 'private-native-id',
             packageName: 'example.app',
             appName: 'Selected App',
             title: 'Hello',
             text: 'World',
-            encrypted: 'ciphertext',
             timestamp: date,
-            createdAt: date,
           ),
         );
         feed.show(
@@ -308,7 +302,18 @@ void main() {
       );
       feed.show(
         PaginatedListState(
-          items: [NotificationFeedItem(event)],
+          items: [
+            NotificationFeedItem(
+              HomeNotificationView(
+                id: event.id,
+                packageName: event.packageName,
+                appName: event.appName,
+                title: event.title,
+                text: event.text,
+                timestamp: event.timestamp,
+              ),
+            ),
+          ],
           hasLoadedInitial: true,
           hasReachedEnd: true,
         ),

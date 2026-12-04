@@ -217,8 +217,7 @@ class PrimaryAppShellState extends ConsumerState<PrimaryAppShell> {
   }
 
   void _showAuthenticatedHome({bool openPairing = false}) {
-    ref.invalidate(notificationFacadeProvider);
-    ref.invalidate(homeFeedPaginatedProvider);
+    ref.read(homeFeedSessionActionsProvider).reset();
     final navigator = Navigator.of(context);
     navigator.pushReplacement(
       MaterialPageRoute(builder: (_) => const AuthenticatedAppShell()),

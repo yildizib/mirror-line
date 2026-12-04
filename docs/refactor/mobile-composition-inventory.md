@@ -108,21 +108,20 @@ Layer: `app shell`; AST sites: 3; broad candidate lines for review: 0.
 
 ## `lib/app/primary_app_shell.dart`
 
-Layer: `app shell`; AST sites: 11; broad candidate lines for review: 2.
+Layer: `app shell`; AST sites: 10; broad candidate lines for review: 2.
 
 - L149 | `PrimaryAppShellState._login.controller` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
 - L163 | `PrimaryAppShellState._login.role` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
-- L220 | `PrimaryAppShellState._showAuthenticatedHome` | provider access or invalidation candidate | `ref.invalidate(notificationFacadeProvider)`
-- L221 | `PrimaryAppShellState._showAuthenticatedHome` | provider access or invalidation candidate | `ref.invalidate(homeFeedPaginatedProvider)`
-- L391 | `PrimaryAppShellState._enroll.result` | provider access or invalidation candidate | `ref.read(deviceEnrollmentControllerProvider)`
-- L424 | `PrimaryAppShellState._activateSource` | provider access or invalidation candidate | `ref.read(sourceRoleActivationControllerProvider)`
-- L756 | `_SourceEnrollmentPairingRoute.build.presenter` | provider access or invalidation candidate | `ref.watch(sourceEnrollmentPairingPresenterProvider)`
-- L883 | `_CreateAccountRouteState._checkVerification.result` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
-- L915 | `_CreateAccountRouteState._resendVerification.result` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
-- L944 | `_CreateAccountRouteState._changeRegistrationEmail.result` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
-- L1001 | `_CreateAccountRouteState._submit.result` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
-- L755 | `_SourceEnrollmentPairingRoute.build` | review: `Widget build(BuildContext context, WidgetRef ref) {`
-- L784 | `_SourceEnrollmentPairingRoute._unavailable` | review: `Widget _unavailable(BuildContext context, WidgetRef ref) => PopScope(`
+- L220 | `PrimaryAppShellState._showAuthenticatedHome` | provider access or invalidation candidate | `ref.read(homeFeedSessionActionsProvider)`
+- L390 | `PrimaryAppShellState._enroll.result` | provider access or invalidation candidate | `ref.read(deviceEnrollmentControllerProvider)`
+- L423 | `PrimaryAppShellState._activateSource` | provider access or invalidation candidate | `ref.read(sourceRoleActivationControllerProvider)`
+- L755 | `_SourceEnrollmentPairingRoute.build.presenter` | provider access or invalidation candidate | `ref.watch(sourceEnrollmentPairingPresenterProvider)`
+- L882 | `_CreateAccountRouteState._checkVerification.result` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
+- L914 | `_CreateAccountRouteState._resendVerification.result` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
+- L943 | `_CreateAccountRouteState._changeRegistrationEmail.result` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
+- L1000 | `_CreateAccountRouteState._submit.result` | provider access or invalidation candidate | `ref.read(accountControllerProvider)`
+- L754 | `_SourceEnrollmentPairingRoute.build` | review: `Widget build(BuildContext context, WidgetRef ref) {`
+- L783 | `_SourceEnrollmentPairingRoute._unavailable` | review: `Widget _unavailable(BuildContext context, WidgetRef ref) => PopScope(`
 
 ## `lib/core/config/server_config.dart`
 
@@ -422,21 +421,19 @@ Layer: `ui_service`; AST sites: 4; broad candidate lines for review: 0.
 
 ## `lib/features/account/ui_service/authenticated_session_controller.dart`
 
-Layer: `ui_service`; AST sites: 13; broad candidate lines for review: 1.
+Layer: `ui_service`; AST sites: 11; broad candidate lines for review: 1.
 
 - L21 | `AuthenticatedSessionController.logout.result` | provider access or invalidation candidate | `_ref.read(accountControllerProvider)`
 - L30 | `AuthenticatedSessionController.confirmLogout.result` | provider access or invalidation candidate | `_ref.read(accountControllerProvider)`
-- L44 | `AuthenticatedSessionController._clearNotificationView` | provider access or invalidation candidate | `_ref.read(notificationFacadeProvider.notifier)`
-- L45 | `AuthenticatedSessionController._clearNotificationView` | provider access or invalidation candidate | `_ref.invalidate(homeFeedPaginatedProvider)`
-- L49 | `AuthenticatedSessionController._refreshNotificationView` | provider access or invalidation candidate | `_ref.invalidate(notificationFacadeProvider)`
-- L50 | `AuthenticatedSessionController._refreshNotificationView` | provider access or invalidation candidate | `_ref.invalidate(homeFeedPaginatedProvider)`
-- L54 | `AuthenticatedSessionController._invalidateSessionUi` | provider access or invalidation candidate | `_ref.invalidate(relayTestControllerProvider)`
-- L56 | `AuthenticatedSessionController._invalidateSessionUi` | provider access or invalidation candidate | `_ref.invalidate(sourceEnrollmentPairingFacadeProvider)`
-- L57 | `AuthenticatedSessionController._invalidateSessionUi` | provider access or invalidation candidate | `_ref.invalidate(sourceEnrollmentPairingPresenterProvider)`
-- L58 | `AuthenticatedSessionController._invalidateSessionUi` | provider access or invalidation candidate | `_ref.invalidate(mainPairingPresenterProvider)`
-- L62 | `<top-level>` | provider declaration | `authenticatedSessionControllerProvider = Provider<AuthenticatedSessionController>((ref) => AuthenticatedSessionController(ref))`
-- L63 | `authenticatedSessionControllerProvider` | composition constructor candidate | `Provider<AuthenticatedSessionController>((ref) => AuthenticatedSessionController(ref))`
-- L64 | `authenticatedSessionControllerProvider` | composition constructor candidate | `AuthenticatedSessionController(ref)`
+- L44 | `AuthenticatedSessionController._clearNotificationView` | provider access or invalidation candidate | `_ref.read(homeFeedSessionActionsProvider)`
+- L48 | `AuthenticatedSessionController._refreshNotificationView` | provider access or invalidation candidate | `_ref.read(homeFeedSessionActionsProvider)`
+- L52 | `AuthenticatedSessionController._invalidateSessionUi` | provider access or invalidation candidate | `_ref.invalidate(relayTestControllerProvider)`
+- L54 | `AuthenticatedSessionController._invalidateSessionUi` | provider access or invalidation candidate | `_ref.invalidate(sourceEnrollmentPairingFacadeProvider)`
+- L55 | `AuthenticatedSessionController._invalidateSessionUi` | provider access or invalidation candidate | `_ref.invalidate(sourceEnrollmentPairingPresenterProvider)`
+- L56 | `AuthenticatedSessionController._invalidateSessionUi` | provider access or invalidation candidate | `_ref.invalidate(mainPairingPresenterProvider)`
+- L60 | `<top-level>` | provider declaration | `authenticatedSessionControllerProvider = Provider<AuthenticatedSessionController>((ref) => AuthenticatedSessionController(ref))`
+- L61 | `authenticatedSessionControllerProvider` | composition constructor candidate | `Provider<AuthenticatedSessionController>((ref) => AuthenticatedSessionController(ref))`
+- L62 | `authenticatedSessionControllerProvider` | composition constructor candidate | `AuthenticatedSessionController(ref)`
 - L16 | `AuthenticatedSessionController` | review: `final Ref _ref;`
 
 ## `lib/features/account/ui_service/device_enrollment_controller.dart`
@@ -619,22 +616,48 @@ Layer: `facade`; AST sites: 4; broad candidate lines for review: 1.
 - L15 | `sourcePermissionsFacadeProvider` | provider access or invalidation candidate | `ref.read(permissionStatusFacadeProvider)`
 - L9 | `<top-level>` | review: `permissionStatusFacadeProvider;`
 
+## `lib/features/home/service/home_feed_service.dart`
+
+Layer: `service`; AST sites: 20; broad candidate lines for review: 1.
+
+- L31 | `<top-level>` | provider declaration | `homeFeedServiceProvider = Provider<HomeFeedService>(HomeFeedService.new)`
+- L31 | `homeFeedServiceProvider` | composition constructor candidate | `Provider<HomeFeedService>(HomeFeedService.new)`
+- L31 | `homeFeedServiceProvider` | composition constructor tear-off candidate | `HomeFeedService.new`
+- L32 | `<top-level>` | provider declaration | `homeFeedCallsProvider = Provider<List<CallHistoryRecord>>((ref) => ref.watch(callHistoryRecordsProvider))`
+- L32 | `homeFeedCallsProvider` | composition constructor candidate | `Provider<List<CallHistoryRecord>>((ref) => ref.watch(callHistoryRecordsProvider))`
+- L33 | `homeFeedCallsProvider` | provider access or invalidation candidate | `ref.watch(callHistoryRecordsProvider)`
+- L35 | `<top-level>` | provider declaration | `homeFeedSmsProvider = Provider<List<SmsHistoryRecord>>((ref) => ref.watch(smsHistoryRecordsProvider))`
+- L35 | `homeFeedSmsProvider` | composition constructor candidate | `Provider<List<SmsHistoryRecord>>((ref) => ref.watch(smsHistoryRecordsProvider))`
+- L36 | `homeFeedSmsProvider` | provider access or invalidation candidate | `ref.watch(smsHistoryRecordsProvider)`
+- L38 | `<top-level>` | provider declaration | `homeFeedNotificationsProvider = Provider<List<HomeNotificationRecord>>((ref) => ref.watch(notificationFacadeProvider).map(_notificationRecord).toList())`
+- L38 | `homeFeedNotificationsProvider` | composition constructor candidate | `Provider<List<HomeNotificationRecord>>((ref) => ref.watch(notificationFacadeProvider).map(_notificationRecord).toList())`
+- L40 | `homeFeedNotificationsProvider` | provider access or invalidation candidate | `ref.watch(notificationFacadeProvider)`
+- L42 | `<top-level>` | provider declaration | `homeFeedHistoryResetProvider = Provider<int>((ref) => ref.watch(callHistoryResetProvider))`
+- L42 | `homeFeedHistoryResetProvider` | composition constructor candidate | `Provider<int>((ref) => ref.watch(callHistoryResetProvider))`
+- L43 | `homeFeedHistoryResetProvider` | provider access or invalidation candidate | `ref.watch(callHistoryResetProvider)`
+- L54 | `HomeFeedService.calls` | provider access or invalidation candidate | `_ref.read(callHistoryServiceProvider)`
+- L59 | `HomeFeedService.sms` | provider access or invalidation candidate | `_ref.read(smsHistoryServiceProvider)`
+- L64 | `HomeFeedService.notifications` | provider access or invalidation candidate | `_ref.read(notificationFacadeProvider.notifier)`
+- L72 | `HomeFeedService.clearNotifications` | provider access or invalidation candidate | `_ref.read(notificationFacadeProvider.notifier)`
+- L75 | `HomeFeedService.resetNotifications` | provider access or invalidation candidate | `_ref.invalidate(notificationFacadeProvider)`
+- L48 | `HomeFeedService` | review: `final Ref _ref;`
+
 ## `lib/features/home/ui/home_feed_screen.dart`
 
 Layer: `ui`; AST sites: 8; broad candidate lines for review: 4.
 
-- L48 | `HomeFeedScreen.build.filter` | provider access or invalidation candidate | `ref.watch(homeFeedFilterProvider)`
-- L85 | `HomeFeedScreen.build` | provider access or invalidation candidate | `ref.read(homeFeedFilterProvider.notifier)`
-- L92 | `HomeFeedScreen.build` | provider access or invalidation candidate | `ref.read(homeFeedFilterProvider.notifier)`
-- L114 | `HomeFeedScreen._content.feedState` | provider access or invalidation candidate | `ref.watch(homeFeedPaginatedProvider)`
-- L134 | `HomeFeedScreen._content` | provider access or invalidation candidate | `ref.read(homeFeedPaginatedProvider.notifier)`
-- L140 | `HomeFeedScreen._content.filter` | provider access or invalidation candidate | `ref.watch(homeFeedFilterProvider)`
-- L187 | `HomeFeedScreen._content` | provider access or invalidation candidate | `ref.read(homeFeedPaginatedProvider.notifier)`
-- L234 | `HomeFeedScreen._content` | provider access or invalidation candidate | `ref.read(homeFeedPaginatedProvider.notifier)`
-- L15 | `HomeFeedScreen` | review: `/// one read-only chronological stream (see homeFeedProvider). Tapping a`
-- L47 | `HomeFeedScreen.build` | review: `Widget build(BuildContext context, WidgetRef ref) {`
-- L113 | `HomeFeedScreen._content` | review: `Widget _content(BuildContext context, WidgetRef ref) {`
-- L165 | `HomeFeedScreen._content` | review: `// items are already sorted newest first by homeFeedProvider. Walk the`
+- L47 | `HomeFeedScreen.build.filter` | provider access or invalidation candidate | `ref.watch(homeFeedFilterProvider)`
+- L84 | `HomeFeedScreen.build` | provider access or invalidation candidate | `ref.read(homeFeedFilterProvider.notifier)`
+- L91 | `HomeFeedScreen.build` | provider access or invalidation candidate | `ref.read(homeFeedFilterProvider.notifier)`
+- L113 | `HomeFeedScreen._content.feedState` | provider access or invalidation candidate | `ref.watch(homeFeedPaginatedProvider)`
+- L133 | `HomeFeedScreen._content` | provider access or invalidation candidate | `ref.read(homeFeedPaginatedProvider.notifier)`
+- L139 | `HomeFeedScreen._content.filter` | provider access or invalidation candidate | `ref.watch(homeFeedFilterProvider)`
+- L186 | `HomeFeedScreen._content` | provider access or invalidation candidate | `ref.read(homeFeedPaginatedProvider.notifier)`
+- L233 | `HomeFeedScreen._content` | provider access or invalidation candidate | `ref.read(homeFeedPaginatedProvider.notifier)`
+- L14 | `HomeFeedScreen` | review: `/// one read-only chronological stream (see homeFeedProvider). Tapping a`
+- L46 | `HomeFeedScreen.build` | review: `Widget build(BuildContext context, WidgetRef ref) {`
+- L112 | `HomeFeedScreen._content` | review: `Widget _content(BuildContext context, WidgetRef ref) {`
+- L164 | `HomeFeedScreen._content` | review: `// items are already sorted newest first by homeFeedProvider. Walk the`
 
 ## `lib/features/home/ui/home_screen.dart`
 
@@ -693,36 +716,42 @@ Layer: `ui_service`; AST sites: 3; broad candidate lines for review: 0.
 
 ## `lib/features/home/ui_service/home_feed_provider.dart`
 
-Layer: `ui_service`; AST sites: 25; broad candidate lines for review: 3.
+Layer: `ui_service`; AST sites: 32; broad candidate lines for review: 2.
 
-- L64 | `<top-level>` | provider declaration | `homeFeedProvider = Provider<List<HomeFeedItem>>((ref) {final calls = ref.watch(callFacadeProvider); final sms = ref.watch(smsFacadeProvider); final notifications = ref.watch(notificationFacadeProvider); final items = <HomeFeedItem>[...calls.map(CallFeedItem.new), ...sms.map(SmsFeedItem.new), ...notifications.map(NotificationFeedItem.new)]; items.sort((a, b) => b.timestamp.compareTo(a.timestamp)); return items;})`
-- L64 | `homeFeedProvider` | composition constructor candidate | `Provider<List<HomeFeedItem>>((ref) {final calls = ref.watch(callFacadeProvider); final sms = ref.watch(smsFacadeProvider); final notifications = ref.watch(notificationFacadeProvider); final items = <HomeFeedItem>[...calls.map(CallFeedItem.new), ...sms.map(SmsFeedItem.new), ...notifications.map(NotificationFeedItem.new)]; items.sort((a, b) => b.timestamp.compareTo(a.timestamp)); return items;})`
-- L65 | `homeFeedProvider.calls` | provider access or invalidation candidate | `ref.watch(callFacadeProvider)`
-- L66 | `homeFeedProvider.sms` | provider access or invalidation candidate | `ref.watch(smsFacadeProvider)`
-- L67 | `homeFeedProvider.notifications` | provider access or invalidation candidate | `ref.watch(notificationFacadeProvider)`
-- L70 | `homeFeedProvider.items` | composition constructor tear-off candidate | `CallFeedItem.new`
-- L71 | `homeFeedProvider.items` | composition constructor tear-off candidate | `SmsFeedItem.new`
-- L72 | `homeFeedProvider.items` | composition constructor tear-off candidate | `NotificationFeedItem.new`
-- L83 | `<top-level>` | provider declaration | `homeFeedFilterProvider = StateProvider<HomeFeedFilter>((ref) => HomeFeedFilter.all)`
-- L83 | `homeFeedFilterProvider` | composition constructor candidate | `StateProvider<HomeFeedFilter>((ref) => HomeFeedFilter.all)`
-- L87 | `<top-level>` | provider declaration | `homeFeedPaginatedProvider = StateNotifierProvider<HomeFeedPaginated, PaginatedListState<HomeFeedItem>>((ref) {ref.watch(historyChangeSignalProvider); final notifier = HomeFeedPaginated(ref, ref.watch(homeFeedFilterProvider)); Future.microtask(() => notifier.loadInitial()); ref.listen(callFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());}); ref.listen(smsFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());}); ref.listen(notificationFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());}); return notifier;})`
-- L88 | `homeFeedPaginatedProvider` | composition constructor candidate | `StateNotifierProvider<HomeFeedPaginated, PaginatedListState<HomeFeedItem>>((ref) {ref.watch(historyChangeSignalProvider); final notifier = HomeFeedPaginated(ref, ref.watch(homeFeedFilterProvider)); Future.microtask(() => notifier.loadInitial()); ref.listen(callFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());}); ref.listen(smsFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());}); ref.listen(notificationFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());}); return notifier;})`
-- L91 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `ref.watch(historyChangeSignalProvider)`
-- L92 | `homeFeedPaginatedProvider.notifier` | composition constructor candidate | `HomeFeedPaginated(ref, ref.watch(homeFeedFilterProvider))`
-- L94 | `homeFeedPaginatedProvider.notifier` | provider access or invalidation candidate | `ref.watch(homeFeedFilterProvider)`
-- L97 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `ref.listen(callFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());})`
-- L98 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `notifier.refresh()`
-- L100 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `ref.listen(smsFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());})`
-- L101 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `notifier.refresh()`
-- L103 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `ref.listen(notificationFacadeProvider, (_, _) {Future.microtask(() => notifier.refresh());})`
-- L104 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `notifier.refresh()`
-- L162 | `HomeFeedPaginated._run` | provider access or invalidation candidate | `refresh()`
-- L182 | `HomeFeedPaginated._take` | provider access or invalidation candidate | `ref.read(callFacadeProvider.notifier)`
-- L189 | `HomeFeedPaginated._take` | provider access or invalidation candidate | `ref.read(smsFacadeProvider.notifier)`
-- L196 | `HomeFeedPaginated._take` | provider access or invalidation candidate | `ref.read(notificationFacadeProvider.notifier)`
-- L12 | `<top-level>` | review: `show notificationFacadeProvider;`
-- L60 | `<top-level>` | review: `/// Merges callFacadeProvider + smsFacadeProvider + notificationFacadeProvider`
-- L115 | `HomeFeedPaginated` | review: `final Ref ref;`
+- L94 | `<top-level>` | provider declaration | `homeFeedSessionActionsProvider = Provider<HomeFeedSessionActions>(HomeFeedSessionActions.new)`
+- L94 | `homeFeedSessionActionsProvider` | composition constructor candidate | `Provider<HomeFeedSessionActions>(HomeFeedSessionActions.new)`
+- L95 | `homeFeedSessionActionsProvider` | composition constructor tear-off candidate | `HomeFeedSessionActions.new`
+- L102 | `HomeFeedSessionActions.clear` | provider access or invalidation candidate | `_ref.read(homeFeedServiceProvider)`
+- L103 | `HomeFeedSessionActions.clear` | provider access or invalidation candidate | `_ref.invalidate(homeFeedPaginatedProvider)`
+- L107 | `HomeFeedSessionActions.reset` | provider access or invalidation candidate | `_ref.read(homeFeedServiceProvider)`
+- L108 | `HomeFeedSessionActions.reset` | provider access or invalidation candidate | `_ref.invalidate(homeFeedPaginatedProvider)`
+- L161 | `<top-level>` | provider declaration | `homeFeedProvider = Provider<List<HomeFeedItem>>((ref) {final calls = ref.watch(homeFeedCallsProvider).map(HomeCallView.fromRecord); final sms = ref.watch(homeFeedSmsProvider).map(HomeSmsView.fromRecord); final notifications = ref.watch(homeFeedNotificationsProvider).map(HomeNotificationView.fromRecord); final items = <HomeFeedItem>[...calls.map(CallFeedItem.new), ...sms.map(SmsFeedItem.new), ...notifications.map(NotificationFeedItem.new)]; items.sort((a, b) => b.timestamp.compareTo(a.timestamp)); return items;})`
+- L161 | `homeFeedProvider` | composition constructor candidate | `Provider<List<HomeFeedItem>>((ref) {final calls = ref.watch(homeFeedCallsProvider).map(HomeCallView.fromRecord); final sms = ref.watch(homeFeedSmsProvider).map(HomeSmsView.fromRecord); final notifications = ref.watch(homeFeedNotificationsProvider).map(HomeNotificationView.fromRecord); final items = <HomeFeedItem>[...calls.map(CallFeedItem.new), ...sms.map(SmsFeedItem.new), ...notifications.map(NotificationFeedItem.new)]; items.sort((a, b) => b.timestamp.compareTo(a.timestamp)); return items;})`
+- L162 | `homeFeedProvider.calls` | provider access or invalidation candidate | `ref.watch(homeFeedCallsProvider)`
+- L163 | `homeFeedProvider.sms` | provider access or invalidation candidate | `ref.watch(homeFeedSmsProvider)`
+- L164 | `homeFeedProvider.notifications` | provider access or invalidation candidate | `ref.watch(homeFeedNotificationsProvider)`
+- L169 | `homeFeedProvider.items` | composition constructor tear-off candidate | `CallFeedItem.new`
+- L170 | `homeFeedProvider.items` | composition constructor tear-off candidate | `SmsFeedItem.new`
+- L171 | `homeFeedProvider.items` | composition constructor tear-off candidate | `NotificationFeedItem.new`
+- L182 | `<top-level>` | provider declaration | `homeFeedFilterProvider = StateProvider<HomeFeedFilter>((ref) => HomeFeedFilter.all)`
+- L182 | `homeFeedFilterProvider` | composition constructor candidate | `StateProvider<HomeFeedFilter>((ref) => HomeFeedFilter.all)`
+- L186 | `<top-level>` | provider declaration | `homeFeedPaginatedProvider = StateNotifierProvider<HomeFeedPaginated, PaginatedListState<HomeFeedItem>>((ref) {ref.watch(homeFeedHistoryResetProvider); final notifier = HomeFeedPaginated(ref, ref.watch(homeFeedFilterProvider)); Future.microtask(() => notifier.loadInitial()); ref.listen(homeFeedCallsProvider, (_, _) {Future.microtask(() => notifier.refresh());}); ref.listen(homeFeedSmsProvider, (_, _) {Future.microtask(() => notifier.refresh());}); ref.listen(homeFeedNotificationsProvider, (_, _) {Future.microtask(() => notifier.refresh());}); return notifier;})`
+- L187 | `homeFeedPaginatedProvider` | composition constructor candidate | `StateNotifierProvider<HomeFeedPaginated, PaginatedListState<HomeFeedItem>>((ref) {ref.watch(homeFeedHistoryResetProvider); final notifier = HomeFeedPaginated(ref, ref.watch(homeFeedFilterProvider)); Future.microtask(() => notifier.loadInitial()); ref.listen(homeFeedCallsProvider, (_, _) {Future.microtask(() => notifier.refresh());}); ref.listen(homeFeedSmsProvider, (_, _) {Future.microtask(() => notifier.refresh());}); ref.listen(homeFeedNotificationsProvider, (_, _) {Future.microtask(() => notifier.refresh());}); return notifier;})`
+- L190 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `ref.watch(homeFeedHistoryResetProvider)`
+- L191 | `homeFeedPaginatedProvider.notifier` | composition constructor candidate | `HomeFeedPaginated(ref, ref.watch(homeFeedFilterProvider))`
+- L193 | `homeFeedPaginatedProvider.notifier` | provider access or invalidation candidate | `ref.watch(homeFeedFilterProvider)`
+- L196 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `ref.listen(homeFeedCallsProvider, (_, _) {Future.microtask(() => notifier.refresh());})`
+- L197 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `notifier.refresh()`
+- L199 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `ref.listen(homeFeedSmsProvider, (_, _) {Future.microtask(() => notifier.refresh());})`
+- L200 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `notifier.refresh()`
+- L202 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `ref.listen(homeFeedNotificationsProvider, (_, _) {Future.microtask(() => notifier.refresh());})`
+- L203 | `homeFeedPaginatedProvider` | provider access or invalidation candidate | `notifier.refresh()`
+- L261 | `HomeFeedPaginated._run` | provider access or invalidation candidate | `refresh()`
+- L281 | `HomeFeedPaginated._take` | provider access or invalidation candidate | `ref.read(homeFeedServiceProvider)`
+- L289 | `HomeFeedPaginated._take` | provider access or invalidation candidate | `ref.read(homeFeedServiceProvider)`
+- L297 | `HomeFeedPaginated._take` | provider access or invalidation candidate | `ref.read(homeFeedServiceProvider)`
+- L100 | `HomeFeedSessionActions` | review: `final Ref _ref;`
+- L214 | `HomeFeedPaginated` | review: `final Ref ref;`
 
 ## `lib/features/home/ui_service/source_status_provider.dart`
 
@@ -2996,4 +3025,4 @@ Layer: `ui`; AST sites: 0; broad candidate lines for review: 0.
 
 —
 
-Files: 312; AST sites: 1173; broad unmatched review lines: 93.
+Files: 313; AST sites: 1197; broad unmatched review lines: 93.
