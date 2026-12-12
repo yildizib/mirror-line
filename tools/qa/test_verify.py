@@ -1,67 +1,160 @@
-"""Regression tests for the deliberately fail-closed QA entry point."""
+"""Orchestration regression tests; no real QA helpers are run."""
 
 import importlib.machinery
 import importlib.util
+import json
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-
-LOADER = importlib.machinery.SourceFileLoader(
-    "verify", str(Path(__file__).with_name("verify"))
-)
+LOADER = importlib.machinery.SourceFileLoader("verify", str(Path(__file__).with_name("verify")))
 SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
 verify = importlib.util.module_from_spec(SPEC)
 LOADER.exec_module(verify)
 
 
 class VerifyTests(unittest.TestCase):
-    def test_abbreviated_candidate_is_rejected(self):
+    def test_full_commit_required(self):
         with mock.patch.object(verify, "git", return_value="a" * 40):
             with self.assertRaisesRegex(ValueError, "full commit"):
                 verify.full_commit(Path("."), "aaaa")
+            self.assertEqual(verify.full_commit(Path("."), "a" * 40), "a" * 40)
 
-    def test_full_candidate_is_accepted(self):
-        commit = "a" * 40
-        with mock.patch.object(verify, "git", return_value=commit):
-            self.assertEqual(verify.full_commit(Path("."), commit), commit)
+    def test_git_failure_and_missing_tool_are_not_success(self):
+        with mock.patch.object(verify.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 1, "", "")):
+            with self.assertRaisesRegex(ValueError, "git .* failed"):
+                verify.git(Path("."), "status")
+        with mock.patch.object(verify.subprocess, "run", side_effect=OSError):
+            self.assertTrue(all(value is None for value in verify.tool_versions().values()))
+        with mock.patch.object(verify.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, b"tool 3.47.1")):
+            self.assertEqual(verify.tool_versions()["flutter"], "3.47.1")
 
-    def test_all_eight_controls_are_explicitly_incomplete(self):
+    def test_compose_falls_back_only_when_plugin_probe_fails(self):
+        def run(command, **_kwargs):
+            if command == ["docker", "compose", "version"]:
+                return subprocess.CompletedProcess(command, 1, b"")
+            return subprocess.CompletedProcess(command, 0, b"version 5.8.1")
+        with mock.patch.object(verify.subprocess, "run", side_effect=run):
+            self.assertEqual(verify.tool_versions()["compose"], "docker-compose 5.8.1")
+
+    def test_commands_route_to_contract(self):
         self.assertEqual(len(verify.CHECKS), 8)
-        self.assertEqual(len(set(verify.CHECKS)), 8)
+        for check in verify.CHECKS:
+            command = verify.command_for(check)
+            expected = ("mobile.sh" if check in verify.MOBILE else
+                        "validate_records.py" if check == "records" else "server.sh")
+            self.assertTrue(command[1].endswith(expected))
+        self.assertEqual(verify.command_for("release-dry-run")[-1], "release-dry-run")
 
-    def test_complete_input_cannot_yield_pass(self):
-        commit = "a" * 40
-        project = Path("/example/project")
-        root = project / "checkout"
-        evidence = project / "evidence"
+    def test_helper_failure_is_recorded_and_secrets_not_logged(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            context = {"QA_CANDIDATE": "candidate", "QA_BASE": "base", "QA_MERGE_BASE": "merge"}
+            result = subprocess.CompletedProcess([], 9, stdout=b"password=secret")
+            with mock.patch.object(verify.subprocess, "run", return_value=result) as run:
+                status = verify.run_check(evidence, evidence, "mobile-test", context)
+            self.assertEqual(status["exit_code"], 9)
+            self.assertEqual(status["result"], "FAIL")
+            self.assertNotIn("password=secret", (evidence / status["log"]).read_text())
+            self.assertEqual(run.call_args.kwargs["env"]["QA_EVIDENCE"],
+                             str(evidence / "mobile-test"))
+            self.assertEqual(run.call_args.kwargs["env"]["QA_BASE"], "base")
 
-        def git(_root, *args):
-            if args == ("rev-parse", "--show-toplevel"):
-                return str(root)
-            if args == ("rev-parse", "--path-format=absolute", "--git-common-dir"):
-                return str(project / ".git")
-            if args[:2] == ("rev-parse", "--verify"):
-                return commit
-            if args in (("status", "--porcelain", "--untracked-files=all"), ("clean", "-ndx")):
-                return ""
-            return commit
+    def test_start_failure_and_symlink_fail_closed(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            with mock.patch.object(verify.subprocess, "run", side_effect=OSError):
+                status = verify.run_check(evidence, evidence, "records", {})
+            self.assertEqual(status["result"], "FAIL")
+            (evidence / "unsafe").symlink_to(evidence / "records")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                verify.artifact_manifest(evidence)
 
-        with (
-            mock.patch.object(verify, "git", side_effect=git),
-            mock.patch.object(verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
-            mock.patch.object(Path, "mkdir"),
-            mock.patch.object(Path, "write_text") as write,
-            mock.patch.object(verify.os, "chmod"),
-            mock.patch.object(
-                verify.sys,
-                "argv",
-                ["verify", "--candidate", commit, "--base", commit, "--evidence", str(evidence)],
-            ),
-        ):
-            self.assertEqual(verify.main(), 1)
-        self.assertIn('"result": "INCOMPLETE"', write.call_args.args[0])
+    def test_zero_exit_without_helper_evidence_is_failure(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            with mock.patch.object(verify.subprocess, "run",
+                                   return_value=subprocess.CompletedProcess([], 0)):
+                status = verify.run_check(evidence, evidence, "mobile-build", {})
+            self.assertFalse(status["evidence_present"])
+            self.assertEqual(status["result"], "FAIL")
+
+    def test_manifest_inventory_hash(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            (evidence / "result").write_bytes(b"abc")
+            result = verify.artifact_manifest(evidence)
+            self.assertEqual(result[0]["sha256"],
+                             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+
+    def test_failed_check_never_returns_pass(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            sha = "a" * 40
+            versions = dict.fromkeys(verify.TOOLS, "1.2.3")
+            versions.update({"flutter": "3.47.1", "java": "21.0.1", "node": "22.18.0"})
+            versions["compose"] = "docker-compose 5.8.1"
+            statuses = iter([{"result": "FAIL"}] + [{"result": "PASS"}] * 7)
+            with (mock.patch.object(verify, "preflight", return_value=(sha, sha, sha, evidence)),
+                  mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
+                  mock.patch.object(verify, "tool_versions", return_value=versions),
+                  mock.patch.object(verify, "run_check", side_effect=lambda *a: next(statuses)),
+                  mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
+                      "--base", sha, "--evidence", str(evidence)])):
+                self.assertEqual(verify.main(), 1)
+            manifest = json.loads((evidence / "manifest.json").read_text())
+            self.assertEqual(manifest["result"], "FAIL")
+            self.assertEqual(len(manifest["checks"]), 8)
+
+    def test_release_requires_explicit_version(self):
+        with (mock.patch.object(verify.sys, "argv", ["verify", "--candidate", "a",
+              "--base", "b", "--evidence", "e", "--mode", "release-dry-run"]),
+              self.assertRaises(SystemExit) as error):
+            verify.main()
+        self.assertEqual(error.exception.code, 2)
+
+    def test_preflight_rejects_wrong_head_and_dirty_checkout(self):
+        sha = "a" * 40
+        root = Path("/example/checkout")
+        with mock.patch.object(verify, "full_commit", return_value=sha):
+            with mock.patch.object(verify, "git", return_value="b" * 40):
+                with self.assertRaisesRegex(ValueError, "HEAD differs"):
+                    verify.preflight(root, sha, sha, Path("/example/evidence"))
+            with (mock.patch.object(verify, "git", side_effect=[sha, " M changed"]),
+                  mock.patch.object(verify.subprocess, "run",
+                                    return_value=subprocess.CompletedProcess([], 1))):
+                with self.assertRaisesRegex(ValueError, "not clean"):
+                    verify.preflight(root, sha, sha, Path("/example/evidence"))
+
+    def test_release_passes_version_to_helper(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            with mock.patch.object(
+                verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 4)
+            ) as run:
+                verify.run_check(evidence, evidence, "release-dry-run",
+                                 {"QA_RELEASE_VERSION": "1.2.3-rc.1"})
+            self.assertEqual(run.call_args.kwargs["env"]["QA_RELEASE_VERSION"], "1.2.3-rc.1")
+            self.assertEqual(run.call_args.args[0][-1], "release-dry-run")
+
+    def test_postrun_failure_writes_incomplete_manifest(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            sha = "a" * 40
+            with (mock.patch.object(verify, "preflight", return_value=(sha, sha, sha, evidence)),
+                  mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
+                  mock.patch.object(verify, "tool_versions", return_value={}),
+                  mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
+                  mock.patch.object(verify, "artifact_manifest", side_effect=ValueError("symlink")),
+                  mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
+                      "--base", sha, "--evidence", str(evidence)])):
+                self.assertEqual(verify.main(), 1)
+            self.assertEqual(json.loads((evidence / "manifest.json").read_text())["result"],
+                             "INCOMPLETE")
 
 
 if __name__ == "__main__":

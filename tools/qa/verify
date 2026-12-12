@@ -1,33 +1,40 @@
 #!/usr/bin/env python3
-"""Fail-closed entry point for the not-yet-complete local QA gate."""
+"""Run the exact-candidate local QA checks, failing closed on missing evidence."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
+import re
 import subprocess
 import sys
 
 
 CHECKS = (
-    "mobile-analyze",
-    "mobile-test",
-    "mobile-build",
-    "server-build",
-    "server-container",
-    "infrastructure",
-    "wireframe",
-    "records",
+    "mobile-analyze", "mobile-test", "mobile-build", "server-build",
+    "server-container", "infrastructure", "wireframe", "records",
 )
+MOBILE = {"mobile-analyze", "mobile-test", "mobile-build", "wireframe", "release-dry-run"}
+TOOLS = {
+    "python": [sys.executable, "--version"],
+    "git": ["git", "--version"],
+    "bash": ["bash", "--version"],
+    "flutter": ["flutter", "--version"],
+    "dart": ["dart", "--version"],
+    "java": ["java", "-version"],
+    "node": ["node", "--version"],
+    "docker": ["docker", "--version"],
+    "openssl": ["openssl", "version"],
+}
+VERSION = re.compile(r"(?<![0-9])\d+(?:\.\d+){1,3}(?:[-+][0-9A-Za-z.-]+)?")
 
 
 def git(root, *args):
     result = subprocess.run(
-        ["git", "-C", str(root), *args],
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
+        ["git", "-C", str(root), *args], text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     if result.returncode:
         raise ValueError("git " + " ".join(args) + " failed")
@@ -41,56 +48,169 @@ def full_commit(root, revision):
     return resolved
 
 
+def tool_versions():
+    versions = {}
+    for name, command in TOOLS.items():
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    timeout=30, check=False)
+            match = VERSION.search(result.stdout.decode("utf-8", errors="replace"))
+            versions[name] = match.group(0) if result.returncode == 0 and match else None
+        except (OSError, subprocess.TimeoutExpired):
+            versions[name] = None
+    versions["compose"] = None
+    for label, command in (
+        ("docker compose", ["docker", "compose", "version"]),
+        ("docker-compose", ["docker-compose", "version"]),
+    ):
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    timeout=30, check=False)
+            match = VERSION.search(result.stdout.decode("utf-8", errors="replace"))
+            if result.returncode == 0 and match:
+                versions["compose"] = f"{label} {match.group(0)}"
+                break
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    return versions
+
+
+def command_for(check):
+    if check in MOBILE:
+        return ["bash", "tools/qa/mobile.sh", check]
+    if check == "records":
+        return ["python3", "tools/qa/validate_records.py"]
+    return ["bash", "tools/qa/server.sh", check]
+
+
+def artifact_manifest(directory):
+    artifacts = []
+    for path in sorted(directory.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("evidence contains a symlink")
+        if path.is_file():
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            artifacts.append({"path": path.relative_to(directory).as_posix(),
+                              "bytes": path.stat().st_size, "sha256": digest.hexdigest()})
+    return artifacts
+
+
+def run_check(root, evidence, check, context):
+    directory = evidence / check
+    directory.mkdir(mode=0o700)
+    command = command_for(check)
+    env = os.environ.copy()
+    env.update(context)
+    env["QA_EVIDENCE"] = str(directory)
+    status = {"command": command, "exit_code": None, "result": "FAIL",
+              "log": f"{check}/command.log"}
+    try:
+        # Suppress rather than guess which arbitrary output contains secrets.
+        result = subprocess.run(command, cwd=root, env=env, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.STDOUT, check=False)
+        status["exit_code"] = result.returncode
+        # The records validator's command and exit status are its evidence.
+        # All other helpers must also provide their own check-specific evidence.
+        status["evidence_present"] = (
+            check == "records" or any(path.is_file() and not path.is_symlink()
+                                      for path in directory.rglob("*"))
+        )
+        status["result"] = (
+            "PASS" if result.returncode == 0 and status["evidence_present"] else "FAIL"
+        )
+        log = f"Output withheld for secret safety; exit code: {result.returncode}\n"
+    except OSError:
+        log = "Command could not be started; output withheld for secret safety.\n"
+    (directory / "command.log").write_text(log, encoding="utf-8")
+    return status
+
+
+def preflight(root, candidate, base, evidence):
+    candidate = full_commit(root, candidate)
+    base = full_commit(root, base)
+    if git(root, "rev-parse", "HEAD") != candidate:
+        raise ValueError("HEAD differs from candidate")
+    if subprocess.run(["git", "-C", str(root), "symbolic-ref", "-q", "HEAD"],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                      check=False).returncode != 1:
+        raise ValueError("detached checkout required")
+    if git(root, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("checkout is not clean")
+    if git(root, "clean", "-ndx"):
+        raise ValueError("checkout contains ignored or untracked inputs")
+    merge_base = git(root, "merge-base", candidate, base)
+    evidence = evidence.resolve()
+    common_dir = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+    project = common_dir.parent
+    if project not in evidence.parents or common_dir in evidence.parents:
+        raise ValueError("evidence must be inside the project, outside its Git metadata")
+    if evidence == root or root in evidence.parents:
+        raise ValueError("evidence must not be inside the checkout")
+    evidence.mkdir(mode=0o700, parents=False, exist_ok=False)
+    os.chmod(evidence, 0o700)
+    return candidate, base, merge_base, evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--base", required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--mode", choices=("gate", "release-dry-run"), default="gate")
+    parser.add_argument("--release-version", "--version", dest="release_version")
     args = parser.parse_args()
-    root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve()
+    if args.mode == "release-dry-run" and not args.release_version:
+        parser.error("release-dry-run requires --release-version")
+    if args.mode == "gate" and args.release_version:
+        parser.error("--release-version is only valid for release-dry-run")
+    if args.release_version and not re.fullmatch(
+        r"v?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+        r"(?:-[0-9A-Za-z.-]+)?", args.release_version
+    ):
+        parser.error("invalid release version")
     try:
-        candidate = full_commit(root, args.candidate)
-        base = full_commit(root, args.base)
-        if git(root, "rev-parse", "HEAD") != candidate:
-            raise ValueError("HEAD differs from candidate")
-        # A branch checkout can be moved by another process during the run.
-        if subprocess.run(
-            ["git", "-C", str(root), "symbolic-ref", "-q", "HEAD"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        ).returncode != 1:
-            raise ValueError("detached checkout required")
-        if git(root, "status", "--porcelain", "--untracked-files=all"):
-            raise ValueError("checkout is not clean")
-        # Ignored build products can influence a run too.
-        if git(root, "clean", "-ndx"):
-            raise ValueError("checkout contains ignored or untracked inputs")
-        merge_base = git(root, "merge-base", candidate, base)
-        evidence = args.evidence.resolve()
-        common_dir = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-        project = common_dir.parent.resolve()
-        if project not in evidence.parents or common_dir.resolve() in evidence.parents:
-            raise ValueError("evidence must be inside the project, outside its Git metadata")
-        if evidence == root or root in evidence.parents:
-            raise ValueError("evidence must not be inside the checkout")
-        evidence.mkdir(mode=0o700, parents=False, exist_ok=False)
-        os.chmod(evidence, 0o700)
+        root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve()
+        candidate, base, merge_base, evidence = preflight(
+            root, args.candidate, args.base, args.evidence)
+        checks = CHECKS if args.mode == "gate" else ("release-dry-run",)
+        versions = tool_versions()
         manifest = {
-            "candidate": candidate,
-            "base": base,
-            "merge_base": merge_base,
-            "mode": args.mode,
+            "candidate": candidate, "base": base, "merge_base": merge_base,
+            "mode": args.mode, "release_version": args.release_version,
+            "platform": platform.platform(), "tools": versions,
             "result": "INCOMPLETE",
-            "checks": {name: "NOT_IMPLEMENTED" for name in CHECKS},
-            "reason": "Local equivalents and evidence collection are incomplete.",
+            "checks": {check: {"result": "NOT_RUN"} for check in checks},
+            "artifacts": [],
         }
-        (evidence / "manifest.json").write_text(
-            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
-        )
-        print("INCOMPLETE: no local gate or release PASS is available", file=sys.stderr)
-        return 1
+        context = {"QA_CANDIDATE": candidate, "QA_BASE": base, "QA_MERGE_BASE": merge_base}
+        context["QA_RELEASE_VERSION"] = args.release_version or ""
+        try:
+            for check in checks:
+                manifest["checks"][check] = run_check(root, evidence, check, context)
+            unchanged = (git(root, "rev-parse", "HEAD") == candidate
+                         and not git(root, "status", "--porcelain", "--untracked-files=no"))
+            manifest["checkout_unchanged"] = unchanged
+            manifest["artifacts"] = artifact_manifest(evidence)
+            required = ("python", "git", "bash", "flutter", "dart", "java")
+            if args.mode == "gate":
+                required += ("node", "docker", "openssl", "compose")
+            tools_ok = (all(versions[name] for name in required)
+                        and versions["flutter"] == "3.47.1"
+                        and versions["java"].split(".")[0] == "21"
+                        and (args.mode != "gate" or versions["node"] == "22.18.0"))
+            manifest["result"] = (
+                "PASS" if unchanged and tools_ok and all(
+                    item["result"] == "PASS" for item in manifest["checks"].values()
+                ) else "FAIL"
+            )
+        finally:
+            (evidence / "manifest.json").write_text(
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        print(f"{args.mode}: {manifest['result']}; manifest: {evidence / 'manifest.json'}")
+        return 0 if manifest["result"] == "PASS" else 1
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
