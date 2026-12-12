@@ -13,6 +13,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+import server_docker
 
 ROOT = Path.cwd()
 EVIDENCE = Path(os.environ["QA_EVIDENCE"])
@@ -182,16 +183,12 @@ def resources():
 
 def main():
     global compose_started, image_created, image_id
-    endpoint = env.get("DOCKER_HOST")
-    if not endpoint:
-        context = run(["docker", "context", "show"], 15, capture=True)
-        endpoint = run(["docker", "context", "inspect", context, "--format",
-                        "{{.Endpoints.docker.Host}}"], 15, capture=True)
-    if not endpoint.startswith("unix://"):
-        raise RuntimeError("Refusing non-Unix Docker endpoint")
-    # Only Unix sockets are accepted; the orchestrator must approve the local engine.
+    env.clear()
+    env.update(server_docker.bind(os.environ))
+    env["MIRRORLINE_LOCAL_IMAGE"] = image
+    env["COMPOSE_PROJECT_NAME"] = project
     if subprocess.run(["docker", "compose", "version"], stdout=subprocess.DEVNULL,
-                      stderr=subprocess.DEVNULL).returncode == 0:
+                      stderr=subprocess.DEVNULL, env=env).returncode == 0:
         compose_cmd = ["docker", "compose"]
     else:
         run(["docker-compose", "version"], 15)
@@ -268,7 +265,7 @@ def cli():
     if failed:
         return 1
     results.write_text(f"image_id={image_id}\nnonroot=PASS\nlocal_smoke=PASS\n"
-                       "production_smoke=PASS\nrecovery=PASS\ncleanup=PASS\n")
+                       "production_smoke=PASS\nrecovery=PASS\n")
     print("PASS container verification")
     return 0
 

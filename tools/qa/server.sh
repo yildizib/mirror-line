@@ -38,19 +38,10 @@ case "$check" in
       echo "Server build requires JDK 21" >&2; exit 1;
     }
     printf '%s\n' "$version" > "$QA_EVIDENCE/java-version.txt"
+    docker_env=$(python3 tools/qa/server_docker.py) || exit 1
+    eval "$docker_env"
     (
       cd apps/server
-      if [[ -z "${DOCKER_HOST:-}" ]]; then
-        context=$(docker context show)
-        endpoint=$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')
-        case "$endpoint" in
-          unix://*) export DOCKER_HOST="$endpoint" ;;
-          *) echo "Active Docker context is not a local Unix socket" >&2; exit 1 ;;
-        esac
-        if [[ "$context" == colima && -z "${TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE:-}" ]]; then
-          export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
-        fi
-      fi
       ./gradlew clean build --no-build-cache
     )
     python3 - "$QA_EVIDENCE" <<'PY'

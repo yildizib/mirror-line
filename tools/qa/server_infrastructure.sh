@@ -15,6 +15,8 @@ set -euo pipefail
   echo "Invalid merge base" >&2; exit 2
 }
 
+docker_env=$(python3 tools/qa/server_docker.py) || exit 1
+eval "$docker_env"
 if docker compose version >/dev/null 2>&1; then
   compose=(docker compose)
 elif command -v docker-compose >/dev/null 2>&1 && docker-compose version >/dev/null 2>&1; then
@@ -64,12 +66,12 @@ docker version > "$QA_EVIDENCE/infrastructure-docker-version.txt"
 
 # An empty environment and explicit env file prevent host secrets and .env
 # values from entering the synthetic Compose models.
-env -i PATH="$PATH" HOME="$HOME" \
+env -i PATH="$PATH" HOME="$HOME" DOCKER_HOST="$DOCKER_HOST" \
   MIRRORLINE_DOMAIN=mirrorline.example.test POSTGRES_DB=mirrorline \
   POSTGRES_USER=mirrorline POSTGRES_PASSWORD=ci-only-password \
   MIRRORLINE_PAIRING_CODE_HMAC_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
   "${compose[@]}" --env-file "$work/empty.env" -f infra/vps/compose.yml config --quiet
-env -i PATH="$PATH" HOME="$HOME" \
+env -i PATH="$PATH" HOME="$HOME" DOCKER_HOST="$DOCKER_HOST" \
   "${compose[@]}" --env-file "$work/empty.env" -f infra/local/compose.yml config --quiet
 python3 apps/server/scripts/test_docker_build_local.py
 bash infra/vps/scripts/test-backup-restore.sh
