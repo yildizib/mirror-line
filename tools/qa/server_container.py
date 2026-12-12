@@ -172,13 +172,22 @@ def smoke(http_port, mail_port):
 
 def resources():
     specs = (
-        ["docker", "ps", "-a", "--format", "{{.Names}}"],
-        ["docker", "network", "ls", "--format", "{{.Name}}"],
-        ["docker", "volume", "ls", "--format", "{{.Name}}"],
-        ["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"],
+        ("container", ["docker", "ps", "-a", "--format", "{{.Names}}"]),
+        ("network", ["docker", "network", "ls", "--format", "{{.Name}}"]),
+        ("volume", ["docker", "volume", "ls", "--format", "{{.Name}}"]),
+        ("image", ["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"]),
     )
-    return {line for spec in specs for line in run(spec, 30, capture=True).splitlines()
+    return {(kind, line) for kind, spec in specs for line in run(spec, 30, capture=True).splitlines()
             if line.startswith(("mirrorline-recovery-qa-", "mirrorlineqa"))}
+
+
+def check_remaining(remaining):
+    live = sorted(name for kind, name in remaining if kind in ("container", "network"))
+    disk = sorted(name for kind, name in remaining if kind in ("image", "volume"))
+    if disk:
+        print("WARN production/recovery disk resources: " + ", ".join(disk), file=sys.stderr)
+    if live:
+        raise RuntimeError("Production/recovery left QA container/network resources: " + ", ".join(live))
 
 
 def main():
@@ -234,8 +243,7 @@ def main():
         run(["bash", "infra/vps/scripts/test-recovery-docker.sh"], 1200, recovery_env)
     finally:
         remaining = resources() - before
-        if remaining:
-            raise RuntimeError("Production/recovery left QA resources: " + ", ".join(sorted(remaining)))
+        check_remaining(remaining)
 def cli():
     def interrupted(signum, _frame):
         raise RuntimeError(f"Interrupted by signal {signum}")

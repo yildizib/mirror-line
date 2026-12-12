@@ -18,6 +18,18 @@ spec.loader.exec_module(module)
 
 
 class ContainerHelperTest(unittest.TestCase):
+    def test_disk_only_remainders_warn_without_failure(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            module.check_remaining({("image", "mirrorline-recovery-qa-image"),
+                                    ("volume", "mirrorlineqa-volume")})
+        self.assertIn("WARN", stderr.getvalue())
+
+    def test_container_and_network_remainders_fail(self):
+        for kind in ("container", "network"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(RuntimeError, "container/network"):
+                module.check_remaining({(kind, "mirrorlineqa-active")})
+
     def test_build_timeout_bounds(self):
         for value in ("0", "299", "3601", "not-a-number"):
             with self.subTest(value=value), mock.patch.dict(os.environ, {"QA_CONTAINER_BUILD_TIMEOUT": value}):
