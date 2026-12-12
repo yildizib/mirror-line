@@ -26,9 +26,11 @@ esac
 }
 
 case "$check" in
-  server-container|infrastructure)
-    echo "$check is not implemented; refusing incomplete verification" >&2
-    exit 1
+  infrastructure)
+    exec bash tools/qa/server_infrastructure.sh
+    ;;
+  server-container)
+    exec bash tools/qa/server_container.sh
     ;;
   server-build)
     version=$(java -version 2>&1 | head -n 1)
@@ -38,6 +40,17 @@ case "$check" in
     printf '%s\n' "$version" > "$QA_EVIDENCE/java-version.txt"
     (
       cd apps/server
+      if [[ -z "${DOCKER_HOST:-}" ]]; then
+        context=$(docker context show)
+        endpoint=$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')
+        case "$endpoint" in
+          unix://*) export DOCKER_HOST="$endpoint" ;;
+          *) echo "Active Docker context is not a local Unix socket" >&2; exit 1 ;;
+        esac
+        if [[ "$context" == colima && -z "${TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE:-}" ]]; then
+          export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+        fi
+      fi
       ./gradlew clean build --no-build-cache
     )
     python3 - "$QA_EVIDENCE" <<'PY'
