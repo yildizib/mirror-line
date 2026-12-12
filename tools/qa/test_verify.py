@@ -3,7 +3,10 @@
 import importlib.machinery
 import importlib.util
 import json
+import os
+import pickle
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,6 +23,104 @@ class VerifyTests(unittest.TestCase):
         self.assertTrue(verify.valid_release_version("v0.4.0+5"))
         self.assertTrue(verify.valid_release_version("0.4.0-rc.1+5"))
         self.assertFalse(verify.valid_release_version("v0.4.0+bad"))
+        for value in ("1.2.3-..", "1.2.3-01", "1.2.3-alpha..1"):
+            self.assertFalse(verify.valid_release_version(value))
+        for value in ("1.2.3-rc.1", "1.2.3+5"):
+            self.assertTrue(verify.valid_release_version(value))
+
+    def test_mobile_version_cli_matches_verify(self):
+        version_tool = Path(__file__).with_name("mobile_version.py")
+        for value in ("1.2.3-..", "1.2.3-01", "1.2.3-alpha..1",
+                      "1.2.3-rc.1", "1.2.3+5"):
+            result = subprocess.run([sys.executable, str(version_tool), value], check=False)
+            self.assertEqual(result.returncode == 0, verify.valid_release_version(value))
+
+    def test_mobile_release_entry_uses_same_version_rules(self):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            env = dict(os.environ, QA_EVIDENCE=tmp, QA_CANDIDATE="a", QA_BASE="b",
+                       QA_MERGE_BASE="c")
+            for value in ("1.2.3-..", "1.2.3-01", "1.2.3-alpha..1",
+                          "1.2.3-rc.1", "1.2.3+5"):
+                env["QA_RELEASE_VERSION"] = value
+                result = subprocess.run(["bash", "tools/qa/mobile.sh", "release-dry-run"],
+                                        cwd=root, env=env, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                message = "pubspec version/build" if verify.valid_release_version(value) else "Release version must"
+                self.assertIn(message, result.stderr)
+
+    def test_changed_coverage_maps_reports_and_marks_missing(self):
+        coverage = verify.mobile_changed_coverage
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            evidence = root / "evidence"
+            lcov = evidence / "mobile-test/coverage/lcov.info"
+            lcov.parent.mkdir(parents=True)
+            lcov.write_text("SF:lib/main.dart\nDA:3,1\nDA:4,0\nend_of_record\n")
+            xml = evidence / "server-build/reports/jacoco/test/jacocoTestReport.xml"
+            xml.parent.mkdir(parents=True)
+            xml.write_text('<report><package name="com/test"><sourcefile name="App.kt">'
+                           '<line nr="5" ci="1"/><line nr="6" ci="0"/>'
+                           '</sourcefile></package></report>')
+            qa = root / "tools/qa/tool.py"
+            qa.parent.mkdir(parents=True)
+            qa.write_text("x = 1\ny = 2\n")
+            with (evidence / "qa-trace.dat").open("wb") as stream:
+                pickle.dump(({(str(qa), 1): 1}, {}, {}), stream)
+            changes = {
+                "apps/mobile/lib/main.dart": [3, 4],
+                "apps/mobile/lib/missing.dart": [1],
+                "apps/server/src/main/kotlin/com/test/App.kt": [5, 6],
+                "tools/qa/tool.py": [1, 2],
+            }
+            with mock.patch.object(coverage, "changed_lines", return_value=changes):
+                result = coverage.report(root, evidence, "base", "candidate")["areas"]
+            self.assertEqual(result["mobile"]["result"], "UNKNOWN")
+            self.assertEqual((result["mobile"]["covered"], result["mobile"]["executable"]), (1, 2))
+            self.assertEqual((result["server"]["covered"], result["server"]["executable"]), (1, 2))
+            self.assertEqual((result["qa"]["covered"], result["qa"]["executable"]), (1, 2))
+
+    def test_unified_diff_and_absolute_lcov_paths(self):
+        coverage = verify.mobile_changed_coverage
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            responses = [b"apps/mobile/lib/a.dart\0",
+                         b"@@ -1,2 +1,3 @@\n context\n-old\n+new\n+other\n"]
+            with mock.patch.object(coverage, "git", side_effect=responses):
+                self.assertEqual(coverage.changed_lines(root, "base", "candidate"),
+                                 {"apps/mobile/lib/a.dart": [2, 3]})
+            report = root / "lcov"
+            report.write_text(f"SF:{root}/apps/mobile/lib/a.dart\nDA:2,1\n"
+                              "SF:/outside/secret.dart\nDA:3,1\n")
+            self.assertEqual(coverage.lcov(report, root), {"apps/mobile/lib/a.dart": {2: True}})
+            self.assertEqual(coverage.lcov(root / "missing", root), {})
+            self.assertEqual(coverage.jacoco(root / "missing"), {})
+
+    def test_changed_unmapped_source_is_unknown_not_na(self):
+        coverage = verify.mobile_changed_coverage
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            source = root / "apps/mobile/lib/a.dart"
+            source.parent.mkdir(parents=True)
+            source.write_text("void f() {}\n")
+            lcov = root / "evidence/mobile-test/coverage/lcov.info"
+            lcov.parent.mkdir(parents=True)
+            lcov.write_text("SF:lib/a.dart\nend_of_record\n")
+            with mock.patch.object(coverage, "changed_lines",
+                                   return_value={"apps/mobile/lib/a.dart": [1]}):
+                result = coverage.report(root, root / "evidence", "b", "c")
+            self.assertEqual(result["areas"]["mobile"]["result"], "UNKNOWN")
+            self.assertEqual(result["areas"]["mobile"]["files"][0]["unmapped_changed_lines"], [1])
+
+    def test_other_production_changes_are_not_silently_omitted(self):
+        coverage = verify.mobile_changed_coverage
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            with mock.patch.object(coverage, "changed_lines",
+                                   return_value={"apps/server/src/main/db/schema.sql": [1]}):
+                result = coverage.report(root, root, "base", "candidate")
+            self.assertEqual(result["areas"]["other"]["result"], "UNKNOWN")
+            self.assertEqual(result["areas"]["mobile"]["result"], "N/A")
 
     def test_full_commit_required(self):
         with mock.patch.object(verify, "git", return_value="a" * 40):
@@ -69,6 +170,18 @@ class VerifyTests(unittest.TestCase):
                              str(evidence / "mobile-test"))
             self.assertEqual(run.call_args.kwargs["env"]["QA_BASE"], "base")
 
+    def test_records_summary_separates_tests_and_validation(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            result = subprocess.CompletedProcess([], 0, stdout=b"password=secret\nRan 1 test in 0.01s\n")
+            with mock.patch.object(verify.subprocess, "run", return_value=result):
+                status = verify.run_check(evidence, evidence, "records", {})
+            summary = (evidence / status["summary"]).read_text()
+            self.assertNotIn("password=secret", summary)
+            self.assertEqual([step["name"] for step in json.loads(summary)["steps"]],
+                             ["records-helper", "records-tests", "valid-record", "duplicate-id",
+                              "undefined-criterion", "broken-link", "records-validation"])
+
     def test_start_failure_and_symlink_fail_closed(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
             evidence = Path(tmp)
@@ -87,6 +200,37 @@ class VerifyTests(unittest.TestCase):
                 status = verify.run_check(evidence, evidence, "mobile-build", {})
             self.assertFalse(status["evidence_present"])
             self.assertEqual(status["result"], "FAIL")
+
+    def test_collect_coverage_records_failed_trace_and_drops_partial_counts(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            (evidence / "qa-trace.dat").write_bytes(b"incomplete")
+            with (mock.patch.object(verify.subprocess, "run",
+                                    return_value=subprocess.CompletedProcess([], 1)),
+                  mock.patch.object(verify.mobile_changed_coverage, "report",
+                                    return_value={"areas": {}})):
+                result = verify.collect_changed_coverage(evidence, evidence, "base", "candidate")
+            self.assertEqual(result["qa_trace"]["exit_code"], 1)
+            self.assertFalse((evidence / "qa-trace.dat").exists())
+            self.assertTrue((evidence / "changed-coverage.json").is_file())
+
+    def test_unknown_coverage_prevents_gate_pass(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            sha = "a" * 40
+            versions = dict.fromkeys(verify.TOOLS, "1.2.3")
+            versions.update({"flutter": "3.47.1", "java": "21.0.1",
+                             "node": "22.18.0", "compose": "docker-compose 5.8.1"})
+            coverage = {"areas": {"qa": {"result": "UNKNOWN"}}, "qa_trace": {"exit_code": 0}}
+            with (mock.patch.object(verify, "preflight", return_value=(sha, sha, sha, evidence)),
+                  mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
+                  mock.patch.object(verify, "tool_versions", return_value=versions),
+                  mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
+                  mock.patch.object(verify, "collect_changed_coverage", return_value=coverage),
+                  mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
+                      "--base", sha, "--evidence", str(evidence)])):
+                self.assertEqual(verify.main(), 1)
+            self.assertEqual(json.loads((evidence / "manifest.json").read_text())["result"], "FAIL")
 
     def test_manifest_inventory_hash(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
@@ -108,6 +252,8 @@ class VerifyTests(unittest.TestCase):
                   mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
                   mock.patch.object(verify, "tool_versions", return_value=versions),
                   mock.patch.object(verify, "run_check", side_effect=lambda *a: next(statuses)),
+                  mock.patch.object(verify, "collect_changed_coverage",
+                                    return_value={"areas": {}, "qa_trace": {"exit_code": 0}}),
                   mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
                       "--base", sha, "--evidence", str(evidence)])):
                 self.assertEqual(verify.main(), 1)
@@ -154,6 +300,8 @@ class VerifyTests(unittest.TestCase):
                   mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
                   mock.patch.object(verify, "tool_versions", return_value={}),
                   mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
+                  mock.patch.object(verify, "collect_changed_coverage",
+                                    return_value={"areas": {}}),
                   mock.patch.object(verify, "artifact_manifest", side_effect=ValueError("symlink")),
                   mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
                       "--base", sha, "--evidence", str(evidence)])):

@@ -106,7 +106,7 @@ case "${1:-}" in
   release-dry-run)
     : "${QA_RELEASE_VERSION:?QA_RELEASE_VERSION is required}"
     requested=${QA_RELEASE_VERSION#v}
-    [[ "$requested" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9]+)?$ ]] || {
+    python3 tools/qa/mobile_version.py "$QA_RELEASE_VERSION" || {
       echo "Release version must be x.y.z with optional prerelease and build" >&2
       exit 1
     }
