@@ -56,6 +56,22 @@ Mimar aynı SHA için **sapma var** bildirdi: ana iş kaydında plan/görev/tesl
 
 Reviewer, önceki dokuz açık madde eşlemesinin ilgili dosya içerikleri bakımından `bc67ea1` üzerinde geçerli kaldığını ve T5.3'ün de açık olarak taşındığını doğruladı. Sürüm biçimi için üç geçersiz önsürüm girdisinin erken doğrulamadan geçtiğini gördü; T18 mevcut prova kapsamındaki bu boşluğu düzeltmekle görevli. Bu rapor K1'in tüm normatif kapsamı veya gerçek yerel koşu kabulü değildir.
 
+`750de4de0a5c91970c4894424ca09e1786ce9dae`, geçersiz görev kimliğini reddediyor ve ana iş satırının kendi plan/görev/teslim bağlantılarını zorunlu kılıyor. Developer, aynı commit'in yalıtılmış arşivinde 22 testin ve doğrulayıcının geçtiğini, değişen doğrulayıcı satırlarında 50/50 kapsam ölçtüğünü bildirdi. Bağımsız dar yeniden inceleme açıldı. Docker ve kanıt düzeltmeleri yeni birleşik aday için bekliyor.
+
+Reviewer aynı kaynak sürümünde hatalı kimlik ve `K999` için iki ayrı hata, eksik/başka işe giden üç bağlantının altı örneği için doğru hata ve gerçek kayıtlar için boş hata listesi gözlemledi. İki kayıt bulgusu kaynak düzeltmesinde kapanmış görünüyor; son aday kararı bekliyor.
+
+T17 `9676d931b1e2e2b45d50e2f6abd76acb93c2880f`: Developer, üç Docker girişinin ortak yerel socket denetimine alındığını, 17 hedefli testin geçtiğini ve gerçek Colima bağlamının çözüldüğünü bildirdi. Yeni kaynakta Gradle/Testcontainers veya tam Docker koşusu henüz çalışmadı. Dar Mimar incelemesi başladı.
+
+Mimar aynı T17 kaynakta CLI/Compose girişlerinin ortak yerel motora bağlandığını doğruladı. Testcontainers kullanıcı ayarındaki `tc.host` önceliği hâlâ sabitlenen motoru atlayabiliyor; paylaşılan ayar değiştirilmeden düzeltilecek. Genel koşu sonrası disk temizliği kabul şartından ayrılacak. Bu iki değişiklik nedeniyle T17 birleşime henüz geçmedi.
+
+T17 düzeltmesi `b5a252dcd9761631e797cd15ad6d529b4f4e7cd1` Gradle ve test JVM'lerine ayrı Java home veriyor; mevcut Gradle önbelleği ve Docker seçimi korunuyor. Developer 18 hedefli test, kaçışlı `tc.host` örneği ve offline Gradle fixture bildirdi. Tam Testcontainers koşusu birleşik adaya bağlı; dar Mimar yeniden incelemesi sürüyor.
+
+T18 `8c7cd83fe5c41a565285be83ff49c822a14675ce`: 48 hedefli test geçti. Records için güvenli özet, Python değişen satır kanıtı ve ortak SemVer doğrulaması var. Kabuk betikleri için geçerli satır ölçümü yok; bu alan UNKNOWN kaldığından tam kabul yok. Yöntem ve birleşik artefaktlarla gerçek doğrulama bekliyor.
+
+Mimar T18 için çalışma sonucu ile inceleme kapsam kanıtını ayırdı: sekiz yerel kontrol ve mevcut uygulama kapsam kapıları sonuç üretir; ölçülemeyen kabuk satırları aday raporunda `UNKNOWN` kalır ve Reviewer/QA kararından çıkartılmaz. Genel `UNKNOWN` raporu tek başına çalışma sonucu `FAIL` yapmayacak. Düzeltme ve ayrı satır kanıtı bekliyor.
+
+T18 `46e486c6bf41700d5f13308a65118993c51f31c3`: 48 test geçti. Fixture sekiz kontrol geçerken shell `UNKNOWN` bilgisinin manifeste korunduğunu ve sırf bu nedenle çalışma hatası üretilmediğini doğruladı. Gerçek kontrol ve kanıt hatalarının sonucu değişmedi. Yerel Bash fixture salt dosya/satır vuruşu toplayabildi; güvenilir çalıştırılabilir satır paydası henüz yok.
+
 ## GitHub otomasyon envanteri
 
 GitHub API, CI (`329915634`) ve Android Release (`329905542`) tanımlarının `main` ve `develop` üzerinde bulunduğunu; site yayımlama (`426786650`) tanımının `gh-pages` üzerinde ayrı olduğunu gösterdi. Kullanıcı site dalı ve yayımının kapsam dışında olduğunu ve üç korunan dala doğrudan commit/push yapılmayacağını belirtti. Bu kayıtta GitHub ayarı değiştirilmedi.
