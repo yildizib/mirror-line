@@ -26,12 +26,21 @@ Session fields are `sessionId`, `deviceId`, `issuedAt`, `lastUsedAt`, `expiresAt
 `status`, `endedAt`, and `endReason`. Status is `ACTIVE`, `REVOKED`, or `EXPIRED`.
 End reasons are `SIGN_OUT`, `USER_REVOKED`, `SECURITY_INVALIDATION`,
 `DEVICE_REVOKED`, or `EXPIRED`. End fields are null while active.
+List and detail also include `current`, derived from the authenticated caller's
+session ID and active status; another session on the same device is not
+necessarily current. Clients display successful login time separately from
+last activity.
 
 Security event fields are `id`, `eventType`, `result`, `deviceId`, `sessionId`,
 `pairingSessionId`, `correlationId`, `reasonCode`, and `occurredAt`. Identifiers
 and reason code may be null. Results are `SUCCESS`, `FAILURE`, or `DENIED`.
 Timestamps are UTC ISO-8601 with `Z`. Responses expose neither authentication
 token hashes nor device labels, addresses, email, key material, or content.
+Mobile audit presentation allowlists event, result and reason codes and
+canonical identifiers. Unrecognized codes become a neutral unknown state and
+invalid identifiers are omitted. Diagnostics show stable codes and safe
+correlation identifiers, not arbitrary response text, exceptions or
+infrastructure addresses.
 
 ## Transaction and lifecycle semantics
 
