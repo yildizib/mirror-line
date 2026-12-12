@@ -8,6 +8,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -28,39 +29,75 @@ image_created = False
 image_id = None
 
 
-def run(args, timeout=300, extra_env=None, capture=False):
+def run(args, timeout=300, extra_env=None, capture=False, progress=False):
     start = time.monotonic()
     print(f"START {args[0]} ({timeout}s timeout)", flush=True)
     process = None
+    output = []
+
+    def read_output():
+        with process.stdout:
+            for line in process.stdout:
+                if capture:
+                    output.append(line)
+                if progress:
+                    step = re.match(r"Step (\d+/\d+) :", line)
+                    if step:
+                        print(f"BUILD step {step.group(1)}", flush=True)
+                    elif re.search(r"\b(downloading|pulling|download complete)\b", line, re.I):
+                        print("BUILD download activity", flush=True)
+
     try:
         process = subprocess.Popen(
             args, cwd=ROOT, env=extra_env or env,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
         )
-        stdout, _ = process.communicate(timeout=timeout)
+        reader = threading.Thread(target=read_output, daemon=True)
+        reader.start()
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(args, timeout)
+            try:
+                process.wait(timeout=min(remaining, 30 if progress else remaining))
+                break
+            except subprocess.TimeoutExpired:
+                if not progress:
+                    raise
+                print(f"BUILD running elapsed={time.monotonic()-start:.0f}s", flush=True)
+        reader.join(timeout=10)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGTERM)
         try:
-            process.communicate(timeout=30)
+            process.wait(timeout=30)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
+            process.wait()
+        reader.join(timeout=10)
         print(f"TIMEOUT after {timeout}s", flush=True)
         raise RuntimeError(f"{args[0]} timed out") from None
     except BaseException:
         if process is not None:
             os.killpg(process.pid, signal.SIGTERM)
             try:
-                process.communicate(timeout=30)
+                process.wait(timeout=30)
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
-                process.communicate()
+                process.wait()
         raise
     print(f"END {args[0]} exit={process.returncode} elapsed={time.monotonic()-start:.1f}s", flush=True)
     if process.returncode:
         # External tools may print credentials or account email; never retain raw output.
         raise RuntimeError(f"{args[0]} failed (exit {process.returncode}; output suppressed)")
-    return stdout.strip() if capture else ""
+    return "".join(output).strip() if capture else ""
+
+
+def build_timeout():
+    value = os.environ.get("QA_CONTAINER_BUILD_TIMEOUT", "1800")
+    if not value.isdecimal() or not 300 <= int(value) <= 3600:
+        raise RuntimeError("QA_CONTAINER_BUILD_TIMEOUT must be 300–3600 seconds")
+    return int(value)
 
 
 def port():
@@ -176,7 +213,8 @@ def main():
     )
     compose = compose_cmd + ["--project-name", project, "-f", "infra/local/compose.yml",
                              "-f", str(override)]
-    run(["docker", "build", "--pull", "--no-cache", "--tag", image, "apps/server"], 300)
+    run(["docker", "build", "--pull", "--no-cache", "--tag", image, "apps/server"],
+        build_timeout(), progress=True)
     image_created = True
     image_id = run(["docker", "image", "inspect", image, "--format", "{{.Id}}"], 30, capture=True)
     user = run(["docker", "image", "inspect", image, "--format", "{{.Config.User}}"], 30, capture=True)

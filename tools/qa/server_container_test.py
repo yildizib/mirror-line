@@ -17,6 +17,23 @@ spec.loader.exec_module(module)
 
 
 class ContainerHelperTest(unittest.TestCase):
+    def test_build_timeout_bounds(self):
+        for value in ("0", "299", "3601", "not-a-number"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"QA_CONTAINER_BUILD_TIMEOUT": value}):
+                with self.assertRaises(RuntimeError):
+                    module.build_timeout()
+        with mock.patch.dict(os.environ, {"QA_CONTAINER_BUILD_TIMEOUT": "2400"}):
+            self.assertEqual(module.build_timeout(), 2400)
+
+    def test_progress_does_not_disclose_build_output(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            module.run([sys.executable, "-c",
+                        "print('Step 2/9 : secret'); print('Downloading secret')"], progress=True)
+        self.assertIn("BUILD step 2/9", out.getvalue())
+        self.assertIn("BUILD download activity", out.getvalue())
+        self.assertNotIn("secret", out.getvalue())
+
     def test_real_smoke_sequence_with_synthetic_mail(self):
         base = "http://127.0.0.1:1234"
         mail = "http://127.0.0.1:4321"
@@ -70,6 +87,16 @@ class ContainerHelperTest(unittest.TestCase):
              mock.patch.object(Path, "unlink"), \
              mock.patch.object(Path, "write_text") as write:
             self.assertEqual(module.cli(), 1)
+            write.assert_not_called()
+
+    def test_main_failure_still_removes_created_image(self):
+        with mock.patch.object(module, "main", side_effect=RuntimeError("failed")), \
+             mock.patch.object(module, "image_created", True), \
+             mock.patch.object(module, "run") as run, \
+             mock.patch.object(Path, "unlink"), \
+             mock.patch.object(Path, "write_text") as write:
+            self.assertEqual(module.cli(), 1)
+            run.assert_called_once_with(["docker", "image", "rm", module.image], 60)
             write.assert_not_called()
 
 
