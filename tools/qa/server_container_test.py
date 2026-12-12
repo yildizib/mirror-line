@@ -18,6 +18,22 @@ spec.loader.exec_module(module)
 
 
 class ContainerHelperTest(unittest.TestCase):
+    def test_stopped_container_is_disk_only(self):
+        outputs = ["mirrorlineqa-stopped\texited\n", "", "", ""]
+        with mock.patch.object(module, "run", side_effect=outputs):
+            remaining = module.resources()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            module.check_remaining(remaining)
+        self.assertIn("mirrorlineqa-stopped", stderr.getvalue())
+
+    def test_running_container_is_live(self):
+        outputs = ["mirrorlineqa-running\trunning\n", "", "", ""]
+        with mock.patch.object(module, "run", side_effect=outputs):
+            remaining = module.resources()
+        with self.assertRaisesRegex(RuntimeError, "mirrorlineqa-running"):
+            module.check_remaining(remaining)
+
     def test_disk_only_remainders_warn_without_failure(self):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):

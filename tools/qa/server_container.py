@@ -171,19 +171,30 @@ def smoke(http_port, mail_port):
 
 
 def resources():
+    containers = run(
+        ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}"],
+        30, capture=True,
+    )
+    found = set()
+    for line in containers.splitlines():
+        name, separator, state = line.partition("\t")
+        if not name.startswith(("mirrorline-recovery-qa-", "mirrorlineqa")):
+            continue
+        kind = "stopped-container" if separator and state in ("exited", "dead", "created") else "container"
+        found.add((kind, name))
     specs = (
-        ("container", ["docker", "ps", "-a", "--format", "{{.Names}}"]),
         ("network", ["docker", "network", "ls", "--format", "{{.Name}}"]),
         ("volume", ["docker", "volume", "ls", "--format", "{{.Name}}"]),
         ("image", ["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"]),
     )
-    return {(kind, line) for kind, spec in specs for line in run(spec, 30, capture=True).splitlines()
-            if line.startswith(("mirrorline-recovery-qa-", "mirrorlineqa"))}
+    found.update((kind, line) for kind, spec in specs for line in run(spec, 30, capture=True).splitlines()
+                 if line.startswith(("mirrorline-recovery-qa-", "mirrorlineqa")))
+    return found
 
 
 def check_remaining(remaining):
     live = sorted(name for kind, name in remaining if kind in ("container", "network"))
-    disk = sorted(name for kind, name in remaining if kind in ("image", "volume"))
+    disk = sorted(name for kind, name in remaining if kind in ("image", "volume", "stopped-container"))
     if disk:
         print("WARN production/recovery disk resources: " + ", ".join(disk), file=sys.stderr)
     if live:

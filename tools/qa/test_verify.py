@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import pickle
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,59 @@ LOADER.exec_module(verify)
 
 
 class VerifyTests(unittest.TestCase):
+    def test_standard_entry_keeps_detached_checkout_free_of_bytecode(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            base = Path(tmp)
+            repo, checkout = base / "repo", base / "checkout"
+            repo.mkdir()
+            qa = repo / "tools/qa"
+            qa.mkdir(parents=True)
+            for name in ("verify", "mobile_version.py", "mobile_changed_coverage.py"):
+                shutil.copy2(Path(__file__).with_name(name), qa / name)
+            (qa / "mobile.sh").write_text(
+                'python3 -c "import sys; sys.pycache_prefix=None; import mobile_version"\n'
+                'printf "synthetic\\n" > "$QA_EVIDENCE/result.txt"\n'
+            )
+            bin_dir = base / "bin"
+            bin_dir.mkdir()
+            wrapper = bin_dir / "python3"
+            wrapper.write_text(
+                "#!/bin/sh\n"
+                'case "$1" in */tools/qa/verify)\n'
+                f"  exec '{sys.executable}' -c "
+                "'import runpy,sys;sys.pycache_prefix=None;p=sys.argv.pop(1);"
+                "runpy.run_path(p,run_name=\"__main__\")' \"$@\";;\n"
+                f"*) exec '{sys.executable}' \"$@\";; esac\n"
+            )
+            wrapper.chmod(0o755)
+            env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+            env.pop("PYTHONDONTWRITEBYTECODE", None)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            for args in (("init", "-q"), ("config", "user.name", "QA"),
+                         ("config", "user.email", "qa@example.test"),
+                         ("add", "tools"), ("commit", "-qm", "fixture")):
+                subprocess.run(["git", *args], cwd=repo, env=env, check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            sha = subprocess.check_output(["git", "rev-parse", "HEAD"],
+                                          cwd=repo, env=env, text=True).strip()
+            subprocess.run(["git", "worktree", "add", "--detach", str(checkout), sha],
+                           cwd=repo, env=env, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            env["PYTHONPATH"] = str(checkout / "tools/qa")
+            result = subprocess.run(
+                [str(checkout / "tools/qa/verify"), "--candidate", sha, "--base", sha,
+                 "--evidence", str(repo / "evidence"), "--mode", "release-dry-run",
+                 "--release-version", "1.2.3"],
+                cwd=checkout, env=env, capture_output=True, text=True, timeout=90,
+            )
+            self.assertTrue((repo / "evidence/manifest.json").exists(), result.stderr)
+            self.assertEqual("", subprocess.check_output(
+                ["git", "clean", "-ndx"], cwd=checkout, env=env, text=True))
+            manifest = json.loads((repo / "evidence/manifest.json").read_text())
+            self.assertTrue(manifest["checkout_unchanged"])
+            self.assertEqual(0, manifest["checks"]["release-dry-run"]["exit_code"])
+            self.assertFalse((checkout / "tools/qa/__pycache__").exists())
+
     def test_release_version_includes_optional_build(self):
         self.assertTrue(verify.valid_release_version("v0.4.0+5"))
         self.assertTrue(verify.valid_release_version("0.4.0-rc.1+5"))
