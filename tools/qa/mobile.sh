@@ -72,7 +72,8 @@ case "${1:-}" in
     cd apps/mobile/android
     ./gradlew --version
     ./gradlew :app:testDebugUnitTest
-    cp -R app/build/reports/tests/testDebugUnitTest "$QA_EVIDENCE/jvm-test-report"
+    cp -R ../build/app/reports/tests/testDebugUnitTest "$QA_EVIDENCE/jvm-test-report"
+    cp -R ../build/app/test-results/testDebugUnitTest "$QA_EVIDENCE/jvm-test-results"
     cd ..
     flutter build apk --release --dart-define-from-file=config/production.json
     cd "$root"
