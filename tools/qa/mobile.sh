@@ -16,6 +16,9 @@ case "${1:-}" in
   mobile-test)
     cd apps/mobile
     flutter pub get
+    dart --packages=.dart_tool/package_config.json run \
+      "$root/tools/mobile-quality/collect_empty_source_evidence.dart" lib \
+      "$QA_EVIDENCE/empty-source-evidence.json"
     flutter test --coverage --machine > "$QA_EVIDENCE/test-results.jsonl"
     mkdir -p "$QA_EVIDENCE/coverage"
     cp coverage/lcov.info "$QA_EVIDENCE/coverage/lcov.info"
@@ -24,6 +27,7 @@ case "${1:-}" in
       --tests "$QA_EVIDENCE/test-results.jsonl" \
       --coverage "$QA_EVIDENCE/coverage/lcov.info" \
       --changed "$QA_EVIDENCE/changed-files.txt" --source-root lib \
+      --empty-source-evidence "$QA_EVIDENCE/empty-source-evidence.json" \
       --output "$QA_EVIDENCE/quality-summary.json"
     ;;
   mobile-build)

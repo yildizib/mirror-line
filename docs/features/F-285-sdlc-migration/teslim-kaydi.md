@@ -2,7 +2,7 @@
 
 ## Güncel devir notu
 
-2026-12-12 — 1/17 uç görev tamamlandı. [#285](https://github.com/yildizib/mirror-line/issues/285), `chore/sdlc-migration-285`, taban `708392774`, son commit `2fe66f0`. T1 için ADR ve mimari dizin güncellendi; Developer yerel QA kapsamını uyguluyor. İlk sonraki adım yeni adayı sabitleyip Reviewer/Mimar'a vermek. PR henüz yok.
+2026-12-12 — 1/17 uç görev tamamlandı. [#285](https://github.com/yildizib/mirror-line/issues/285), `chore/sdlc-migration-285`, taban `708392774`, son aday `9de47fc`. Mimar `qa` ve `records` kapsamını doğruladı; mobil LCOV yardımcı sözleşmesi düzeltiliyor. İlk sonraki adım yeni sabit adayda değişen yardımcıları inceletmek. PR henüz yok.
 
 ## T1 — Mimar teslimi
 
@@ -89,6 +89,10 @@ Tester ön kontrolü `2026-12-12T13:16:33Z`: `39dc9b0` temiz ve sabit, 62 yol en
 `2026-12-12T13:23:11Z`: bağımsız Tester on açık maddenin tamamını doğruladı. Sunucuda başarısız eşleştirme kanıtının audit olayı ve başarılı kod kullanımı/manuel oturum ayrıntısı; legacy grubunda self-QR reddinde kayıt mutasyonu olmaması, QR/yanıtta güncel yerel kimlik alanları ve eksik kimlikte pairing'e geri düşmeme ayrıntısı aday metinde açık değildi. Developer yalnız belge karşılıklarını tamamlıyor; runtime hatası iddiası yok.
 
 `2fe66f0` beş sözleşme düzeltmesini içeriyor; Reviewer ve Mimar kaynak anlamının korunduğunu doğruladı. Kullanıcı kaldırılan Actions workflow'larının yerelde yeniden kurulmasını istemiyor. Mimar, etkilenen alanın mevcut format/lint, analiz, test, derleme ve smoke kontrollerini yeterli buldu. Eski sekizli koşu ve ayrı sürüm provası bu adayda başlatılmadı; yeni K5 kapsamı ayrı sabit adayda doğrulanacak.
+
+`9de47fcc8ad2ff253005b765ce5b0c90f50ac077` sabit kontrol kapsamını ve ayrı sürüm provasını kaldırıyor. Developer 57 hedefli test, kayıt doğrulaması, shell sözdizimi ve fark kontrolü bildirdi. Değişen Python satırları 44/53; shell satır kapsamı `UNKNOWN`. T5 ve QA bekliyor.
+
+Mimar `9de47fc` için uygulama ve altyapı kaynaklarında fark olmadığını, `qa` ve `records` alanlarının yeterli olduğunu doğruladı. Mobil helper'ın mevcut LCOV denetimine ilettiği boş kaynak kanıtı eksikti; Compose helper'ın normal plugin/standalone çağrısı da fixture ile sınanacak. Bu bulgular sonraki adayda ilgili yardımcılar üzerinden doğrulanacak.
 
 T18 `8c7cd83fe5c41a565285be83ff49c822a14675ce`: 48 hedefli test geçti. Records için güvenli özet, Python değişen satır kanıtı ve ortak SemVer doğrulaması var. Kabuk betikleri için geçerli satır ölçümü yok; bu alan UNKNOWN kaldığından tam kabul yok. Yöntem ve birleşik artefaktlarla gerçek doğrulama bekliyor.
 

@@ -2,6 +2,7 @@
 
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import pickle
@@ -199,7 +200,7 @@ class VerifyTests(unittest.TestCase):
             self.assertEqual(manifest["areas"], ["records"])
             self.assertEqual(manifest["reason"], "records changed")
 
-    def test_low_changed_coverage_cannot_pass(self):
+    def test_low_changed_coverage_is_not_runtime_failure(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
             evidence = Path(tmp)
             sha = "a" * 40
@@ -212,11 +213,18 @@ class VerifyTests(unittest.TestCase):
                                     return_value={name: "1.2.3" for name in verify.TOOLS}),
                   mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
                   mock.patch.object(verify, "collect_changed_coverage", return_value=coverage),
+                  mock.patch.object(verify.sys, "stdout", new_callable=io.StringIO) as output,
                   mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
-                      "--base", sha, "--evidence", str(evidence), "--area", "qa",
-                      "--reason", "QA changed"])):
-                self.assertEqual(verify.main(), 1)
-            self.assertEqual(json.loads((evidence / "manifest.json").read_text())["result"], "FAIL")
+                       "--base", sha, "--evidence", str(evidence), "--area", "qa",
+                       "--reason", "QA changed"])):
+                self.assertEqual(verify.main(), 0)
+                self.assertIn("coverage: BELOW_THRESHOLD", output.getvalue())
+                self.assertIn("below-threshold=qa", output.getvalue())
+                self.assertIn("not acceptance", output.getvalue())
+            manifest = json.loads((evidence / "manifest.json").read_text())
+            self.assertEqual(manifest["result"], "PASS")
+            self.assertEqual(manifest["coverage_assessment"]["status"], "BELOW_THRESHOLD")
+            self.assertEqual(manifest["coverage_assessment"]["below_threshold_areas"], ["qa"])
 
     def test_helper_failure_is_recorded_and_secrets_not_logged(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
@@ -287,15 +295,64 @@ class VerifyTests(unittest.TestCase):
                   mock.patch.object(verify, "tool_versions", return_value=versions),
                   mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
                   mock.patch.object(verify, "collect_changed_coverage", return_value=coverage),
+                  mock.patch.object(verify.sys, "stdout", new_callable=io.StringIO) as output,
                   mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
                        "--base", sha, "--evidence", str(evidence), "--area", "qa",
                        "--reason", "QA changed"])):
-                self.assertEqual(verify.main(), 1)
+                self.assertEqual(verify.main(), 0)
+                self.assertIn("coverage: UNKNOWN", output.getvalue())
+                self.assertIn("unknown-areas=qa", output.getvalue())
+                self.assertIn("not acceptance", output.getvalue())
             manifest = json.loads((evidence / "manifest.json").read_text())
-            self.assertEqual(manifest["result"], "INCOMPLETE")
+            self.assertEqual(manifest["result"], "PASS")
+            self.assertEqual(manifest["coverage_assessment"]["status"], "UNKNOWN")
             self.assertEqual(manifest["changed_coverage"]["areas"]["qa"]["result"], "UNKNOWN")
             self.assertEqual(len(manifest["checks"]), 1)
             self.assertTrue(all(item["result"] == "PASS" for item in manifest["checks"].values()))
+
+    def test_failed_trace_is_visible_without_changing_runtime_result(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            sha = "a" * 40
+            coverage = {"areas": {}, "qa_trace": {"exit_code": 1}}
+            with (mock.patch.object(verify, "preflight", return_value=(sha, sha, sha, evidence)),
+                  mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
+                  mock.patch.object(verify, "tool_versions",
+                                    return_value={name: "1.2.3" for name in verify.TOOLS}),
+                  mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
+                  mock.patch.object(verify, "collect_changed_coverage", return_value=coverage),
+                  mock.patch.object(verify.sys, "stdout", new_callable=io.StringIO) as output,
+                  mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
+                       "--base", sha, "--evidence", str(evidence), "--area", "qa",
+                       "--reason", "QA changed"])):
+                self.assertEqual(verify.main(), 0)
+                self.assertIn("coverage: UNKNOWN", output.getvalue())
+                self.assertIn("qa-trace-exit=1", output.getvalue())
+            manifest = json.loads((evidence / "manifest.json").read_text())
+            self.assertEqual(manifest["result"], "PASS")
+            self.assertEqual(manifest["coverage_assessment"]["qa_trace_exit_code"], 1)
+            self.assertEqual(manifest["coverage_assessment"]["status"], "UNKNOWN")
+            self.assertEqual(verify.coverage_assessment(
+                {"areas": {}, "qa_trace": {"exit_code": None}})["status"], "UNKNOWN")
+
+    def test_coverage_collection_error_is_recorded_as_unknown(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            sha = "a" * 40
+            with (mock.patch.object(verify, "preflight", return_value=(sha, sha, sha, evidence)),
+                  mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
+                  mock.patch.object(verify, "tool_versions",
+                                    return_value={name: "1.2.3" for name in verify.TOOLS}),
+                  mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
+                  mock.patch.object(verify, "collect_changed_coverage", side_effect=OSError("private")),
+                  mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
+                       "--base", sha, "--evidence", str(evidence), "--area", "qa",
+                       "--reason", "QA changed"])):
+                self.assertEqual(verify.main(), 0)
+            manifest = json.loads((evidence / "manifest.json").read_text())
+            self.assertEqual(manifest["coverage_assessment"]["collection_error"], "OSError")
+            self.assertEqual(manifest["coverage_assessment"]["status"], "UNKNOWN")
+            self.assertNotIn("private", json.dumps(manifest))
 
     def test_manifest_inventory_hash(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:

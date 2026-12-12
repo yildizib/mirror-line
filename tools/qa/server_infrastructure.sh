@@ -15,5 +15,5 @@ env -i PATH="$PATH" HOME="$HOME" DOCKER_HOST="$DOCKER_HOST" \
   MIRRORLINE_DOMAIN=localhost \
   MIRRORLINE_PAIRING_CODE_HMAC_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
   "${compose[@]}" --env-file "$QA_EVIDENCE/compose-validation.env" \
-  -f infra/vps/compose.yml config --quiet
+  -f infra/vps/compose.yml config --quiet || exit 1
 printf 'VPS Compose configuration validated with synthetic values\n' > "$QA_EVIDENCE/compose.txt"

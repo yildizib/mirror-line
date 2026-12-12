@@ -18,7 +18,8 @@
 F-285 için önerilen seçim: `--area qa --area records --reason "QA araçları ve
 iş kayıtları değişti; mobil/sunucu runtime ve altyapı değişmedi"`. İlgili
 alanın veya kriterin ek kontrol gerektirdiğine Reviewer/Tester karar verirse
-seçim genişletilir. Ölçülemeyen değişen satırlar `INCOMPLETE` kalır.
+seçim genişletilir. Ölçülemeyen değişen satırlar kapsam kanıtında `UNKNOWN`
+kalır; başarılı komut sonucu bu kanıtı veya bağımsız kabulü karşılamaz.
 
 Güvenlik ve geri dönüş kontrolleri uygulanabilir işin kabul kriterlerinde izlenir. Repo kaynaklarında bağımsız sayısal performans eşiği tanımlı değil.
 

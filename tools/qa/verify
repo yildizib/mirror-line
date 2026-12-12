@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import pickle
 from pathlib import Path
 import platform
 import re
@@ -216,6 +217,24 @@ def collect_changed_coverage(root, evidence, base, candidate):
     return coverage
 
 
+def coverage_assessment(coverage):
+    areas = coverage.get("areas", {})
+    unknown = sorted(name for name, area in areas.items() if area["result"] == "UNKNOWN")
+    below = sorted(name for name, area in areas.items()
+                   if area["result"] == "MEASURED"
+                   and area["covered"] * 5 < area["executable"] * 4)
+    measured = any(area["result"] == "MEASURED" for area in areas.values())
+    trace = coverage.get("qa_trace")
+    trace_exit = trace.get("exit_code") if trace is not None else None
+    incomplete = bool(unknown or coverage.get("collection_error")
+                      or (trace is not None and trace_exit != 0))
+    status = ("UNKNOWN" if incomplete else "BELOW_THRESHOLD" if below else
+              "MEASURED" if measured else "N/A")
+    return {"status": status, "unknown_areas": unknown,
+            "below_threshold_areas": below, "qa_trace_exit_code": trace_exit,
+            "collection_error": coverage.get("collection_error")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True)
@@ -254,12 +273,16 @@ def main():
         try:
             for check in checks:
                 manifest["checks"][check] = run_check(root, evidence, check, context)
-            if "qa" in args.area:
-                manifest["changed_coverage"] = collect_changed_coverage(
-                    root, evidence, merge_base, candidate)
-            else:
-                manifest["changed_coverage"] = mobile_changed_coverage.report(
-                    root, evidence, merge_base, candidate)
+            try:
+                if "qa" in args.area:
+                    coverage = collect_changed_coverage(root, evidence, merge_base, candidate)
+                else:
+                    coverage = mobile_changed_coverage.report(root, evidence, merge_base, candidate)
+            except (OSError, ValueError, subprocess.SubprocessError, EOFError,
+                    pickle.UnpicklingError, KeyError, TypeError) as error:
+                coverage = {"areas": {}, "collection_error": type(error).__name__}
+            manifest["changed_coverage"] = coverage
+            manifest["coverage_assessment"] = coverage_assessment(coverage)
             unchanged = (git(root, "rev-parse", "HEAD") == candidate
                          and not git(root, "status", "--porcelain", "--untracked-files=no"))
             manifest["checkout_unchanged"] = unchanged
@@ -270,20 +293,17 @@ def main():
             passed = unchanged and tools_ok and all(
                 item["result"] == "PASS" for item in manifest["checks"].values()
             )
-            coverage = manifest.get("changed_coverage")
-            if "qa" in args.area and coverage["qa_trace"]["exit_code"] != 0:
-                passed = False
-            if any(area["result"] == "MEASURED" and area["covered"] * 5 < area["executable"] * 4
-                   for area in coverage["areas"].values()):
-                passed = False
-            unresolved = coverage and any(
-                area["result"] == "UNKNOWN" for area in coverage["areas"].values()
-            )
-            manifest["result"] = "FAIL" if not passed else "INCOMPLETE" if unresolved else "PASS"
+            manifest["result"] = "PASS" if passed else "FAIL"
         finally:
             (evidence / "manifest.json").write_text(
                 json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        print(f"gate: {manifest['result']}; manifest: {evidence / 'manifest.json'}")
+        assessment = manifest["coverage_assessment"]
+        print(f"runtime: {manifest['result']}; coverage: {assessment['status']}"
+              f"; below-threshold={','.join(assessment['below_threshold_areas']) or 'none'}"
+              f"; unknown-areas={','.join(assessment['unknown_areas']) or 'none'}"
+              f"; qa-trace-exit={assessment['qa_trace_exit_code']}"
+              f"; collection-error={assessment['collection_error']}"
+              f" (independent evidence, not acceptance); manifest: {evidence / 'manifest.json'}")
         return 0 if manifest["result"] == "PASS" else 1
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
