@@ -18,6 +18,9 @@ Yeni GitHub issue henüz atanmadı; repo kimliği sabittir.
 - **K4:** Her uygulanabilir protokol satırının ve erişilebilirlik akışlarının
   aday, ortam ve redakte kanıtı bağımsız gözlemle kaydedilir; eksik gözlem
   başarılı sayılmaz.
+- **K5:** Sunucu ve mobil istemcinin sunucu aracılı eşleştirme akışı için ayrı
+  entegrasyon kapsamı aynı adayda doğrulanır. Bu testlerin kanıtı K1'deki
+  bağımsız ağ ve fiziksel cihaz kanıtından ayrı kaydedilir.
 
 [İki cihaz protokolü](../../ANDROID_TWO_DEVICE_ACCEPTANCE_196.md) ayrıntılı
 işlem ve gizlilik kurallarının tek kaynağıdır. Eski monorepo işindeki açık
