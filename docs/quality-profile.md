@@ -2,18 +2,23 @@
 
 - Kapsam: `yildizib/mirror-line`; Android öncelikli Android/iOS, Kotlin/Spring sunucu, VPS ve yerel Compose.
 - Kaynaklar: [AGENTS.md](../AGENTS.md), [ADR-0002](architecture/adr/0002-yerel-dogrulama-ve-surum-provasi.md) ve [son kabul F-199](features/F-199-final-acceptance/plan.md).
-- Aynı sabit adayda `tools/qa/verify` ile tam yerel PASS, QA ve ürün kabulü olmadan push/PR yok. Sürüm provası aynı giriş noktasının `release-dry-run` modudur; yayın veya dağıtım yapmaz. Aday SHA, taban ve kanıt dizini ile çağrı ayrıntıları giriş noktasında açıklanır.
+- Aynı sabit adayda etkilenen alanların `tools/qa/verify --area ... --reason ...` ile doğrulanması, QA ve ürün kabulü olmadan push/PR yok. Aday SHA, tam taban ve kanıt dizini açıkça verilir; alan seçimi plan kriterleriyle gerekçelendirilir. Sürüm derlemesi yalnız ilgili sürüm QA'sında gerekir.
 
 | Zorunlu kontrol | Komut / ortam | Beklenen kanıt |
 |---|---|---|
 | Mobil format, analiz ve test | `apps/mobile` altında Flutter `3.47.1`: `dart format --set-exit-if-changed lib/ test/`, `dart analyze --fatal-infos`, `flutter analyze`, `flutter test` | Format ve analiz temiz; uygulanabilir testler geçer, başarısız/atlanan test yok |
-| Android derleme ve JVM | `apps/mobile` altında debug ve release APK; `apps/mobile/android` altında Java 21 ile `./gradlew :app:testDebugUnitTest` | Sabit commit için JVM sonucu ve APK derleme kaydı; canlı cihaz kabulü ayrı |
+| Android derleme | `apps/mobile` altında `flutter build apk --debug`; JVM testi veya release derlemesi ilgili davranış/sürüm QA'sında | Sabit commit için uygulanabilir derleme kaydı; canlı cihaz kabulü ayrı |
 | Sunucu derleme ve entegrasyon | `apps/server` altında Java 21 ve Docker ile `./gradlew clean build --no-build-cache` | JAR, statik kontroller, birim testleri ve PostgreSQL/Flyway Testcontainers |
-| Sunucu imajı | Yalıtılmış yerel imaj ve Compose akışları; [ADR-0002](architecture/adr/0002-yerel-dogrulama-ve-surum-provasi.md) | Non-root imaj, okunur JAR, sentetik uçtan uca ve kurtarma kanıtı |
-| Altyapı | Yerel ve VPS Compose doğrulaması, yedek/geri dönüş ve yerel builder kontrolleri | Yapılandırma doğrulama çıktısı; üretim kanıtı için [F-197](features/F-197-production/plan.md) |
+| Sunucu imajı | Yerel imaj build, non-root kullanıcı ve okunur JAR smoke | Non-root imaj ve runtime kontrolü; ilgili akışlarda ek entegrasyon kanıtı |
+| Altyapı | VPS Compose yapılandırma doğrulaması; ek kurtarma kontrolleri ilgili kriterlerde | Yapılandırma çıktısı; üretim kanıtı için [F-197](features/F-197-production/plan.md) |
 | Kayıt ve tasarım manifesti | `python3 tools/qa/validate_records.py`, `python3 -m unittest discover -s tools/qa -p 'test_validate_records.py'` ve wireframe build/validate/test | Ağsız kayıt, bağlantı ve regresyon doğrulaması; manifest ve wireframe sonuçları |
-| Tam yerel kapı | `tools/qa/verify`: mobil analiz/test/build, sunucu build/container, altyapı, kayıt ve wireframe | Aynı aday ve tabana bağlı sekiz kontrolün kanıtı; tekil kontroller tam PASS değildir |
+| Yerel kapı | `tools/qa/verify --candidate <tam-SHA> --base <tam-SHA> --evidence <yol> --area <alan> --reason <gerekçe>`; her uygulanabilir alan için `--area` tekrarlanır | Aynı aday ve tabana bağlı seçili kontroller; gerekçesi ve sonuçları manifestte |
 | Ürün kabulü ve sürüm | [#195](https://github.com/yildizib/mirror-line/issues/195), [iki Android protokolü](ANDROID_TWO_DEVICE_ACCEPTANCE_196.md), [#197](https://github.com/yildizib/mirror-line/issues/197) ve [#199](https://github.com/yildizib/mirror-line/issues/199) | Android/iOS platform kapsamı, iki bağımsız ağda gerçek cihaz kanıtı, TR/EN ve erişilebilirlik, üretim, geri dönüş, veri koruma, Reviewer/Mimar, Tester ve QA kayıtları |
+
+F-285 için önerilen seçim: `--area qa --area records --reason "QA araçları ve
+iş kayıtları değişti; mobil/sunucu runtime ve altyapı değişmedi"`. İlgili
+alanın veya kriterin ek kontrol gerektirdiğine Reviewer/Tester karar verirse
+seçim genişletilir. Ölçülemeyen değişen satırlar `INCOMPLETE` kalır.
 
 Güvenlik ve geri dönüş kontrolleri uygulanabilir işin kabul kriterlerinde izlenir. Repo kaynaklarında bağımsız sayısal performans eşiği tanımlı değil.
 

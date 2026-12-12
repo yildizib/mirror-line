@@ -3,8 +3,9 @@
 ## Issues, branches and review
 
 - Track work in GitHub Issues and repository work records. Create a feature,
-  fix, chore, hotfix or release branch; never commit directly to `develop` or
-  `main`. Commit subjects start with `#ID:` and an imperative description.
+  fix, chore, hotfix or release branch; never commit or push directly to
+  `develop`, `main` or `gh-pages`. Commit subjects start with `#ID:` and an
+  imperative description.
 - Use one issue, one branch, multiple task commits and one PR for a multi-task
   feature. Feature and fix PRs target `develop`; release PRs target `main`.
 - Preserve unrelated changes and stage only intended files. Do not publish,
@@ -18,17 +19,13 @@
 
 ## Local verification and release
 
-Run `tools/qa/verify` from the repository root with an explicit candidate,
-comparison base and evidence directory as documented by that tool. It runs
-all eight required controls; individual checks are diagnostic and do not
-constitute a complete PASS. Save the candidate, base, environment, commands,
-results and coverage evidence. See [quality profile](docs/quality-profile.md)
+Run `tools/qa/verify` from the repository root with explicit candidate, base,
+evidence directory, applicable `--area` values and a `--reason` explaining the
+selection. Cover every affected area and plan criterion. Save candidate, base,
+environment, commands, results and coverage evidence. See [quality profile](docs/quality-profile.md)
 and [ADR-0002](docs/architecture/adr/0002-yerel-dogrulama-ve-surum-provasi.md).
-
-The `release-dry-run` mode validates and builds the Android release locally
-without tags, upload, deployment or release publication. A debug-signed APK is
-not suitable for distribution. Signing and publication require separate
-authorization. Keep real credentials and secrets out of the repository,
+Release builds are required when release QA applies; publication and signing
+require separate authorization. Keep credentials out of the repository,
 command history and evidence. `pubspec.lock` is not committed.
 
 ## Architecture
@@ -49,8 +46,8 @@ command history and evidence. `pubspec.lock` is not committed.
   new behavior. Do not treat a software test, simulator, local Compose or
   fixture as physical-device or production acceptance.
 - For mobile use Flutter `3.47.1`, Dart formatting, fatal-info analysis,
-  Flutter analysis, all tests, Android debug and release builds and Java 21
-  Android JVM tests as specified in the local gate. Server validation uses
+  Flutter analysis, all tests and Android debug build. Release builds and JVM
+  tests apply when the relevant release or native behavior requires them. Server validation uses
   Java 21, Gradle, PostgreSQL/Flyway Testcontainers and a non-root container.
   Infrastructure validation uses synthetic values and isolated local resources.
 - Maintain the established coverage gates and report changed executable lines

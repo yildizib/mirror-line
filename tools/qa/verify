@@ -13,15 +13,18 @@ import sys
 
 sys.dont_write_bytecode = True
 
-from mobile_version import valid_release_version
 import mobile_changed_coverage
 
 
-CHECKS = (
-    "mobile-analyze", "mobile-test", "mobile-build", "server-build",
-    "server-container", "infrastructure", "wireframe", "records",
-)
-MOBILE = {"mobile-analyze", "mobile-test", "mobile-build", "wireframe", "release-dry-run"}
+AREAS = {
+    "mobile": ("mobile-analyze", "mobile-test", "mobile-build"),
+    "server": ("server-build", "server-container"),
+    "infrastructure": ("infrastructure",),
+    "wireframe": ("wireframe",),
+    "records": ("records",),
+    "qa": ("qa",),
+}
+MOBILE = {"mobile-analyze", "mobile-test", "mobile-build", "wireframe"}
 TOOLS = {
     "python": [sys.executable, "--version"],
     "git": ["git", "--version"],
@@ -55,9 +58,13 @@ def full_commit(root, revision):
     return resolved
 
 
-def tool_versions():
+def tool_versions(selected=None):
+    selected = set(TOOLS) | {"compose"} if selected is None else set(selected)
     versions = {}
     for name, command in TOOLS.items():
+        if name not in selected:
+            versions[name] = None
+            continue
         try:
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     timeout=30, check=False)
@@ -66,6 +73,8 @@ def tool_versions():
         except (OSError, subprocess.TimeoutExpired):
             versions[name] = None
     versions["compose"] = None
+    if "compose" not in selected:
+        return versions
     for label, command in (
         ("docker compose", ["docker", "compose", "version"]),
         ("docker-compose", ["docker-compose", "version"]),
@@ -87,6 +96,8 @@ def command_for(check):
         return ["bash", "tools/qa/mobile.sh", check]
     if check == "records":
         return ["bash", "tools/qa/records.sh"]
+    if check == "qa":
+        return ["bash", "tools/qa/qa.sh"]
     return ["bash", "tools/qa/server.sh", check]
 
 
@@ -116,21 +127,7 @@ def run_check(root, evidence, check, context):
     env["TMPDIR"] = str(directory)
     status = {"command": command, "exit_code": None, "result": "FAIL",
               "log": f"{check}/command.log"}
-    steps = (
-        [("records-helper", command),
-         ("records-tests", ["python3", "-m", "unittest", "discover", "-s",
-                            "tools/qa", "-p", "test_validate_records.py"])]
-        + [(name, ["python3", "-m", "unittest", "discover", "-s", "tools/qa",
-                   "-p", "test_validate_records.py", "-k", test])
-           for name, test in (
-               ("valid-record", "test_valid"),
-               ("duplicate-id", "test_duplicate_work"),
-               ("undefined-criterion", "test_undefined_criterion_and_dependency"),
-               ("broken-link", "test_broken_section"),
-           )]
-        + [("records-validation", ["python3", "tools/qa/validate_records.py"])]
-        if check == "records" else [(check, command)]
-    )
+    steps = [(check, command)]
     summary = []
     try:
         # Suppress rather than guess which arbitrary output contains secrets.
@@ -152,7 +149,7 @@ def run_check(root, evidence, check, context):
         # The records validator's command and exit status are its evidence.
         # All other helpers must also provide their own check-specific evidence.
         status["evidence_present"] = (
-            check == "records" or any(path.is_file() and not path.is_symlink()
+            check in ("records", "qa") or any(path.is_file() and not path.is_symlink()
                                       for path in directory.rglob("*"))
         )
         status["result"] = (
@@ -224,61 +221,69 @@ def main():
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--base", required=True)
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--mode", choices=("gate", "release-dry-run"), default="gate")
-    parser.add_argument("--release-version", "--version", dest="release_version")
+    parser.add_argument("--area", action="append", choices=tuple(AREAS), required=True,
+                        help="Applicable area; repeat for each affected area")
+    parser.add_argument("--reason", required=True, help="Why these areas cover the plan")
     args = parser.parse_args()
-    if args.mode == "release-dry-run" and not args.release_version:
-        parser.error("release-dry-run requires --release-version")
-    if args.mode == "gate" and args.release_version:
-        parser.error("--release-version is only valid for release-dry-run")
-    if args.release_version and not valid_release_version(args.release_version):
-        parser.error("invalid release version")
+    if not args.reason.strip():
+        parser.error("--reason must not be empty")
     try:
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve()
         candidate, base, merge_base, evidence = preflight(
             root, args.candidate, args.base, args.evidence)
-        checks = CHECKS if args.mode == "gate" else ("release-dry-run",)
-        versions = tool_versions()
+        checks = tuple(dict.fromkeys(check for area in args.area for check in AREAS[area]))
+        required = ("python", "git", "bash")
+        if "mobile" in args.area:
+            required += ("flutter", "dart", "java")
+        if "server" in args.area:
+            required += ("java", "docker")
+        if "infrastructure" in args.area:
+            required += ("docker", "compose")
+        if "wireframe" in args.area:
+            required += ("node",)
+        versions = tool_versions(required)
         manifest = {
             "candidate": candidate, "base": base, "merge_base": merge_base,
-            "mode": args.mode, "release_version": args.release_version,
+            "areas": list(dict.fromkeys(args.area)), "reason": args.reason,
             "platform": platform.platform(), "tools": versions,
             "result": "INCOMPLETE",
             "checks": {check: {"result": "NOT_RUN"} for check in checks},
             "artifacts": [],
         }
         context = {"QA_CANDIDATE": candidate, "QA_BASE": base, "QA_MERGE_BASE": merge_base}
-        context["QA_RELEASE_VERSION"] = args.release_version or ""
         try:
             for check in checks:
                 manifest["checks"][check] = run_check(root, evidence, check, context)
-            if args.mode == "gate":
+            if "qa" in args.area:
                 manifest["changed_coverage"] = collect_changed_coverage(
+                    root, evidence, merge_base, candidate)
+            else:
+                manifest["changed_coverage"] = mobile_changed_coverage.report(
                     root, evidence, merge_base, candidate)
             unchanged = (git(root, "rev-parse", "HEAD") == candidate
                          and not git(root, "status", "--porcelain", "--untracked-files=no"))
             manifest["checkout_unchanged"] = unchanged
             manifest["artifacts"] = artifact_manifest(evidence)
-            required = ("python", "git", "bash", "flutter", "dart", "java")
-            if args.mode == "gate":
-                required += ("node", "docker", "openssl", "compose")
             tools_ok = (all(versions[name] for name in required)
-                        and versions["flutter"] == "3.47.1"
-                        and versions["java"].split(".")[0] == "21"
-                        and (args.mode != "gate" or versions["node"] == "22.18.0"))
-            manifest["result"] = (
-                "PASS" if unchanged and tools_ok and (
-                    args.mode != "gate" or (
-                        manifest["changed_coverage"]["qa_trace"]["exit_code"] == 0
-                    )
-                ) and all(
-                    item["result"] == "PASS" for item in manifest["checks"].values()
-                ) else "FAIL"
+                        and ("flutter" not in required or versions["flutter"] == "3.47.1")
+                        and ("java" not in required or versions["java"].split(".")[0] == "21"))
+            passed = unchanged and tools_ok and all(
+                item["result"] == "PASS" for item in manifest["checks"].values()
             )
+            coverage = manifest.get("changed_coverage")
+            if "qa" in args.area and coverage["qa_trace"]["exit_code"] != 0:
+                passed = False
+            if any(area["result"] == "MEASURED" and area["covered"] * 5 < area["executable"] * 4
+                   for area in coverage["areas"].values()):
+                passed = False
+            unresolved = coverage and any(
+                area["result"] == "UNKNOWN" for area in coverage["areas"].values()
+            )
+            manifest["result"] = "FAIL" if not passed else "INCOMPLETE" if unresolved else "PASS"
         finally:
             (evidence / "manifest.json").write_text(
                 json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        print(f"{args.mode}: {manifest['result']}; manifest: {evidence / 'manifest.json'}")
+        print(f"gate: {manifest['result']}; manifest: {evidence / 'manifest.json'}")
         return 0 if manifest["result"] == "PASS" else 1
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)

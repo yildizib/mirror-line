@@ -12,6 +12,6 @@
   SMS, notifications, commands, keys or encrypted mailbox payloads. See
   [push and retention](../PUSH_RETENTION_V1.md).
 - The historical release automation is superseded by
-  [ADR-0002](../architecture/adr/0002-yerel-dogrulama-ve-surum-provasi.md):
-  local release rehearsal checks the declared version without modifying or
-  committing `pubspec.yaml` on `main`, tagging or publishing.
+  [ADR-0002](../architecture/adr/0002-yerel-dogrulama-ve-surum-provasi.md).
+  Release validation is performed when applicable; it does not authorize
+  modifying or committing `pubspec.yaml` on `main`, tagging or publishing.

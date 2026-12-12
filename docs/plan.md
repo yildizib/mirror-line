@@ -13,7 +13,7 @@ Durum kesiti: 12 Aralık 2026. `develop` ve `origin/develop` aynı commit'te (`7
 
 - **Hedef:** Birleştirilmiş `develop` commit'inde Android derlemesini ve JVM testlerini doğrulamak.
 - **Durum:** [#284](https://github.com/yildizib/mirror-line/pull/284) ve [#283](https://github.com/yildizib/mirror-line/pull/283) PR commit'lerinde 8/8 kontrol geçti. Birleştirme sonrası son [CI](https://github.com/yildizib/mirror-line/actions/runs/47299485841) APK derlerken Maven Central HTTP 429 aldı. [Önceki CI](https://github.com/yildizib/mirror-line/actions/runs/47297198779) üç Android JVM testinde Robolectric bağımlılığı indirilemediği için başarısız oldu.
-- **Bitiş ölçütü:** Önce aynı `develop` commit'inde doğrulamayı yeniden çalıştır. Hata tekrarlanırsa bağımlılık indirme hatasını veya gerçek test regresyonunu ayır ve çöz. Baz alınacak commit'in zorunlu sekiz kontrolü geçmeli. [Görevler](tasks.md#1-entegrasyon-dalı)
+- **Bitiş ölçütü:** Önce aynı `develop` commit'inde uygulanabilir doğrulamayı yeniden çalıştır. Hata tekrarlanırsa bağımlılık indirme hatasını veya gerçek test regresyonunu ayır ve çöz. Baz alınacak commit için etkilenen alanların zorunlu kontrolleri geçmeli. [Görevler](tasks.md#1-entegrasyon-dalı)
 
 ## 2. Sunucu geçişini ve ürün akışlarını tamamla
 

@@ -27,10 +27,10 @@ class VerifyTests(unittest.TestCase):
             repo.mkdir()
             qa = repo / "tools/qa"
             qa.mkdir(parents=True)
-            for name in ("verify", "mobile_version.py", "mobile_changed_coverage.py"):
+            for name in ("verify", "mobile_changed_coverage.py"):
                 shutil.copy2(Path(__file__).with_name(name), qa / name)
-            (qa / "mobile.sh").write_text(
-                'python3 -c "import sys; sys.pycache_prefix=None; import mobile_version"\n'
+            (qa / "records.sh").write_text(
+                'python3 -c "import sys; sys.pycache_prefix=None; import mobile_changed_coverage"\n'
                 'printf "synthetic\\n" > "$QA_EVIDENCE/result.txt"\n'
             )
             bin_dir = base / "bin"
@@ -61,8 +61,8 @@ class VerifyTests(unittest.TestCase):
             env["PYTHONPATH"] = str(checkout / "tools/qa")
             result = subprocess.run(
                 [str(checkout / "tools/qa/verify"), "--candidate", sha, "--base", sha,
-                 "--evidence", str(repo / "evidence"), "--mode", "release-dry-run",
-                 "--release-version", "1.2.3"],
+                 "--evidence", str(repo / "evidence"), "--area", "records",
+                 "--reason", "record change"],
                 cwd=checkout, env=env, capture_output=True, text=True, timeout=90,
             )
             self.assertTrue((repo / "evidence/manifest.json").exists(), result.stderr)
@@ -70,38 +70,8 @@ class VerifyTests(unittest.TestCase):
                 ["git", "clean", "-ndx"], cwd=checkout, env=env, text=True))
             manifest = json.loads((repo / "evidence/manifest.json").read_text())
             self.assertTrue(manifest["checkout_unchanged"])
-            self.assertEqual(0, manifest["checks"]["release-dry-run"]["exit_code"])
+            self.assertEqual(0, manifest["checks"]["records"]["exit_code"])
             self.assertFalse((checkout / "tools/qa/__pycache__").exists())
-
-    def test_release_version_includes_optional_build(self):
-        self.assertTrue(verify.valid_release_version("v0.4.0+5"))
-        self.assertTrue(verify.valid_release_version("0.4.0-rc.1+5"))
-        self.assertFalse(verify.valid_release_version("v0.4.0+bad"))
-        for value in ("1.2.3-..", "1.2.3-01", "1.2.3-alpha..1"):
-            self.assertFalse(verify.valid_release_version(value))
-        for value in ("1.2.3-rc.1", "1.2.3+5"):
-            self.assertTrue(verify.valid_release_version(value))
-
-    def test_mobile_version_cli_matches_verify(self):
-        version_tool = Path(__file__).with_name("mobile_version.py")
-        for value in ("1.2.3-..", "1.2.3-01", "1.2.3-alpha..1",
-                      "1.2.3-rc.1", "1.2.3+5"):
-            result = subprocess.run([sys.executable, str(version_tool), value], check=False)
-            self.assertEqual(result.returncode == 0, verify.valid_release_version(value))
-
-    def test_mobile_release_entry_uses_same_version_rules(self):
-        root = Path(__file__).resolve().parents[2]
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
-            env = dict(os.environ, QA_EVIDENCE=tmp, QA_CANDIDATE="a", QA_BASE="b",
-                       QA_MERGE_BASE="c")
-            for value in ("1.2.3-..", "1.2.3-01", "1.2.3-alpha..1",
-                          "1.2.3-rc.1", "1.2.3+5"):
-                env["QA_RELEASE_VERSION"] = value
-                result = subprocess.run(["bash", "tools/qa/mobile.sh", "release-dry-run"],
-                                        cwd=root, env=env, capture_output=True, text=True)
-                self.assertNotEqual(result.returncode, 0)
-                message = "pubspec version/build" if verify.valid_release_version(value) else "Release version must"
-                self.assertIn(message, result.stderr)
 
     def test_changed_coverage_maps_reports_and_marks_missing(self):
         coverage = verify.mobile_changed_coverage
@@ -202,13 +172,51 @@ class VerifyTests(unittest.TestCase):
             self.assertEqual(verify.tool_versions()["compose"], "docker-compose 5.8.1")
 
     def test_commands_route_to_contract(self):
-        self.assertEqual(len(verify.CHECKS), 8)
-        for check in verify.CHECKS:
+        for check in (check for checks in verify.AREAS.values() for check in checks):
             command = verify.command_for(check)
             expected = ("mobile.sh" if check in verify.MOBILE else
-                         "records.sh" if check == "records" else "server.sh")
+                        "records.sh" if check == "records" else
+                        "qa.sh" if check == "qa" else "server.sh")
             self.assertTrue(command[1].endswith(expected))
-        self.assertEqual(verify.command_for("release-dry-run")[-1], "release-dry-run")
+
+    def test_only_selected_areas_run_and_reason_is_recorded(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            sha = "a" * 40
+            versions = {name: "1.2.3" for name in verify.TOOLS}
+            with (mock.patch.object(verify, "preflight", return_value=(sha, sha, sha, evidence)),
+                  mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
+                  mock.patch.object(verify, "tool_versions", return_value=versions),
+                  mock.patch.object(verify, "run_check", return_value={"result": "PASS"}) as run,
+                  mock.patch.object(verify.mobile_changed_coverage, "report",
+                                    return_value={"areas": {}}),
+                  mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
+                      "--base", sha, "--evidence", str(evidence), "--area", "records",
+                      "--reason", "records changed"])):
+                self.assertEqual(verify.main(), 0)
+            self.assertEqual([call.args[2] for call in run.call_args_list], ["records"])
+            manifest = json.loads((evidence / "manifest.json").read_text())
+            self.assertEqual(manifest["areas"], ["records"])
+            self.assertEqual(manifest["reason"], "records changed")
+
+    def test_low_changed_coverage_cannot_pass(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            evidence = Path(tmp)
+            sha = "a" * 40
+            coverage = {"areas": {"qa": {"result": "MEASURED", "covered": 1,
+                                        "executable": 2}},
+                        "qa_trace": {"exit_code": 0}}
+            with (mock.patch.object(verify, "preflight", return_value=(sha, sha, sha, evidence)),
+                  mock.patch.object(verify, "git", side_effect=[str(evidence), sha, ""]),
+                  mock.patch.object(verify, "tool_versions",
+                                    return_value={name: "1.2.3" for name in verify.TOOLS}),
+                  mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
+                  mock.patch.object(verify, "collect_changed_coverage", return_value=coverage),
+                  mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
+                      "--base", sha, "--evidence", str(evidence), "--area", "qa",
+                      "--reason", "QA changed"])):
+                self.assertEqual(verify.main(), 1)
+            self.assertEqual(json.loads((evidence / "manifest.json").read_text())["result"], "FAIL")
 
     def test_helper_failure_is_recorded_and_secrets_not_logged(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
@@ -224,7 +232,7 @@ class VerifyTests(unittest.TestCase):
                              str(evidence / "mobile-test"))
             self.assertEqual(run.call_args.kwargs["env"]["QA_BASE"], "base")
 
-    def test_records_summary_separates_tests_and_validation(self):
+    def test_records_summary_does_not_leak_output(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
             evidence = Path(tmp)
             result = subprocess.CompletedProcess([], 0, stdout=b"password=secret\nRan 1 test in 0.01s\n")
@@ -232,9 +240,7 @@ class VerifyTests(unittest.TestCase):
                 status = verify.run_check(evidence, evidence, "records", {})
             summary = (evidence / status["summary"]).read_text()
             self.assertNotIn("password=secret", summary)
-            self.assertEqual([step["name"] for step in json.loads(summary)["steps"]],
-                             ["records-helper", "records-tests", "valid-record", "duplicate-id",
-                              "undefined-criterion", "broken-link", "records-validation"])
+            self.assertEqual([step["name"] for step in json.loads(summary)["steps"]], ["records"])
 
     def test_start_failure_and_symlink_fail_closed(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
@@ -282,12 +288,13 @@ class VerifyTests(unittest.TestCase):
                   mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
                   mock.patch.object(verify, "collect_changed_coverage", return_value=coverage),
                   mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
-                      "--base", sha, "--evidence", str(evidence)])):
-                self.assertEqual(verify.main(), 0)
+                       "--base", sha, "--evidence", str(evidence), "--area", "qa",
+                       "--reason", "QA changed"])):
+                self.assertEqual(verify.main(), 1)
             manifest = json.loads((evidence / "manifest.json").read_text())
-            self.assertEqual(manifest["result"], "PASS")
+            self.assertEqual(manifest["result"], "INCOMPLETE")
             self.assertEqual(manifest["changed_coverage"]["areas"]["qa"]["result"], "UNKNOWN")
-            self.assertEqual(len(manifest["checks"]), 8)
+            self.assertEqual(len(manifest["checks"]), 1)
             self.assertTrue(all(item["result"] == "PASS" for item in manifest["checks"].values()))
 
     def test_manifest_inventory_hash(self):
@@ -313,15 +320,16 @@ class VerifyTests(unittest.TestCase):
                   mock.patch.object(verify, "collect_changed_coverage",
                                     return_value={"areas": {}, "qa_trace": {"exit_code": 0}}),
                   mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
-                      "--base", sha, "--evidence", str(evidence)])):
+                       "--base", sha, "--evidence", str(evidence), "--area", "qa",
+                       "--reason", "QA changed"])):
                 self.assertEqual(verify.main(), 1)
             manifest = json.loads((evidence / "manifest.json").read_text())
             self.assertEqual(manifest["result"], "FAIL")
-            self.assertEqual(len(manifest["checks"]), 8)
+            self.assertEqual(len(manifest["checks"]), 1)
 
-    def test_release_requires_explicit_version(self):
+    def test_area_and_reason_are_required(self):
         with (mock.patch.object(verify.sys, "argv", ["verify", "--candidate", "a",
-              "--base", "b", "--evidence", "e", "--mode", "release-dry-run"]),
+              "--base", "b", "--evidence", "e"]),
               self.assertRaises(SystemExit) as error):
             verify.main()
         self.assertEqual(error.exception.code, 2)
@@ -339,17 +347,6 @@ class VerifyTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "not clean"):
                     verify.preflight(root, sha, sha, Path("/example/evidence"))
 
-    def test_release_passes_version_to_helper(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
-            evidence = Path(tmp)
-            with mock.patch.object(
-                verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 4)
-            ) as run:
-                verify.run_check(evidence, evidence, "release-dry-run",
-                                 {"QA_RELEASE_VERSION": "1.2.3-rc.1"})
-            self.assertEqual(run.call_args.kwargs["env"]["QA_RELEASE_VERSION"], "1.2.3-rc.1")
-            self.assertEqual(run.call_args.args[0][-1], "release-dry-run")
-
     def test_postrun_failure_writes_incomplete_manifest(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
             evidence = Path(tmp)
@@ -360,9 +357,12 @@ class VerifyTests(unittest.TestCase):
                   mock.patch.object(verify, "run_check", return_value={"result": "PASS"}),
                   mock.patch.object(verify, "collect_changed_coverage",
                                     return_value={"areas": {}}),
+                  mock.patch.object(verify.mobile_changed_coverage, "report",
+                                    return_value={"areas": {}}),
                   mock.patch.object(verify, "artifact_manifest", side_effect=ValueError("symlink")),
                   mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
-                      "--base", sha, "--evidence", str(evidence)])):
+                       "--base", sha, "--evidence", str(evidence), "--area", "records",
+                       "--reason", "records changed"])):
                 self.assertEqual(verify.main(), 1)
             self.assertEqual(json.loads((evidence / "manifest.json").read_text())["result"],
                              "INCOMPLETE")

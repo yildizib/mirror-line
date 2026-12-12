@@ -12,4 +12,4 @@ Kalıcı sözleşmeler: [ürün](../MIRRORLINE_PRODUCT.md), [ekranlar ve durum t
 | No | Karar | Durum |
 |---|---|---|
 | ADR-0001 | [Repo içi iş kayıtları ve araç geçişi](adr/0001-repo-ici-is-kayitlari.md) | Kabul edildi; hosted CI bölümünün yerini ADR-0002 aldı |
-| ADR-0002 | [Yerel aday doğrulaması ve Android sürüm provası](adr/0002-yerel-dogrulama-ve-surum-provasi.md) | Kabul edildi |
+| ADR-0002 | [Etki alanına göre yerel aday doğrulaması](adr/0002-yerel-dogrulama-ve-surum-provasi.md) | Kabul edildi |
