@@ -18,7 +18,7 @@
 | F-285/T14 | Developer (giriş noktası) | K5 | T1 | Adaya bağlı orkestrasyon ve kanıt/başarısızlık kaydı | Entegrasyona hazır — `0d38f1b`; gerçek yardımcılar hazır, bütünleşik kanıt ve Actions dosyalarının kaldırılması T11'de |
 | F-285/T15 | Developer (altyapı) | K5 | T1 | Yerel Compose, doğrulama ve yedek/derleme senaryoları | Entegrasyona hazır — `529c388`; tek worker ile gerçek altyapı koşusu PASS, Beads `mirror-line-q38.4` |
 | F-285/T16 | PO | K6 | T7 | Uygulamanın CI ve Android Release workflow'larını kapat; site dalına ve Pages akışına dokunma | Bekliyor |
-| F-285/T17 | Developer (sunucu) | K5 | T1 | Docker adımlarında tek yerel motor seçimi ve uzak motorun reddi | Entegrasyona hazır — `b5a252d`; 18 hedefli test geçti, gerçek Testcontainers birleşik adayda |
+| F-285/T17 | Developer (sunucu) | K5 | T1 | Docker adımlarında tek yerel motor seçimi ve uzak motorun reddi | Entegrasyona hazır — `cee4bc8`; Developer 20 hedefli kontrol bildirdi, birleşik koşu bekliyor |
 | F-285/T18 | Developer (yerel kanıt) | K5 | T1 | Güvenli kontrol özetleri ve değişen satır kapsamı kanıtı | Entegrasyona hazır — `46e486c`, 48 test PASS; kabuk kapsamı ayrı inceleme kanıtı olarak bekliyor |
 
 2026-12-12 — F-285/T1, hosted CI/CD yerine yerel doğrulama seçilince yeniden açıldı; [ADR-0002](../../architecture/adr/0002-yerel-dogrulama-ve-surum-provasi.md) ile kapandı. [ADR-0001](../../architecture/adr/0001-repo-ici-is-kayitlari.md) belge göçü kanıtı korunur.

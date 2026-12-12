@@ -66,6 +66,10 @@ Mimar aynı T17 kaynakta CLI/Compose girişlerinin ortak yerel motora bağlandı
 
 T17 düzeltmesi `b5a252dcd9761631e797cd15ad6d529b4f4e7cd1` Gradle ve test JVM'lerine ayrı Java home veriyor; mevcut Gradle önbelleği ve Docker seçimi korunuyor. Developer 18 hedefli test, kaçışlı `tc.host` örneği ve offline Gradle fixture bildirdi. Tam Testcontainers koşusu birleşik adaya bağlı; dar Mimar yeniden incelemesi sürüyor.
 
+Mimar JVM kullanıcı dizini düzeltmesini doğruladı. Canlı Docker ağı veya container izolasyonu ile ilgisi olmayan bir imaj/volume kalıntısının başarılı smoke sonucunu hataya çevirdiği tek nokta kaldı; T17 bunu yalnız uyarı olacak şekilde düzeltiyor.
+
+T17 son kaynak `cee4bc8d5f2365ec70a5c1cb9ce2ad923f57e074`: imaj/volume kalıntısı uyarı, çalışan container/network izolasyonu ihlali hata olarak kalıyor. Developer commit öncesi 20 hedefli testin geçtiğini bildirdi. Entegrasyon Developer'ına bu commit iletildi.
+
 T18 `8c7cd83fe5c41a565285be83ff49c822a14675ce`: 48 hedefli test geçti. Records için güvenli özet, Python değişen satır kanıtı ve ortak SemVer doğrulaması var. Kabuk betikleri için geçerli satır ölçümü yok; bu alan UNKNOWN kaldığından tam kabul yok. Yöntem ve birleşik artefaktlarla gerçek doğrulama bekliyor.
 
 Mimar T18 için çalışma sonucu ile inceleme kapsam kanıtını ayırdı: sekiz yerel kontrol ve mevcut uygulama kapsam kapıları sonuç üretir; ölçülemeyen kabuk satırları aday raporunda `UNKNOWN` kalır ve Reviewer/QA kararından çıkartılmaz. Genel `UNKNOWN` raporu tek başına çalışma sonucu `FAIL` yapmayacak. Düzeltme ve ayrı satır kanıtı bekliyor.
