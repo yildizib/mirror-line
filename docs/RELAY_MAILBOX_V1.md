@@ -37,6 +37,21 @@ ACK addresses the server-issued envelope ID, not the sender message ID. Only the
 recipient may acknowledge it. ACK purges ciphertext, nonce, signature and
 associated data and retains the digest tombstone. Unacknowledged expired records
 are excluded from delivery; scheduled physical retention cleanup is T9 (#130).
+
+Recipients reject duplicate sender-scoped message IDs, conflicting persisted
+digest/tombstones, unsupported protocol versions and failed signature or
+AES-GCM authentication before application dispatch. Accepted replay records
+persist for eight days; signed `createdAt` is not a strict ordering or
+uniqueness requirement and must not reject legitimate offline or out-of-order
+delivery. An offline outbox retry preserves its exact signed bytes and ID.
+For a non-transactional handler, persist a dispatch claim before invoking it
+and completion before ACK. An interrupted or failed handler after claiming
+remains uncertain and must not be automatically invoked again. A completed
+replay may retry ACK without invoking the handler. An invalid cursor restarts
+scanning without deleting replay records. Redelivery of an accepted
+sender/device message ID returns the idempotent replay outcome and does not
+dispatch again.
+
 Mobile T8 exposes the transport facade; the durable cryptographic receive and
 outbox integration belongs to T11 (#133).
 

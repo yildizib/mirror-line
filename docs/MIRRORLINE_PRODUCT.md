@@ -118,6 +118,10 @@ service/facade transaction sınırları ve PostgreSQL constraint'leri kullanır;
 posta kutusu, audit, anahtar yaşam döngüsü ve kota kuralları SQL/concurrency
 yoğun olduğu için JPA kullanılmaz.
 
+Yerel veritabanı şema sürümü `19`'dur; `offline_queue.dedupe_key`
+tekrarları ayırt etmek için saklanır. Saklanan eş kayıtları ile çalışma
+zamanındaki tek etkin eş aynı kavram değildir.
+
 **Uygulama durumu (29 Kasım 2026):** Sunucu aracılı hesap, cihaz kaydı,
 eşleştirme, anahtar yaşam döngüsü, şifreli posta kutusu, oturum ve güvenlik
 denetimi için yazılım temelleri birleştirilmiştir. Mobilde hesap ve eşleştirme
@@ -125,7 +129,7 @@ akışları, güvenlik/geçmiş ekranları ve belirli ayar ve erişilebilirlik
 iyileştirmeleri otomatik testlerle doğrulanmıştır.
 
 Ön plandaki sabit sentetik ileti testi, gerçek iletişim olaylarının genel
-eşitlenmesini veya arka plan teslimini doğrulamaz. 97 ekranın tamamının
+eşitlenmesini veya arka plan teslimini doğrulamaz. 96 ekranın tamamının
 üretim akışında erişilebilirliği, bağımsız ağlarda fiziksel cihaz kabulü ve
 üretim ortamında işletim/kurtarma kanıtı henüz tamamlanmamıştır. Geçişteki
 eski LAN/VPN mekanizmaları eşdeğerlik ve migrasyon kanıtına kadar kalır.
@@ -134,7 +138,7 @@ Son doğrulanan yazılım temeli: [PR #176](https://github.com/yildizib/mirror-l
 [CI](https://github.com/yildizib/mirror-line/actions/runs/46255382550):
 8/8 kontrol, 932 mobil test, sıfır atlanan test ve %86,38 mobil kapsam.
 Bu sonuç sürüm veya fiziksel kabul onayı değildir. Ayrıntılar
-[OpenSpec görevleri](../openspec/changes/add-server-backed-e2e-sync/tasks.md),
+[güncel görevler](tasks.md),
 [UI kanıtları](../apps/mobile/test/acceptance/STATE_EVIDENCE.md) ve
 [kabul görevi #138](https://github.com/yildizib/mirror-line/issues/138)
 altında izlenir.
@@ -273,10 +277,14 @@ independent networks, and production operations/recovery evidence are still
 incomplete. Transitional legacy LAN/VPN mechanisms remain until parity and
 migration evidence exists.
 
+The local database schema version is `19`; `offline_queue.dedupe_key` is
+stored to distinguish duplicates. Stored peers and the single active runtime
+peer are distinct concepts.
+
 Latest verified software baseline: [PR #176](https://github.com/yildizib/mirror-line/pull/176),
 [CI](https://github.com/yildizib/mirror-line/actions/runs/46255382550):
 8/8 checks, 932 mobile tests, zero skips and 86.38% mobile coverage.
 These results do not constitute release or physical acceptance approval.
-See the [OpenSpec tasks](../openspec/changes/add-server-backed-e2e-sync/tasks.md),
+See the [current work records](tasks.md),
 [UI evidence](../apps/mobile/test/acceptance/STATE_EVIDENCE.md) and
 [acceptance issue #138](https://github.com/yildizib/mirror-line/issues/138).
