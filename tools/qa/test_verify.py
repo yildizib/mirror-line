@@ -282,6 +282,37 @@ class VerifyTests(unittest.TestCase):
             self.assertFalse((evidence / "qa-trace.dat").exists())
             self.assertTrue((evidence / "changed-coverage.json").is_file())
 
+    def test_trace_keeps_counts_without_writing_cover_files(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp) / "checkout"
+            qa = root / "tools/qa"
+            qa.mkdir(parents=True)
+            evidence = Path(tmp) / "evidence"
+            evidence.mkdir()
+            (qa / "sample.py").write_text("def answer():\n    return 42\n")
+            (qa / "test_sample.py").write_text(
+                "import sys, unittest\n"
+                "from pathlib import Path\n"
+                "sys.path.insert(0, str(Path(__file__).parent))\n"
+                "import sample\n"
+                "class SampleTest(unittest.TestCase):\n"
+                "    def test_answer(self): self.assertEqual(sample.answer(), 42)\n"
+            )
+            with mock.patch.object(verify.mobile_changed_coverage, "report",
+                                   return_value={"areas": {}}):
+                result = verify.collect_changed_coverage(root, evidence, "base", "candidate")
+            self.assertEqual(result["qa_trace"]["exit_code"], 0)
+            with (evidence / "qa-trace.dat").open("rb") as stream:
+                counts, _, _ = pickle.load(stream)
+            self.assertTrue(any(Path(filename).name == "sample.py" and count > 0
+                                for (filename, _), count in counts.items()))
+            self.assertEqual(list(root.rglob("*.cover")), [])
+            self.assertTrue(list((evidence / "qa-trace-reports").glob("*.cover")))
+            command = result["qa_trace"]["command"]
+            self.assertIn("<evidence>/qa-trace.dat", command)
+            self.assertIn("<evidence>/qa-trace-reports", command)
+            self.assertNotIn(str(evidence), " ".join(command))
+
     def test_unknown_coverage_remains_visible_when_checks_pass(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
             evidence = Path(tmp)

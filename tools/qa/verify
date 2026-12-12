@@ -196,9 +196,11 @@ def preflight(root, candidate, base, evidence):
 
 
 def collect_changed_coverage(root, evidence, base, candidate):
+    trace_file = evidence / "qa-trace.dat"
+    trace_reports = evidence / "qa-trace-reports"
     trace_command = [
-        sys.executable, "-m", "trace", "--count", "--file",
-        str(evidence / "qa-trace.dat"), "--module", "unittest",
+        sys.executable, "-m", "trace", "--count", "--coverdir", str(trace_reports),
+        "--file", str(trace_file), "--module", "unittest",
         "discover", "-s", "tools/qa", "-p", "*test*.py",
     ]
     env = os.environ.copy()
@@ -206,12 +208,15 @@ def collect_changed_coverage(root, evidence, base, candidate):
     env["TMPDIR"] = str(evidence)
     result = subprocess.run(trace_command, cwd=root, env=env, stdout=subprocess.DEVNULL,
                             stderr=subprocess.STDOUT, check=False)
-    trace_file = evidence / "qa-trace.dat"
     if result.returncode and trace_file.exists():
         trace_file.unlink()
     coverage = mobile_changed_coverage.report(root, evidence, base, candidate)
-    coverage["qa_trace"] = {"command": trace_command[:5] + ["<evidence>/qa-trace.dat"]
-                            + trace_command[6:], "exit_code": result.returncode}
+    sanitized = {str(trace_file): "<evidence>/qa-trace.dat",
+                 str(trace_reports): "<evidence>/qa-trace-reports"}
+    coverage["qa_trace"] = {
+        "command": [sanitized.get(arg, arg) for arg in trace_command],
+        "exit_code": result.returncode,
+    }
     (evidence / "changed-coverage.json").write_text(
         json.dumps(coverage, indent=2) + "\n", encoding="utf-8")
     return coverage
