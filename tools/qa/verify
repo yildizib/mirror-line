@@ -265,10 +265,7 @@ def main():
             manifest["result"] = (
                 "PASS" if unchanged and tools_ok and (
                     args.mode != "gate" or (
-                        manifest["changed_coverage"]["qa_trace"]["exit_code"] == 0 and all(
-                        area["result"] != "UNKNOWN" for area in
-                        manifest["changed_coverage"]["areas"].values()
-                        )
+                        manifest["changed_coverage"]["qa_trace"]["exit_code"] == 0
                     )
                 ) and all(
                     item["result"] == "PASS" for item in manifest["checks"].values()

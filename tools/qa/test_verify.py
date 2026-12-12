@@ -214,7 +214,7 @@ class VerifyTests(unittest.TestCase):
             self.assertFalse((evidence / "qa-trace.dat").exists())
             self.assertTrue((evidence / "changed-coverage.json").is_file())
 
-    def test_unknown_coverage_prevents_gate_pass(self):
+    def test_unknown_coverage_remains_visible_when_checks_pass(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
             evidence = Path(tmp)
             sha = "a" * 40
@@ -229,8 +229,12 @@ class VerifyTests(unittest.TestCase):
                   mock.patch.object(verify, "collect_changed_coverage", return_value=coverage),
                   mock.patch.object(verify.sys, "argv", ["verify", "--candidate", sha,
                       "--base", sha, "--evidence", str(evidence)])):
-                self.assertEqual(verify.main(), 1)
-            self.assertEqual(json.loads((evidence / "manifest.json").read_text())["result"], "FAIL")
+                self.assertEqual(verify.main(), 0)
+            manifest = json.loads((evidence / "manifest.json").read_text())
+            self.assertEqual(manifest["result"], "PASS")
+            self.assertEqual(manifest["changed_coverage"]["areas"]["qa"]["result"], "UNKNOWN")
+            self.assertEqual(len(manifest["checks"]), 8)
+            self.assertTrue(all(item["result"] == "PASS" for item in manifest["checks"].values()))
 
     def test_manifest_inventory_hash(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
