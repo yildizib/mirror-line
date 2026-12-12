@@ -56,6 +56,12 @@ first successful redemption. A second redemption returns `PAIRING_CODE_USED`
 without exposing the first Source. Manual ten-character codes are resolved only
 within the Source account; unknown and other-account codes both return
 `PAIRING_CODE_INVALID`, without disclosing or changing another transaction.
+When an eligible Source redeems an active Main code, the server transitions
+the transaction from `created` to `redeemed` and makes it available to both
+authenticated devices. For manual redemption without a transaction ID, the
+server returns that ID through the same authorized, idempotent redemption flow
+used for QR transfer; both proofs and confirmations are required before
+activation.
 
 Both devices submit Ed25519 proofs binding the transaction ID, fresh server
 challenge, canonical identities, roles, public-key versions and protocol

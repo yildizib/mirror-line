@@ -96,6 +96,8 @@ supported; its removal is tracked by [F-198](../features/F-198-server-cutover/pl
 
 ### Legacy behavior cases
 
+- A scanned QR with the local device's peer identity is rejected without
+  creating or replacing a peer row.
 - During a pending pairing request or ACK, do not start normal reconnect or
   fallback discovery. Reset or timeout returns to clean unpaired state. A role
   setup record is not a remote peer; completion persists and presents the
@@ -115,6 +117,8 @@ supported; its removal is tracked by [F-198](../features/F-198-server-cutover/pl
 - The active QR secret authorizes unpaired bootstrap long enough to validate
   and present the request, but that socket cannot flush the application queue,
   authenticate normal peer transport or trigger normal reconnect effects.
+  A completed peer connection missing required local or remote identity
+  material fails closed and cannot downgrade to pairing mode.
   Immediate accept/ACK responses must find initialized transaction state.
   Failed request, accept, ACK or rejection writes terminate the transaction
   without reporting success. A matching transaction ID and scanner identity
@@ -125,6 +129,9 @@ supported; its removal is tracked by [F-198](../features/F-198-server-cutover/pl
   endpoint is still subject to identity and transaction validation.
   Display no scannable QR with missing or stale local ID, key or endpoint.
   Completion or error from a replaced socket cannot reset its replacement.
+- QR and pairing-response identity data use the displaying device's own ID,
+  name, public key and current local endpoint. When a previous remote peer
+  exists, its ID or name is not used as local QR identity.
 - In legacy pairing, changed peer ID or key rejects the transaction without
   persistence; the comparison covers the shared secret and peer/key identity.
   If the final acknowledgement times out, neither device may persist an

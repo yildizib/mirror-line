@@ -84,6 +84,9 @@ still exists. The history query's account scope always comes from authentication
 Existing pairing state/proof events remain transactional with their decisions;
 relay persistence appends redacted admission/replay-policy decisions. Full relay
 HTTP authorization remains the relay task's responsibility.
+When the server rejects an invalid pairing proof, it appends a redacted
+proof-rejection event with identifiers, reason code and timestamp; it does not
+store the proof value or pairing code.
 
 ## Retention and deployment
 

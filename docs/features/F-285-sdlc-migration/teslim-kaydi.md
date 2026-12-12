@@ -2,7 +2,7 @@
 
 ## Güncel devir notu
 
-2026-12-12 — 1/17 uç görev tamamlandı. [#285](https://github.com/yildizib/mirror-line/issues/285), `chore/sdlc-migration-285`, taban `708392774`. `bc67ea1` inceleme bulguları T11/T17/T18'de düzeltiliyor. Eski SHA'nın yerel koşusu yalnız tanı kanıtıdır. PR henüz yok.
+2026-12-12 — 2/17 uç görev tamamlandı. [#285](https://github.com/yildizib/mirror-line/issues/285), `chore/sdlc-migration-285`, taban `708392774`. `39dc9b0` Reviewer/Mimar kaynak incelemesini geçti; bağımsız Tester ve aynı adayın tam yerel koşusu bekliyor. PR henüz yok.
 
 ## T1 — Mimar teslimi
 
@@ -69,6 +69,24 @@ T17 düzeltmesi `b5a252dcd9761631e797cd15ad6d529b4f4e7cd1` Gradle ve test JVM'le
 Mimar JVM kullanıcı dizini düzeltmesini doğruladı. Canlı Docker ağı veya container izolasyonu ile ilgisi olmayan bir imaj/volume kalıntısının başarılı smoke sonucunu hataya çevirdiği tek nokta kaldı; T17 bunu yalnız uyarı olacak şekilde düzeltiyor.
 
 T17 son kaynak `cee4bc8d5f2365ec70a5c1cb9ce2ad923f57e074`: imaj/volume kalıntısı uyarı, çalışan container/network izolasyonu ihlali hata olarak kalıyor. Developer commit öncesi 20 hedefli testin geçtiğini bildirdi. Entegrasyon Developer'ına bu commit iletildi.
+
+İkinci birleşik aday `cda871bc7a14f6b6602deae75697df78e2926d38`: Developer 45 ve 23 QA testinin, kayıt doğrulamasının, kabuk sözdizimi ve taban farkı kontrolünün geçtiğini bildirdi. Reviewer/Mimar için ayrı temiz checkout `.worktrees/sdlc-migration-review-cda-285`. Tam yerel koşu ve yayınsız prova henüz yapılmadı; kabuk kapsam kanıtı açık.
+
+Mimar ikinci adayda önceki kayıt, yerel Docker/JVM ve kapsam raporlama bulgularının kaynakta karşılandığını doğruladı. Standart giriş kendi Python bytecode çıktısından dolayı temiz checkout kontrolüne takılabilir; durmuş container canlı izolasyon ihlaliyle aynı sınıfta değerlendiriliyor. İkisi Developer'a döndü. Bu aday da kabul edilmedi.
+
+Reviewer, yalnız imaj/volume/geçici dizin kalıntısı bulgusunu kullanıcı kapsamına göre geri çekti; gerçek canlı izolasyon ihlalleri denetim kapsamında. Shell kanıtı için doğrulanan Bash AST ayrıştırıcısı bazı geçerli dosyaları ayrıştıramadı ve çok satırlı pipeline satırlarını çalışma olaylarıyla doğru eşleyemedi. Bu çıktı kapsam paydası olarak kullanılmayacak.
+
+Yerel kcov v44, doğrulanmış arm64 dağıtımıyla açıldı ancak ilk sentetik koşuda çalışan üç satırı da kaçırdı ve varsayılan çıktıda sentetik argüman işaretini sakladı. Bu çıktı kanıt değil. Makinede Bash 5.3.20 de bulundu; yalnız bu araç uyumu için son küçük sentetik deneme yapılıyor.
+
+Kcov/Bash 5 denemesi de çıkış `255`, eksik çalışma işareti ve sentetik argüman sızıntısı nedeniyle reddedildi. İki yöntem de kabuk için kapsam kanıtı üretmedi; bu sonuç `UNKNOWN` olarak açık.
+
+`39dc9b029edad31b72c338d243f712aead2c11f8`, temiz checkout'un kendi Python bytecode çıktısıyla bozulmasını önlüyor ve durmuş container'ı canlı izolasyon ihlalinden ayırıyor. Developer sabit commit'te 71 hedefli test, kayıt doğrulaması ve taban farkı kontrolü bildirdi; iki değişen Python dosyasında toplam 14/16 kapsam var. İlk `bc67ea1` koşusunun manifesti sekiz yerel kontrolün PASS olduğunu doğruladı; bu yeni adayın yerine kullanılmaz. Yeni SHA'da Reviewer/Mimar incelemesi `.worktrees/sdlc-migration-review-39d-285`, bağımsız Tester için temiz checkout `.worktrees/sdlc-migration-test-39d-285`.
+
+Mimar aynı SHA için ADR-0001/0002 ile uyumlu dedi; temiz checkout ve durmuş container sapmaları kapandı. Reviewer da yeni kod engeli bulmadı ve bağımsız Tester çalışmasına geçilebilir dedi. Tester ön kontrolü bu SHA için başladı; ön kontrol PASS ise tam yerel kapı aynı SHA'da tek koşu olarak yürütülecek. Final K5, kapsam ve QA kabulü bekliyor.
+
+Tester ön kontrolü `2026-12-12T13:16:33Z`: `39dc9b0` temiz ve sabit, 62 yol envanterde tam, 22 kayıt testi PASS. K1'in tüm canlı sözleşmeleriyle on açık maddenin bağımsız aktarım kanıtı eksik olduğundan ön onay `UNKNOWN`; tam koşu başlatılmadı. K1 karşılaştırması sunucu/açık işler, mobil ve legacy olarak paralel yürütülüyor.
+
+`2026-12-12T13:23:11Z`: bağımsız Tester on açık maddenin tamamını doğruladı. Sunucuda başarısız eşleştirme kanıtının audit olayı ve başarılı kod kullanımı/manuel oturum ayrıntısı; legacy grubunda self-QR reddinde kayıt mutasyonu olmaması, QR/yanıtta güncel yerel kimlik alanları ve eksik kimlikte pairing'e geri düşmeme ayrıntısı aday metinde açık değildi. Developer yalnız belge karşılıklarını tamamlıyor; runtime hatası iddiası yok.
 
 T18 `8c7cd83fe5c41a565285be83ff49c822a14675ce`: 48 hedefli test geçti. Records için güvenli özet, Python değişen satır kanıtı ve ortak SemVer doğrulaması var. Kabuk betikleri için geçerli satır ölçümü yok; bu alan UNKNOWN kaldığından tam kabul yok. Yöntem ve birleşik artefaktlarla gerçek doğrulama bekliyor.
 
