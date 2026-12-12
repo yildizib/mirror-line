@@ -2,7 +2,7 @@
 
 ## Güncel devir notu
 
-2026-12-12 — 1/15 uç görev tamamlandı. [#285](https://github.com/yildizib/mirror-line/issues/285), `chore/sdlc-migration-285`, `.worktrees/sdlc-migration-285`; taban `708392774`. Sabit belge ve dört yerel QA kaynak teslimi T11'de birleştiriliyor; birleşik aday ve PR henüz yok.
+2026-12-12 — 1/17 uç görev tamamlandı. [#285](https://github.com/yildizib/mirror-line/issues/285), `chore/sdlc-migration-285`, taban `708392774`. `bc67ea1` inceleme bulguları T11/T17/T18'de düzeltiliyor. Eski SHA'nın yerel koşusu yalnız tanı kanıtıdır. PR henüz yok.
 
 ## T1 — Mimar teslimi
 
@@ -45,6 +45,16 @@ T13 devam `e7f7a80a5af1c90aadb750ea2add95abcab30281`: yedi hedefli regresyon ge�
 ## Son kabul
 
 Bekliyor.
+
+## T11 — Birleşik aday
+
+`bc67ea17848ea440f5857fce63cff2401d3a297d`: belge ve yerel doğrulama kaynakları birleştirildi; uygulamanın iki Actions tanımı adaydan çıkarıldı. Developer hedefli Python regresyonları, kabuk sözdizimi ve taban farkı kontrolü bildirdi. Tam yerel koşu kanıtı `.qa-t11-gate-bc67/manifest.json` olarak bekleniyor; aynı SHA'da yayınsız sürüm provası ayrı çalışacak. Reviewer ve Mimar kaynak adayını ayrı temiz checkout'ta inceliyor. Bağımsız Tester kanıtı ve son kabul henüz yok.
+
+Reviewer K2/K3 bulgusu: `tools/qa/validate_records.py:90-92` geçersiz görev ID'sini sessizce atlıyor. `F-199/T3` yerine `F-199/TX` ve `K999` ile yapılan bellekteki bağımsız deney hatasız döndü. T5.3 aktarım düzeltmesi aynı adayda doğrulandı. Bu SHA kabul adayı değil; düzeltme ve regresyon yeni SHA'ya taşınacak.
+
+Mimar aynı SHA için **sapma var** bildirdi: ana iş kaydında plan/görev/teslim bağlantıları yokken doğrulayıcı geçebiliyor; Docker yerellik denetimi tüm sunucu yollarında ortak değil; yerel gate tanısal özetleri ve aday–taban değişen satır kapsamını yeterince belgelemiyor. Kodun temizlik sonucunu kabul şartına katması da son kullanıcı talimatıyla uyumsuz. Repo göç sınırı, Pages'in kapsam dışı kalması, uygulamaya ait iki workflow silmesi ve ayrı yayınsız prova akışı kaynakta doğrulandı.
+
+Reviewer, önceki dokuz açık madde eşlemesinin ilgili dosya içerikleri bakımından `bc67ea1` üzerinde geçerli kaldığını ve T5.3'ün de açık olarak taşındığını doğruladı. Sürüm biçimi için üç geçersiz önsürüm girdisinin erken doğrulamadan geçtiğini gördü; T18 mevcut prova kapsamındaki bu boşluğu düzeltmekle görevli. Bu rapor K1'in tüm normatif kapsamı veya gerçek yerel koşu kabulü değildir.
 
 ## GitHub otomasyon envanteri
 

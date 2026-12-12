@@ -11,7 +11,10 @@ class RecordValidationTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.write("docs/plan.md", "# Roadmap\n")
-        self.write("docs/tasks.md", "# Work\n| F-1 — Example |\n")
+        self.write("docs/tasks.md", "# Work\n| F-1 — Example | "
+                   "[Plan](features/F-1-example/plan.md) "
+                   "[Tasks](features/F-1-example/tasks.md) "
+                   "[Evidence](features/F-1-example/teslim-kaydi.md) |\n")
         self.folder = "docs/features/F-1-example"
         self.write(f"{self.folder}/plan.md", "# Plan\n\n## K1\n")
         self.write(f"{self.folder}/tasks.md", "| F-1/T1 | K1 | — | Pending |\n")
@@ -48,6 +51,75 @@ class RecordValidationTest(unittest.TestCase):
 
     def test_column_order_is_taken_from_header(self):
         self.write(f"{self.folder}/tasks.md", "| Kimlik | Sorumlu | Kriter | Bağımlılık |\n| F-1/T1 | Dev | K1 | — |\n")
+        self.assertEqual([], validate(self.root))
+
+    def test_malformed_task_cannot_hide_unknown_criterion(self):
+        self.write(f"{self.folder}/tasks.md",
+                   "| Kimlik | Kriter | Bağımlılık |\n"
+                   "|---|---|---|\n| F-199/TX | K999 | — |\n")
+        errors = "\n".join(validate(self.root))
+        self.assertIn("invalid task ID F-199/TX", errors)
+        self.assertIn("undefined K999", errors)
+
+    def test_invalid_work_id_in_managed_table(self):
+        self.write("docs/tasks.md",
+                   "| İş | Durum |\n|---|---|\n| F-1 — Example | Open |\n"
+                   "| F-X — Bad | Open |\n")
+        self.assertTrue(any("invalid work ID F-X" in e for e in validate(self.root)))
+
+    def test_other_tables_are_not_task_records(self):
+        self.write(f"{self.folder}/tasks.md",
+                   "| Kimlik | Kriter | Bağımlılık |\n|---|---|---|\n"
+                   "| F-1/T1 | K1 | — |\n\n"
+                   "| Ortam | Sonuç |\n|---|---|\n| Android | PENDING |\n")
+        self.assertEqual([], validate(self.root))
+
+    def test_main_work_requires_all_own_canonical_links(self):
+        self.write("docs/tasks.md", "| İş | Plan / detay |\n|---|---|\n"
+                   "| F-1 — Example | [Plan](features/F-1-example/plan.md) "
+                   "[Tasks](features/F-1-example/tasks.md) |\n")
+        self.assertTrue(any("missing canonical link" in e and "teslim-kaydi.md" in e
+                            for e in validate(self.root)))
+
+    def test_other_work_link_does_not_satisfy_canonical_target(self):
+        self.write("docs/features/F-2-other/plan.md", "# Plan\n\n## K1\n")
+        self.write("docs/features/F-2-other/tasks.md", "| F-2/T1 | K1 | — |\n")
+        self.write("docs/features/F-2-other/teslim-kaydi.md", "PENDING\n")
+        self.write("docs/tasks.md", "| İş | Plan / detay |\n|---|---|\n"
+                   "| F-1 — Example | [Plan](features/F-2-other/plan.md) "
+                   "[Tasks](features/F-1-example/tasks.md) "
+                   "[Evidence](features/F-1-example/teslim-kaydi.md) |\n"
+                   "| F-2 — Other | [Plan](features/F-2-other/plan.md) "
+                   "[Tasks](features/F-2-other/tasks.md) "
+                   "[Evidence](features/F-2-other/teslim-kaydi.md) |\n")
+        self.assertTrue(any("F-1 missing canonical link" in e and "plan.md" in e
+                            for e in validate(self.root)))
+
+    def test_real_f285_main_row_rejects_removed_links(self):
+        real = (Path(__file__).resolve().parents[2] / "docs/tasks.md").read_text()
+        row = next(line for line in real.splitlines() if line.startswith("| F-285 "))
+        self.write("docs/features/F-285-sdlc-migration/plan.md", "# Plan\n\n## K1\n")
+        self.write("docs/features/F-285-sdlc-migration/tasks.md", "| F-285/T1 | K1 | — |\n")
+        self.write("docs/features/F-285-sdlc-migration/teslim-kaydi.md", "PENDING\n")
+        self.write("docs/tasks.md", "# Work\n" + row + "\n")
+        self.assertFalse(any("F-285 missing canonical link" in e for e in validate(self.root)))
+        stripped = row.replace("(features/F-285-sdlc-migration/plan.md)", "(plan.md)")
+        self.write("docs/tasks.md", "# Work\n" + stripped + "\n")
+        self.assertTrue(any("F-285 missing canonical link" in e and "plan.md" in e
+                            for e in validate(self.root)))
+
+    def test_fix_work_and_unmanaged_main_table(self):
+        self.write("docs/fixes/FIX-2-example/plan.md", "# Plan\n\n## K1\n")
+        self.write("docs/fixes/FIX-2-example/tasks.md", "| FIX-2/T1 | K1 | — |\n")
+        self.write("docs/fixes/FIX-2-example/teslim-kaydi.md", "PENDING\n")
+        self.write("docs/tasks.md", "| İş Kimliği | Detay |\n|---|---|\n"
+                   "| F-1 — Example | [Plan](features/F-1-example/plan.md) "
+                   "[Tasks](features/F-1-example/tasks.md) "
+                   "[Evidence](features/F-1-example/teslim-kaydi.md) |\n"
+                   "| FIX-2 — Example | [Plan](fixes/FIX-2-example/plan.md) "
+                   "[Tasks](fixes/FIX-2-example/tasks.md) "
+                   "[Evidence](fixes/FIX-2-example/teslim-kaydi.md) |\n\n"
+                   "| Ortam | Sonuç |\n|---|---|\n| Android | PENDING |\n")
         self.assertEqual([], validate(self.root))
 
     def test_broken_section(self):

@@ -4,7 +4,7 @@
 |---|---|---|---|---|---|
 | F-285/T1 | Mimar | K1–K5 | — | Geçiş envanteri, kayıt sınırları, kanıt korunması ve yerel doğrulama tasarımı | Tamamlandı — [ADR-0002](../../architecture/adr/0002-yerel-dogrulama-ve-surum-provasi.md), Beads `mirror-line-o1n` |
 | F-285/T2 | Developer | K1–K3 | T1 | Belge geçişi, OpenSpec/Graphify kaldırma ve kayıt doğrulaması | Entegrasyona hazır — `c00c9cf`, kayıt ve boşluk kontrolleri PASS; `.worktrees/sdlc-migration-285`, Beads `mirror-line-i6d` |
-| F-285/T3 | Reviewer | K1–K3, K5 | T11 | Aynı adayda Mimar görüşü ve engelleyici bulguların kapanması | Bekliyor — `c00c9cf` üzerinde sadece K1 ön incelemesi sürüyor |
+| F-285/T3 | Reviewer | K1–K3, K5 | T11 | Aynı adayda Mimar görüşü ve engelleyici bulguların kapanması | Engelli — `bc67ea1`; doğrulayıcı geçersiz görev satırını atlıyor, Beads `mirror-line-6oo` |
 | F-285/T4 | Tester | K1–K5 | T3 | Aynı adayda kriter bazlı bağımsız doğrulama | Bekliyor |
 | F-285/T5 | Tester | K2–K3, K5 | T4 | Aday commit'te tam yerel kontrol sonuçları; eksik kanıtta PR bekler | Bekliyor |
 | F-285/T6 | QA | K1–K3, K5 | T5 | Sabit aday için kalite değerlendirmesi | Bekliyor |
@@ -12,12 +12,14 @@
 | F-285/T8 | PO | K4 | T7 | Yeni işlerin bağlantıları doğrulandı; eşlenen eski açık kayıtlar kapandı | Bekliyor |
 | F-285/T9 | Developer | K4 | T8 | Birleşen dal/worktree güvenle temizlendi; kalıcı kanıt bağlantıları korundu | Bekliyor |
 | F-285/T10 | Developer | K5 | T1 | Sekiz yerel kontrol, Android sürüm provası ve Actions tanımlarının kaldırılması | Sürüyor — T12–T15, Beads `mirror-line-q38` |
-| F-285/T11 | Developer (entegrasyon) | K1–K3, K5 | T2, T10 | Belge ve yerel doğrulama çıktıları tek issue dalında; sabit aday, tam derleme ve kanıt | Sürüyor — `.worktrees/sdlc-migration-285`, `chore/sdlc-migration-285`, Terra `low`, Beads `mirror-line-t6k` |
+| F-285/T11 | Developer (entegrasyon) | K1–K3, K5 | T2, T10, T17, T18 | Belge ve yerel doğrulama çıktıları tek issue dalında; sabit aday, tam derleme ve kanıt | Sürüyor — `bc67ea1` bulguları düzeltiliyor; Beads `mirror-line-t6k` |
 | F-285/T12 | Developer (mobil) | K5 | T1 | Mobil analiz, test/kapsam, JVM, APK, wireframe ve yerel Android sürüm provası | Entegrasyona hazır — `c7a9d67`, APK/JVM/wireframe ve yayınsız prova PASS; birleşik doğrulama bekliyor |
 | F-285/T13 | Developer (sunucu) | K5 | T1 | Sunucu, non-root imaj ve izole yerel smoke | Entegrasyona hazır — `e7f7a80`, gerçek container, DB/Mailpit, üretim smoke provası ve recovery PASS; birleşik Gradle kanıtı bekliyor |
 | F-285/T14 | Developer (giriş noktası) | K5 | T1 | Adaya bağlı orkestrasyon ve kanıt/başarısızlık kaydı | Entegrasyona hazır — `0d38f1b`; gerçek yardımcılar hazır, bütünleşik kanıt ve Actions dosyalarının kaldırılması T11'de |
 | F-285/T15 | Developer (altyapı) | K5 | T1 | Yerel Compose, doğrulama ve yedek/derleme senaryoları | Entegrasyona hazır — `529c388`; tek worker ile gerçek altyapı koşusu PASS, Beads `mirror-line-q38.4` |
 | F-285/T16 | PO | K6 | T7 | Uygulamanın CI ve Android Release workflow'larını kapat; site dalına ve Pages akışına dokunma | Bekliyor |
+| F-285/T17 | Developer (sunucu) | K5 | T1 | Docker adımlarında tek yerel motor seçimi ve uzak motorun reddi | Sürüyor — `.worktrees/sdlc-docker-boundary-285`, `chore/sdlc-docker-boundary-285` |
+| F-285/T18 | Developer (yerel kanıt) | K5 | T1 | Güvenli kontrol özetleri ve değişen satır kapsamı kanıtı | Sürüyor — `.worktrees/sdlc-qa-evidence-285`, `chore/sdlc-qa-evidence-285` |
 
 2026-12-12 — F-285/T1, hosted CI/CD yerine yerel doğrulama seçilince yeniden açıldı; [ADR-0002](../../architecture/adr/0002-yerel-dogrulama-ve-surum-provasi.md) ile kapandı. [ADR-0001](../../architecture/adr/0001-repo-ici-is-kayitlari.md) belge göçü kanıtı korunur.
 
@@ -30,3 +32,7 @@
 2026-12-12 — F-285/T2, commit yokken canlı sözleşme eşlemeleri kaldırmayı engelledi. `0269b96fa1e4e4571d15dc7fbc0d50b70bef73bb` kaynak eşlemesini ve kaldırmayı tamamladı; aynı kaynakta 15 kayıt testi ve kayıt doğrulaması geçti.
 
 2026-12-12 — F-285/T15, `529c3883450af34a358846ef35b8fd16ec0ab1b5`: dağıtım indirme zaman aşımı ve cold build daemon kaybı sonrası aynı commit'te tek worker ile cold/warm/refresh ve JAR kontrolleri geçti.
+
+2026-12-12 — F-285/T11/T3, `bc67ea17848ea440f5857fce63cff2401d3a297d`: görev satırında `F-199/T3` yerine `F-199/TX` ve `K999` kullanıldığında kayıt doğrulayıcısı hatasız çıkıyor. Developer düzeltme ve regresyonu hazırlıyor; Reviewer yeni adayda kanıtı yeniden doğrulayacak.
+
+2026-12-12 — F-285/T11/T3, aynı adayda Mimar yerel Docker sınırı, ana işin zorunlu belge bağlantıları ve yerel kanıt yönteminde sapma buldu. Kayıt düzeltmesi T11'de; Docker ve kanıt düzeltmeleri T17/T18'de bağımsız çalışılıyor. T11 yeni aday için iki çıktıyı bekler.

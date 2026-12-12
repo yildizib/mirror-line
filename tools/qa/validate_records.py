@@ -7,8 +7,8 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
-WORK_ID = re.compile(r"^F-\d+$")
-TASK_ID = re.compile(r"F-\d+/T\d+")
+WORK_ID = re.compile(r"^(?:F|FIX)-\d+$")
+TASK_ID = re.compile(r"(?:F|FIX)-\d+/T\d+")
 CRITERION = re.compile(r"\bK\d+\b")
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
@@ -18,6 +18,10 @@ def criterion_references(value):
     for start, end in re.findall(r"\bK(\d+)\s*[–-]\s*K(\d+)\b", value):
         result.update(f"K{number}" for number in range(int(start), int(end) + 1))
     return result
+
+
+def separator_row(cells):
+    return bool(cells) and all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells)
 
 
 def anchors(text):
@@ -79,23 +83,32 @@ def validate(root):
             if len(criteria) != len(defined):
                 error(plan, "duplicate acceptance criterion")
             criterion_index, dependency_index = 1, 2
+            managed_table = False
             for line in task_file.read_text().splitlines():
                 cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
                 if not line.startswith("|") or not cells:
+                    managed_table = False
                     continue
                 if "Kriter" in cells and "Bağımlılık" in cells:
                     criterion_index = cells.index("Kriter")
                     dependency_index = cells.index("Bağımlılık")
+                    managed_table = True
+                    continue
+                if separator_row(cells):
                     continue
                 match = TASK_ID.fullmatch(cells[0])
                 if not match:
-                    continue
-                task = match.group()
-                if not task.startswith(ident + "/"):
-                    error(task_file, f"task {task} belongs to another work")
-                if task in tasks:
-                    error(task_file, f"duplicate task ID {task}")
-                tasks[task] = task_file
+                    if not managed_table and not cells[0].startswith(("F-", "FIX-")):
+                        continue
+                    task = cells[0]
+                    error(task_file, f"invalid task ID {task}")
+                else:
+                    task = match.group()
+                    if not task.startswith(ident + "/"):
+                        error(task_file, f"task {task} belongs to another work")
+                    if task in tasks:
+                        error(task_file, f"duplicate task ID {task}")
+                    tasks[task] = task_file
                 criteria_cell = cells[criterion_index] if len(cells) > criterion_index else ""
                 references = criterion_references(criteria_cell)
                 if not references:
@@ -104,14 +117,43 @@ def validate(root):
                     if criterion not in criteria:
                         error(task_file, f"{task} references undefined {criterion}")
                 dependency_cell = cells[dependency_index] if len(cells) > dependency_index else ""
-                for dependency in re.findall(r"(?:F-\d+/)?T\d+", dependency_cell):
+                for dependency in re.findall(r"(?:(?:F|FIX)-\d+/)?T\d+", dependency_cell):
                     dependencies.append((task_file, task, dependency if "/" in dependency else f"{ident}/{dependency}"))
     for path, task, dependency in dependencies:
         if dependency not in tasks:
             error(path, f"{task} references undefined dependency {dependency}")
     work_list = root / "docs" / "tasks.md"
     if work_list.is_file():
-        listed = re.findall(r"^\|\s*(F-\d+)\s*[—|-]", work_list.read_text(), re.M)
+        listed = []
+        managed_table = False
+        for line in work_list.read_text().splitlines():
+            if not line.startswith("|"):
+                managed_table = False
+                continue
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if cells[0] in ("İş", "İş Kimliği", "Kimlik", "Ana iş"):
+                managed_table = True
+                continue
+            if separator_row(cells):
+                continue
+            if not managed_table and not cells[0].startswith(("F-", "FIX-")):
+                continue
+            match = re.match(r"^((?:F|FIX)-\d+)(?:\s*(?:—|-)|$)", cells[0])
+            if not match:
+                error(work_list, f"invalid work ID {cells[0].split()[0] if cells[0] else '(empty)'}")
+                continue
+            ident = match.group(1)
+            listed.append(ident)
+            if ident in records:
+                targets = set()
+                for raw in LINK.findall(line):
+                    parsed = urlsplit(raw)
+                    if not parsed.scheme and not parsed.netloc:
+                        targets.add((work_list.parent / unquote(parsed.path)).resolve())
+                for name in ("plan.md", "tasks.md", "teslim-kaydi.md"):
+                    expected = (records[ident] / name).resolve()
+                    if expected not in targets:
+                        error(work_list, f"{ident} missing canonical link {expected.relative_to(root)}")
         for ident in set(listed):
             if listed.count(ident) > 1:
                 error(work_list, f"duplicate work ID {ident}")
