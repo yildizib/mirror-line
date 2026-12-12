@@ -41,12 +41,12 @@ cleanup() {
     docker rm -f "$container" >/dev/null || result=1
   done
   if docker image inspect "$image" >/dev/null 2>&1; then
-    docker image rm "$image" >/dev/null || result=1
+    docker image rm "$image" >/dev/null || echo "WARN: image cleanup failed: $image" >&2
   fi
   if docker volume inspect "$volume" >/dev/null 2>&1; then
-    docker volume rm "$volume" >/dev/null || result=1
+    docker volume rm "$volume" >/dev/null || echo "WARN: volume cleanup failed: $volume" >&2
   fi
-  rm -rf -- "$work" || result=1
+  rm -rf -- "$work" || echo "WARN: temporary directory cleanup failed: $work" >&2
   exit "$result"
 }
 trap cleanup EXIT

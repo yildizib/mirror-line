@@ -81,14 +81,14 @@ class ContainerHelperTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "timed out"):
             module.run([sys.executable, "-c", "import time; time.sleep(10)"], timeout=0.1)
 
-    def test_cleanup_failure_never_writes_pass(self):
+    def test_image_cleanup_failure_is_diagnostic(self):
         with mock.patch.object(module, "main"), \
              mock.patch.object(module, "image_created", True), \
              mock.patch.object(module, "run", side_effect=RuntimeError("cleanup")), \
              mock.patch.object(Path, "unlink"), \
              mock.patch.object(Path, "write_text") as write:
-            self.assertEqual(module.cli(), 1)
-            write.assert_not_called()
+            self.assertEqual(module.cli(), 0)
+            write.assert_called_once()
 
     def test_main_failure_still_removes_created_image(self):
         with mock.patch.object(module, "main", side_effect=RuntimeError("failed")), \

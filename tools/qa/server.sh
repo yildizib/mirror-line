@@ -42,7 +42,7 @@ case "$check" in
     eval "$docker_env"
     (
       cd apps/server
-      ./gradlew clean build --no-build-cache
+      bash ../../tools/qa/server_gradle.sh
     )
     python3 - "$QA_EVIDENCE" <<'PY'
 import hashlib

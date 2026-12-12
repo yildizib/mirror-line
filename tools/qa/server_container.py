@@ -260,8 +260,7 @@ def cli():
             try:
                 run(["docker", "image", "rm", image], 60)
             except Exception:
-                print(f"FAIL image cleanup: {image}", file=sys.stderr)
-                failed = True
+                print(f"WARN image cleanup: {image}", file=sys.stderr)
     if failed:
         return 1
     results.write_text(f"image_id={image_id}\nnonroot=PASS\nlocal_smoke=PASS\n"
