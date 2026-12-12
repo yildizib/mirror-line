@@ -52,13 +52,24 @@ class InputTest(unittest.TestCase):
     def test_invalid_release_never_invokes_tools(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as evidence:
             env = dict(os.environ, QA_EVIDENCE=evidence, QA_CANDIDATE="a",
-                       QA_BASE="b", QA_MERGE_BASE="c", QA_RELEASE_VERSION="1.2.3-rc1")
+                       QA_BASE="b", QA_MERGE_BASE="c", QA_RELEASE_VERSION="invalid")
             result = subprocess.run(
                 ["bash", "tools/qa/mobile.sh", "release-dry-run"],
                 cwd=ROOT, env=env, text=True, capture_output=True,
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Release version must", result.stderr)
+
+    def test_release_build_mismatch_fails_before_tools(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as evidence:
+            env = dict(os.environ, QA_EVIDENCE=evidence, QA_CANDIDATE="a",
+                       QA_BASE="b", QA_MERGE_BASE="c", QA_RELEASE_VERSION="v0.4.0+999")
+            result = subprocess.run(
+                ["bash", "tools/qa/mobile.sh", "release-dry-run"],
+                cwd=ROOT, env=env, text=True, capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("pubspec version/build does not match", result.stderr)
 
 
 if __name__ == "__main__":

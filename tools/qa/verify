@@ -31,6 +31,13 @@ TOOLS = {
 VERSION = re.compile(r"(?<![0-9])\d+(?:\.\d+){1,3}(?:[-+][0-9A-Za-z.-]+)?")
 
 
+def valid_release_version(value):
+    return bool(re.fullmatch(
+        r"v?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+        r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9]+)?", value
+    ))
+
+
 def git(root, *args):
     result = subprocess.run(
         ["git", "-C", str(root), *args], text=True,
@@ -79,7 +86,7 @@ def command_for(check):
     if check in MOBILE:
         return ["bash", "tools/qa/mobile.sh", check]
     if check == "records":
-        return ["python3", "tools/qa/validate_records.py"]
+        return ["bash", "tools/qa/records.sh"]
     return ["bash", "tools/qa/server.sh", check]
 
 
@@ -166,10 +173,7 @@ def main():
         parser.error("release-dry-run requires --release-version")
     if args.mode == "gate" and args.release_version:
         parser.error("--release-version is only valid for release-dry-run")
-    if args.release_version and not re.fullmatch(
-        r"v?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
-        r"(?:-[0-9A-Za-z.-]+)?", args.release_version
-    ):
+    if args.release_version and not valid_release_version(args.release_version):
         parser.error("invalid release version")
     try:
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve()

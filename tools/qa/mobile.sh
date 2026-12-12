@@ -105,16 +105,24 @@ case "${1:-}" in
     ;;
   release-dry-run)
     : "${QA_RELEASE_VERSION:?QA_RELEASE_VERSION is required}"
-    version=${QA_RELEASE_VERSION#v}
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-      echo "Release version must be x.y.z or vx.y.z" >&2
+    requested=${QA_RELEASE_VERSION#v}
+    [[ "$requested" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9]+)?$ ]] || {
+      echo "Release version must be x.y.z with optional prerelease and build" >&2
       exit 1
     }
-    declared=$(sed -n 's/^version: \([^+]*\)+\([0-9][0-9]*\)$/\1 \2/p' apps/mobile/pubspec.yaml)
-    [[ "$declared" = "$version "* ]] || {
+    version=${requested%%+*}
+    declared=$(sed -n 's/^version: \([^+]*\)+\([0-9][0-9]*\)$/\1+\2/p' apps/mobile/pubspec.yaml)
+    if [[ "$requested" == *+* ]]; then
+      [[ "$declared" == "$requested" ]] || {
+        echo "pubspec version/build does not match requested version" >&2
+        exit 1
+      }
+    elif [[ "$declared" != "$version"+* ]]; then
       echo "pubspec version/build does not match requested version" >&2
       exit 1
-    }
+    fi
+    prerelease=false
+    [[ "$version" != *-* ]] || prerelease=true
     flutter_version
     java_version
     cd apps/mobile
@@ -129,8 +137,8 @@ case "${1:-}" in
     apk="$QA_EVIDENCE/mirrorline-v$version.apk"
     cp apps/mobile/build/app/outputs/flutter-apk/app-release.apk "$apk"
     shasum -a 256 "$apk" > "$apk.sha256"
-    printf 'candidate: %s\nversion: %s\npubspec: %s\nprerelease: false\nsigning: debug key; not suitable for distribution\npublished: false\n' \
-      "$QA_CANDIDATE" "$version" "$declared" > "$QA_EVIDENCE/release-metadata.txt"
+    printf 'candidate: %s\nversion: %s\npubspec: %s\nprerelease: %s\nsigning: debug key; not suitable for distribution\npublished: false\n' \
+      "$QA_CANDIDATE" "$version" "$declared" "$prerelease" > "$QA_EVIDENCE/release-metadata.txt"
     ;;
   mobile-test)
     flutter_version

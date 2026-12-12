@@ -16,6 +16,11 @@ LOADER.exec_module(verify)
 
 
 class VerifyTests(unittest.TestCase):
+    def test_release_version_includes_optional_build(self):
+        self.assertTrue(verify.valid_release_version("v0.4.0+5"))
+        self.assertTrue(verify.valid_release_version("0.4.0-rc.1+5"))
+        self.assertFalse(verify.valid_release_version("v0.4.0+bad"))
+
     def test_full_commit_required(self):
         with mock.patch.object(verify, "git", return_value="a" * 40):
             with self.assertRaisesRegex(ValueError, "full commit"):
@@ -46,7 +51,7 @@ class VerifyTests(unittest.TestCase):
         for check in verify.CHECKS:
             command = verify.command_for(check)
             expected = ("mobile.sh" if check in verify.MOBILE else
-                        "validate_records.py" if check == "records" else "server.sh")
+                         "records.sh" if check == "records" else "server.sh")
             self.assertTrue(command[1].endswith(expected))
         self.assertEqual(verify.command_for("release-dry-run")[-1], "release-dry-run")
 
