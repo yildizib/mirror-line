@@ -91,7 +91,6 @@ case "${1:-}" in
       local status=$?
       trap - EXIT
       [[ ! -d build ]] || cp -R build "$QA_EVIDENCE/build" || status=1
-      [[ ! -d coverage ]] || cp -R coverage "$QA_EVIDENCE/coverage" || status=1
       exit "$status"
     }
     trap preserve_wireframe_evidence EXIT
@@ -101,7 +100,8 @@ case "${1:-}" in
     npm run validate
     npm test
     test -d build
-    test -d coverage
+    test -d build/coverage
+    test -d build/playwright-report
     ;;
   release-dry-run)
     : "${QA_RELEASE_VERSION:?QA_RELEASE_VERSION is required}"
