@@ -1,12 +1,14 @@
 # ADR-0002 — Yerel aday doğrulaması ve Android sürüm provası
 
-**Durum:** Kabul edildi  
-**İş:** [F-285/K5](../../features/F-285-sdlc-migration/plan.md)  
+**Durum:** Kabul edildi\
+**İş:** [F-285/K5](../../features/F-285-sdlc-migration/plan.md)\
 **İlişki:** [ADR-0001](0001-repo-ici-is-kayitlari.md) içindeki hosted CI bölümünün yerini alır; belge göçü, kayıt zinciri ve geçiş envanteri yürürlükte.
 
 ## Karar ve gerekçe
 
 GitHub Actions CI ve Android release akışları kaldırılır. Adaya ait tam yerel PASS, QA ve ürün kabulünden sonra push/PR yapılır; GitHub issue/PR kaydı ve merge süreci kalır. GitHub'daki iki workflow dosyası, çağrıları ve eski zorunlu durum kontrolü referansları kaldırılır; boş bir hosted iş bırakılmaz. Yerel kapı GitHub tarafından uygulanmaz; PO, PR'da aday SHA ve QA kanıtını kontrol ederek uygular.
+
+GitHub Pages ve `gh-pages` dalı kapsam dışıdır. `main`, `develop` ve `gh-pages` dallarına doğrudan commit veya push yapılmaz.
 
 Önerilen en küçük giriş noktası, mevcut komut ve testleri çağıran sürümlü tek bir `tools/qa/verify` komutudur (önerilen yol). Kesin aday SHA, karşılaştırma tabanı ve kanıt dizini girdi olur. Varsayılan çağrı sekiz kontrolün tamamını, isteğe bağlı `release-dry-run` modu yalnız sürüm provasını çalıştırır. Tek tek çalıştırılan kontroller inceleme içindir, tam PASS üretemez. Eski workflow gömülü testleri (ör. Mailpit ve coverage raporlama) yerel testlere çıkarılır; ürün mantığı kopyalanmaz. Workflow'ları yerelde taklit etmek Actions bağımlılığını korur; el ile komut listesi ise eksik koşuları ve yanlış aday kanıtını ayırmayı zorlaştırır. Yerel yaklaşımın bedeli, tam araç zinciri ve uygun Docker kaynağı olan bir QA makinesi ile kanıt saklamadır.
 
@@ -39,7 +41,7 @@ PO ön denetimi: macOS arm64, JDK 21.0.12.1, Docker 29.5.2
 linux/aarch64; Android SDK yolu tanımlı, Python/Node/Flutter kurulu.
 Compose seçiminde mevcut `production-smoke.sh` desenini kullan: sürüm
 sorgusu geçiyorsa `docker compose`, yoksa `docker-compose`; bulunan
-uygulama ve sürümü bir kez kaydet ve doğrulama/başlatma/temizlikte tutarlı
+uygulama ve sürümü bir kez kaydet ve doğrulama ile başlatmada tutarlı
 kullan. Bu makinede eklenti yok, standalone 5.8.1 mevcut. Başarısız bir
 Compose işlemi diğer uygulamayla yeniden denenmez. Flutter'ın ürettiği
 `lcov.info` dosyası `check_mobile_quality.py` tarafından doğrudan Python'da
@@ -50,7 +52,7 @@ yalnız ortam bilgisidir; tam koşu kanıtı değildir.
 
 - Temiz ayrık checkout'ta HEAD'in aday SHA olduğunu, izlenen dosyalarda değişiklik olmadığını ve önceki koşudan girdi kalmadığını başta doğrula; sonunda izlenen ağacın değişmediğini kontrol et. Test verisi ve çıktılar ayrı, kısıtlı yerel kanıt dizinine gider. Aday SHA, base ve merge-base SHA, platform/sürüm, çözülmüş bağımlılık/lock kimlikleri, seed, her komut/çıkış kodu, varsa eksik kanıt ve çıktı özetleri tek manifestte kayıtlı olmalı. QA loglara ve artefaktlara PR'dan önce erişebilmeli.
 - Coverage tabanı planlanan PR hedef dalının kaydedilmiş commit'idir; adayla `merge-base` üzerinden değişen dosya ve eklenen/değişen satır envanteri çıkarılır. Sessiz `HEAD^` ikamesi yapılmaz. Mobil LCOV, sunucu JaCoCo ve ilgili araç raporlarıyla satır kanıtı eşlenir; paket ve değişen dosya kapıları ile değişen çalıştırılabilir satır payı/paydasını ayrı raporla. Rapor dışı üretim kodu ve sıfır payda gerekçeli olmalı.
-- QA/staging Compose, her koşuya özel proje, image tag, network, volume ve loopback portlarıyla temiz veri kullanır. Mevcut yerel modelin sabit HTTP `80` ve Mailpit `8025` eşlemeleri için QA override'ı ya da ayrılmış VM gerekir; readiness, Mailpit ve public URL aynı seçilen portları kullanır. Üretim modelinin sentetik TLS smoke'u mevcut izole scriptiyle çalışır. Gerçek staging/üretim volume veya `.env` dosyası bağlanmaz. Ayrı, geçici sentetik DB parolası, test hesabı ve anahtarlar kullanılır; token/parola içeren stdout veya ham mail kanıta alınmaz. `down --volumes` yalnız koşuya ait kaynaklara uygulanır; cleanup hatası PASS sayılmaz.
+- QA/staging Compose, her koşuya özel proje, image tag, network, volume ve loopback portlarıyla temiz veri kullanır. Mevcut yerel modelin sabit HTTP `80` ve Mailpit `8025` eşlemeleri için QA override'ı ya da ayrılmış VM gerekir; readiness, Mailpit ve public URL aynı seçilen portları kullanır. Üretim modelinin sentetik TLS smoke'u mevcut izole scriptiyle çalışır. Gerçek staging/üretim volume veya `.env` dosyası bağlanmaz. Ayrı, geçici sentetik DB parolası, test hesabı ve anahtarlar kullanılır; token/parola içeren stdout veya ham mail kanıta alınmaz.
 - Developer önce derlenebilir sabit adayı hazırlar. Aynı SHA için **Reviewer/Mimar → bağımsız Tester → tam katı yerel kapı → QA → ürün kabulü → push/PR → merge**. Bir zorunlu sonuç eksik/başarısızsa veya kanıt farklı SHA'ya aitse push/PR yapılmaz. PR başı kanıt SHA'sıyla eşleşmeli. Aday içeriği veya hedef taban değişirse güncel tabanla yeni aday kanıtlanır. GitHub squash/merge yeni SHA üretebilir; PR başına ait exact-head PASS o yeni SHA'nın koşusu olarak raporlanmaz ve birleştirilen ağacın kabul edilen adayla eşleştiği doğrulanır.
 
 ## Android release: prova, imza ve dağıtım

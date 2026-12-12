@@ -1,6 +1,6 @@
 # ADR-0001 — Repo içi iş kayıtları ve araç geçişi
 
-**Durum:** Kabul edildi  
+**Durum:** Kabul edildi\
 **İş:** [F-285, K1–K4](../../features/F-285-sdlc-migration/plan.md)
 
 **K5 ilişkisi:** Hosted CI bölümünün yerini [ADR-0002](0002-yerel-dogrulama-ve-surum-provasi.md) aldı. Belge göçü ve iş eşlemesi yürürlükte.

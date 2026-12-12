@@ -11,6 +11,7 @@
 | K3 | OpenSpec ve Graphify'ın proje entegrasyonları çıkarılır. Kayıt doğrulaması yerelde çalışır ve bozuk bağları yakalar. | Reviewer sabit adayda Mimar görüşü; Tester temiz aday checkout'unda sonuçlar. |
 | K4 | Eski altı açık issue’nun her biri için izlenebilir yeni issue bulunur; geçmiş issue ve PR kayıtları silinmez. Karşılığı oluşturulamayan eski issue açık kalır. | PO, PR kabulünden sonra GitHub bağlantıları ve kapanış kayıtlarını doğrular. Tester, adayın eşleme planını önceden doğrular. |
 | K5 | GitHub Actions CI ve Android sürüm otomasyonu kaldırılır. Önceden otomatik yapılan kontrollerin eşdeğerleri yerelde çalışır. Zorunlu bir kontrol başarısızsa ya da ortam eksikse aday push edilmez ve PR açılmaz. Doğrulama bir sürümü yayımlamaz. | Developer tam derleme ve komut/ortam dökümü sunar; Tester aynı sabit adayda yerel kontrol sonuçlarını doğrular; QA, PR öncesi kanıt zincirini kontrol eder. |
+| K6 | Uygulamanın eski CI ve Android Release workflow'ları kapatılır. `main`, `develop` ve `gh-pages` dallarına doğrudan commit/push yapılmaz; uygulama PR'ı `develop` hedeflidir. `gh-pages` yalnız site içindir; site yayımı bu göçün kapsamı dışındadır. | PO birleşimden sonra iki uygulama workflow'unun durumunu ve PR hedefini doğrular. |
 
 **Sıra:** Envanter ve Mimar görüşü → geçişi uygula → sabit aday → Reviewer/Mimar → bağımsız Tester → tam yerel doğrulama → QA → ürün kabulü → push ve PR → merge → GitHub issue devri → iş dalı/worktree temizliği.
 
