@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
                     AndroidPairingQrControls,
                     LocalLinkLifecycleApi(),
                     AndroidDeviceConfirmation,
+                    LocalPrimaryTransferApi(installationId()),
                 )
             }
         setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts, pairing = pairing) }

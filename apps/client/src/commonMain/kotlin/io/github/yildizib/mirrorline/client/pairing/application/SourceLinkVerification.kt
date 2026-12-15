@@ -35,10 +35,13 @@ class SourceLinkVerification(
         progress: PairingProgress,
     ): PairingResult<SourceLinkSnapshot> {
         val exchange = saved.exchange
-        val transition = trust.verifiedTransition(exchange, progress.transition)
+        val signing = verifiedPrimaryAuthority(exchange, progress.transfers, keys, progress.transition?.signature)
+        val transferSequence =
+            signing?.sequence?.takeIf { it >= saved.transferSequence } ?: return PairingResult.Rejected
+        val transition = trust.verifiedTransition(exchange, progress.transition, signing)
         val sameLink = progress.exchange?.transcript == exchange.transcript && progress.approval == saved.approval
         return if (sameLink && transition != null && transition.revision >= saved.lifecycleRevision) {
-            accept(saved, transition, progress.consent)
+            accept(saved, transition, progress.consent, transferSequence)
         } else {
             PairingResult.Rejected
         }
@@ -48,14 +51,15 @@ class SourceLinkVerification(
         saved: LinkedSource,
         transition: LinkTransition,
         signedConsent: SignedSourceConsent?,
+        transferSequence: Long,
     ): PairingResult<SourceLinkSnapshot> {
         val active = transition.status == LinkStatus.Active
         val consent = if (active) trust.verifiedConsent(saved.exchange, signedConsent) else SourceConsent()
         return if (consent != null && (!active || trust.verifyLinked(saved.exchange, saved.approval))) {
-            val observed = saved.copy(lifecycleRevision = transition.revision)
+            val observed = saved.copy(lifecycleRevision = transition.revision, transferSequence = transferSequence)
             when {
                 transition.status == LinkStatus.Removed -> authority.clear()
-                transition.revision > saved.lifecycleRevision -> authority.save(observed)
+                observed != saved -> authority.save(observed)
             }
             PairingResult.Success(SourceLinkSnapshot(observed, transition, consent))
         } else {

@@ -117,6 +117,11 @@ internal class LocalPairingApi(
             },
             json.optJSONObject("consent")?.let(::consent),
             json.optJSONObject("transition")?.let(::transition),
+            json
+                .optJSONArray("transfers")
+                ?.let { proofs ->
+                    List(proofs.length()) { index -> proofs.getJSONObject(index).transferProof() }
+                }.orEmpty(),
         )
 
     private fun exchange(json: JSONObject): PairingExchange {

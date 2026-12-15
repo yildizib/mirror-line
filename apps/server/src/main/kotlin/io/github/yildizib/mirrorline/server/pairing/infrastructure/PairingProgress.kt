@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.server.pairing.infrastructure
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 import io.github.yildizib.mirrorline.server.account.infrastructure.OpaqueSessionTokens
 import io.github.yildizib.mirrorline.server.account.infrastructure.PrimaryPairingAccess
 import org.springframework.stereotype.Service
@@ -19,6 +20,7 @@ internal class PairingProgress(
     private val access: PrimaryPairingAccess,
     private val tokens: OpaqueSessionTokens,
     private val clock: Clock,
+    private val transfers: PrimaryTransferRows,
 ) {
     fun forSource(
         id: UUID,
@@ -59,27 +61,41 @@ internal class PairingProgress(
     private fun view(
         row: PairingChallengeRow,
         primary: PairingPrimaryRow,
-    ): PairingProgressView =
-        PairingProgressView(
+    ): PairingProgressView {
+        val enrolledKey = row.claimedPrimaryKey ?: primary.signingKey
+        val linked = row.consumedAt?.let { sources.findByChallengeId(row.publicId) }
+        val proofs =
+            if (linked != null && enrolledKey != primary.signingKey) {
+                transfers
+                    .findByPrimaryIdOrderBySequence(primary.id)
+                    .dropWhile { it.previousKey != enrolledKey }
+                    .map { it.proof(primary) }
+            } else {
+                emptyList()
+            }
+        return PairingProgressView(
             ClaimedExchange(
                 row.transcript(primary),
                 row.sourceKey,
-                primary.signingKey,
+                enrolledKey,
                 checkNotNull(row.expectedRevision),
                 row.sourceProof,
             ),
-            row.consumedAt?.let { sources.findByChallengeId(row.publicId) },
+            linked,
+            proofs,
         )
+    }
 }
 
 internal class PairingProgressView(
     val exchange: ClaimedExchange? = null,
     val linked: PairedSourceRow? = null,
+    val transfers: List<SignedPrimaryTransfer> = emptyList(),
 )
 
 internal fun PairingChallengeRow.transcript(primary: PairingPrimaryRow): PairingTranscript {
     val sourceKey = checkNotNull(PairingPublicKey.parse(sourceKey))
-    val primaryKey = checkNotNull(PairingPublicKey.parse(primary.signingKey))
+    val primaryKey = checkNotNull(PairingPublicKey.parse(claimedPrimaryKey ?: primary.signingKey))
     return PairingTranscript(
         offer(sourceKey),
         primary.accountPublicId.toString(),

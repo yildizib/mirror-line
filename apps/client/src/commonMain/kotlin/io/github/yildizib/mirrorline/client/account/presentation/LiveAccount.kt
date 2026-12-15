@@ -23,8 +23,11 @@ import io.github.yildizib.mirrorline.client.account.presentation.security.title
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
 import io.github.yildizib.mirrorline.client.pairing.presentation.PrimarySourceLinks
+import io.github.yildizib.mirrorline.client.pairing.presentation.PrimaryTransferRoute
 
-private enum class LocalAccountScreen { Welcome, Registration, SignIn }
+private enum class LocalAccountScreen { Welcome, Registration, SignIn, IncomingTransfer }
+
+private enum class PrimaryAccountScreen { Home, Pairing, Links, Transfer }
 
 @Composable
 internal fun LiveAccount(
@@ -41,7 +44,7 @@ internal fun LiveAccount(
         }
 
         SessionScreen.SignedOut -> {
-            SignedOutAccount(accounts, sessions::use, onSource.takeIf { pairing != null })
+            SignedOutAccount(accounts, sessions::use, pairing, onSource)
         }
 
         SessionScreen.RestoreFailed -> {
@@ -63,22 +66,18 @@ private fun ActiveAccount(
     pairing: PairingConnections?,
 ) {
     var security by rememberSaveable { mutableStateOf<SecurityOperation?>(null) }
-    var pairingOpen by rememberSaveable { mutableStateOf(false) }
-    var linksOpen by rememberSaveable { mutableStateOf(false) }
-    if (pairingOpen && pairing != null) {
-        PairingRoute(pairing, onBack = { pairingOpen = false }, accessToken = sessions::accessToken)
-        return
-    }
-    if (linksOpen && pairing != null) {
-        PrimarySourceLinks(pairing, sessions::accessToken) { linksOpen = false }
+    var screen by rememberSaveable { mutableStateOf(PrimaryAccountScreen.Home) }
+    if (pairing != null && screen != PrimaryAccountScreen.Home) {
+        PrimaryPairingScreen(screen, pairing, sessions) { screen = PrimaryAccountScreen.Home }
         return
     }
     val operation = security
     if (operation == null) {
         Heading("Your devices", "Use this Primary to approve a Source device.")
         if (pairing != null) {
-            PrimaryAction("Pair a Source") { pairingOpen = true }
-            PrimaryAction("Manage Source links") { linksOpen = true }
+            PrimaryAction("Pair a Source") { screen = PrimaryAccountScreen.Pairing }
+            PrimaryAction("Manage Source links") { screen = PrimaryAccountScreen.Links }
+            PrimaryAction("Transfer Primary") { screen = PrimaryAccountScreen.Transfer }
         }
         if (session.signOutFailed) Text("Could not finish signing out. Try again.")
         SecurityActions(signedIn = true) { security = it }
@@ -92,10 +91,44 @@ private fun ActiveAccount(
 }
 
 @Composable
+private fun PrimaryPairingScreen(
+    screen: PrimaryAccountScreen,
+    pairing: PairingConnections,
+    sessions: SessionViewModel,
+    onBack: () -> Unit,
+) {
+    when (screen) {
+        PrimaryAccountScreen.Pairing -> {
+            PairingRoute(pairing, onBack, sessions::accessToken)
+        }
+
+        PrimaryAccountScreen.Links -> {
+            PrimarySourceLinks(pairing, sessions::accessToken, onBack)
+        }
+
+        PrimaryAccountScreen.Transfer -> {
+            PrimaryTransferRoute(
+                pairing,
+                onBack = { approved ->
+                    onBack()
+                    if (approved) sessions.restore()
+                },
+                accessToken = sessions::accessToken,
+            )
+        }
+
+        PrimaryAccountScreen.Home -> {
+            Unit
+        }
+    }
+}
+
+@Composable
 private fun SignedOutAccount(
     accounts: LocalAccountConnections,
     onSession: (PrimarySession) -> Unit,
-    onSource: (() -> Unit)?,
+    pairing: PairingConnections?,
+    onSource: () -> Unit,
 ) {
     var screen by rememberSaveable { mutableStateOf(LocalAccountScreen.Welcome) }
     var security by rememberSaveable { mutableStateOf<SecurityOperation?>(null) }
@@ -108,7 +141,10 @@ private fun SignedOutAccount(
             Heading("Welcome", "Create a test account to verify the connection to the local server.")
             PrimaryAction("Create account") { screen = LocalAccountScreen.Registration }
             PrimaryAction("Sign in") { screen = LocalAccountScreen.SignIn }
-            if (onSource != null) PrimaryAction("Set up as a Source", onClick = onSource)
+            if (pairing != null) {
+                PrimaryAction("Set up as a Source", onClick = onSource)
+                PrimaryAction("Transfer from current Primary") { screen = LocalAccountScreen.IncomingTransfer }
+            }
             SecurityActions(signedIn = false) { security = it }
         }
 
@@ -128,6 +164,10 @@ private fun SignedOutAccount(
                 onSession = onSession,
                 onBack = { screen = LocalAccountScreen.Welcome },
             )
+        }
+
+        LocalAccountScreen.IncomingTransfer -> {
+            pairing?.let { PrimaryTransferRoute(it, onBack = { screen = LocalAccountScreen.SignIn }) }
         }
     }
 }

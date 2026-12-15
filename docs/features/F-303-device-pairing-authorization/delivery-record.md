@@ -83,6 +83,29 @@ Source-initiated removal. Device PIN was tested on the emulator. Actual
 event queuing belongs to Phase 4; the suspended link state already denies
 consent updates and event authorization.
 
+## T6 — Trusted Primary transfer and OTP recovery
+
+2026-12-15 — Local, single-agent verification on three API 37 Android
+emulators (current Primary, replacement Primary and Source).
+The two Primary installations displayed the same transfer comparison.
+The current Primary approved through Android's device PIN flow and returned
+to signed-out. The replacement signed in and saw the existing Source links.
+Source verified the signed transfer and kept its previously authorized
+View SMS consent. It then accepted a suspension signed by the replacement.
+
+The old installation next used an email OTP from the isolated Mailpit fixture
+to reset the account password. The prior Source failed its status check while
+its encrypted authority and key entries remained on disk. The recovered
+Primary signed in with the new password and saw no authorized Sources.
+A crop of the newly generated Source QR went through the Android picker;
+mutual confirmation and Primary approval created a fresh link with all
+permissions off.
+
+Local Gradle quality and coverage gates passed. PostgreSQL-backed tests
+exercise new-installation denial before transfer, possession-proof rejection,
+old access/refresh invalidation, old signing-key rejection, link preservation,
+and expiry of the previous authority generation after OTP reset.
+
 ## Final acceptance
 
 Pending K1–K5. Record the candidate and base SHAs, repository quality gate,

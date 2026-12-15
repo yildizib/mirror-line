@@ -5,6 +5,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.LinkLifecycleGat
 import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthorityStore
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
+import io.github.yildizib.mirrorline.client.pairing.application.PrimaryTransferGateway
 
 class PairingConnections(
     val gateway: PairingGateway,
@@ -13,6 +14,7 @@ class PairingConnections(
     val qr: PairingQrControls,
     val links: LinkLifecycleGateway,
     val deviceConfirmation: DeviceConfirmation,
+    val transfer: PrimaryTransferGateway,
 )
 
 interface DeviceConfirmation {

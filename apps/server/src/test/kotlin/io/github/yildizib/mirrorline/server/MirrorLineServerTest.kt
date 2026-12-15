@@ -4,12 +4,15 @@ import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetup
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
+import io.github.yildizib.mirrorline.pairing.domain.IncomingPrimary
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.PrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
@@ -17,6 +20,7 @@ import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationM
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.LinkLifecycleTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PrimaryTransferTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceConsentTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceOffer
 import org.assertj.core.api.Assertions.assertThat
@@ -96,6 +100,9 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var links: LinkLifecycleTransactions
+
+    @Autowired
+    private lateinit var transfers: PrimaryTransferTransactions
 
     @MockitoSpyBean
     private lateinit var sender: JavaMailSender
@@ -469,6 +476,70 @@ class MirrorLineServerTest {
         challenge: UUID,
         change: LinkTransition,
     ): String = sign(actor, PairingEncoding.linkTransition(challenge.toString(), sourceId.toString(), 1, change))
+
+    @Test
+    fun `verified Primary transfer rotates its key and keeps existing Source links`() {
+        val alias = "transfer-primary"
+        val (token, refresh) = verifiedSession(alias)
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val old = keys.generateKeyPair()
+        val replacement = keys.generateKeyPair()
+        val offer = enrollSource(token, keys.generateKeyPair(), old)
+        val installation = UUID.randomUUID()
+        assertThat(signIn(installation, alias).statusCode()).isEqualTo(409)
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val context = checkNotNull(transfers.context(token, encoder.encodeToString(old.public.encoded)))
+        val incoming =
+            IncomingPrimary(
+                UUID.randomUUID().toString(),
+                installation.toString(),
+                encoder.encodeToString(replacement.public.encoded),
+                clock.instant().plusSeconds(120).toKotlinInstant(),
+            )
+        val transfer = PrimaryTransfer(incoming, context)
+        val proof = SignedPrimaryTransfer(transfer, sign(old, PairingEncoding.primaryTransfer(transfer)))
+        val possession = sign(replacement, PairingEncoding.incomingPrimary(incoming))
+        assertThat(transfers.approve(token, proof, "wrong-possession")).isFalse()
+        assertThat(transfers.approve(token, proof, possession)).isTrue()
+        assertThat(transfers.approve(token, proof, possession)).isFalse()
+        assertThat(sessionStatus("GET", "", token)).isEqualTo(401)
+        assertThat(sessionStatus("POST", "/refresh", refresh)).isEqualTo(401)
+        val (next, _) = sessionTokens(signIn(installation, alias))
+        val link = checkNotNull(links.listPrimaryLinks(next)?.single())
+        val progress = checkNotNull(pairingProgress.forSource(link.challengeId, offer.credential))
+        assertThat(progress.transfers.single().transfer).isEqualTo(transfer)
+        val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
+        val oldProof = signedTransition(old, link.sourceDeviceId, link.challengeId, suspend)
+        val newProof = signedTransition(replacement, link.sourceDeviceId, link.challengeId, suspend)
+        assertThat(links.changeAsPrimary(next, link.challengeId, suspend, oldProof)).isFalse()
+        assertThat(links.changeAsPrimary(next, link.challengeId, suspend, newProof)).isTrue()
+    }
+
+    @Test
+    fun `OTP recovery invalidates old Source and requires a new QR enrollment`() {
+        val alias = "pairing-otp-reset"
+        val email = "$alias@example.test"
+        val (token, _) = verifiedSession(alias)
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val source = keys.generateKeyPair()
+        val old = enrollSource(token, source, keys.generateKeyPair())
+        val id = UUID.fromString(old.offer.challengeId)
+        assertThat(security("reset-password/code", """{"email":"$email"}""")).isEqualTo(202)
+        securityOutbox.dispatch()
+        val otp = securityCode(alias)
+        val reset = """{"email":"$email","newPassword":"New-1234","currentAddressCode":"$otp"}"""
+        assertThat(security("reset-password/confirm", reset)).isEqualTo(204)
+        assertThat(pairingProgress.forSource(id, old.credential)).isNull()
+        assertThat(sessionStatus("GET", "", token)).isEqualTo(401)
+        val destination = UUID.randomUUID()
+        val credentials = """{"email":"$email","password":"New-1234","installationId":"$destination"}"""
+        val (next, _) = sessionTokens(post("/sign-in", credentials))
+        assertThat(links.listPrimaryLinks(next)).isEmpty()
+        val fresh = enrollSource(next, source, keys.generateKeyPair())
+        assertThat(fresh.offer.challengeId).isNotEqualTo(old.offer.challengeId)
+        assertThat(links.listPrimaryLinks(next)).hasSize(1)
+        assertThat(pairingProgress.forSource(id, old.credential)).isNull()
+    }
 
     @Test
     fun `pairing offer exposes a credential only in its uncached creation response`() {

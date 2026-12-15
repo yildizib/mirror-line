@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.client.pairing.application
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 
 interface PairingGateway {
@@ -78,6 +79,7 @@ data class LinkedSource(
     val exchange: PairingExchange,
     val approval: PairingApproval,
     val lifecycleRevision: Long = 0,
+    val transferSequence: Long = 0,
 )
 
 class SourcePairingOffer(
@@ -99,6 +101,7 @@ class PairingProgress(
     val approval: PairingApproval?,
     val consent: SignedSourceConsent?,
     val transition: SignedLinkTransition?,
+    val transfers: List<SignedPrimaryTransfer>,
 )
 
 class SignedSourceConsent(

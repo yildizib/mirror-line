@@ -39,6 +39,18 @@ internal class PrimaryPairingAccess(
         val account = accounts.lockById(accountId) ?: return false
         return account.verifiedAt != null && account.deletedAt == null && account.authorityGeneration == generation
     }
+
+    // The caller holds the account lock obtained by lock().
+    fun movePrimarySession(
+        owner: PairingOwner,
+        destination: UUID,
+    ) {
+        val session = checkNotNull(sessions.findByAccountId(owner.accountId))
+        check(session.installationId == owner.installationId)
+        session.installationId = destination
+        session.revokedAt = clock.instant()
+        session.updatedAt = checkNotNull(session.revokedAt)
+    }
 }
 
 internal class PairingOwner(

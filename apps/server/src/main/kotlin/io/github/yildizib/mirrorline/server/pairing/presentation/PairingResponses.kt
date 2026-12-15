@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.server.pairing.presentation
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.ClaimedExchange
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgressView
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.currentConsent
@@ -45,7 +46,35 @@ internal class PairingProgressResponse(
     val linked: PairingLinkedResponse?,
     val consent: SourceConsentResponse?,
     val transition: LinkTransitionResponse?,
+    val transfers: List<TransferProofResponse>,
 )
+
+internal class TransferProofResponse(
+    val requestId: String,
+    val installationId: String,
+    val publicKey: String,
+    val expiresAt: String,
+    val accountId: String,
+    val deviceId: String,
+    val previousKey: String,
+    val sequence: Long,
+    val frozenTransitions: Map<String, String>,
+    val approval: String,
+)
+
+private fun SignedPrimaryTransfer.publicView(): TransferProofResponse =
+    TransferProofResponse(
+        transfer.incoming.requestId,
+        transfer.incoming.installationId,
+        transfer.incoming.publicKey,
+        transfer.incoming.expiresAt.toString(),
+        transfer.context.accountId,
+        transfer.context.deviceId,
+        transfer.context.previousKey,
+        transfer.context.sequence,
+        transfer.context.frozenTransitions,
+        approval,
+    )
 
 internal class LinkTransitionResponse(
     val status: LinkStatus,
@@ -100,4 +129,5 @@ internal fun PairingProgressView.publicView(): PairingProgressResponse =
                 LinkTransitionResponse(source.linkStatus, source.lifecycleRevision, actor, it)
             }
         },
+        transfers.map { it.publicView() },
     )

@@ -30,6 +30,7 @@ internal class PairingPrimaryRow(
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     var id: Long = 0
     var revision: Long = 0
+    var transferSequence: Long = 0
 }
 
 @Entity
@@ -48,6 +49,7 @@ internal class PairingChallengeRow(
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     var id: Long = 0
     var manualCodeHash: String? = null
+    var claimedPrimaryKey: String? = null
     var primaryId: Long? = null
     var expectedRevision: Long? = null
     var sourceProof: String? = null

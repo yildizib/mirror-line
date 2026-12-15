@@ -93,6 +93,29 @@ object PairingEncoding {
             ),
         )
 
+    fun incomingPrimary(offer: IncomingPrimary): ByteArray {
+        val fields = listOf(VERSION, "incoming-primary") + offer.fields()
+        return encode(fields)
+    }
+
+    fun primaryTransfer(transfer: PrimaryTransfer): ByteArray {
+        val context = transfer.context
+        val transitions =
+            context.frozenTransitions.entries
+                .sortedBy { it.key }
+                .flatMap { listOf(it.key, it.value) }
+        val authority = listOf(context.accountId, context.deviceId, context.previousKey, context.sequence.toString())
+        return encode(listOf(VERSION, "primary-transfer") + transfer.incoming.fields() + authority + transitions)
+    }
+
+    private fun IncomingPrimary.fields(): List<String> =
+        listOf(
+            requestId,
+            installationId,
+            publicKey,
+            expiresAt.toString(),
+        )
+
     private fun encode(fields: List<String>): ByteArray {
         val utf8 = fields.map(String::encodeToByteArray)
         val result = ByteArray(utf8.sumOf { LENGTH_BYTES + it.size })

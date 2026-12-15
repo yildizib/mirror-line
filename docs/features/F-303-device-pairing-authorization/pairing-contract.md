@@ -74,3 +74,27 @@ three-minute window, regardless of installation or address. The HTTP
 endpoint also limits requests by address. Manual and QR claims share the
 same row lock, expiry and consumption. The manual code locates the challenge;
 the independently compared transcript code and signatures establish trust.
+
+## Link lifecycle and Primary transfer
+
+Lifecycle commands bind the Source, enrollment revision, next lifecycle
+revision, actor and target status. Primary actions require its current session
+and signing key; the Android confirmation flow also requires a device PIN.
+A Source can sign only its own removal. Suspension is reversible and retains
+consent; removal is terminal. Only a signed removal triggers scoped Source
+cleanup. Unavailable or invalid authority blocks sharing.
+
+A replacement Primary creates a three-minute signed request; copying the
+request and comparing its key-derived code binds the intended installation.
+The current Primary signs the transfer after device authentication. The
+server verifies both signatures and replaces the installation and key,
+revoking the old access and refresh credentials atomically. The replacement
+still signs in with the account credentials. Each linked Source verifies the
+sequence of transfers from its pinned enrollment key. A historical Primary
+signature remains usable for an unchanged lifecycle state only when the
+corresponding transfer proof includes that exact signature.
+
+OTP password reset and account recovery rotate the authority generation.
+The old generation immediately loses server access, and its local encrypted
+material is preserved for the recovery flow. A fresh mutual enrollment under
+the new generation is required before granting any authority.

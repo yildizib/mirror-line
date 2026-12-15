@@ -48,6 +48,7 @@ internal class AndroidPairingAuthorityStore(
                     .put("confirmationSignature", approval.confirmationSignature)
                     .put("authorizationSignature", approval.authorizationSignature)
                     .put("lifecycleRevision", link.lifecycleRevision)
+                    .put("transferSequence", link.transferSequence)
             val encrypted = encrypt(record)
             if (!preferences.edit().putString(AUTHORITY_RECORD, encrypted).commit()) {
                 throw PairingStorageException(IOException("Could not save Source authority."))
@@ -119,7 +120,9 @@ internal class AndroidPairingAuthorityStore(
             )
         val exchange = PairingExchange(transcript, sourceKey, primaryKey, revision, null)
         val lifecycleRevision = record.optLong("lifecycleRevision")
-        return LinkedSource(SourcePairingOffer(offer, credential, null), exchange, approval, lifecycleRevision)
+        val transferSequence = record.optLong("transferSequence")
+        val access = SourcePairingOffer(offer, credential, null)
+        return LinkedSource(access, exchange, approval, lifecycleRevision, transferSequence)
     }
 
     private fun encrypt(record: JSONObject): String =

@@ -76,19 +76,14 @@ class PairingTrust(
         return signed.consent.takeIf { keys.verify(exchange.sourcePublicKey, bytes, signed.signature) }
     }
 
-    fun verifiedTransition(
+    internal fun verifiedTransition(
         exchange: PairingExchange,
         transition: SignedLinkTransition?,
+        authority: PrimaryAuthority,
     ): LinkTransition? {
         if (transition == null) return LinkTransition(LinkStatus.Active, 0, DeviceRole.Primary)
         val change = transition.change
         val transcript = exchange.transcript
-        val key =
-            when (change.actor) {
-                DeviceRole.Primary -> exchange.primaryPublicKey
-                DeviceRole.Source -> exchange.sourcePublicKey.takeIf { change.status == LinkStatus.Removed }
-                DeviceRole.Companion -> null
-            }
         val bytes =
             PairingEncoding.linkTransition(
                 transcript.offer.challengeId,
@@ -96,6 +91,21 @@ class PairingTrust(
                 exchange.revision,
                 change,
             )
-        return change.takeIf { key != null && it.revision > 0 && keys.verify(key, bytes, transition.signature) }
+        val verified =
+            when (change.actor) {
+                DeviceRole.Primary -> {
+                    authority.verifies(keys, bytes, transition.signature)
+                }
+
+                DeviceRole.Source -> {
+                    change.status == LinkStatus.Removed &&
+                        keys.verify(exchange.sourcePublicKey, bytes, transition.signature)
+                }
+
+                DeviceRole.Companion -> {
+                    false
+                }
+            }
+        return change.takeIf { verified && it.revision > 0 }
     }
 }

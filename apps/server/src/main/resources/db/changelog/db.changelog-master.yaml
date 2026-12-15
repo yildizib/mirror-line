@@ -58,3 +58,10 @@ databaseChangeLog:
         - sqlFile:
             path: 008-source-link-lifecycle.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 009-primary-transfer
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 009-primary-transfer.sql
+            relativeToChangelogFile: true

@@ -98,9 +98,10 @@ internal class PairingTransactions(
         primaryKey: String,
     ): ClaimedExchange? {
         if (challenge.primaryId != null || challenge.expiresAt <= clock.instant()) return null
-        return findOrCreatePrimary(owner, primaryKey)?.let { primary ->
+        return primaries.findOrProvision(owner, primaryKey)?.let { primary ->
             buildExchange(challenge, primary)?.let {
                 challenge.primaryId = primary.id
+                challenge.claimedPrimaryKey = primary.signingKey
                 challenge.expectedRevision = primary.revision + 1
                 it.view()
             }
@@ -194,6 +195,8 @@ internal class PairingTransactions(
         challenge: PairingChallengeRow,
         primary: PairingPrimaryRow,
     ): PairingExchange? {
+        val claimedKey = challenge.claimedPrimaryKey ?: primary.signingKey
+        if (claimedKey != primary.signingKey) return null
         val sourceKey = checkNotNull(PairingPublicKey.parse(challenge.sourceKey))
         val primaryKey = checkNotNull(PairingPublicKey.parse(primary.signingKey))
         val transcript = challenge.transcript(primary)
@@ -201,8 +204,8 @@ internal class PairingTransactions(
         val confirmation =
             PairingConfirmation { keyId, bytes, signature -> keys[keyId]?.verifies(bytes, signature) == true }
         val pending = PendingPairing(transcript.offer, challenge.issuedAt.toKotlinInstant())
-        val claimed = confirmation.claim(pending, transcript, now) ?: return null
-        return PairingExchange(claimed, confirmation, challenge, primary)
+        val claimed = confirmation.claim(pending, transcript, now)
+        return claimed?.let { PairingExchange(it, confirmation, challenge, primary) }
     }
 
     private fun sourceChallenge(
@@ -213,24 +216,32 @@ internal class PairingTransactions(
         return challenges.findByPublicId(id)?.takeIf { it.sourceCredentialHash == hash }
     }
 
-    private fun findOrCreatePrimary(
-        owner: PairingOwner,
-        key: String,
-    ): PairingPrimaryRow? {
-        if (PairingPublicKey.parse(key) == null) return null
-        val existing = primaries.findByAccountId(owner.accountId)
-        return if (existing == null) {
-            primaries.save(owner.newRow(key))
-        } else {
-            existing.takeIf { it.isOwnedBy(owner) && it.signingKey == key }
-        }
-    }
-
     private val now get() = clock.instant().toKotlinInstant()
 }
 
 internal fun PairingChallengeRow.offer(key: PairingPublicKey): PairingOffer =
     PairingOffer(publicId.toString(), key.id, expiresAt.toKotlinInstant())
+
+// Both callers hold the verified account lock. A generation change retires
+// the old directory before any row in the new generation can be authorized.
+internal fun PairingPrimaryRows.findOrProvision(
+    owner: PairingOwner,
+    key: String,
+): PairingPrimaryRow? {
+    if (PairingPublicKey.parse(key) == null) return null
+    val existing = findByAccountId(owner.accountId)
+    return if (existing != null && existing.authorityGeneration == owner.authorityGeneration) {
+        existing.takeIf { it.isOwnedBy(owner) && it.signingKey == key }
+    } else {
+        if (existing != null) {
+            delete(existing)
+            flush()
+        }
+        val replacement = owner.newRow(key)
+        existing?.let { replacement.accountPublicId = it.accountPublicId }
+        save(replacement)
+    }
+}
 
 private fun PairingOwner.newRow(key: String): PairingPrimaryRow =
     PairingPrimaryRow(
