@@ -104,13 +104,14 @@ Beads milestone: `mirror-line-uxw`.
 
 [Paired emulator automation #323](https://github.com/yildizib/mirror-line/issues/323).
 See the [Android pairing and status smoke](features/F-323-paired-emulator-smoke/plan.md).
+Locally accepted in [PR #326](https://github.com/yildizib/mirror-line/pull/326).
 Beads milestone: `mirror-line-p8e`.
 
 ## Phase 15
 
 [Offline sync and recovery #325](https://github.com/yildizib/mirror-line/issues/325).
-Verify network interruptions, offline sync and recovery. Beads milestone:
-`mirror-line-x9i`.
+See the [delivery interruption procedure](features/F-325-offline-sync-recovery/plan.md).
+Beads milestone: `mirror-line-x9i`.
 
 ## Phase 16
 

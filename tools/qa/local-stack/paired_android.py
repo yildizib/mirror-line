@@ -1,12 +1,9 @@
 """Pair two disposable API 37 emulators and deliver an encrypted status sample."""
 
-import json
 import re
 import subprocess
-import sys
 import time
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
 
 APP = "io.github.yildizib.mirrorline"
@@ -103,7 +100,17 @@ def pair(source, primary, email, password):
     print("PASS: Source and Primary verified the comparison code and completed pairing", flush=True)
 
 
-def deliver_status(source, primary):
+def sync_status(primary):
+    primary.tap("Sync encrypted delivery", scroll=True)
+    primary.find("Device status committed and acknowledged.", scroll=True)
+
+
+def show_status(primary):
+    primary.tap("Show latest device status", scroll=True)
+    primary.find(lambda value: value.startswith("Battery 19% · not charging") and "observed" in value, scroll=True)
+
+
+def deliver_status(source, primary, outage):
     label = "View battery and connection"
     source.find(label, scroll=True)
     shown = source.nodes()
@@ -124,18 +131,19 @@ def deliver_status(source, primary):
         source.find(lambda value: value.startswith("Battery 19% · not charging"), scroll=True)
         source.tap("Send encrypted device status", scroll=True)
         source.find("Encrypted device status queued.", scroll=True)
-        primary.tap("Sync encrypted delivery", scroll=True)
-        primary.find("Device status committed and acknowledged.", scroll=True)
-        primary.tap("Show latest device status", scroll=True)
-        primary.find(lambda value: value.startswith("Battery 19% · not charging") and "observed" in value, scroll=True)
+        if outage is None:
+            sync_status(primary)
+        else:
+            outage(primary, lambda: sync_status(primary))
+        show_status(primary)
     finally:
         source.shell("cmd", "battery", "reset")
     print("PASS: encrypted status was queued, committed, acknowledged and displayed", flush=True)
 
 
-def main():
-    apk, certificate, source_serial, source_avd, primary_serial, primary_avd = sys.argv[1:]
-    email, password = json.load(sys.stdin)
+def run_paired(apk, certificate, source_identity, primary_identity, credentials, outage):
+    source_serial, source_avd = source_identity
+    primary_serial, primary_avd = primary_identity
     if source_serial == primary_serial or source_avd == primary_avd:
         raise ValueError("Source and Primary must be distinct AVDs")
     source = Device(source_serial, source_avd)
@@ -144,11 +152,7 @@ def main():
         if device.shell("pm", "list", "packages", APP):
             raise RuntimeError(f"The paired fixture requires a clean install on {device.serial}")
     for device in (source, primary):
-        device.install(Path(apk), Path(certificate))
+        device.install(apk, certificate)
         device.launch()
-    pair(source, primary, email, password)
-    deliver_status(source, primary)
-
-
-if __name__ == "__main__":
-    main()
+    pair(source, primary, *credentials)
+    deliver_status(source, primary, outage)
