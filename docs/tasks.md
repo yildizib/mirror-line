@@ -21,7 +21,7 @@
 | V1-300 · [#300](https://github.com/yildizib/mirror-line/issues/300) | P0 | Yes | In progress | [Plan](features/F-300-primary-account-sessions/plan.md) · [Tasks](features/F-300-primary-account-sessions/tasks.md) · [Delivery](features/F-300-primary-account-sessions/delivery-record.md) |
 
 1. **2A · T2a (complete):** Android UI, navigation and emulator walkthrough with test data.
-2. **2B · T3 (next) → T4:** Registration, email verification and first login against the local server.
+2. **2B · T3 (in progress) → T4:** Connect registration and email verification using feature state and the local server, then apply the same boundary to first login.
 3. **2C · T4a → T5:** Session management, account security and recovery.
 4. **T6:** Verify and deliver the integrated candidate. No physical device is required for Phase 2.
 

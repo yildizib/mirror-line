@@ -5,8 +5,9 @@
 2026-12-15 — 3/8 tasks complete. The work branch is
 `feature/300-primary-account-sessions`, based on Phase 1 merge `7756eda`.
 The Pure Kotlin policies and debug-only Android account walkthrough are in
-place. Next: T3 (2B), connect registration and verification to the local
-server. First login follows in T4. No PR is open.
+place. T3 (2B) is in progress: finish the Pure Kotlin registration and OTP
+checks, then connect the screens to the local server through the presentation
+boundary in ADR 0003. First login follows in T4. No PR is open.
 
 ## Targeted evidence
 

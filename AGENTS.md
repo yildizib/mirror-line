@@ -11,6 +11,11 @@
 - Keep domain and application logic in Pure Kotlin. Dependencies point inward;
   platform, presentation, ORM, network, and framework code sit outside the core.
   Use constructor injection and organize code by feature.
+- Follow the [architecture decisions](docs/architecture/README.md). Use
+  composition and feature-local unidirectional state on the client. Keep
+  code simple, avoid speculative abstractions, and share only the same
+  responsibility or business rule. Use design patterns where they solve a
+  concrete problem.
 - Write code and project records in English. Use clear names, keep changes
   focused, and document justified exceptions to the quality profile.
 - Preserve user data and unrelated work. After merge, retain durable acceptance

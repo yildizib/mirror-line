@@ -2,7 +2,7 @@
 
 [Issue #300](https://github.com/yildizib/mirror-line/issues/300) ·
 [Roadmap](../../plan.md) · [Quality profile](../../quality-profile.md) ·
-[Architecture](../../architecture/adr/0001-feature-boundaries.md) ·
+[Architecture](../../architecture/README.md) ·
 [Trust and delivery](../../architecture/adr/0002-trust-and-delivery.md)
 
 Deliver the first Android Primary account flow backed by the Kotlin server.
@@ -14,6 +14,9 @@ are separate Phase 3 work.
 2. **2B — First live flow.** Connect those screens to the local server for
    registration, email verification and first login. Add only the schema,
    password hashing, transactional OTP delivery and API needed by this flow.
+   Apply [ADR 0003](../../architecture/adr/0003-compose-presentation.md) to
+   the screens that go live: keep Compose rendering separate from the
+   ViewModel and call application ports through injected adapters.
 3. **2C — Account lifecycle.** Complete session and account controls before
    pairing. Test each increment and verify the integrated candidate at the end.
 

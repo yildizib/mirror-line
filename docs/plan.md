@@ -2,6 +2,8 @@
 
 Source of product decisions: [V1 decision record 001–201](memory://main/projects/yildizib/mirror-line/mirror-line-v1-ana-karar-kaydi-001-201).
 Deliver vertical slices with the affected client, server, and tests together.
+Follow the [architecture decisions](architecture/README.md) when connecting
+Android screens to each live slice.
 
 | Phase | Goal | Completion criterion |
 | --- | --- | --- |
