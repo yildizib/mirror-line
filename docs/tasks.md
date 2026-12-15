@@ -61,8 +61,9 @@ is in final external validation.
 
 ## Phase 8
 
-Battery and connectivity — in progress
-([#315](https://github.com/yildizib/mirror-line/issues/315)).
+Battery and connectivity — locally accepted
+([#315](https://github.com/yildizib/mirror-line/issues/315),
+[PR #319](https://github.com/yildizib/mirror-line/pull/319)).
 See the [ordered Phase 8 tasks](features/F-315-android-device-status/plan.md).
 Physical measurements are final external validation work. Beads milestone:
 `mirror-line-egx`.
@@ -77,14 +78,17 @@ Desktop Companion — deferred while Android-first work is active.
 
 ## Phase 11
 
-Local security, performance and infrastructure hardening — after Phase 8.
+Local security, performance and infrastructure hardening — in progress
+([#317](https://github.com/yildizib/mirror-line/issues/317)).
+See the [Phase 11 checks](features/F-317-local-hardening/plan.md).
 Use local Docker and emulator fixtures for load, reconnect, restart,
 backup/restore, migrations, and operational rehearsal. Phases 9 and 10
 do not block Android. Beads milestone: `mirror-line-x5j`.
 
 ## Phase 12
 
-Complete the local release rehearsal after Phase 11. Run the external
+Complete the [local release rehearsal #318](https://github.com/yildizib/mirror-line/issues/318)
+after Phase 11. Run the external
 group last. Signing, deployment and release still require separate
 authorization. Beads milestone: `mirror-line-prg`.
 

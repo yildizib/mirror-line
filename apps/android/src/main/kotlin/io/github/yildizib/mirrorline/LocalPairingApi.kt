@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline
 
+import android.os.SystemClock
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
@@ -26,8 +27,10 @@ import kotlin.time.Instant
 internal class LocalPairingApi(
     private val keys: PairingDeviceKeys,
 ) : PairingGateway {
+    private val transport = PairingHttpTransport()
+
     override suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer> =
-        read("", ApiRequest(body = JSONObject().put("publicKey", sourcePublicKey))) {
+        transport.read("", ApiRequest(body = JSONObject().put("publicKey", sourcePublicKey))) {
             SourcePairingOffer(
                 it.getJSONObject("offer").offer(),
                 it.getString("credential"),
@@ -45,7 +48,7 @@ internal class LocalPairingApi(
                 .put("sourceKeyId", offer.sourceKeyId)
                 .put("expiresAt", offer.expiresAt.toString())
                 .put("primaryPublicKey", primaryPublicKey)
-        return read("/${offer.challengeId}/claim", ApiRequest(token = accessToken, body = body), ::exchange)
+        return transport.read("/${offer.challengeId}/claim", ApiRequest(token = accessToken, body = body), ::exchange)
     }
 
     override suspend fun claimManual(
@@ -54,25 +57,25 @@ internal class LocalPairingApi(
         primaryPublicKey: String,
     ): PairingResult<PairingExchange> {
         val body = JSONObject().put("code", code).put("primaryPublicKey", primaryPublicKey)
-        return read("/manual-claim", ApiRequest(token = accessToken, body = body), ::exchange)
+        return transport.read("/manual-claim", ApiRequest(token = accessToken, body = body), ::exchange)
     }
 
     override suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress> =
-        read("/${offer.offer.challengeId}/source", ApiRequest("GET", offer.credential), ::progress)
+        transport.read("/${offer.offer.challengeId}/source", ApiRequest("GET", offer.credential), ::progress)
 
     override suspend fun primaryProgress(
         accessToken: String,
         challengeId: String,
     ): PairingResult<PairingProgress> {
         val request = ApiRequest("GET", accessToken)
-        return read("/$challengeId/primary", request, ::progress)
+        return transport.read("/$challengeId/primary", request, ::progress)
     }
 
     override suspend fun confirmSource(
         offer: SourcePairingOffer,
         signature: String,
     ): PairingResult<Unit> =
-        submit(
+        transport.submit(
             "/${offer.offer.challengeId}/source-confirmation",
             ApiRequest(token = offer.credential, body = JSONObject().put("signature", signature)),
         )
@@ -88,7 +91,7 @@ internal class LocalPairingApi(
                 .put("validUntil", approval.validUntil.toString())
                 .put("confirmationSignature", approval.confirmationSignature)
                 .put("authorizationSignature", approval.authorizationSignature)
-        return submit("/${offer.challengeId}/approve", ApiRequest(token = accessToken, body = body))
+        return transport.submit("/${offer.challengeId}/approve", ApiRequest(token = accessToken, body = body))
     }
 
     override suspend fun updateSourceConsent(
@@ -101,7 +104,10 @@ internal class LocalPairingApi(
                 .put("revision", consent.revision)
                 .put("permissions", JSONArray(consent.permissions.map { it.id }))
                 .put("signature", signature)
-        return submit("/${offer.offer.challengeId}/source-consent", ApiRequest(token = offer.credential, body = body))
+        return transport.submit(
+            "/${offer.offer.challengeId}/source-consent",
+            ApiRequest(token = offer.credential, body = body),
+        )
     }
 
     private fun progress(json: JSONObject): PairingProgress =
@@ -141,6 +147,52 @@ internal class LocalPairingApi(
     }
 }
 
+private class PairingHttpTransport {
+    private val cooldown = PairingRequestCooldown(SystemClock::elapsedRealtime)
+
+    suspend fun <T> read(
+        path: String,
+        request: ApiRequest,
+        parse: (JSONObject) -> T,
+    ): PairingResult<T> =
+        pairingRequest(path, request) { response ->
+            when (response.responseCode) {
+                HttpURLConnection.HTTP_OK -> parseResponse(response, parse)
+                HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected
+                else -> PairingResult.Unavailable
+            }
+        }
+
+    suspend fun submit(
+        path: String,
+        request: ApiRequest,
+    ): PairingResult<Unit> =
+        pairingRequest(path, request) { response ->
+            when (response.responseCode) {
+                HttpURLConnection.HTTP_NO_CONTENT -> PairingResult.Success(Unit)
+                HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected
+                else -> PairingResult.Unavailable
+            }
+        }
+
+    private suspend fun <T> pairingRequest(
+        path: String,
+        request: ApiRequest,
+        respond: (HttpURLConnection) -> PairingResult<T>,
+    ): PairingResult<T> {
+        val bucket = path.substringAfter('/', "").substringBefore('/')
+        if (cooldown.isCoolingDown(bucket)) return PairingResult.Unavailable
+        return sendLocalRequest("/pairing$path", PairingResult.Unavailable, request) {
+            if (it.responseCode == HTTP_RATE_LIMITED) {
+                cooldown.record(bucket, it.getHeaderField("Retry-After"))
+                PairingResult.Unavailable
+            } else {
+                respond(it)
+            }
+        }
+    }
+}
+
 private fun transition(json: JSONObject): SignedLinkTransition =
     SignedLinkTransition(
         LinkTransition(
@@ -162,30 +214,7 @@ private fun consent(json: JSONObject): SignedSourceConsent {
 private fun JSONObject.offer(): PairingOffer =
     PairingOffer(getString("id"), getString("sourceKeyId"), Instant.parse(getString("expiresAt")))
 
-private suspend fun submit(
-    path: String,
-    request: ApiRequest,
-): PairingResult<Unit> =
-    sendLocalRequest("/pairing$path", PairingResult.Unavailable, request) {
-        when (it.responseCode) {
-            HttpURLConnection.HTTP_NO_CONTENT -> PairingResult.Success(Unit)
-            HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected
-            else -> PairingResult.Unavailable
-        }
-    }
-
-private suspend fun <T> read(
-    path: String,
-    request: ApiRequest,
-    parse: (JSONObject) -> T,
-): PairingResult<T> =
-    sendLocalRequest("/pairing$path", PairingResult.Unavailable, request) { response ->
-        when (response.responseCode) {
-            HttpURLConnection.HTTP_OK -> parseResponse(response, parse)
-            HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected
-            else -> PairingResult.Unavailable
-        }
-    }
+private const val HTTP_RATE_LIMITED = 429
 
 private fun <T> parseResponse(
     response: HttpURLConnection,
