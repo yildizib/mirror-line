@@ -93,9 +93,55 @@ for [#318](https://github.com/yildizib/mirror-line/issues/318) after Phase 11.
 Run the external group last. Signing, deployment and release require separate
 authorization. Beads milestone: `mirror-line-prg`.
 
+## Phase 13
+
+[Local QA environment #322](https://github.com/yildizib/mirror-line/issues/322).
+See the [stack and smoke procedure](features/F-322-local-qa-environment/plan.md).
+Beads milestone: `mirror-line-uxw`.
+
+## Phase 14
+
+Automate paired emulator journeys with synthetic data.
+
+## Phase 15
+
+Verify network interruptions, offline sync and recovery.
+
+## Phase 16
+
+Extend authorization and privacy regression coverage.
+
+## Phase 17
+
+Measure local backend load and queue behavior.
+
+## Phase 18
+
+Extend Phase 11 recovery coverage to interrupted operations.
+
+## Phase 19
+
+Verify emulator lifecycle and background behavior.
+
+## Phase 20
+
+Verify Android UX, accessibility and failure feedback.
+
+## Phase 21
+
+Verify local diagnostics and operational readiness.
+
+## Phase 22
+
+Run sustained and supported-version regression checks.
+
+## Phase 23
+
+Freeze and verify the final local candidate before external validation.
+
 ### Final external validation
 
-Run this group after the local Android V1 phases and local release rehearsal.
+Run this group as Phase 24, after the final local Android V1 candidate.
 The entries remain open until verified in their target environment.
 Beads milestone: `mirror-line-3zd`.
 Earlier feature records that refer physical checks to Phase 11 point to

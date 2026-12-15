@@ -1,0 +1,9 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+
+https://:18443 {
+	tls /fixture/fixture.crt /fixture/fixture.key
+	reverse_proxy server:8080
+}

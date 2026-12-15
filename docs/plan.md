@@ -22,10 +22,23 @@ Android screens to each live slice.
 | [10](tasks.md#phase-10) | Desktop Companion | Authorized flows verified on supported desktop targets |
 | [11](tasks.md#phase-11) | Local security, performance and infrastructure hardening | Local hardening and operations checks pass |
 | [12](tasks.md#phase-12) | Release rehearsal and final external verification | Local rehearsal passes first; the final external validation group is required for release acceptance |
+| [13](tasks.md#phase-13) | Reusable local QA stack | A disposable Compose stack passes an HTTPS account and mail smoke check and removes its resources |
+| [14](tasks.md#phase-14) | Android end-to-end automation | Two emulators repeat Source-to-Primary journeys against the local stack |
+| [15](tasks.md#phase-15) | Offline recovery and sync | Reconnect after interruption without losing or duplicating accepted events |
+| [16](tasks.md#phase-16) | Authorization and privacy | Revocation, role scope and data protection regression checks pass |
+| [17](tasks.md#phase-17) | Backend load | Workload, throughput, latency and resource results are reproducible |
+| [18](tasks.md#phase-18) | Data durability and recovery | Interrupted services and restore preserve expected delivery state |
+| [19](tasks.md#phase-19) | Android lifecycle resilience | Emulator process death, restart and background behavior are verified |
+| [20](tasks.md#phase-20) | UX and accessibility | Critical interactions, errors and accessibility pass on emulator targets |
+| [21](tasks.md#phase-21) | Local operations | Health and diagnostic signals are useful and exclude secrets and content |
+| [22](tasks.md#phase-22) | Soak and compatibility | Sustained runs report delivery integrity, failures and resource behavior |
+| [23](tasks.md#phase-23) | Final local Android candidate | Exact candidate gate and accumulated applicable local evidence pass |
+| [24](tasks.md#final-external-validation) | Grouped external validation | Physical Android, carriers, live providers and the authorized host supply target evidence |
 
 Current execution is Android-first. iPhone, iPad, iOS simulator, and
 macOS/Desktop work are deferred; phases 9 and 10 are retained as future plans.
-The Android path goes directly from 8 to 11, then 12.
+The Android path goes directly from 8 to 11, then through phases 12–23
+before grouped external validation.
 
 Build infrastructure only as a working feature needs it. Complete every
 locally reproducible check with JVM tests, isolated emulators, Docker and
