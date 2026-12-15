@@ -22,27 +22,53 @@ class MainActivity : ComponentActivity() {
             } else {
                 null
             }
-        val pairing =
-            accounts?.let {
-                val keys = AndroidPairingKeys(applicationContext)
-                val crypto = AndroidDeliveryCrypto(keys)
-                val recipientKeys = AndroidRecipientKeys(applicationContext, keys, crypto)
-                val deliveryStore = AndroidDeliveryStore(applicationContext)
-                val fixture = localDeliveryFixture()
-                PairingConnections(
-                    LocalPairingApi(keys),
-                    keys,
-                    AndroidPairingAuthorityStore(applicationContext, keys, recipientKeys, deliveryStore),
-                    AndroidPairingQrControls,
-                    LocalLinkLifecycleApi(),
-                    AndroidDeviceConfirmation,
-                    LocalPrimaryTransferApi(installationId()),
-                    LocalDeliveryKeys(recipientKeys),
-                    AndroidDeliveryEvents(crypto, keys, recipientKeys, deliveryStore, fixture.queue),
-                    fixture.wake,
-                )
-            }
+        val pairing = accounts?.let { createPairingConnections() }
         setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts, pairing = pairing) }
+    }
+
+    // Keep platform wiring visible at the Android composition root.
+    @Suppress("LongMethod")
+    private fun createPairingConnections(): PairingConnections {
+        val context = applicationContext
+        val keys = AndroidPairingKeys(context)
+        val crypto = AndroidDeliveryCrypto(keys)
+        val recipientKeys = AndroidRecipientKeys(context, keys, crypto)
+        val deliveryStore = AndroidDeliveryStore(context)
+        val smsOutbox = AndroidSmsOutbox(context)
+        val fixture = localDeliveryFixture()
+        val api = LocalPairingApi(keys)
+        val authority = AndroidPairingAuthorityStore(context, keys, recipientKeys, deliveryStore, smsOutbox)
+        val directory = LocalDeliveryKeys(recipientKeys)
+        val liveCrypto = AndroidLiveSmsCrypto(keys, crypto, recipientKeys)
+        val sourceLinks = AndroidSourceSmsLinks(authority, api, keys, directory)
+        val live = AndroidForegroundSmsSource(sourceLinks, AndroidSmsSourceHandler(context, liveCrypto))
+        return PairingConnections(
+            api,
+            keys,
+            authority,
+            AndroidPairingQrControls,
+            LocalLinkLifecycleApi(),
+            AndroidDeviceConfirmation,
+            LocalPrimaryTransferApi(installationId()),
+            directory,
+            AndroidDeliveryEvents(
+                crypto,
+                keys,
+                recipientKeys,
+                deliveryStore,
+                AndroidSmsInbox(context),
+                fixture.queue,
+                AndroidSmsUpload(context, smsOutbox, crypto, keys, fixture.queue),
+                smsNotifications = AndroidSmsNotifications(context),
+            ),
+            fixture.wake,
+            sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },
+            smsDrafts = AndroidSmsDraftStore(context),
+            primarySmsTransport = { link, expiry -> liveCrypto.primaryTransport(link, expiry, context) },
+            smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },
+            smsNotificationAccess = { AndroidSmsNotificationAccess(context) },
+            smsPendingOperations = AndroidSmsPendingOperations(context),
+        )
     }
 
     private fun installationId(): String {
