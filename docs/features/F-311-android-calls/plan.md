@@ -83,3 +83,24 @@ a call-specific platform handle or claim to send an action.
 Local self-verification passed ktlint, Detekt, 49 pairing-core JVM tests,
 and the pairing-core Kover gate. Evidence:
 `.git/qa-evidence/311-call-probe/call-contract-gate-final.log`.
+
+### C1 follow-up with the existing default dialer
+
+| Probe | API 37 Source result |
+| --- | --- |
+| Screening role, immediate local reject | `mCallState=0` (idle) after injection; the screening service logged its reject response. |
+| Screening role, test-only delayed reject at 6.5 seconds | The response was submitted after the screening deadline; `mCallState=1` (ringing) at eight seconds. The call had to be canceled separately. |
+| Phone-state broadcast, no role | No ring callback without `READ_PHONE_STATE`. With permission, `RINGING` and `IDLE` arrived without a subscription extra. |
+| `TelephonyCallback` bound to a subscription through `createForSubscriptionId`, no role | For the one active emulator SIM, the callback recorded slot 0 and `IDLE → RINGING → IDLE`. No reason for returning to idle is supplied by this callback. |
+
+The Source kept Google Phone as the default dialer throughout this
+follow-up. The screening grant and test phone-state permission were
+removed afterward. Results are in `screening-deadline.log`,
+`role-free.log`, and `subscription-state.log` under the same evidence
+directory. These results support using subscription-scoped callbacks
+for foreground observation; multi-SIM attribution and background
+process behavior still need evidence. An unclassified end is `Unknown`.
+
+Neither screening after its deadline nor untargeted `endCall()` can
+meet C5 under the selected product scope. Leave the live action
+unavailable rather than blocking or hanging up a different call.
