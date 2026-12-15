@@ -120,8 +120,12 @@ def paired_smoke(stack, definition, certificate, args, credentials):
             source, primary, queue, consent, lambda: read_rows(stack),
         )
 
+    lifecycle = None
+    if args.android_lifecycle:
+        lifecycle = runpy.run_path(str(definition.with_name("android_lifecycle.py")))["verify_lifecycle"]
+
     driver["run_paired"](
-        args.paired_apk.resolve(strict=True), certificate, args.source, args.primary, credentials, outage, privacy,
+        args.paired_apk.resolve(strict=True), certificate, args.source, args.primary, credentials, outage, privacy, lifecycle,
     )
     state = stack(
         "exec", "-T", "database", "psql", "-U", "mirrorline", "-d", "mirrorline",
@@ -131,9 +135,13 @@ def paired_smoke(stack, definition, certificate, args, credentials):
         "AND envelope NOT LIKE '%not-charging%'",
         capture=True,
     ).stdout.strip()
-    if state != "1":
-        raise RuntimeError(f"Expected one acknowledged encrypted status row, found {state}")
-    print("PASS: PostgreSQL contains one acknowledged ciphertext status row", flush=True)
+    expected = "2" if args.android_lifecycle else "1"
+    if state != expected:
+        raise RuntimeError(f"Expected {expected} acknowledged encrypted status rows, found {state}")
+    if args.android_lifecycle:
+        print("PASS: PostgreSQL contains two acknowledged ciphertext status rows", flush=True)
+    else:
+        print("PASS: PostgreSQL contains one acknowledged ciphertext status row", flush=True)
 
 
 def main():
@@ -142,7 +150,9 @@ def main():
     parser.add_argument("--keep-open", action="store_true", help="Keep the verified stack running until interrupted")
     parser.add_argument("--paired-apk", type=Path, help="Also run pairing and delivery on two clean Android emulators")
     parser.add_argument("--delivery-outage", action="store_true", help="Interrupt TLS before the paired Primary fetch")
-    parser.add_argument("--status-privacy", action="store_true", help="Revoke the status grant and check pending delivery")
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--status-privacy", action="store_true", help="Revoke the status grant and check pending delivery")
+    scenario.add_argument("--android-lifecycle", action="store_true", help="Reboot paired emulators and verify status resumes")
     parser.add_argument("--source", nargs=2, metavar=("SERIAL", "AVD"), default=["emulator-5564", "MirrorLineQaSource"])
     parser.add_argument("--primary", nargs=2, metavar=("SERIAL", "AVD"), default=["emulator-5566", "MirrorLineQaPrimary"])
     args = parser.parse_args()
@@ -150,6 +160,8 @@ def main():
         parser.error("--delivery-outage requires --paired-apk")
     if args.status_privacy and not args.paired_apk:
         parser.error("--status-privacy requires --paired-apk")
+    if args.android_lifecycle and not args.paired_apk:
+        parser.error("--android-lifecycle requires --paired-apk")
     jar = args.jar.resolve(strict=True)
     if not jar.is_file():
         parser.error("--jar must point to a server boot JAR")
