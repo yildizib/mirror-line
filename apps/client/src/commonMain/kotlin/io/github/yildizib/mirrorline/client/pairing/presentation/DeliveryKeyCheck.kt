@@ -60,7 +60,7 @@ internal class DeliveryKeySetup(
 
     suspend fun source(
         snapshot: SourceLinkSnapshot,
-        send: Boolean = false,
+        operation: DeliveryOperation = DeliveryOperation.Check,
     ): String {
         val check = SourceLinkVerification(connections.gateway, connections.keys, connections.authority, trust)
         val observed = (check.read(snapshot.link) as? PairingResult.Success)?.value
@@ -75,7 +75,7 @@ internal class DeliveryKeySetup(
                 live.consent,
                 live.transition.revision,
             )
-        return prepare(route, proof, send)
+        return prepare(route, proof, operation)
     }
 
     suspend fun primary(
@@ -85,7 +85,8 @@ internal class DeliveryKeySetup(
     ): String {
         val credential = token ?: return LINK_UNAVAILABLE
         val route = DeliveryKeyRoute(credential, challenge, asSource = false)
-        return primaryProof(credential, challenge)?.let { prepare(route, it, receive) } ?: LINK_UNAVAILABLE
+        val operation = if (receive) DeliveryOperation.Receive else DeliveryOperation.Check
+        return primaryProof(credential, challenge)?.let { prepare(route, it, operation) } ?: LINK_UNAVAILABLE
     }
 
     private suspend fun primaryProof(
@@ -124,7 +125,7 @@ internal class DeliveryKeySetup(
     private suspend fun prepare(
         route: DeliveryKeyRoute,
         proof: DeliveryLinkProof,
-        deliver: Boolean,
+        operation: DeliveryOperation,
     ): String {
         val source = route.challenge.takeIf { route.asSource }
         val gateway = connections.deliveryKeys
@@ -135,7 +136,11 @@ internal class DeliveryKeySetup(
         return if (peer == null) {
             "This device's delivery key is registered. Peer key is unavailable."
         } else if (verifyPeer(local.copy(deviceId = proof.peerId), proof.peerSigningKey, peer)) {
-            if (deliver) deliverEvents(route, proof, local, peer) else "Peer delivery key verified."
+            if (operation == DeliveryOperation.Check) {
+                "Peer delivery key verified."
+            } else {
+                deliverEvents(route, proof, local, peer, operation)
+            }
         } else {
             LINK_UNAVAILABLE
         }
@@ -146,13 +151,8 @@ internal class DeliveryKeySetup(
         proof: DeliveryLinkProof,
         local: DeliveryDevice,
         peer: SignedRecipientKey,
+        operation: DeliveryOperation,
     ): String {
-        val allowed = proof.consent.permissions
-        val statusAllowed = StatusDeliveryEvent.permission in allowed
-        val smsAllowed = SmsPermission.View.sharingPermission in allowed
-        if (!statusAllowed && (route.asSource || !smsAllowed)) {
-            return "Source has not allowed device status sharing."
-        }
         val link =
             VerifiedDeliveryLink(
                 route.credential,
@@ -163,16 +163,46 @@ internal class DeliveryKeySetup(
                 proof.consent,
                 proof.lifecycleRevision,
             )
-        return if (route.asSource) {
-            when (connections.deliveryEvents.sendStatus(link)) {
-                is PairingResult.Success -> "Encrypted device status queued."
-                PairingResult.Unavailable -> "Delivery unavailable. Retry encrypted device status."
-                PairingResult.Rejected -> LINK_UNAVAILABLE
+        return when (operation) {
+            DeliveryOperation.Status -> {
+                sendStatus(link)
             }
-        } else {
-            receiveEvents(link, smsAllowed)
+
+            DeliveryOperation.Sms -> {
+                sendSms(link)
+            }
+
+            DeliveryOperation.Receive -> {
+                val allowed = link.consent.permissions
+                val smsAllowed = SmsPermission.View.sharingPermission in allowed
+                if (smsAllowed || StatusDeliveryEvent.permission in allowed) {
+                    receiveEvents(link, smsAllowed)
+                } else {
+                    STATUS_DENIED
+                }
+            }
+
+            DeliveryOperation.Check -> {
+                error("Delivery check has no event to transfer.")
+            }
         }
     }
+
+    private suspend fun sendStatus(link: VerifiedDeliveryLink): String {
+        if (StatusDeliveryEvent.permission !in link.consent.permissions) return STATUS_DENIED
+        return when (connections.deliveryEvents.sendStatus(link)) {
+            is PairingResult.Success -> "Encrypted device status queued."
+            PairingResult.Unavailable -> "Delivery unavailable. Retry encrypted device status."
+            PairingResult.Rejected -> LINK_UNAVAILABLE
+        }
+    }
+
+    private suspend fun sendSms(link: VerifiedDeliveryLink): String =
+        when (connections.deliveryEvents.sendSms(link)) {
+            is PairingResult.Success -> "Pending encrypted SMS synced."
+            PairingResult.Unavailable -> "Delivery unavailable. Retry encrypted SMS."
+            PairingResult.Rejected -> LINK_UNAVAILABLE
+        }
 
     private suspend fun receiveEvents(
         link: VerifiedDeliveryLink,
@@ -208,6 +238,8 @@ internal class DeliveryKeySetup(
     }
 }
 
+internal enum class DeliveryOperation { Check, Status, Sms, Receive }
+
 private data class DeliveryLinkProof(
     val localId: String,
     val peerId: String,
@@ -223,3 +255,4 @@ private data class DeliveryKeyRoute(
 )
 
 private const val LINK_UNAVAILABLE = "Could not verify delivery authority."
+private const val STATUS_DENIED = "Source has not allowed device status sharing."

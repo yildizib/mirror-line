@@ -21,6 +21,7 @@ import kotlin.time.Clock
 
 internal data class SourceConsentState(
     val saved: SourceConsent = SourceConsent(),
+    val lifecycleRevision: Long = 0,
     val draft: Set<SharingPermission> = emptySet(),
     val saving: Boolean = false,
     val retryRequired: Boolean = false,
@@ -45,6 +46,7 @@ internal class SourceConsentViewModel(
         MutableStateFlow(
             SourceConsentState(
                 saved = initial.consent,
+                lifecycleRevision = initial.transition.revision,
                 draft = initial.consent.permissions,
                 status = initial.transition.status,
             ),
@@ -137,6 +139,7 @@ internal class SourceConsentViewModel(
         val sameConsent = active && observed.consent == current.saved
         return SourceConsentState(
             saved = observed.consent,
+            lifecycleRevision = observed.transition.revision,
             draft = if (sameConsent) current.draft else observed.consent.permissions,
             status = observed.transition.status,
             retryRequired = sameConsent && current.retryRequired,

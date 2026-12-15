@@ -7,6 +7,8 @@ import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 interface DeliveryEventGateway {
     suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit>
 
+    suspend fun sendSms(link: VerifiedDeliveryLink): PairingResult<Int>
+
     suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int>
 }
 

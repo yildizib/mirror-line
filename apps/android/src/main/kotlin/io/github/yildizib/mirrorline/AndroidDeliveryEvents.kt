@@ -29,6 +29,7 @@ internal class AndroidDeliveryEvents(
     private val store: AndroidDeliveryStore,
     private val smsInbox: AndroidSmsInbox,
     private val queue: LocalDeliveryQueue,
+    private val smsUpload: AndroidSmsUpload,
     private val clock: Clock = Clock.System,
 ) : DeliveryEventGateway {
     private val sync = Mutex()
@@ -40,6 +41,11 @@ internal class AndroidDeliveryEvents(
             val result = queue.enqueue(link, JSONObject(envelope))
             if (result is PairingResult.Success) store.removePending(scope, envelope)
             result
+        }
+
+    override suspend fun sendSms(link: VerifiedDeliveryLink): PairingResult<Int> =
+        onDeliveryStorage {
+            smsUpload.sync(link)
         }
 
     override suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int> =

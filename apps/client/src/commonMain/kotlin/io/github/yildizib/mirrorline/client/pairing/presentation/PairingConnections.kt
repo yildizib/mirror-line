@@ -21,6 +21,14 @@ class PairingConnections(
     val deliveryKeys: DeliveryKeyGateway,
     val deliveryEvents: DeliveryEventGateway,
     val deliveryWake: Flow<Unit>,
+    val sourceSmsControls: (@Composable (SourceSmsAccess) -> Unit)? = null,
+)
+
+data class SourceSmsAccess(
+    val challenge: String,
+    val consentRevision: Long,
+    val lifecycleRevision: Long,
+    val enabled: Boolean,
 )
 
 interface DeviceConfirmation {

@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 
 @Composable
 internal fun SourceConsentRoute(
@@ -51,10 +52,27 @@ internal fun SourceConsentRoute(
             val setup = remember(connections) { DeliveryKeySetup(connections) }
             DeliveryCheck("Check encrypted delivery") { setup.source(snapshot) }
             if (SharingPermission.ViewStatus in state.saved.permissions) {
-                DeliveryCheck("Send encrypted device status") { setup.source(snapshot, send = true) }
+                DeliveryCheck("Send encrypted device status") { setup.source(snapshot, DeliveryOperation.Status) }
             }
+            SourceSmsOptions(connections, state, snapshot, setup)
         }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
+    }
+}
+
+@Composable
+private fun SourceSmsOptions(
+    connections: PairingConnections,
+    state: SourceConsentState,
+    snapshot: SourceLinkSnapshot,
+    setup: DeliveryKeySetup,
+) {
+    val controls = connections.sourceSmsControls ?: return
+    val enabled = SmsPermission.View.sharingPermission in state.saved.permissions
+    val challenge = snapshot.link.offer.offer.challengeId
+    controls(SourceSmsAccess(challenge, state.saved.revision, state.lifecycleRevision, enabled))
+    if (enabled) {
+        DeliveryCheck("Sync encrypted SMS") { setup.source(snapshot, DeliveryOperation.Sms) }
     }
 }
 

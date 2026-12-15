@@ -115,3 +115,41 @@ This checkpoint covers the protected Primary receive path. Source
 broadcast intake, persistent per-slot consent and production Source
 outbox wiring still need to be delivered; the instrumented Source does
 not replace them.
+
+## S3 Android Source intake acceptance
+
+The Android debug app receives the protected `SMS_RECEIVED` broadcast,
+matches its subscription against a single identifiable active line, and
+uses an explicit default-off View SMS grant for that slot. The grant
+persists across process restart and is bound to verified consent and link
+revisions. A changed SIM activation invalidates queued work for the old
+SIM. Android runtime permission and signed Source category consent are
+independent of the slot grant. Restricted permissions and the receiver
+are declared only in the debug manifest.
+
+Capture commits a Keystore AES-GCM protected event before any network
+request. The Source's **Sync encrypted SMS** action verifies live
+authority and the Primary recipient binding, seals the pending event,
+and commits the envelope before submitting it to the existing queue.
+Retries reuse the stored envelope and message ID. Slot revocation clears
+pending payloads; Source unlink clears the outbox and its key.
+
+Self-verification on two paired API 37 emulators used `adb emu sms send`.
+No event was captured with `RECEIVE_SMS` denied or with no slot grant.
+The permitted SMS produced one protected Source outbox row and no server
+event before sync. A temporary PostgreSQL insert trigger forced upload
+failure; after a Source force-stop and restart, retry uploaded the exact
+persisted envelope. Neither the sender nor the body appeared in the
+outbox database bytes or PostgreSQL envelope. A temporary ACK trigger
+confirmed that Primary had one protected receipt before ACK; a Primary
+force-stop and redelivery kept that receipt byte-for-byte and produced
+one queue row and one ACK for the real SMS. Both triggers were removed.
+
+`ktlintCheck`, `detekt`, 30 pairing-core and 26 server JVM tests, both
+Kover gates, both debug APK builds and release manifest processing passed.
+The default Android instrumentation run passed nine tests, including
+the outbox reopen, replay, SIM replacement and revocation regression;
+the two externally orchestrated fixtures were skipped. Reproduction script
+and logs are retained in the local S1 evidence archive. Physical carrier
+and restricted-permission distribution acceptance remain outside this
+emulator checkpoint.
