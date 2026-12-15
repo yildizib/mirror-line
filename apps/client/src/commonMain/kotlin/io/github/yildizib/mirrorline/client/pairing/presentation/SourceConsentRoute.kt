@@ -56,9 +56,27 @@ internal fun SourceConsentRoute(
             }
             SourceSmsOptions(connections, state, snapshot, setup)
             SourceCallOptions(connections, state, snapshot, setup)
+            SourceNotificationOptions(connections, state, snapshot)
         }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
     }
+}
+
+@Composable
+private fun SourceNotificationOptions(
+    connections: PairingConnections,
+    state: SourceConsentState,
+    snapshot: SourceLinkSnapshot,
+) {
+    if (SharingPermission.ViewNotifications !in state.saved.permissions) return
+    connections.sourceNotificationControls?.invoke(
+        SourceNotificationAccess(
+            snapshot.link.offer.offer.challengeId,
+            state.saved,
+            state.lifecycleRevision,
+            snapshot.link.approval.validUntil,
+        ),
+    )
 }
 
 @Composable

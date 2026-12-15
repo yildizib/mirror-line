@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
     <application android:networkSecurityConfig="@xml/debug_network_security">
         <receiver android:name=".AndroidSmsSentReceiver" android:exported="false" />
         <receiver android:name=".AndroidSmsNotificationReceiver" android:exported="false" />

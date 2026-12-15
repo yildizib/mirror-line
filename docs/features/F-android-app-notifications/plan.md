@@ -57,3 +57,22 @@ replace the example serial with the AVD's verified serial:
 bash tools/qa/notification-probe/build.sh "$PROBE_APKS"
 python3 tools/qa/notification-probe/verify.py emulator-5564 "$PROBE_APKS"
 ```
+
+## N2 event contract and app grants
+
+The shared contract binds a versioned text-only event to the signed
+Source route, app and opaque notification instance. A terminal event
+cannot be reopened by a delayed update; an app grant defaults off and
+Reply requires both View and a separate Reply grant on the link and app.
+Local grants apply only to the verified link revisions, and disabling
+app View removes app Reply.
+
+Paired API 37 UI verification used Calendar as a discoverable test app:
+both grant controls started off; Reply was disabled until View was on,
+required a separate opt-in, and cleared when View was turned off. The
+Android storage test verified reopening, app/revision isolation and
+revocation. The Gradle gate passed ktlint, Detekt, 53 JVM tests, Kover
+and both APK builds; the new Kotlin contract covered 59/59 executable
+lines. Android instrumentation reported `OK (1 test)`. Logs:
+`n2-gate.log`, `n2-paired-ui-resume.log` and
+`n2-grants-instrumentation.log` under `.git/qa-evidence/phase7-n1/`.

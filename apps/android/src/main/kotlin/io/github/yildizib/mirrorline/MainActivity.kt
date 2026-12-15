@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
             fixture.wake,
             sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },
             sourceCallControls = { SourceCallControls(context, callStore, it) },
+            sourceNotificationControls = { SourceNotificationControls(context, it) },
             smsDrafts = AndroidSmsDraftStore(context),
             primarySmsTransport = { link, expiry -> liveCrypto.primaryTransport(link, expiry, context) },
             smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },
