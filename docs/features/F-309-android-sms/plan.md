@@ -635,3 +635,38 @@ and tamper/expiry checks for notification tokens. Evidence:
 `.git/qa-evidence/309-s1-android-sms/s6-final-local-gate.log` and
 `s6-final-instrumentation.log`. Final UI and exact-candidate checks
 follow in S7.
+
+## S7 exact-candidate acceptance evidence
+
+- Product candidate: `00de17757fda2b1d2db297154a1cf3846b56132a`;
+  `develop` base: `24a66b9e52a90b610efddba34d0b2b972e21d293`.
+- Self-review and local self-verification from a clean detached
+  checkout: `tools/qa/verify` passed whitespace, Java/Gradle, quality,
+  and build/server test steps. The checkout was unchanged afterward.
+  Pairing-core ran 45 JVM tests; the server ran 28. JVM Kover recorded
+  212 of 223 changed executable pairing-core lines (95.1%). Android
+  and Compose coverage is not measured by that JVM report.
+- Exact APK on API 37: 28 instrumentation tests passed, five opt-in
+  fixtures skipped by the standard runner. The release manifest omits
+  the debug SMS and notification permissions and receivers.
+- Inline notification reply on the exact Android and server artifacts:
+  the Source sent one SMS to the original sender, the original SMS
+  remained unread, and the matching encrypted draft was absent after
+  the same-ID status lookup. The local evidence includes the native
+  provider and draft-key assertions.
+- New SMS on the same artifacts: Send consent alone disclosed no
+  eligible SIM until the Source enabled the slot. After an offline
+  submission and a Primary process restart, same-operation lookup
+  returned `Unknown` with zero native sends. An explicit new send on
+  the granted active SIM produced exactly one native sent row.
+- Foreground lifecycle: an authorized command on the normal Source
+  screen produced one native sent row. After Home, another command
+  returned `Offline`; the same reference returned `Unknown` after
+  resume and produced zero rows. The walkthrough restored the
+  temporary permission, slot grant, and consent.
+
+The local Git evidence directory
+`.git/qa-evidence/309-00de17757fda2b1d2db297154a1cf3846b56132a/`
+retains the detached manifest, coverage XML, artifact digests,
+instrumentation output, and emulator walkthrough logs. This evidence
+does not measure carrier delivery or physical Android behavior.
