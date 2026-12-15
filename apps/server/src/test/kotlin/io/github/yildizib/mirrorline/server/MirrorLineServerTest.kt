@@ -2,6 +2,11 @@ package io.github.yildizib.mirrorline.server
 
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetup
+import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
+import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
+import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
+import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
+import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.IncomingPrimary
@@ -17,6 +22,8 @@ import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
+import io.github.yildizib.mirrorline.server.pairing.application.QueuedDeliveryEnvelope
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.DeliveryQueueTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.LinkLifecycleTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
@@ -50,6 +57,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.MessageDigest
 import java.security.Signature
 import java.time.Clock
 import java.time.Duration
@@ -88,6 +96,9 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var securityMaintenance: AccountSecurityMaintenance
+
+    @Autowired
+    private lateinit var deliveryQueue: DeliveryQueueTransactions
 
     @Autowired
     private lateinit var pairing: PairingTransactions
@@ -454,6 +465,291 @@ class MirrorLineServerTest {
         assertThat(pairingProgress.forSource(id, offer.credential)?.linked?.linkStatus).isEqualTo(LinkStatus.Removed)
     }
 
+    @Test
+    fun `recipient key registration requires current enrolled Source authority`() {
+        val token = verifiedSession("recipient-key").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val offer = enrollSource(token, source, primary)
+        val id = UUID.fromString(offer.offer.challengeId)
+        val path = "/delivery/recipient-key?sourceChallenge=$id"
+        val status = apiRequest(path, token = offer.credential)
+        assertThat(status.statusCode()).isEqualTo(200)
+        val mapper = JsonMapper.shared()
+        val response = mapper.readTree(status.body())
+        val device =
+            DeliveryDevice(
+                response.path("accountId").asString(),
+                response.path("deviceId").asString(),
+                response.path("generation").asLong(),
+                response.path("signingKeyId").asString(),
+            )
+        val publicKey = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 7 })
+        val binding = RecipientKeyBinding(device, publicKey)
+
+        fun register(
+            key: RecipientKeyBinding,
+            signer: KeyPair = source,
+        ): Int {
+            val signature = sign(signer, key.signedBytes())
+            val body = mapper.writeValueAsString(mapOf("binding" to key, "signature" to signature))
+            return apiRequest(path, body, offer.credential).statusCode()
+        }
+        assertThat(register(binding, primary)).isEqualTo(403)
+        assertThat(register(binding.copy(device = device.copy(generation = device.generation + 1)))).isEqualTo(403)
+        assertThat(register(binding)).isEqualTo(204)
+        assertThat(register(binding)).isEqualTo(204)
+        assertRecipientLookup(id, token, offer.credential, 200)
+        val sourceId = UUID.fromString(device.deviceId)
+        val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
+        val suspensionProof = signedTransition(primary, sourceId, id, suspend)
+        assertThat(links.changeAsPrimary(token, id, suspend, suspensionProof)).isTrue()
+        assertThat(register(binding)).isEqualTo(403)
+        assertRecipientLookup(id, token, offer.credential, 403)
+        val remove = LinkTransition(LinkStatus.Removed, 2, DeviceRole.Source)
+        val removal = signedTransition(source, sourceId, id, remove)
+        assertThat(links.removeAsSource(offer.credential, id, remove.revision, removal)).isTrue()
+        assertThat(register(binding)).isEqualTo(403)
+        assertRecipientLookup(id, token, offer.credential, 403)
+    }
+
+    private fun assertRecipientLookup(
+        id: UUID,
+        primary: String,
+        source: String,
+        expected: Int,
+    ) {
+        val path = "/delivery/recipient-key/peer?sourceChallenge=$id"
+        assertThat(apiRequest(path, token = primary).statusCode()).isEqualTo(expected)
+        assertThat(apiRequest(path, token = source).statusCode()).isEqualTo(403)
+        assertThat(apiRequest("$path&asSource=true", token = primary).statusCode()).isEqualTo(403)
+    }
+
+    @Test
+    fun `delivery queue rechecks consent and lifecycle before enqueue and fetch`() {
+        val token = verifiedSession("delivery-queue").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val link = enrollSource(token, source, primary)
+        val id = UUID.fromString(link.offer.challengeId)
+        val path = "/delivery/queue/$id"
+        val event = deliveryFixture(token, link, primary).signedJson(source)
+        assertQueueStatus(path, event, link.credential, token, 403, 200)
+        updateDeliveryConsent(id, link.credential, source, SourceConsent(1, setOf(SharingPermission.ViewStatus)))
+        assertQueueStatus(path, event, link.credential, token, 202, 200)
+        assertThat(apiRequest(path, event, link.credential).statusCode()).isEqualTo(202)
+        assertThat(apiRequest(path, token = link.credential).statusCode()).isEqualTo(403)
+        val firstPage = JsonMapper.shared().readTree(apiRequest("$path?limit=1", token = token).body())
+        assertThat(firstPage.path("items").size()).isEqualTo(1)
+        val cursor = firstPage.path("nextCursor").asLong()
+        val nextPage = JsonMapper.shared().readTree(apiRequest("$path?after=$cursor", token = token).body())
+        assertThat(nextPage.path("items").size()).isZero()
+        updateDeliveryConsent(id, link.credential, source, SourceConsent(2))
+        assertQueueStatus(path, event, link.credential, token, 403, 200)
+        val revoked = JsonMapper.shared().readTree(apiRequest(path, token = token).body())
+        assertThat(revoked.path("items").size()).isZero()
+        updateDeliveryConsent(id, link.credential, source, SourceConsent(3, setOf(SharingPermission.ViewStatus)))
+        val regranted = JsonMapper.shared().readTree(apiRequest(path, token = token).body())
+        assertThat(regranted.path("items").size()).isZero()
+        val freshEvent = deliveryFixture(token, link, primary).signedJson(source)
+        assertQueueStatus(path, freshEvent, link.credential, token, 202, 200)
+        val device = checkNotNull(links.listPrimaryLinks(token)?.single()).sourceDeviceId
+        val suspended = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
+        assertThat(links.changeAsPrimary(token, id, suspended, signedTransition(primary, device, id, suspended)))
+            .isTrue()
+        assertQueueStatus(path, freshEvent, link.credential, token, 403, 403)
+        val removed = LinkTransition(LinkStatus.Removed, 2, DeviceRole.Source)
+        val removalProof = signedTransition(source, device, id, removed)
+        assertThat(links.removeAsSource(link.credential, id, removed.revision, removalProof)).isTrue()
+        assertQueueStatus(path, freshEvent, link.credential, token, 403, 403)
+    }
+
+    @Test
+    fun `queue ACK is authorized and idempotent and expired rows are purged`() {
+        val token = verifiedSession("delivery-ack").first
+        val outsider = verifiedSession("delivery-ack-other").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val link = enrollSource(token, source, primary)
+        val id = UUID.fromString(link.offer.challengeId)
+        val path = "/delivery/queue/$id"
+        val header = deliveryFixture(token, link, primary)
+        val event = header.signedJson(source)
+        val ack = "$path/${header.messageId}/ack"
+        updateDeliveryConsent(id, link.credential, source, SourceConsent(1, setOf(SharingPermission.ViewStatus)))
+        val excessive = header.copy(expiresAt = clock.instant().plus(Duration.ofHours(73)).toKotlinInstant())
+        assertThat(apiRequest(path, excessive.signedJson(source), link.credential).statusCode()).isEqualTo(403)
+        assertThat(apiRequest(path, event, link.credential).statusCode()).isEqualTo(202)
+        assertThat(apiRequest(ack, "{}", link.credential).statusCode()).isEqualTo(403)
+        assertThat(apiRequest(ack, "{}", outsider).statusCode()).isEqualTo(403)
+        repeat(2) { assertQueueSize(path, token, 1) }
+        assertThat(apiRequest(ack, "{}", token).statusCode()).isEqualTo(204)
+        assertThat(apiRequest(ack, "{}", token).statusCode()).isEqualTo(204)
+        assertThat(apiRequest(path, event, link.credential).statusCode()).isEqualTo(202)
+        assertQueueSize(path, token, 0)
+        val remaining = header.copy(messageId = UUID.randomUUID().toString()).signedJson(source)
+        assertThat(apiRequest(path, remaining, link.credential).statusCode()).isEqualTo(202)
+        clock.advance(Duration.ofMinutes(1))
+        assertQueueSize(path, token, 0)
+        assertThat(apiRequest(ack, "{}", token).statusCode()).isEqualTo(403)
+        deliveryQueue.purgeExpired()
+        val count =
+            database.queryForObject(
+                "select count(*) from delivery_queue where challenge_id = ?",
+                Long::class.java,
+                id,
+            )
+        assertThat(count).isZero()
+        assertThat(apiRequest(path, event, link.credential).statusCode()).isEqualTo(403)
+    }
+
+    @Test
+    fun `delivery queue cannot store commands for a disconnected Source`() {
+        val token = verifiedSession("offline-command").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val link = enrollSource(token, source, primary)
+        val id = UUID.fromString(link.offer.challengeId)
+        val path = "/delivery/queue/$id"
+        val event = deliveryFixture(token, link, primary)
+        val rawKey = ByteArray(32) { 8 }
+        val recipientPath = "/delivery/recipient-key?sourceChallenge=$id"
+        val recipient = registerDeliveryRecipient(recipientPath, link.credential, source, rawKey)
+        val permissions = setOf(SharingPermission.ViewStatus, SharingPermission.SendSms)
+        updateDeliveryConsent(id, link.credential, source, SourceConsent(1, permissions))
+        val command =
+            event.copy(
+                messageId = UUID.randomUUID().toString(),
+                senderId = event.recipientId,
+                recipientId = recipient.deviceId,
+                recipientKeyId = MessageDigest.getInstance("SHA-256").digest(rawKey).toHexString(),
+                purpose = DeliveryPurpose.Action,
+                permission = SharingPermission.SendSms,
+            )
+        assertThat(apiRequest(path, command.signedJson(primary), token).statusCode()).isEqualTo(403)
+        val sourceAction = event.copy(messageId = command.messageId, purpose = DeliveryPurpose.Action)
+        assertThat(apiRequest(path, sourceAction.signedJson(source), link.credential).statusCode()).isEqualTo(403)
+        assertQueueSize(path, token, 0)
+        assertQueueStatus(path, event.signedJson(source), link.credential, token, 202, 200)
+        assertQueueSize(path, token, 1)
+        val stored =
+            database.queryForObject(
+                "SELECT count(*) FROM delivery_queue WHERE challenge_id = ? AND message_id = ?",
+                Long::class.java,
+                id,
+                UUID.fromString(command.messageId),
+            )
+        assertThat(stored).isZero()
+    }
+
+    private fun assertQueueSize(
+        path: String,
+        token: String,
+        size: Int,
+    ) {
+        val response = apiRequest(path, token = token)
+        assertThat(response.statusCode()).isEqualTo(200)
+        val items = JsonMapper.shared().readTree(response.body()).path("items")
+        assertThat(items.size()).isEqualTo(size)
+    }
+
+    private fun assertQueueStatus(
+        path: String,
+        event: String,
+        source: String,
+        primary: String,
+        expectedEnqueue: Int,
+        expectedFetch: Int,
+    ) {
+        assertThat(apiRequest(path, event, source).statusCode()).isEqualTo(expectedEnqueue)
+        assertThat(apiRequest(path, token = primary).statusCode()).isEqualTo(expectedFetch)
+    }
+
+    private fun updateDeliveryConsent(
+        id: UUID,
+        credential: String,
+        source: KeyPair,
+        consent: SourceConsent,
+    ) {
+        val current = checkNotNull(pairingProgress.forSource(id, credential)?.exchange)
+        val proof = PairingEncoding.sourceConsent(current.transcript, current.nextRevision, consent)
+        assertThat(sourceConsent.update(id, credential, consent, sign(source, proof))).isTrue()
+    }
+
+    private fun deliveryFixture(
+        token: String,
+        link: SourceOffer,
+        primary: KeyPair,
+    ): DeliveryHeader {
+        val rawKey = ByteArray(32) { 7 }
+        val identity = registerDeliveryRecipient("/delivery/recipient-key", token, primary, rawKey)
+        val challenge = UUID.fromString(link.offer.challengeId)
+        val transcript = checkNotNull(pairingProgress.forSource(challenge, link.credential)?.exchange).transcript
+        return DeliveryHeader(
+            1,
+            UUID.randomUUID().toString(),
+            transcript.source.deviceId,
+            identity.deviceId,
+            identity.generation,
+            MessageDigest.getInstance("SHA-256").digest(rawKey).toHexString(),
+            clock.instant().plusSeconds(60).toKotlinInstant(),
+            DeliveryPurpose.Event,
+            SharingPermission.ViewStatus,
+        )
+    }
+
+    private fun registerDeliveryRecipient(
+        path: String,
+        token: String,
+        signer: KeyPair,
+        rawKey: ByteArray,
+    ): DeliveryDevice {
+        val mapper = JsonMapper.shared()
+        val device = mapper.readTree(apiRequest(path, token = token).body())
+        val identity =
+            DeliveryDevice(
+                device.path("accountId").asString(),
+                device.path("deviceId").asString(),
+                device.path("generation").asLong(),
+                device.path("signingKeyId").asString(),
+            )
+        val binding = RecipientKeyBinding(identity, Base64.getUrlEncoder().withoutPadding().encodeToString(rawKey))
+        val registration = mapOf("binding" to binding, "signature" to sign(signer, binding.signedBytes()))
+        assertThat(apiRequest(path, mapper.writeValueAsString(registration), token).statusCode()).isEqualTo(204)
+        return identity
+    }
+
+    private fun DeliveryHeader.signedJson(source: KeyPair): String {
+        val envelope = signedFixture(this, source)
+        return JsonMapper.shared().writeValueAsString(envelope)
+    }
+
+    private fun signedFixture(
+        header: DeliveryHeader,
+        source: KeyPair,
+    ): QueuedDeliveryEnvelope {
+        val unsigned = DeliveryEnvelope(header, ByteArray(32), ByteArray(16), byteArrayOf())
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        return QueuedDeliveryEnvelope(
+            header.version,
+            header.messageId,
+            header.senderId,
+            header.recipientId,
+            header.authorityGeneration,
+            header.recipientKeyId,
+            header.expiresAt.toString(),
+            header.purpose.wireName,
+            header.permission.id,
+            encoder.encodeToString(unsigned.encapsulatedKey),
+            encoder.encodeToString(unsigned.ciphertext),
+            sign(source, unsigned.signedBytes()),
+        )
+    }
+
     private fun enrollSource(
         token: String,
         source: KeyPair,
@@ -618,23 +914,52 @@ class MirrorLineServerTest {
         val (token, _) = verifiedSession(alias)
         val keys = KeyPairGenerator.getInstance("Ed25519")
         val source = keys.generateKeyPair()
-        val old = enrollSource(token, source, keys.generateKeyPair())
+        val oldPrimary = keys.generateKeyPair()
+        val old = enrollSource(token, source, oldPrimary)
         val id = UUID.fromString(old.offer.challengeId)
+        val queue = "/delivery/queue/$id"
+        val oldHeader = deliveryFixture(token, old, oldPrimary)
+        val oldEvent = oldHeader.signedJson(source)
+        val consent = SourceConsent(1, setOf(SharingPermission.ViewStatus))
+        updateDeliveryConsent(id, old.credential, source, consent)
+        assertQueueStatus(queue, oldEvent, old.credential, token, 202, 200)
         assertThat(security("reset-password/code", """{"email":"$email"}""")).isEqualTo(202)
         securityOutbox.dispatch()
         val otp = securityCode(alias)
         val reset = """{"email":"$email","newPassword":"New-1234","currentAddressCode":"$otp"}"""
         assertThat(security("reset-password/confirm", reset)).isEqualTo(204)
         assertThat(pairingProgress.forSource(id, old.credential)).isNull()
+        val recipientPath = "/delivery/recipient-key?sourceChallenge=$id"
+        assertThat(apiRequest(recipientPath, token = old.credential).statusCode()).isEqualTo(403)
         assertThat(sessionStatus("GET", "", token)).isEqualTo(401)
+        assertQueueStatus(queue, oldEvent, old.credential, token, 403, 403)
         val destination = UUID.randomUUID()
         val credentials = """{"email":"$email","password":"New-1234","installationId":"$destination"}"""
         val (next, _) = sessionTokens(post("/sign-in", credentials))
         assertThat(links.listPrimaryLinks(next)).isEmpty()
-        val fresh = enrollSource(next, source, keys.generateKeyPair())
+        val newPrimary = keys.generateKeyPair()
+        val fresh = enrollSource(next, source, newPrimary)
         assertThat(fresh.offer.challengeId).isNotEqualTo(old.offer.challengeId)
         assertThat(links.listPrimaryLinks(next)).hasSize(1)
         assertThat(pairingProgress.forSource(id, old.credential)).isNull()
+        val current = deliveryFixture(next, fresh, newPrimary)
+        assertStaleDeliveryDenied(next, fresh, source, current, oldHeader.authorityGeneration)
+    }
+
+    private fun assertStaleDeliveryDenied(
+        token: String,
+        fresh: SourceOffer,
+        source: KeyPair,
+        current: DeliveryHeader,
+        oldGeneration: Long,
+    ) {
+        val newId = UUID.fromString(fresh.offer.challengeId)
+        val newQueue = "/delivery/queue/$newId"
+        assertThat(current.authorityGeneration).isGreaterThan(oldGeneration)
+        updateDeliveryConsent(newId, fresh.credential, source, SourceConsent(1, setOf(SharingPermission.ViewStatus)))
+        val stale = current.copy(authorityGeneration = oldGeneration).signedJson(source)
+        assertQueueStatus(newQueue, stale, fresh.credential, token, 403, 200)
+        assertQueueStatus(newQueue, current.signedJson(source), fresh.credential, token, 202, 200)
     }
 
     @Test

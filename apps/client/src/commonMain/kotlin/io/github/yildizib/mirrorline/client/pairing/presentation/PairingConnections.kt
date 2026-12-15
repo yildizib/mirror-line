@@ -1,11 +1,14 @@
 package io.github.yildizib.mirrorline.client.pairing.presentation
 
 import androidx.compose.runtime.Composable
+import io.github.yildizib.mirrorline.client.pairing.application.DeliveryEventGateway
+import io.github.yildizib.mirrorline.client.pairing.application.DeliveryKeyGateway
 import io.github.yildizib.mirrorline.client.pairing.application.LinkLifecycleGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthorityStore
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PrimaryTransferGateway
+import kotlinx.coroutines.flow.Flow
 
 class PairingConnections(
     val gateway: PairingGateway,
@@ -15,6 +18,9 @@ class PairingConnections(
     val links: LinkLifecycleGateway,
     val deviceConfirmation: DeviceConfirmation,
     val transfer: PrimaryTransferGateway,
+    val deliveryKeys: DeliveryKeyGateway,
+    val deliveryEvents: DeliveryEventGateway,
+    val deliveryWake: Flow<Unit>,
 )
 
 interface DeviceConfirmation {

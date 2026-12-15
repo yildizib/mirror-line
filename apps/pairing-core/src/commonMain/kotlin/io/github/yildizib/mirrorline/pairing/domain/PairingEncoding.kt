@@ -116,11 +116,12 @@ object PairingEncoding {
             expiresAt.toString(),
         )
 
-    private fun encode(fields: List<String>): ByteArray {
-        val utf8 = fields.map(String::encodeToByteArray)
-        val result = ByteArray(utf8.sumOf { LENGTH_BYTES + it.size })
+    private fun encode(fields: List<String>): ByteArray = encodeFields(fields.map(String::encodeToByteArray))
+
+    internal fun encodeFields(fields: List<ByteArray>): ByteArray {
+        val result = ByteArray(fields.sumOf { LENGTH_BYTES + it.size })
         var offset = 0
-        for (field in utf8) {
+        for (field in fields) {
             for (index in LENGTH_BYTES - 1 downTo 0) {
                 result[offset++] = (field.size ushr (index * BITS_PER_BYTE)).toByte()
             }

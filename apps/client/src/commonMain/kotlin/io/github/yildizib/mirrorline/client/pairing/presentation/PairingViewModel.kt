@@ -94,7 +94,7 @@ internal class PairingViewModel(
             val claimed =
                 when (result) {
                     is PairingResult.Success -> result.value
-                    else -> gateway.primaryProgress(token, scanned).requireSuccess().exchange
+                    else -> gateway.primaryProgress(token, scanned.challengeId).requireSuccess().exchange
                 }
             val comparison = claimed?.let { trust.checkOffer(it, scanned, onPrimary = true) } ?: throw PairingRejected()
             exchange = claimed
@@ -171,7 +171,7 @@ internal class PairingViewModel(
 
     private suspend fun refreshPrimary(): PairingUiState {
         val offer = state.value.offer ?: throw PairingRejected()
-        val progress = gateway.primaryProgress(currentAccessToken, offer).requireSuccess()
+        val progress = gateway.primaryProgress(currentAccessToken, offer.challengeId).requireSuccess()
         val updated = progress.exchange ?: throw PairingRejected()
         exchange = updated.matching(exchange)
         val linked = progress.approval?.let { trust.verifyLinked(updated, it) } ?: false

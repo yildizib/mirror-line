@@ -1,0 +1,214 @@
+@file:Suppress("FunctionNaming", "ktlint:standard:function-naming")
+
+package io.github.yildizib.mirrorline.client.pairing.presentation
+
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
+import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
+import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkVerification
+import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
+import io.github.yildizib.mirrorline.client.pairing.application.verifiedPrimaryAuthority
+import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
+import io.github.yildizib.mirrorline.delivery.domain.SignedRecipientKey
+import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import kotlinx.coroutines.launch
+import kotlin.time.Clock
+
+@Composable
+internal fun DeliveryCheck(
+    label: String,
+    check: suspend () -> String,
+) {
+    var pending by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Button(
+        enabled = !pending,
+        onClick = {
+            pending = true
+            scope.launch {
+                status =
+                    try {
+                        check()
+                    } catch (_: PairingStorageException) {
+                        "Could not access encrypted delivery storage on this device."
+                    } finally {
+                        pending = false
+                    }
+            }
+        },
+    ) { Text(label) }
+    status?.let { Text(it) }
+}
+
+internal class DeliveryKeySetup(
+    private val connections: PairingConnections,
+) {
+    private val trust = PairingTrust(connections.keys, Clock.System::now)
+
+    suspend fun source(
+        snapshot: SourceLinkSnapshot,
+        send: Boolean = false,
+    ): String {
+        val check = SourceLinkVerification(connections.gateway, connections.keys, connections.authority, trust)
+        val observed = (check.read(snapshot.link) as? PairingResult.Success)?.value
+        val live = observed?.takeIf { it.transition.status == LinkStatus.Active } ?: return LINK_UNAVAILABLE
+        val transcript = live.link.exchange.transcript
+        val route = DeliveryKeyRoute(live.link.offer.credential, transcript.offer.challengeId, asSource = true)
+        val proof =
+            DeliveryLinkProof(
+                transcript.source.deviceId,
+                transcript.primary.deviceId,
+                live.primarySigningKey,
+                live.consent,
+                live.transition.revision,
+            )
+        return prepare(route, proof, send)
+    }
+
+    suspend fun primary(
+        token: String?,
+        challenge: String,
+        receive: Boolean = false,
+    ): String {
+        val credential = token ?: return LINK_UNAVAILABLE
+        val route = DeliveryKeyRoute(credential, challenge, asSource = false)
+        return primaryProof(credential, challenge)?.let { prepare(route, it, receive) } ?: LINK_UNAVAILABLE
+    }
+
+    private suspend fun primaryProof(
+        token: String,
+        challenge: String,
+    ): DeliveryLinkProof? {
+        val progress = (connections.gateway.primaryProgress(token, challenge) as? PairingResult.Success)?.value
+        val exchange = progress?.exchange ?: return null
+        return progress.approval
+            ?.takeIf { trust.hasSourceProof(exchange) && trust.verifyLinked(exchange, it) }
+            ?.let {
+                val authority =
+                    verifiedPrimaryAuthority(
+                        exchange,
+                        progress.transfers,
+                        connections.keys,
+                        progress.transition?.signature,
+                    )
+                val transition = authority?.let { trust.verifiedTransition(exchange, progress.transition, it) }
+                val consent = trust.verifiedConsent(exchange, progress.consent)
+                val transcript = exchange.transcript
+                if (consent != null && transition?.status == LinkStatus.Active) {
+                    DeliveryLinkProof(
+                        transcript.primary.deviceId,
+                        transcript.source.deviceId,
+                        exchange.sourcePublicKey,
+                        consent,
+                        transition.revision,
+                    )
+                } else {
+                    null
+                }
+            }
+    }
+
+    private suspend fun prepare(
+        route: DeliveryKeyRoute,
+        proof: DeliveryLinkProof,
+        deliver: Boolean,
+    ): String {
+        val source = route.challenge.takeIf { route.asSource }
+        val gateway = connections.deliveryKeys
+        val local = (gateway.register(route.credential, source) as? PairingResult.Success)?.value
+        if (local?.deviceId != proof.localId) return LINK_UNAVAILABLE
+        val result = gateway.peer(route.credential, route.challenge, route.asSource)
+        val peer = (result as? PairingResult.Success)?.value
+        return if (peer == null) {
+            "This device's delivery key is registered. Peer key is unavailable."
+        } else if (verifyPeer(local.copy(deviceId = proof.peerId), proof.peerSigningKey, peer)) {
+            if (deliver) deliverStatus(route, proof, local, peer) else "Peer delivery key verified."
+        } else {
+            LINK_UNAVAILABLE
+        }
+    }
+
+    private suspend fun deliverStatus(
+        route: DeliveryKeyRoute,
+        proof: DeliveryLinkProof,
+        local: DeliveryDevice,
+        peer: SignedRecipientKey,
+    ): String {
+        if (StatusDeliveryEvent.permission !in proof.consent.permissions) {
+            return "Source has not allowed device status sharing."
+        }
+        val link =
+            VerifiedDeliveryLink(
+                route.credential,
+                route.challenge,
+                local,
+                peer.binding,
+                proof.peerSigningKey,
+                proof.consent.revision,
+                proof.lifecycleRevision,
+            )
+        return if (route.asSource) {
+            when (connections.deliveryEvents.sendStatus(link)) {
+                is PairingResult.Success -> "Encrypted device status queued."
+                PairingResult.Unavailable -> "Delivery unavailable. Retry encrypted device status."
+                PairingResult.Rejected -> LINK_UNAVAILABLE
+            }
+        } else {
+            receiveStatus(link)
+        }
+    }
+
+    private suspend fun receiveStatus(link: VerifiedDeliveryLink): String =
+        when (val result = connections.deliveryEvents.receiveStatus(link)) {
+            is PairingResult.Success -> {
+                if (result.value == 0) "No pending device status." else "Device status committed and acknowledged."
+            }
+
+            PairingResult.Unavailable -> {
+                "Sync unavailable. Retry encrypted delivery."
+            }
+
+            PairingResult.Rejected -> {
+                LINK_UNAVAILABLE
+            }
+        }
+
+    private fun verifyPeer(
+        device: DeliveryDevice,
+        peerSigningKey: String,
+        peer: SignedRecipientKey,
+    ): Boolean {
+        val keys = connections.keys
+        val fingerprint = keys.fingerprint(peerSigningKey)
+        return fingerprint != null && peer.binding.device == device.copy(signingKeyId = fingerprint) &&
+            keys.verify(peerSigningKey, peer.binding.signedBytes(), peer.signature)
+    }
+}
+
+private data class DeliveryLinkProof(
+    val localId: String,
+    val peerId: String,
+    val peerSigningKey: String,
+    val consent: SourceConsent,
+    val lifecycleRevision: Long,
+)
+
+private data class DeliveryKeyRoute(
+    val credential: String,
+    val challenge: String,
+    val asSource: Boolean,
+)
+
+private const val LINK_UNAVAILABLE = "Could not verify delivery authority."

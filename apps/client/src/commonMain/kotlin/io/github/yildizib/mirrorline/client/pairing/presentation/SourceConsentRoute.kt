@@ -47,6 +47,13 @@ internal fun SourceConsentRoute(
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     if (state.status != LinkStatus.Removed) {
         Button(onClick = model::refresh, enabled = !state.saving) { Text("Check link status") }
+        if (state.verified && state.status == LinkStatus.Active) {
+            val setup = remember(connections) { DeliveryKeySetup(connections) }
+            DeliveryCheck("Check encrypted delivery") { setup.source(snapshot) }
+            if (SharingPermission.ViewStatus in state.saved.permissions) {
+                DeliveryCheck("Send encrypted device status") { setup.source(snapshot, send = true) }
+            }
+        }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
     }
 }

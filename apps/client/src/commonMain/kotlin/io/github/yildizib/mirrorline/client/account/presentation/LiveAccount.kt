@@ -22,6 +22,7 @@ import io.github.yildizib.mirrorline.client.account.presentation.security.Accoun
 import io.github.yildizib.mirrorline.client.account.presentation.security.title
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
+import io.github.yildizib.mirrorline.client.pairing.presentation.PrimaryDeliveryWake
 import io.github.yildizib.mirrorline.client.pairing.presentation.PrimarySourceLinks
 import io.github.yildizib.mirrorline.client.pairing.presentation.PrimaryTransferRoute
 
@@ -67,6 +68,7 @@ private fun ActiveAccount(
 ) {
     var security by rememberSaveable { mutableStateOf<SecurityOperation?>(null) }
     var screen by rememberSaveable { mutableStateOf(PrimaryAccountScreen.Home) }
+    if (pairing != null) PrimaryDeliveryWake(pairing, sessions::accessToken)
     if (pairing != null && screen != PrimaryAccountScreen.Home) {
         PrimaryPairingScreen(screen, pairing, sessions) { screen = PrimaryAccountScreen.Home }
         return
