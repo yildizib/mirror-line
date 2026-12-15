@@ -19,6 +19,9 @@ Deliver vertical slices with the affected client, server, and tests together.
 | [11](tasks.md#phase-11) | Security, performance, and physical verification | Required evidence reviewed for the release candidate |
 | [12](tasks.md#phase-12) | Release readiness | Release rehearsal and readiness evidence accepted |
 
+Current execution is Android-first. iPhone, iPad, iOS simulator, and
+macOS/Desktop work are deferred; phases 9 and 10 are retained as future plans.
+
 V1 uses KMP and Compose Multiplatform with Android first, and a Kotlin Spring
 Boot server. The hub-and-spoke model keeps message content end-to-end encrypted.
 JSON is the sole wire format. Push carries only a sync signal; clients fetch

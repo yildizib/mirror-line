@@ -17,7 +17,18 @@ class ServerArchitectureTest {
                 "org.springframework..",
                 "org.hibernate..",
                 "jakarta.persistence..",
+                "io.ktor..",
                 "..infrastructure..",
                 "..presentation..",
             ).allowEmptyShould(true)
+
+    @ArchTest
+    val domainDoesNotDependOnApplication =
+        noClasses()
+            .that()
+            .resideInAPackage("..domain..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAPackage("..application..")
+            .allowEmptyShould(true)
 }

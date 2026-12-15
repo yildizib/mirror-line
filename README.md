@@ -10,11 +10,9 @@ Use Java 21 and an Android SDK with API 37 installed. Run from the repository ro
 
 ```sh
 ./gradlew :apps:android:assembleDebug
-./gradlew :apps:client:run
 ./gradlew :apps:server:test :apps:server:bootJar
 ```
 
-The Android and desktop entry points display the same shared Compose screen.
-The client declares iOS device and simulator framework targets; the iOS app
-entry point is scheduled for Phase 9. Run the server locally with
+The Android entry point displays the shared Compose screen. iOS and desktop
+targets are dormant during Android-first work. Run the server locally with
 `./gradlew :apps:server:bootRun`.
