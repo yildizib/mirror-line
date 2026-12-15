@@ -1,0 +1,8 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-account-registration
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 001-account-registration.sql
+            relativeToChangelogFile: true

@@ -2,12 +2,11 @@
 
 ## Current handoff note
 
-2026-12-15 — 3/8 tasks complete. The work branch is
+2026-12-15 — 4/8 tasks complete. The work branch is
 `feature/300-primary-account-sessions`, based on Phase 1 merge `7756eda`.
 The Pure Kotlin policies and debug-only Android account walkthrough are in
-place. T3 (2B) is in progress: the Pure Kotlin registration and OTP checks
-passed. Connect the screens to the local server through the presentation
-boundary in ADR 0003. First login follows in T4. No PR is open.
+place. T3 registration and email verification work on Android against the
+local server. Next: first login in T4. No PR is open.
 
 ## Targeted evidence
 
@@ -43,6 +42,25 @@ boundary in ADR 0003. First login follows in T4. No PR is open.
   because Espresso 3.7 calls an input API removed in API 37. This exception
   applies only to instrumented tests. JVM Kover does not measure these UI
   lines. K1–K3 and clean-candidate delivery checks remain open.
+
+## 2B registration evidence
+
+- Solo local verification: `ktlintCheck`, `detekt`, the Android debug build
+  and API 37 emulator test passed. Server tests ran using Testcontainers via
+  the active Colima socket: five PostgreSQL/SMTP integration tests and two
+  architecture tests passed. These cover duplicate registration, Argon2id
+  storage, one-time verification, resend, expiry, mail retry and rate limits.
+- `:apps:server:koverVerify` passed: 191/196 server lines, 127/130
+  infrastructure, 62/64 server presentation and 23/23 OTP cryptography.
+  The nine account-core tests and 70/70 covered lines remain separate evidence.
+- Live emulator walkthrough on API 37 against isolated PostgreSQL 17 and
+  Mailpit: launched the debug activity with `--ez local_registration true`,
+  created a synthetic account, received the queued code, rejected an invalid
+  code and verified after retry. PostgreSQL confirmed the verified state,
+  one failed attempt, cleared digest and no pending mail. The debug-only
+  cleartext policy is limited to the emulator host alias.
+- This evidence covers K1. It does not cover first login, device session
+  lifecycle, recovery, production delivery or physical devices.
 
 ## Final acceptance
 

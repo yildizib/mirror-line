@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.yildizib.mirrorline.client.account.AccountDemo
+import io.github.yildizib.mirrorline.client.account.application.Registration
+import io.github.yildizib.mirrorline.client.account.presentation.registration.LiveRegistration
 
 private val mirrorLineColors =
     lightColorScheme(
@@ -35,7 +37,10 @@ private val mirrorLineColors =
     )
 
 @Composable
-fun MirrorLineApp(demoEnabled: Boolean = false) {
+fun MirrorLineApp(
+    demoEnabled: Boolean = false,
+    localRegistration: Registration? = null,
+) {
     MaterialTheme(colorScheme = mirrorLineColors) {
         Surface(color = MaterialTheme.colorScheme.background) {
             Column(
@@ -57,10 +62,10 @@ fun MirrorLineApp(demoEnabled: Boolean = false) {
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    if (demoEnabled) {
-                        AccountDemo()
-                    } else {
-                        Text("Account sign-in is not available in this build.")
+                    when {
+                        localRegistration != null -> LiveRegistration(localRegistration)
+                        demoEnabled -> AccountDemo()
+                        else -> Text("Account sign-in is not available in this build.")
                     }
                 }
             }

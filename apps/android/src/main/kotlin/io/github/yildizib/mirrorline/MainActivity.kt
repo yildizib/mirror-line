@@ -10,6 +10,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val demoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        setContent { MirrorLineApp(demoEnabled = demoEnabled) }
+        val localRegistration =
+            if (demoEnabled && intent.getBooleanExtra("local_registration", false)) LocalRegistrationApi() else null
+        setContent { MirrorLineApp(demoEnabled = demoEnabled, localRegistration = localRegistration) }
     }
 }

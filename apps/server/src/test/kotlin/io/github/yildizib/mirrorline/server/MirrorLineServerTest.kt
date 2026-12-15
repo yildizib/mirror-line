@@ -1,10 +1,241 @@
 package io.github.yildizib.mirrorline.server
 
+import com.icegreen.greenmail.util.GreenMail
+import com.icegreen.greenmail.util.ServerSetup
+import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.doThrow
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.mail.MailSendException
+import org.springframework.mail.SimpleMailMessage
+import org.springframework.mail.javamail.JavaMailSender
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.postgresql.PostgreSQLContainer
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Base64
+import java.util.concurrent.atomic.AtomicReference
 
-@SpringBootTest(useMainMethod = SpringBootTest.UseMainMethod.ALWAYS)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    useMainMethod = SpringBootTest.UseMainMethod.ALWAYS,
+    classes = [MirrorLineServer::class, MirrorLineServerTest.ClockConfiguration::class],
+)
+@Testcontainers
 class MirrorLineServerTest {
+    @LocalServerPort
+    private var port: Int = 0
+
+    @Autowired
+    private lateinit var database: JdbcTemplate
+
+    @Autowired
+    private lateinit var clock: TestClock
+
+    @Autowired
+    private lateinit var outbox: VerificationMailPoller
+
+    @MockitoSpyBean
+    private lateinit var sender: JavaMailSender
+
+    private val client = HttpClient.newHttpClient()
+
     @Test
-    fun startsApplicationContext() = Unit
+    fun `registration stores a password hash and sends one usable verification code`() {
+        assertThat(register("first").statusCode()).isEqualTo(202)
+        assertThat(register("first").statusCode()).isEqualTo(202)
+        assertThat(mailCount("first")).isEqualTo(1)
+        val hash =
+            database.queryForObject(
+                "select password_hash from account where email = 'first@example.test'",
+                String::class.java,
+            )
+        assertThat(hash).startsWith("\$argon2id\$").doesNotContain("Good-123")
+        outbox.dispatch()
+        val code = mailCode("first")
+        assertThat(verify("first", differentCode(code)).statusCode()).isEqualTo(400)
+        assertThat(verify("first", code).statusCode()).isEqualTo(204)
+        assertThat(verify("first", code).statusCode()).isEqualTo(400)
+        assertThat(mailCount("first")).isZero()
+    }
+
+    @Test
+    fun `resend replaces pending mail and preserves failed verifications`() {
+        register("resend")
+        val original = encryptedCode("resend")
+        verify("resend", "wrong")
+        clock.advance(Duration.ofSeconds(60))
+        val response = post("/email-verification/resend", """{"email":"resend@example.test"}""")
+        assertThat(response.statusCode()).isEqualTo(202)
+        val replacement = encryptedCode("resend")
+        assertThat(replacement).isNotEqualTo(original)
+        assertThat(valueForAccount("resend", "failed_attempts")).isEqualTo(1)
+        outbox.dispatch()
+        assertThat(verify("resend", mailCode("resend")).statusCode()).isEqualTo(204)
+    }
+
+    @Test
+    fun `expired queued mail is discarded and the API rejects invalid input`() {
+        val rejected = post("", """{"email":"bad-address","password":"Good-123"}""")
+        assertThat(rejected.statusCode()).isEqualTo(400)
+        assertThat(rejected.body()).contains("ACCOUNT_DETAILS_INVALID", "traceId").doesNotContain("Good-123")
+        assertThat(post("", """{"email":"expired@example.test","password":"bad"}""").statusCode()).isEqualTo(400)
+        register("expired")
+        clock.advance(Duration.ofMinutes(10))
+        outbox.dispatch()
+        assertThat(messagesFor("expired")).isEmpty()
+        assertThat(valueForAccount("expired", "failed_attempts")).isZero()
+        assertThat(verify("expired", "123456").statusCode()).isEqualTo(400)
+    }
+
+    @Test
+    fun `transient mail failure leaves the encrypted code queued for retry`() {
+        register("retry")
+        val encrypted = encryptedCode("retry")
+        doThrow(MailSendException("Synthetic fixture failure"))
+            .doCallRealMethod()
+            .`when`(sender)
+            .send(org.mockito.ArgumentMatchers.any(SimpleMailMessage::class.java))
+
+        outbox.dispatch()
+        assertThat(encryptedCode("retry")).isEqualTo(encrypted)
+        assertThat(messagesFor("retry")).isEmpty()
+        clock.advance(Duration.ofSeconds(60))
+        outbox.dispatch()
+        assertThat(mailCount("retry")).isZero()
+        assertThat(verify("retry", mailCode("retry")).statusCode()).isEqualTo(204)
+    }
+
+    @Test
+    fun `rate limit returns retry after without confirming account existence`() {
+        clock.advance(Duration.ofSeconds(60))
+        repeat(10) { assertThat(verify("missing", "123456").statusCode()).isEqualTo(400) }
+        val limited = verify("missing", "123456")
+        assertThat(limited.statusCode()).isEqualTo(429)
+        assertThat(limited.headers().firstValue("Retry-After")).hasValue("60")
+        assertThat(limited.body()).contains("TOO_MANY_REQUESTS")
+    }
+
+    private fun register(alias: String): HttpResponse<String> {
+        val body = """{"email":"$alias@example.test","password":"Good-123"}"""
+        return post("", body)
+    }
+
+    private fun verify(
+        alias: String,
+        code: String,
+    ): HttpResponse<String> = post("/email-verification", """{"email":"$alias@example.test","code":"$code"}""")
+
+    private fun post(
+        path: String,
+        json: String,
+    ): HttpResponse<String> =
+        client.send(
+            HttpRequest
+                .newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts$path"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+
+    private fun mailCode(alias: String): String {
+        val message = messagesFor(alias).single()
+        return checkNotNull(Regex("\\b[0-9]{6}\\b").find(message.content.toString())).value
+    }
+
+    private fun differentCode(code: String): String = if (code == "123456") "654321" else "123456"
+
+    private fun messagesFor(alias: String) =
+        smtp.receivedMessages.filter { message -> message.allRecipients.any { it.toString() == "$alias@example.test" } }
+
+    private fun mailCount(alias: String): Int? =
+        database.queryForObject(
+            "select count(*) from verification_mail join account on account.id = account_id where email = ?",
+            Int::class.java,
+            "$alias@example.test",
+        )
+
+    private fun encryptedCode(alias: String): String? =
+        database.queryForObject(
+            "select encrypted_code from verification_mail join account on account.id = account_id where email = ?",
+            String::class.java,
+            "$alias@example.test",
+        )
+
+    private fun valueForAccount(
+        alias: String,
+        column: String,
+    ): Int? =
+        database.queryForObject(
+            "select $column from account where email = ?",
+            Int::class.java,
+            "$alias@example.test",
+        )
+
+    @TestConfiguration(proxyBeanMethods = false)
+    class ClockConfiguration {
+        @Bean
+        @Primary
+        fun testClock() = TestClock()
+    }
+
+    class TestClock : Clock() {
+        private val now = AtomicReference(Instant.parse("2026-12-15T10:00:00Z"))
+
+        fun advance(duration: Duration) {
+            now.updateAndGet { it.plus(duration) }
+        }
+
+        override fun instant(): Instant = now.get()
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = fixed(instant(), zone)
+    }
+
+    companion object {
+        @Container
+        @JvmStatic
+        val postgres = PostgreSQLContainer("postgres:17-alpine")
+        private val smtp = GreenMail(ServerSetup(0, "127.0.0.1", ServerSetup.PROTOCOL_SMTP)).apply { start() }
+
+        @AfterAll
+        @JvmStatic
+        fun stopMail() = smtp.stop()
+
+        @DynamicPropertySource
+        @JvmStatic
+        fun settings(registry: DynamicPropertyRegistry) {
+            registry.add("spring.datasource.url", postgres::getJdbcUrl)
+            registry.add("spring.datasource.username", postgres::getUsername)
+            registry.add("spring.datasource.password", postgres::getPassword)
+            registry.add("spring.mail.port") { smtp.smtp.port }
+            registry.add("spring.mail.properties.mail.smtp.starttls.enable") { false }
+            registry.add("spring.mail.properties.mail.smtp.starttls.required") { false }
+            registry.add("mirrorline.registration.mail-delay") { "PT1H" }
+            registry.add("mirrorline.registration.mail-from") { "test@example.test" }
+            registry.add("mirrorline.registration.signing-key") { Base64.getEncoder().encodeToString(ByteArray(32)) }
+            registry.add("mirrorline.registration.mail-key") { Base64.getEncoder().encodeToString(ByteArray(32) { 1 }) }
+        }
+    }
 }

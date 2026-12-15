@@ -5,8 +5,8 @@
 | V1-300/T1 | Working agent | K1–K3 | — | Phase plan and feature dependency boundaries | Completed |
 | V1-300/T2 | Working agent | K1 | T1 | Pure Kotlin registration and verification rules | Completed — [targeted policy evidence](delivery-record.md#targeted-evidence) |
 | V1-300/T2a | Working agent | K0 | T2 | 2A: Map flows, build the Compose theme, shared controls and navigation; exercise welcome, registration, verification, login, empty home and error states on an emulator with test data | Completed — [emulator evidence](delivery-record.md#2a-android-emulator-evidence) |
-| V1-300/T3 | Working agent | K1 | T2a | 2B: Wire live registration and verification through feature ViewModel state, a Pure Kotlin application boundary, an API adapter, and local PostgreSQL and mail | In progress |
-| V1-300/T4 | Working agent | K2 | T3 | 2B: Extend the same presentation boundary to first login; verify opaque device token issuance, invalid credentials and arrival at the unpaired home screen | Waiting |
+| V1-300/T3 | Working agent | K1 | T2a | 2B: Wire live registration and verification through feature ViewModel state, a Pure Kotlin application boundary, an API adapter, and local PostgreSQL and mail | Completed — [integration evidence](delivery-record.md#2b-registration-evidence) |
+| V1-300/T4 | Working agent | K2 | T3 | 2B: Extend the same presentation boundary to first login; verify opaque device token issuance, invalid credentials and arrival at the unpaired home screen | Next |
 | V1-300/T4a | Working agent | K2 | T4 | 2C: Verify Android session restoration, renewal, atomic rotation, logout, revocation and rejection of revoked tokens | Waiting |
 | V1-300/T5 | Working agent | K3 | T4a | 2C: Verify password reset, security settings, deletion and account recovery on Android and server | Waiting |
 | V1-300/T6 | Working agent | K0–K3 | T5 | Fixed candidate verification, acceptance, PR, merge, and cleanup | Waiting |
