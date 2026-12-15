@@ -19,3 +19,4 @@ physical battery behavior.
 Run the [paired emulator procedure](../F-323-paired-emulator-smoke/plan.md)
 with `--delivery-outage` added. The test records a simple pending/ACK
 transition and compares database row identity across interruption and retry.
+The final repeated sync runs after the shared pairing request window resets.

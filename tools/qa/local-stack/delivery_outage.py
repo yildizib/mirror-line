@@ -1,5 +1,6 @@
 """Verify that an accepted status survives a local interruption of the TLS delivery route."""
 
+import time
 from contextlib import contextmanager
 
 
@@ -37,6 +38,8 @@ def verify_outage(stack, primary, wait_for_tls, sync):
     acknowledged = [(pending[0][0], "t")]
     if status_rows(stack) != acknowledged:
         raise RuntimeError("Recovery did not acknowledge the original status exactly once")
+    # Pairing, key checks, and repeated sync share the challenge's fixed window.
+    time.sleep(61 - time.time() % 60)
     primary.tap("Sync encrypted delivery", scroll=True)
     primary.find("No pending device status.", scroll=True)
     if status_rows(stack) != acknowledged:
