@@ -14,6 +14,7 @@ import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryEntry
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
+import io.github.yildizib.mirrorline.sms.domain.SmsReadState
 import io.github.yildizib.mirrorline.sms.domain.smsConversations
 import org.json.JSONArray
 import java.io.IOException
@@ -131,21 +132,43 @@ internal class AndroidSmsInbox(
         }
     }
 
+    fun receipt(
+        scope: SmsHistoryScope,
+        messageId: String,
+    ): SmsHistoryEntry? = history(scope, retention(), now(), messageId).singleOrNull()
+
+    fun applyReadState(
+        scope: SmsHistoryScope,
+        state: SmsReadState,
+    ): Boolean {
+        if (state.challengeId != scope.challengeId || state.sourceId != scope.sourceId) return false
+        val read = ContentValues().apply { put("is_read", 1) }
+        return writableDatabase.update(
+            "sms_receipt",
+            read,
+            "scope = ? AND message_id = ? AND protected_event <> ''",
+            arrayOf(scope.storageKey, state.sourceMessageId),
+        ) == 1
+    }
+
     private fun history(
         scope: SmsHistoryScope,
         policy: SmsHistoryRetention,
         now: Instant,
+        messageId: String? = null,
     ): List<SmsHistoryEntry> {
         val storage = scope.storageKey
+        val messageFilter = if (messageId == null) "" else "AND message_id = ?"
+        val arguments = if (messageId == null) arrayOf(storage) else arrayOf(storage, messageId)
         return writableDatabase.transaction {
             val expired = mutableListOf<Array<String>>()
             val history =
                 rawQuery(
                     """
                     SELECT message_id, fingerprint, protected_event, is_read
-                    FROM sms_receipt WHERE scope = ? AND protected_event <> ''
+                    FROM sms_receipt WHERE scope = ? AND protected_event <> '' $messageFilter
                     """.trimIndent(),
-                    arrayOf(storage),
+                    arguments,
                 ).use { rows ->
                     buildList {
                         while (rows.moveToNext()) {

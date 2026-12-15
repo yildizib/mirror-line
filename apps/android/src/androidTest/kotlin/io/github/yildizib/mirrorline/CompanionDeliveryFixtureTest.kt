@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
+import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
@@ -14,6 +15,8 @@ import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.PermissionAuthority
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -27,6 +30,7 @@ import java.io.File
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 private const val PRIMARY_IDENTITY = "phase4-companion-primary.json"
 private const val COMPANION_RECIPIENT = "phase4-companion-recipient.json"
@@ -43,11 +47,29 @@ class CompanionDeliveryFixtureTest {
         val fixture = CompanionDeliveryFixture(InstrumentationRegistry.getInstrumentation().targetContext)
         runBlocking {
             when (stage) {
-                "primary" -> fixture.exportPrimary()
-                "companion" -> fixture.exportRecipient()
-                "forward" -> fixture.forward(checkNotNull(args.getString("messageId")))
-                "receive" -> fixture.receive(checkNotNull(args.getString("expectedBefore")).toLong())
-                else -> error("Unknown Companion fixture stage.")
+                "primary", "smsPrimary" -> {
+                    fixture.exportPrimary(smsOnly = stage == "smsPrimary")
+                }
+
+                "companion" -> {
+                    fixture.exportRecipient()
+                }
+
+                "forward" -> {
+                    fixture.forward(checkNotNull(args.getString("messageId")))
+                }
+
+                "receive" -> {
+                    fixture.receive(checkNotNull(args.getString("expectedBefore")).toLong())
+                }
+
+                "smsForward", "smsSeed", "smsReceive", "smsReplay" -> {
+                    fixture.smsRead(stage, checkNotNull(args.getString("messageId")))
+                }
+
+                else -> {
+                    error("Unknown Companion fixture stage.")
+                }
             }
         }
     }
@@ -61,13 +83,17 @@ private class CompanionDeliveryFixture(
     private val recipients = AndroidRecipientKeys(context, keys, crypto)
     private val now = Clock.System::now
 
-    suspend fun exportPrimary() {
-        val primary = currentPrimary()
+    suspend fun exportPrimary(smsOnly: Boolean) {
+        val primary = currentPrimary(smsOnly)
         write(
             PRIMARY_IDENTITY,
             JSONObject()
                 .put("device", primary.device.fixtureJson())
                 .put("challenge", primary.challenge)
+                .put("sourceId", primary.sourceId)
+                .put("consentRevision", primary.consent.revision)
+                .put("viewSms", SmsPermission.View.sharingPermission in primary.consent.permissions)
+                .put("smsGrantUntil", (now() + 5.minutes).toString())
                 .put("signingKey", keys.publicKey()),
         )
     }
@@ -148,11 +174,69 @@ private class CompanionDeliveryFixture(
         println("Companion fixture: tampering rejected; durable SQLite count $expectedBefore -> 1.")
     }
 
-    private suspend fun currentPrimary(): FixturePrimary {
+    suspend fun smsRead(
+        stage: String,
+        messageId: String,
+    ) {
+        val identity = read(PRIMARY_IDENTITY)
+        val primary = identity.getJSONObject("device").fixtureDevice()
+        val signingKey = identity.getString("signingKey")
+        assertEquals(primary.signingKeyId, fingerprint(signingKey))
+        val challenge = identity.getString("challenge")
+        val source = identity.getString("sourceId")
+        val viewSms = SmsPermission.View.sharingPermission
+        val grants = setOf(viewSms).filter { identity.getBoolean("viewSms") }.toSet()
+        val provisioned = SourceConsent(identity.getLong("consentRevision"), grants)
+        val scope = SmsHistoryScope(primary, challenge, source)
+        val consent = if (stage == "smsForward") currentSmsConsent(scope, provisioned.revision) else provisioned
+        val route =
+            CompanionSmsReadRoute(
+                scope,
+                verifiedRecipient(primary),
+                consent,
+                PermissionAuthority(
+                    DeviceRole.Companion,
+                    LinkStatus.Active,
+                    provisioned.revision,
+                    Instant.parse(identity.getString("smsGrantUntil")),
+                    grants,
+                ),
+            )
+        val fixture = CompanionSmsReadFixture(context, keys, crypto, recipients, route, signingKey)
+        when (stage) {
+            "smsForward" -> fixture.forward(messageId)
+            "smsSeed" -> fixture.seed(messageId)
+            else -> fixture.receive(messageId, expectedRead = stage == "smsReplay")
+        }
+    }
+
+    private suspend fun currentSmsConsent(
+        scope: SmsHistoryScope,
+        revision: Long,
+    ): SourceConsent {
+        val current = currentPrimary(smsOnly = true)
+        assertEquals(scope, SmsHistoryScope(current.device, current.challenge, current.sourceId))
+        assertEquals(revision, current.consent.revision)
+        return current.consent
+    }
+
+    private suspend fun currentPrimary(smsOnly: Boolean = false): FixturePrimary {
         val token = checkNotNull(AndroidSessionStore(context).read()).accessToken
         val links = LocalLinkLifecycleApi().list(token).success()
-        val link = links.single { it.status == LinkStatus.Active }
-        val progress = LocalPairingApi(keys).primaryProgress(token, link.challengeId).success()
+        val pairing = LocalPairingApi(keys)
+        val (link, progress) =
+            links
+                .filter { it.status == LinkStatus.Active }
+                .mapNotNull { link ->
+                    val progress = pairing.primaryProgress(token, link.challengeId)
+                    (progress as? PairingResult.Success)?.value?.let { link to it }
+                }.filter { (_, progress) ->
+                    !smsOnly || SmsPermission.View.sharingPermission in
+                        progress.consent
+                            ?.consent
+                            ?.permissions
+                            .orEmpty()
+                }.single()
         val exchange = checkNotNull(progress.exchange)
         val trust = PairingTrust(keys, now)
         assertTrue(trust.hasSourceProof(exchange))

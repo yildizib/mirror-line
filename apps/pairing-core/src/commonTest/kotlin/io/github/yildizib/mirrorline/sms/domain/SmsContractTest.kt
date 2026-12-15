@@ -35,6 +35,22 @@ class SmsContractTest {
     }
 
     @Test
+    fun readMarkerIdentifiesTheOriginalReceiptAndRequiresTheViewEventCategory() {
+        val header = header()
+        val originalMessageId = sim.activationId
+        val marker = SmsReadState(replacement.activationId, header.senderId, originalMessageId)
+
+        assertEquals(originalMessageId, marker.sourceMessageId)
+        assertNotEquals(header.messageId, marker.sourceMessageId)
+        assertTrue(marker.matches(header))
+        assertFalse(marker.matches(header.copy(permission = SharingPermission.ViewStatus)))
+        assertFalse(marker.matches(header.copy(purpose = DeliveryPurpose.Action)))
+        assertFailsWith<IllegalArgumentException> { marker.copy(challengeId = "") }
+        assertFailsWith<IllegalArgumentException> { marker.copy(sourceId = "invalid") }
+        assertFailsWith<IllegalArgumentException> { marker.copy(sourceMessageId = "invalid") }
+    }
+
+    @Test
     fun conversationIdentityPreservesSenderAndSeparatesSourcesAndSimActivations() {
         val sms = event("BankAlert")
         val header = header()

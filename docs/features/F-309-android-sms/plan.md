@@ -248,9 +248,9 @@ existing protected receipts without rewriting ciphertext; replay and
 ACK handling do not reset the flag. Search and filters use the same
 persisted state.
 
-This checkpoint covers local Primary state under decision 060. No Source
-SMS provider or remote read-state operation is invoked. Read-state
-propagation to authorized Companions remains open.
+This checkpoint covers local Primary state under decision 060. Marking a
+receipt read does not write to the Source SMS provider. The Companion
+fixture for the same decision is recorded below.
 
 On the two paired API 37 emulators, the real S3 SMS changed from Unread
 to Read in the normal Primary UI and stayed Read after force-stop and
@@ -363,3 +363,47 @@ receipts in the selected account scope. The default Android run passed
 and 26 server JVM tests, both Kover gates, both Android debug APK builds
 and server `bootJar` passed. Conversation projection covered 41/41 JVM
 lines and 26/26 branches; the privacy enum covered 5/5 JVM lines.
+
+## S4 Companion SMS read-state fixture
+
+Primary seals a separate read marker for an authorized Companion with
+the existing signed HPKE event envelope. The marker identifies the
+Source, pairing challenge, and original SMS receipt. It carries no
+sender address or body. The Companion verifies the sender, recipient,
+generation, expiry, current provisioned grant, and Source consent
+before applying the marker to the matching protected local receipt.
+Applying the marker twice preserves the receipt and its payload.
+
+Self-verification on three isolated API 37 emulators used a newly
+approved Source link because the original S3 test link had expired. A
+new native SMS traveled through the encrypted queue, was acknowledged,
+and was marked Read in the Primary UI. The six instrumentation stages
+(`smsPrimary`, `companion`, `smsForward`, `smsSeed`, `smsReceive`, and
+`smsReplay`) passed. The Companion received the same SMS as unread,
+changed it to read, and still showed read before replay after force-stop.
+The fixture rejected missing, suspended, stale, and expired authority,
+absent consent, tampered ciphertext, and an unrelated challenge. The
+new and original S3 native Source rows were compared before and after
+synchronization and replay; both were identical and retained `read=0`.
+
+The fixture provisions trust and moves envelopes through the isolated
+ADB harness. Production Companion enrollment and server routing are
+not available. The walkthrough and instrumentation logs are retained in
+`.git/qa-evidence/309-s1-android-sms/`. Lint, Detekt, 34 pairing-core and
+26 server JVM tests, both Kover gates, both Android debug APK builds,
+and server `bootJar` passed. The standard Android run passed 16 tests
+and skipped four opt-in fixtures.
+
+## S5 online SMS action integration sequence
+
+1. Define the versioned, signed SMS action and status contracts around
+   one `operationId`. Keep Reply and Send grants separate, bind a reply
+   to its originating Source and SIM activation, and verify all requests
+   again on Source before invoking Android.
+2. Connect an online-only action route to a reachable Source. Keep it
+   outside the event queue. Persist the Source operation claim before
+   SMS submission and recover its status by ID; a lost or uncertain
+   result must never trigger automatic resubmission.
+3. Wire Source multipart sizing, the Primary reply and new-SMS flows,
+   and draft removal on confirmed success. Verify denied consent,
+   SIM replacement, offline Source, and a lost result before S6.
