@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
                     LocalLinkLifecycleApi(),
                     AndroidDeviceConfirmation,
                     LocalPrimaryTransferApi(installationId()),
+                    LocalDeliveryKeys(recipientKeys),
                 )
             }
         setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts, pairing = pairing) }

@@ -62,10 +62,10 @@ internal class LocalPairingApi(
 
     override suspend fun primaryProgress(
         accessToken: String,
-        offer: PairingOffer,
+        challengeId: String,
     ): PairingResult<PairingProgress> {
         val request = ApiRequest("GET", accessToken)
-        return read("/${offer.challengeId}/primary", request, ::progress)
+        return read("/$challengeId/primary", request, ::progress)
     }
 
     override suspend fun confirmSource(

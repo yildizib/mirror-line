@@ -491,15 +491,30 @@ class MirrorLineServerTest {
         assertThat(register(binding.copy(device = device.copy(generation = device.generation + 1)))).isEqualTo(403)
         assertThat(register(binding)).isEqualTo(204)
         assertThat(register(binding)).isEqualTo(204)
+        assertRecipientLookup(id, token, offer.credential, 200)
         val sourceId = UUID.fromString(device.deviceId)
         val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
         val suspensionProof = signedTransition(primary, sourceId, id, suspend)
         assertThat(links.changeAsPrimary(token, id, suspend, suspensionProof)).isTrue()
         assertThat(register(binding)).isEqualTo(403)
+        assertRecipientLookup(id, token, offer.credential, 403)
         val remove = LinkTransition(LinkStatus.Removed, 2, DeviceRole.Source)
         val removal = signedTransition(source, sourceId, id, remove)
         assertThat(links.removeAsSource(offer.credential, id, remove.revision, removal)).isTrue()
         assertThat(register(binding)).isEqualTo(403)
+        assertRecipientLookup(id, token, offer.credential, 403)
+    }
+
+    private fun assertRecipientLookup(
+        id: UUID,
+        primary: String,
+        source: String,
+        expected: Int,
+    ) {
+        val path = "/delivery/recipient-key/peer?sourceChallenge=$id"
+        assertThat(apiRequest(path, token = primary).statusCode()).isEqualTo(expected)
+        assertThat(apiRequest(path, token = source).statusCode()).isEqualTo(403)
+        assertThat(apiRequest("$path&asSource=true", token = primary).statusCode()).isEqualTo(403)
     }
 
     private fun enrollSource(

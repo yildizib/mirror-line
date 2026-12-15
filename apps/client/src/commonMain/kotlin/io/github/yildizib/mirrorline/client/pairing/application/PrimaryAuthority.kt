@@ -6,7 +6,7 @@ import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 
 internal class PrimaryAuthority(
     val sequence: Long,
-    private val currentKey: String,
+    val currentKey: String,
     private val historicalKeys: List<String>,
 ) {
     fun verifies(

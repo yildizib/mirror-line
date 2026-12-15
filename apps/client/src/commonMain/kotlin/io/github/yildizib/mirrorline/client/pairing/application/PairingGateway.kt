@@ -25,7 +25,7 @@ interface PairingGateway {
 
     suspend fun primaryProgress(
         accessToken: String,
-        offer: PairingOffer,
+        challengeId: String,
     ): PairingResult<PairingProgress>
 
     suspend fun confirmSource(

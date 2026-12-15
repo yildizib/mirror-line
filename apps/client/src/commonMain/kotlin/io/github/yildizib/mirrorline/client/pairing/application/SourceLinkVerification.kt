@@ -8,6 +8,7 @@ class SourceLinkSnapshot(
     val link: LinkedSource,
     val transition: LinkTransition,
     val consent: SourceConsent,
+    val primarySigningKey: String = link.exchange.primaryPublicKey,
 )
 
 class SourceLinkVerification(
@@ -41,7 +42,7 @@ class SourceLinkVerification(
         val transition = trust.verifiedTransition(exchange, progress.transition, signing)
         val sameLink = progress.exchange?.transcript == exchange.transcript && progress.approval == saved.approval
         return if (sameLink && transition != null && transition.revision >= saved.lifecycleRevision) {
-            accept(saved, transition, progress.consent, transferSequence)
+            accept(saved, transition, progress.consent, transferSequence, signing.currentKey)
         } else {
             PairingResult.Rejected
         }
@@ -52,6 +53,7 @@ class SourceLinkVerification(
         transition: LinkTransition,
         signedConsent: SignedSourceConsent?,
         transferSequence: Long,
+        primarySigningKey: String,
     ): PairingResult<SourceLinkSnapshot> {
         val active = transition.status == LinkStatus.Active
         val consent = if (active) trust.verifiedConsent(saved.exchange, signedConsent) else SourceConsent()
@@ -61,7 +63,7 @@ class SourceLinkVerification(
                 transition.status == LinkStatus.Removed -> authority.clear()
                 observed != saved -> authority.save(observed)
             }
-            PairingResult.Success(SourceLinkSnapshot(observed, transition, consent))
+            PairingResult.Success(SourceLinkSnapshot(observed, transition, consent, primarySigningKey))
         } else {
             PairingResult.Rejected
         }

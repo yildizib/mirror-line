@@ -9,6 +9,9 @@ import java.util.UUID
 
 internal interface PairingPrimaryRows : JpaRepository<PairingPrimaryRow, Long> {
     fun findByAccountId(accountId: Long): PairingPrimaryRow?
+
+    @Query("select p.signingKey from PairingPrimaryRow p where p.id = :id")
+    fun currentSigningKey(id: Long): String?
 }
 
 internal interface PairingChallengeRows : JpaRepository<PairingChallengeRow, Long> {

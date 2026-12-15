@@ -2,6 +2,7 @@ package io.github.yildizib.mirrorline.server.pairing.infrastructure
 
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
+import io.github.yildizib.mirrorline.delivery.domain.SignedRecipientKey
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.server.account.infrastructure.OpaqueSessionTokens
 import io.github.yildizib.mirrorline.server.account.infrastructure.PrimaryPairingAccess
@@ -41,6 +42,42 @@ internal class DeliveryRecipientDirectory(
             insert(enrolled, binding, signature)
     }
 
+    @Transactional
+    fun peer(
+        credential: String,
+        challengeId: UUID,
+        asSource: Boolean,
+    ): SignedRecipientKey? {
+        val recipient =
+            if (asSource) {
+                sourcePrimary(credential, challengeId)?.let { primary ->
+                    primaries.currentSigningKey(primary.id)?.let { enrolled(primary, primary.devicePublicId, it) }
+                }
+            } else {
+                primary(credential)?.let { sourceFor(it, challengeId) }
+            }
+        return recipient?.let(::registered)
+    }
+
+    private fun registered(recipient: EnrolledDeliveryDevice): SignedRecipientKey? =
+        jdbc
+            .sql(
+                """
+                select public_key, signature from delivery_recipient_key
+                where device_id = :device and signing_key_id = :signingKey
+                  and account_id = :account and generation = :generation
+                """.trimIndent(),
+            ).param("device", UUID.fromString(recipient.device.deviceId))
+            .param("signingKey", recipient.device.signingKeyId)
+            .param("account", recipient.accountId)
+            .param("generation", recipient.device.generation)
+            .query { row, _ ->
+                val binding = RecipientKeyBinding(recipient.device, row.getString("public_key"))
+                SignedRecipientKey(binding, row.getString("signature"))
+            }.optional()
+            .orElse(null)
+            ?.takeIf { recipient.signingKey.verifies(it.binding.signedBytes(), it.signature) }
+
     private fun insert(
         enrolled: EnrolledDeliveryDevice,
         binding: RecipientKeyBinding,
@@ -70,22 +107,44 @@ internal class DeliveryRecipientDirectory(
         challengeId: UUID?,
     ): EnrolledDeliveryDevice? {
         if (challengeId != null) return source(credential, challengeId)
-        return access.lock(credential)?.let { owner ->
-            val primary = primaries.findByAccountId(owner.accountId)
-            primary?.takeIf { it.isOwnedBy(owner) }?.let { enrolled(it, it.devicePublicId, it.signingKey) }
+        return primary(credential)?.let { enrolled(it, it.devicePublicId, it.signingKey) }
+    }
+
+    private fun primary(credential: String): PairingPrimaryRow? =
+        access.lock(credential)?.let { owner ->
+            primaries.findByAccountId(owner.accountId)?.takeIf { it.isOwnedBy(owner) }
         }
+
+    private fun sourcePrimary(
+        credential: String,
+        challengeId: UUID,
+    ): PairingPrimaryRow? {
+        val primary = sourceOwner(credential, challengeId) ?: return null
+        return primary.takeIf { sourceFor(it, challengeId) != null }
     }
 
     private fun source(
         credential: String,
         challengeId: UUID,
-    ): EnrolledDeliveryDevice? {
+    ): EnrolledDeliveryDevice? = sourceOwner(credential, challengeId)?.let { sourceFor(it, challengeId) }
+
+    private fun sourceOwner(
+        credential: String,
+        challengeId: UUID,
+    ): PairingPrimaryRow? {
         val hash = tokens.hash(credential)
         val challenge = challenges.readByPublicId(challengeId)?.takeIf { it.sourceCredentialHash == hash }
         val primary = challenge?.primaryId?.let { primaries.findById(it).orElse(null) }
         if (primary == null || !access.lockCurrentGeneration(primary.accountId, primary.authorityGeneration)) {
             return null
         }
+        return primary
+    }
+
+    private fun sourceFor(
+        primary: PairingPrimaryRow,
+        challengeId: UUID,
+    ): EnrolledDeliveryDevice? {
         val now = clock.instant()
         return sources
             .lockByChallengeId(challengeId)

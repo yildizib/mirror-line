@@ -25,3 +25,8 @@ data class RecipientKeyBinding(
             ).map(String::encodeToByteArray),
         )
 }
+
+data class SignedRecipientKey(
+    val binding: RecipientKeyBinding,
+    val signature: String,
+)

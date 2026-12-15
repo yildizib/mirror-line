@@ -75,7 +75,17 @@ signer and current authority before writing the public key and signature.
 The local Gradle gate passed, including 23 PostgreSQL-backed server and
 architecture tests. API 37 instrumentation passed all five tests, including
 recipient key persistence across store recreation and generation isolation.
-HTTP tests covered wrong signer, generation mismatch, suspension, removal
-and revoked authority after OTP recovery. Recipient lookup for sending,
-consent checks at the queue boundary and the integrated Android registration
-flow remain open.
+HTTP tests covered wrong signer, generation mismatch, suspension, removal,
+credential role mismatch and revoked authority after OTP recovery.
+
+On two API 37 emulators using an isolated, verified account and PostgreSQL,
+the delivery controls registered both devices' signed recipient keys. Before
+Primary registration, Source saw that the peer key was unavailable. After
+Primary registration both devices verified the other's key against their
+pairing proofs. PostgreSQL contained two distinct device bindings, each with
+a public key and signature. PIN-confirmed suspension hid delivery controls
+on Primary and, after a status refresh, Source; the HTTP regression also
+rejects lookup for suspended and removed links.
+
+The category consent and current-authority checks at the queue boundary
+remain open. This checkpoint does not send an event or issue an ACK.

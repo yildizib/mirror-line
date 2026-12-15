@@ -47,6 +47,10 @@ internal fun SourceConsentRoute(
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     if (state.status != LinkStatus.Removed) {
         Button(onClick = model::refresh, enabled = !state.saving) { Text("Check link status") }
+        if (state.verified && state.status == LinkStatus.Active) {
+            val setup = remember(connections) { DeliveryKeySetup(connections) }
+            DeliveryKeyCheck { setup.forSource(snapshot) }
+        }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
     }
 }

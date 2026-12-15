@@ -36,8 +36,14 @@ internal fun PrimarySourceLinks(
     LaunchedEffect(model) { model.refresh() }
     Text("Source devices")
     if (state.links.isEmpty() && !state.pending) Text("No linked Source devices.")
+    val setup = remember(connections) { DeliveryKeySetup(connections) }
     state.links.forEach { source ->
         SourceLinkControls(source, !state.pending) { request = LinkAction(source, it) }
+        if (source.status == LinkStatus.Active) {
+            androidx.compose.runtime.key(source.challengeId) {
+                DeliveryKeyCheck { setup.forPrimary(accessToken(), source.challengeId) }
+            }
+        }
     }
     request?.let { pending ->
         ConfirmLinkAction(connections, pending, onDismiss = { request = null }) {

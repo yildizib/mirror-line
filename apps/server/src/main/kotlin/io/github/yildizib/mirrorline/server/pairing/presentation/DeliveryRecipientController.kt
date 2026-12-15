@@ -44,6 +44,17 @@ internal class DeliveryRecipientController(
             denied()
         }
     }
+
+    @GetMapping("/peer")
+    fun peer(
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        @RequestParam sourceChallenge: UUID,
+        @RequestParam(defaultValue = "false") asSource: Boolean,
+    ): ResponseEntity<*> {
+        val token = bearerToken(authorization) ?: return denied()
+        val peer = directory.peer(token, sourceChallenge, asSource)
+        return peer?.let { ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(it) } ?: denied()
+    }
 }
 
 internal data class RecipientKeyRequest(
