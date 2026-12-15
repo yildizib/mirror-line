@@ -12,6 +12,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.SmsDraftStore
 import io.github.yildizib.mirrorline.client.pairing.application.SmsPendingOperations
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedLiveActionLink
+import io.github.yildizib.mirrorline.delivery.domain.DeviceStatus
 import io.github.yildizib.mirrorline.notifications.domain.NotificationReply
 import io.github.yildizib.mirrorline.notifications.domain.NotificationReplyResult
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
@@ -44,6 +45,7 @@ class PairingConnections(
     val copyCallNumber: ((String) -> Unit)? = null,
     val sourceNotificationControls: (@Composable (SourceNotificationAccess) -> Unit)? = null,
     val notificationReply: (suspend (VerifiedLiveActionLink, NotificationReply) -> NotificationReplyResult)? = null,
+    val sourceDeviceStatus: Flow<DeviceStatus>? = null,
 )
 
 data class SourceNotificationAccess(

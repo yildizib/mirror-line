@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                 SourceLiveNotificationReplies(it, notificationReplies)
             },
             notificationReply = notificationReplies::send,
+            sourceDeviceStatus = AndroidDeviceStatus(context).observations(),
             smsDrafts = AndroidSmsDraftStore(context),
             primarySmsTransport = { link, expiry -> liveCrypto.primaryTransport(link, expiry, context) },
             smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },

@@ -52,6 +52,7 @@ internal fun SourceConsentRoute(
             val setup = remember(connections) { DeliveryKeySetup(connections) }
             DeliveryCheck("Check encrypted delivery") { setup.source(snapshot) }
             if (SharingPermission.ViewStatus in state.saved.permissions) {
+                SourceDeviceStatus(connections, snapshot.link.approval.validUntil, state.saved.revision)
                 DeliveryCheck("Send encrypted device status") { setup.source(snapshot, DeliveryOperation.Status) }
             }
             SourceSmsOptions(connections, state, snapshot, setup)
