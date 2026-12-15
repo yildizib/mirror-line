@@ -3,6 +3,10 @@ package io.github.yildizib.mirrorline.client.pairing.application
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
+import io.github.yildizib.mirrorline.notifications.domain.NotificationHistoryItem
+import io.github.yildizib.mirrorline.notifications.domain.NotificationId
+import io.github.yildizib.mirrorline.notifications.domain.NotificationPrivacy
+import io.github.yildizib.mirrorline.notifications.domain.NotificationRetention
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
@@ -10,7 +14,7 @@ import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-interface DeliveryEventGateway {
+interface DeliveryEventGateway : NotificationHistoryGateway {
     suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit>
 
     suspend fun sendSms(link: VerifiedDeliveryLink): PairingResult<Int>
@@ -39,6 +43,34 @@ interface DeliveryEventGateway {
         query: String = "",
     ): SmsHistoryPage
 }
+
+interface NotificationHistoryGateway {
+    suspend fun notificationHistory(scopes: List<NotificationHistoryScope>): NotificationHistoryPage? = null
+
+    suspend fun setNotificationPreferences(preferences: NotificationPreferences) {}
+
+    suspend fun dismissNotification(
+        scope: NotificationHistoryScope,
+        id: NotificationId,
+        revision: Long,
+    ): Boolean = false
+}
+
+data class NotificationHistoryScope(
+    val local: DeliveryDevice,
+    val challengeId: String,
+    val sourceId: String,
+)
+
+data class NotificationPreferences(
+    val privacy: NotificationPrivacy = NotificationPrivacy.Default,
+    val retention: NotificationRetention = NotificationRetention.Default,
+)
+
+data class NotificationHistoryPage(
+    val items: List<NotificationHistoryItem>,
+    val preferences: NotificationPreferences,
+)
 
 data class SmsHistoryPage(
     val conversations: List<SmsConversation>,

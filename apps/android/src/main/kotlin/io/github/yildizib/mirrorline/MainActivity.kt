@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
         val recipientKeys = AndroidRecipientKeys(context, keys, crypto)
         val deliveryStore = AndroidDeliveryStore(context)
         val smsOutbox = AndroidSmsOutbox(context)
+        val notificationHistory = AndroidNotificationHistory(context)
         val fixture = localDeliveryFixture()
         val callStore = AndroidCallStore(context)
         val callNotifications =
@@ -70,8 +71,9 @@ class MainActivity : ComponentActivity() {
                 AndroidSmsUpload(context, smsOutbox, crypto, keys, fixture.queue),
                 smsNotifications = AndroidSmsNotifications(context),
                 calls = calls,
-                notificationHistory = AndroidNotificationHistory(context),
+                notificationHistory = notificationHistory,
                 notificationUpload = AndroidNotificationUpload(context, keys, crypto, fixture.queue),
+                notificationAlerts = AndroidMirroredNotificationAlerts(context, notificationHistory),
             ),
             fixture.wake,
             sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },
@@ -83,6 +85,7 @@ class MainActivity : ComponentActivity() {
             smsNotificationAccess = { AndroidNotificationAccess(context, "Allow SMS notifications") },
             smsPendingOperations = AndroidSmsPendingOperations(context),
             callNotificationAccess = { AndroidNotificationAccess(context, "Allow call notifications") },
+            mirroredNotificationAccess = { AndroidNotificationAccess(context, "Allow mirrored notification alerts") },
             copyCallNumber = { number ->
                 context
                     .getSystemService(ClipboardManager::class.java)

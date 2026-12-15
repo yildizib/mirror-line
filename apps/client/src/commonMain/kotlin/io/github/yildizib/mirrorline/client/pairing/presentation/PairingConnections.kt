@@ -37,6 +37,7 @@ class PairingConnections(
     val smsNotificationAccess: (@Composable () -> Unit)? = null,
     val smsPendingOperations: SmsPendingOperations? = null,
     val callNotificationAccess: (@Composable () -> Unit)? = null,
+    val mirroredNotificationAccess: (@Composable () -> Unit)? = null,
     val copyCallNumber: ((String) -> Unit)? = null,
     val sourceNotificationControls: (@Composable (SourceNotificationAccess) -> Unit)? = null,
 )

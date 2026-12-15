@@ -1,11 +1,15 @@
 package io.github.yildizib.mirrorline
 
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.yildizib.mirrorline.client.pairing.application.NotificationHistoryScope
+import io.github.yildizib.mirrorline.client.pairing.application.NotificationPreferences
+import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.notifications.domain.MirroredNotification
 import io.github.yildizib.mirrorline.notifications.domain.NotificationApp
 import io.github.yildizib.mirrorline.notifications.domain.NotificationContent
 import io.github.yildizib.mirrorline.notifications.domain.NotificationId
 import io.github.yildizib.mirrorline.notifications.domain.NotificationMessage
+import io.github.yildizib.mirrorline.notifications.domain.NotificationRetention
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 
 class AndroidNotificationHistoryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -72,6 +77,54 @@ class AndroidNotificationHistoryTest {
             protection.clear()
         }
     }
+
+    @Test
+    fun recipientDismissalAndRetentionDoNotChangeSourceLifecycleOrRevealOtherScopes() {
+        val file = "notification-history-fixture-${notificationTestId()}.db"
+        val protection = AndroidKeystoreBox(file)
+        val device = DeliveryDevice(notificationTestId(), notificationTestId(), 1, notificationTestId())
+        val scope = NotificationHistoryScope(device, notificationTestId(), posted.notification.sourceId)
+        val removed = posted.copy(revision = 1, content = null)
+        val aged =
+            posted.copy(
+                notification = posted.notification.copy(instance = notificationTestId()),
+                observedAt = posted.observedAt - 2.days,
+            )
+        try {
+            AndroidNotificationHistory(context, file, protection).use { store ->
+                assertTrue(store.commit(scope.storageKey, notificationTestId(), "aged", aged))
+                assertTrue(store.commit(scope.storageKey, notificationTestId(), "posted", posted))
+                assertTrue(store.history(listOf(scope.copy(challengeId = notificationTestId()))).items.isEmpty())
+                assertEquals(2, store.history(listOf(scope)).items.size)
+                assertFalse(store.dismiss(scope.storageKey, posted.notification, 1))
+                assertTrue(store.dismiss(scope.storageKey, posted.notification, 0))
+                val dismissed = store.history(listOf(scope)).items.single { it.event == posted }
+                assertTrue(dismissed.active)
+                assertTrue(dismissed.dismissed)
+                assertTrue(store.commit(scope.storageKey, notificationTestId(), "removed", removed))
+                store.setPreferences(NotificationPreferences(retention = NotificationRetention.OneDay))
+            }
+            AndroidNotificationHistory(context, file, protection).use { store ->
+                val page = store.history(listOf(scope))
+                assertEquals(NotificationRetention.OneDay, page.preferences.retention)
+                val retained = page.items.single()
+                assertFalse(retained.active)
+                assertTrue(retained.dismissed)
+                assertEquals(posted.content, retained.content)
+            }
+        } finally {
+            context.deleteDatabase(file)
+            context.deleteSharedPreferences("$file.settings")
+            protection.clear()
+        }
+    }
 }
 
 private fun notificationTestId(): String = UUID.randomUUID().toString()
+
+private fun AndroidNotificationHistory.commit(
+    scope: String,
+    receipt: String,
+    fingerprint: String,
+    event: MirroredNotification,
+): Boolean = applyEvent(scope, receipt, fingerprint, event) != NotificationCommit.Conflict

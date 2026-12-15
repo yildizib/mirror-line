@@ -24,13 +24,14 @@ import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnecti
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
 import io.github.yildizib.mirrorline.client.pairing.presentation.PrimaryCallHistory
 import io.github.yildizib.mirrorline.client.pairing.presentation.PrimaryDeliveryWake
+import io.github.yildizib.mirrorline.client.pairing.presentation.PrimaryNotificationHistory
 import io.github.yildizib.mirrorline.client.pairing.presentation.PrimarySmsHistory
 import io.github.yildizib.mirrorline.client.pairing.presentation.PrimarySourceLinks
 import io.github.yildizib.mirrorline.client.pairing.presentation.PrimaryTransferRoute
 
 private enum class LocalAccountScreen { Welcome, Registration, SignIn, IncomingTransfer }
 
-private enum class PrimaryAccountScreen { Home, Pairing, Links, Sms, Calls, Transfer }
+private enum class PrimaryAccountScreen { Home, Pairing, Links, Sms, Calls, Notifications, Transfer }
 
 @Composable
 internal fun LiveAccount(
@@ -83,6 +84,7 @@ private fun ActiveAccount(
             PrimaryAction("Manage Source links") { screen = PrimaryAccountScreen.Links }
             PrimaryAction("SMS conversations") { screen = PrimaryAccountScreen.Sms }
             PrimaryAction("Incoming calls") { screen = PrimaryAccountScreen.Calls }
+            PrimaryAction("Mirrored notifications") { screen = PrimaryAccountScreen.Notifications }
             PrimaryAction("Transfer Primary") { screen = PrimaryAccountScreen.Transfer }
         }
         if (session.signOutFailed) Text("Could not finish signing out. Try again.")
@@ -118,6 +120,10 @@ private fun PrimaryPairingScreen(
 
         PrimaryAccountScreen.Calls -> {
             PrimaryCallHistory(pairing, sessions.accessToken(), onBack)
+        }
+
+        PrimaryAccountScreen.Notifications -> {
+            PrimaryNotificationHistory(pairing, sessions::accessToken, onBack)
         }
 
         PrimaryAccountScreen.Transfer -> {

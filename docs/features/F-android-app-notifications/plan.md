@@ -100,3 +100,23 @@ AVDs. Final N3 logs in that directory: `n3-delivery-final-gate.log`,
 `n3-delivery-final-walkthrough.log`, `n3-delivery-final-instrumentation.log`
 (`OK (3 tests)`), and `n3-delivery-final-apk-shas.log`. N7 will repeat
 acceptance from the exact integrated candidate.
+
+## N4 Primary privacy and history
+
+Primary history opens through verified Source links. It groups by Source,
+app and conversation, uses the app as fallback, and searches the retained
+text. The device defaults to seven days of history and app-and-sender alert
+previews. Generic and full-content previews are also available. History
+retention removes expired content while retaining terminal and delivery
+records needed to reject delayed replays.
+
+On paired API 37 AVDs, all three system alert previews matched their
+settings. Source removal cleared the active recipient alert while
+retaining history. Search found an ungrouped message; dismissing its
+recipient alert kept both the history entry and the original Source
+notification. The storage test also verified scope isolation, durable
+dismissal, and device retention across reopen.
+
+Local evidence under `.git/qa-evidence/phase7-n1/`: `n4-gate.log`
+(ktlint, Detekt, 56 pairing-core JVM tests, Kover and both APK builds),
+`n4-instrumentation.log` (`OK (3 tests)`), and `n4-walkthrough.log`.
