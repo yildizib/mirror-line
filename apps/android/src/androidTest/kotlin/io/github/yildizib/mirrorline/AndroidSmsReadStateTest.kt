@@ -30,7 +30,7 @@ class AndroidSmsReadStateTest {
         try {
             createLegacyHistory(context, database, scope.storageKey, encrypted)
             AndroidSmsInbox(context, box, database).use { inbox ->
-                val snapshot = inbox.conversations(listOf(scope)).single()
+                val snapshot = inbox.page(listOf(scope)).conversations.single()
                 assertEquals(setOf(LEGACY), snapshot.unreadMessageIds)
                 assertTrue(inbox.commit(foreign.storageKey, LEGACY, FINGERPRINT, event))
                 assertTrue(inbox.commit(scope.storageKey, LATER, FINGERPRINT, event))
@@ -38,8 +38,10 @@ class AndroidSmsReadStateTest {
             }
             AndroidSmsInbox(context, box, database).use { reopened ->
                 assertTrue(reopened.commit(scope.storageKey, LEGACY, FINGERPRINT, event))
-                assertEquals(setOf(LATER), reopened.conversations(listOf(scope), "fixture").single().unreadMessageIds)
-                assertEquals(setOf(LEGACY), reopened.conversations(listOf(foreign)).single().unreadMessageIds)
+                val readConversation = reopened.page(listOf(scope), "fixture").conversations.single()
+                assertEquals(setOf(LATER), readConversation.unreadMessageIds)
+                val foreignConversation = reopened.page(listOf(foreign)).conversations.single()
+                assertEquals(setOf(LEGACY), foreignConversation.unreadMessageIds)
                 val persisted =
                     DatabaseUtils.stringForQuery(
                         reopened.readableDatabase,

@@ -39,17 +39,18 @@ class AndroidSmsRetentionTest {
             }
             AndroidSmsInbox(context, protector, database) { now }.use { reopened ->
                 assertEquals(SmsHistoryRetention.ThirtyDays, reopened.retention())
-                assertTrue(reopened.conversations(listOf(scope), "expired phrase").isEmpty())
-                assertEquals(RECENT_SENDER, reopened.conversations(listOf(scope)).single().peerAddress)
+                assertTrue(reopened.page(listOf(scope), "expired phrase").conversations.isEmpty())
+                val recentConversation = reopened.page(listOf(scope)).conversations.single()
+                assertEquals(RECENT_SENDER, recentConversation.peerAddress)
                 assertEquals(1L, clearedReceipts(reopened))
                 reopened.setRetention(SmsHistoryRetention.Forever)
                 assertTrue(reopened.commit(scope.storageKey, OLD_ID, FINGERPRINT, old))
                 assertFalse(reopened.commit(scope.storageKey, OLD_ID, "conflicting", old))
             }
             AndroidSmsInbox(context, protector, database) { now }.use { reopened ->
-                val found = reopened.conversations(listOf(scope), "recent phrase")
+                val found = reopened.page(listOf(scope), "recent phrase").conversations
                 assertEquals(RECENT_SENDER, found.single().peerAddress)
-                assertTrue(reopened.conversations(listOf(scope), "expired phrase").isEmpty())
+                assertTrue(reopened.page(listOf(scope), "expired phrase").conversations.isEmpty())
                 assertEquals(1L, clearedReceipts(reopened))
             }
         } finally {

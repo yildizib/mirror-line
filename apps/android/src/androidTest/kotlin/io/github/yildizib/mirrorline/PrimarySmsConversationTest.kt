@@ -210,7 +210,7 @@ class PrimarySmsConversationTest {
     }
 
     private fun protectedConversations(query: String): List<SmsConversation> =
-        AndroidSmsInbox(context, protector, "$name.db").use { it.conversations(listOf(sourceA, sourceB), query) }
+        AndroidSmsInbox(context, protector, "$name.db").use { it.page(listOf(sourceA, sourceB), query).conversations }
 }
 
 private const val BODY = "Protected message content"

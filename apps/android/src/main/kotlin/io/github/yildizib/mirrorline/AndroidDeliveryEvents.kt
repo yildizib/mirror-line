@@ -14,6 +14,7 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
+import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,6 +26,7 @@ import java.util.UUID
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 internal class AndroidDeliveryEvents(
     private val crypto: AndroidDeliveryCrypto,
@@ -47,7 +49,7 @@ internal class AndroidDeliveryEvents(
                     pending
                 } else {
                     if (pending != null) store.removePending(scope, pending)
-                    store.queue(scope, sealStatus(link).toDeliveryJson().toString())
+                    store.queue(scope, sealStatus(link, signing, crypto, clock.now()).toDeliveryJson().toString())
                 }
             val result = queue.enqueue(link, JSONObject(envelope))
             if (result is PairingResult.Success) store.removePending(scope, envelope)
@@ -64,12 +66,14 @@ internal class AndroidDeliveryEvents(
             smsInbox.setRetention(retention)
         }
 
+    override suspend fun setSmsPrivacy(privacy: SmsPrivacy) = onDeliveryStorage { smsInbox.setPrivacy(privacy) }
+
     override suspend fun smsConversations(
         scopes: List<SmsHistoryScope>,
         query: String,
     ): SmsHistoryPage =
         onDeliveryStorage {
-            SmsHistoryPage(smsInbox.conversations(scopes, query), smsInbox.retention())
+            smsInbox.page(scopes, query)
         }
 
     override suspend fun markSmsRead(
@@ -78,7 +82,7 @@ internal class AndroidDeliveryEvents(
     ): SmsHistoryPage =
         onDeliveryStorage {
             smsInbox.markRead(scopes, conversation)
-            SmsHistoryPage(smsInbox.conversations(scopes), smsInbox.retention())
+            smsInbox.page(scopes)
         }
 
     override suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int> =
@@ -142,24 +146,6 @@ internal class AndroidDeliveryEvents(
         }
     }
 
-    private suspend fun sealStatus(link: VerifiedDeliveryLink): DeliveryEnvelope {
-        val publicKey = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(link.peer.publicKey)
-        val now = clock.now()
-        val header =
-            DeliveryHeader(
-                DeliveryHeader.VERSION,
-                UUID.randomUUID().toString(),
-                link.local.deviceId,
-                link.peer.device.deviceId,
-                link.local.generation,
-                signing.digest(publicKey).toHexString(),
-                now + 15.minutes,
-                DeliveryPurpose.Event,
-                StatusDeliveryEvent.permission,
-            )
-        return crypto.seal(header, publicKey, StatusDeliveryEvent.encode(), now)
-    }
-
     private suspend fun <T> onDeliveryStorage(operation: suspend () -> T): T =
         withContext(Dispatchers.IO) {
             sync.withLock {
@@ -174,6 +160,28 @@ internal class AndroidDeliveryEvents(
                 }
             }
         }
+}
+
+private suspend fun sealStatus(
+    link: VerifiedDeliveryLink,
+    signing: PairingDeviceKeys,
+    crypto: AndroidDeliveryCrypto,
+    now: Instant,
+): DeliveryEnvelope {
+    val publicKey = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(link.peer.publicKey)
+    val header =
+        DeliveryHeader(
+            DeliveryHeader.VERSION,
+            UUID.randomUUID().toString(),
+            link.local.deviceId,
+            link.peer.device.deviceId,
+            link.local.generation,
+            signing.digest(publicKey).toHexString(),
+            now + 15.minutes,
+            DeliveryPurpose.Event,
+            StatusDeliveryEvent.permission,
+        )
+    return crypto.seal(header, publicKey, StatusDeliveryEvent.encode(), now)
 }
 
 private val VerifiedDeliveryLink.storageScope: String

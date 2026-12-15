@@ -29,6 +29,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsConversationKey
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
+import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
 import io.github.yildizib.mirrorline.sms.domain.SmsSim
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -91,6 +92,11 @@ private fun HistoryContent(
 ) {
     val delivery = connections.deliveryEvents
     RetentionOptions(connections, loaded.page.retention, onRetentionSaved)
+    if (!SmsPrivacyControl(delivery, loaded.scopes, loaded.page.privacy, onUpdated)) return
+    if (loaded.page.privacy == SmsPrivacy.NewSmsOnly) {
+        Text(if (loaded.page.newSmsCount == 0) "No new SMS" else "New SMS: ${loaded.page.newSmsCount}")
+        return
+    }
     connections.smsContactAccess?.invoke(onRetentionSaved)
     SmsConversationList(
         loaded.page.conversations,
@@ -184,6 +190,7 @@ fun SmsConversationList(
     if (visible.isEmpty()) Text("No SMS conversations match.")
     for (conversation in visible) {
         Text(conversation.peerAddress ?: "Unknown sender", modifier = Modifier.testTag("sms-sender"))
+        conversation.preview?.let { Text(it) }
         Text("Source ${conversation.sourceId.takeLast(FILTER_ID_SUFFIX)} · ${simLabel(conversation.sim)}")
         if (onMarkRead != null) ConversationReadControl(conversation, onMarkRead)
         draftControl?.invoke(conversation)
@@ -254,7 +261,7 @@ private fun SmsSearch(
 }
 
 @Composable
-private fun <T : Any> HistoryFilter(
+internal fun <T : Any> HistoryFilter(
     label: String,
     options: List<T?>,
     selected: T?,

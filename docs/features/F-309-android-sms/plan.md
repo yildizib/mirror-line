@@ -210,8 +210,6 @@ pairing-core and 26 server JVM tests, both Kover gates, and both Android
 debug APK builds. The grouping/search file covered 30/30 JVM lines and
 14/14 branches.
 
-Additional privacy options remain open under S4.
-
 ## S4 Local SMS retention
 
 V1 decisions 038–040 set device-local retention to 90 days by default,
@@ -333,3 +331,35 @@ and another account. A shared contact-name query respected the Source/SIM
 intersection, and a name belonging only to the other account returned
 no result. The test and paired walkthrough logs are retained in the local
 S1 evidence archive.
+
+## S4 Primary SMS privacy modes
+
+Decision 062 defines three device-local modes. **Sender only** is the
+default and keeps the existing sender and routing labels without a
+message preview. **Sender and content** additionally projects the latest
+SMS body for each authorized conversation. **New SMS only** projects
+just the number of unread incoming receipts; no conversation identities,
+bodies, search, Source/SIM filters, read actions, or draft controls are
+shown. A pending settings change clears the list until the new privacy
+projection is available.
+
+The preference is persisted on the Primary. The verified account and
+Source scopes and local retention rules apply before projection. No SMS
+is reclassified or changed on the Source. Sender-only retains authorized
+local search without displaying message text, and New SMS only does not
+run name or body search.
+
+The paired API 37 Primary showed the real S3 sender without the body
+under the default. Switching to Sender and content revealed the body.
+New SMS only hid the sender, body, routing labels, search and draft
+controls and stayed selected after force-stop/restart. Restoring Sender
+only and restarting hid the body again. The walkthrough and logs are
+retained in the local S1 evidence archive.
+
+Android instrumentation verified sender-only default, preview opt-in,
+mode persistence, and that new-only counts only unread incoming
+receipts in the selected account scope. The default Android run passed
+16 tests and skipped four opt-in fixtures. Lint, Detekt, 33 pairing-core
+and 26 server JVM tests, both Kover gates, both Android debug APK builds
+and server `bootJar` passed. Conversation projection covered 41/41 JVM
+lines and 26/26 branches; the privacy enum covered 5/5 JVM lines.

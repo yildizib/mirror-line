@@ -7,7 +7,9 @@ data class SmsHistoryEntry(
     val messageId: String,
     val event: SmsEvent,
     val isRead: Boolean = false,
-)
+) {
+    val isUnread: Boolean get() = !isRead && event.direction == SmsDirection.Incoming
+}
 
 data class SmsConversation(
     val sourceId: String,
@@ -16,13 +18,16 @@ data class SmsConversation(
     val latestAt: Instant,
     val messageCount: Int,
     val unreadMessageIds: Set<String> = emptySet(),
+    val preview: String? = null,
 )
 
 fun smsConversations(
     history: List<SmsHistoryEntry>,
     query: String = "",
     matchingContactAddresses: Set<String> = emptySet(),
+    privacy: SmsPrivacy = SmsPrivacy.Default,
 ): List<SmsConversation> {
+    if (privacy == SmsPrivacy.NewSmsOnly) return emptyList()
     val term = query.trim()
     return history
         .groupBy { entry ->
@@ -42,8 +47,9 @@ fun smsConversations(
                 latest.event.occurredAt,
                 messages.size,
                 messages
-                    .filter { !it.isRead && it.event.direction == SmsDirection.Incoming }
+                    .filter { it.isUnread }
                     .mapTo(mutableSetOf()) { it.messageId },
+                preview = latest.event.body.takeIf { privacy == SmsPrivacy.SenderAndContent },
             )
         }.sortedByDescending { it.latestAt }
 }

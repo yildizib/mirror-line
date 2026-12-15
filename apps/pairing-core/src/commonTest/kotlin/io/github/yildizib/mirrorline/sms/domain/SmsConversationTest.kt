@@ -2,6 +2,7 @@ package io.github.yildizib.mirrorline.sms.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class SmsConversationTest {
@@ -20,6 +21,10 @@ class SmsConversationTest {
         val newer = older.copy(occurredAt = Instant.fromEpochSeconds(6), body = "Newer")
         val history = listOf(SmsHistoryEntry("source", "1", older), SmsHistoryEntry("source", "2", newer))
         val full = smsConversations(history)
+        assertNull(full.single().preview)
+        val visible = smsConversations(history, privacy = SmsPrivacy.SenderAndContent).single()
+        assertEquals(newer.body, visible.preview)
+        assertEquals(emptyList(), smsConversations(history, privacy = SmsPrivacy.NewSmsOnly))
         assertEquals(full, smsConversations(history, "contact name", setOf("+12025550123")))
         assertEquals(emptyList(), smsConversations(history, "contact name", setOf("+12025550000")))
         assertEquals(full, smsConversations(history, "  eARLIER Body "))

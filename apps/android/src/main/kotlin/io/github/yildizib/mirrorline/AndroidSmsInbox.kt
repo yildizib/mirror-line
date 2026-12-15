@@ -7,11 +7,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
+import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryPage
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryEntry
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
+import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
 import io.github.yildizib.mirrorline.sms.domain.smsConversations
 import org.json.JSONArray
 import java.io.IOException
@@ -20,6 +22,7 @@ import kotlin.time.Instant
 
 private const val RECEIPT_CONTEXT = "mirrorline/sms/receipt/1"
 private const val RETENTION_KEY = "retention"
+private const val PRIVACY_KEY = "privacy"
 
 internal class AndroidSmsInbox(
     context: Context,
@@ -37,6 +40,12 @@ internal class AndroidSmsInbox(
     fun setRetention(value: SmsHistoryRetention) {
         if (!preferences.edit().putString(RETENTION_KEY, value.name).commit()) {
             throw PairingStorageException(IOException("Could not save SMS history retention."))
+        }
+    }
+
+    fun setPrivacy(value: SmsPrivacy) {
+        if (!preferences.edit().putString(PRIVACY_KEY, value.name).commit()) {
+            throw PairingStorageException(IOException("Could not save SMS privacy."))
         }
     }
 
@@ -86,16 +95,21 @@ internal class AndroidSmsInbox(
         }
     }
 
-    fun conversations(
+    fun page(
         scopes: List<SmsHistoryScope>,
         query: String = "",
-    ): List<SmsConversation> {
+    ): SmsHistoryPage {
         val policy = retention()
+        val storedPrivacy = preferences.getString(PRIVACY_KEY, null)
+        val privacy = SmsPrivacy.entries.firstOrNull { it.name == storedPrivacy } ?: SmsPrivacy.Default
         val checkedAt = now()
         val history = scopes.distinct().flatMap { history(it, policy, checkedAt) }
+        if (privacy == SmsPrivacy.NewSmsOnly) {
+            return SmsHistoryPage(emptyList(), policy, privacy, history.count { it.isUnread })
+        }
         val addresses = history.asSequence().mapNotNull { it.event.peerAddress }
         val matches = contacts.matchingAddresses(addresses, query.trim())
-        return smsConversations(history, query, matches)
+        return SmsHistoryPage(smsConversations(history, query, matches, privacy), policy, privacy)
     }
 
     fun markRead(
