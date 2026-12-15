@@ -2,7 +2,8 @@
 
 [Issue #303](https://github.com/yildizib/mirror-line/issues/303) ·
 [Roadmap](../../plan.md) · [Quality profile](../../quality-profile.md) ·
-[Architecture decisions](../../architecture/README.md)
+[Architecture decisions](../../architecture/README.md) ·
+[Pairing contract](pairing-contract.md)
 
 Deliver the first usable Android Primary–Source pairing and its authorization
 lifecycle. Base the work on V1 decisions 006–028, 041–047 and 110–132, and
@@ -32,7 +33,7 @@ and revocation contract before implementing the slice.
   produce one signed Source record with sharing disabled. A copied QR that
   refers to a modified key, another account, an expired challenge or an
   already-used challenge produces no device record or authority.
-- T1 must specify what each side independently observes, how a Source pins
+- The pairing contract specifies what each side independently observes, how a Source pins
   the Primary trust key despite the Source displaying the QR, and how each
   device detects stale signed records. A server response or a successful
   login alone cannot provide either assurance.
