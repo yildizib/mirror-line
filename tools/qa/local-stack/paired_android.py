@@ -110,15 +110,26 @@ def show_status(primary):
     primary.find(lambda value: value.startswith("Battery 19% · not charging") and "observed" in value, scroll=True)
 
 
-def deliver_status(source, primary, outage):
+def set_status_consent(source, enabled):
     label = "View battery and connection"
     source.find(label, scroll=True)
     shown = source.nodes()
     index = next(index for index, node in enumerate(shown) if node.get("text") == label)
     checkbox = next(node for node in shown[index:] if node.get("checkable") == "true")
-    if checkbox.get("checked") != "true":
+    if (checkbox.get("checked") == "true") != enabled:
         source.tap_node(checkbox)
     source.tap("Save sharing permissions", scroll=True)
+
+
+def queue_status(source, level):
+    source.shell("cmd", "battery", "set", "level", str(level))
+    source.find(lambda value: value.startswith(f"Battery {level}% · not charging"), scroll=True)
+    source.tap("Send encrypted device status", scroll=True)
+    source.find("Encrypted device status queued.", scroll=True)
+
+
+def deliver_status(source, primary, outage, privacy):
+    set_status_consent(source, enabled=True)
     primary.launch()
     primary.tap("Manage Source links", scroll=True)
     primary.find(ACTIVE_LINK.fullmatch, scroll=True)
@@ -126,22 +137,21 @@ def deliver_status(source, primary, outage):
     primary.find(lambda value: "delivery key" in value.lower(), scroll=True)
     try:
         source.shell("cmd", "battery", "unplug")
-        source.shell("cmd", "battery", "set", "level", "19")
         source.shell("cmd", "battery", "set", "status", "3")
-        source.find(lambda value: value.startswith("Battery 19% · not charging"), scroll=True)
-        source.tap("Send encrypted device status", scroll=True)
-        source.find("Encrypted device status queued.", scroll=True)
+        queue_status(source, 19)
         if outage is None:
             sync_status(primary)
         else:
             outage(primary, lambda: sync_status(primary))
         show_status(primary)
+        if privacy is not None:
+            privacy(source, primary, queue_status, set_status_consent)
     finally:
         source.shell("cmd", "battery", "reset")
     print("PASS: encrypted status was queued, committed, acknowledged and displayed", flush=True)
 
 
-def run_paired(apk, certificate, source_identity, primary_identity, credentials, outage):
+def run_paired(apk, certificate, source_identity, primary_identity, credentials, outage, privacy):
     source_serial, source_avd = source_identity
     primary_serial, primary_avd = primary_identity
     if source_serial == primary_serial or source_avd == primary_avd:
@@ -155,4 +165,4 @@ def run_paired(apk, certificate, source_identity, primary_identity, credentials,
         device.install(apk, certificate)
         device.launch()
     pair(source, primary, *credentials)
-    deliver_status(source, primary, outage)
+    deliver_status(source, primary, outage, privacy)
