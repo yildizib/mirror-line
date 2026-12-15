@@ -51,13 +51,18 @@
 
 ## Phase 7
 
-App notifications — next after Phase 6. Live Android FCM wake validation
-is tracked separately in [#307](https://github.com/yildizib/mirror-line/issues/307).
+App notifications — in progress after Phase 6
+([#314](https://github.com/yildizib/mirror-line/issues/314)).
+See the [ordered Phase 7 tasks](features/F-android-app-notifications/plan.md).
+Beads milestone: `mirror-line-h7p`.
+Live Android FCM [#307](https://github.com/yildizib/mirror-line/issues/307)
+is in final external validation.
 
 ## Phase 8
 
 Battery and connectivity — waiting for Phase 7. Use emulators and fixtures;
-physical measurements are Phase 11 work.
+physical measurements are final external validation work. Beads milestone:
+`mirror-line-egx`.
 
 ## Phase 9
 
@@ -69,15 +74,31 @@ Desktop Companion — deferred while Android-first work is active.
 
 ## Phase 11
 
-Security, performance, infrastructure hardening and physical verification —
-waiting for Phase 8 and completion of all in-scope Android V1 screens.
-Phases 9 and 10 do not block Android. Run the
-[Android lifecycle protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md)
-on the completed Android flows and consolidate device evidence here.
+Local security, performance and infrastructure hardening — after Phase 8.
+Use local Docker and emulator fixtures for load, reconnect, restart,
+backup/restore, migrations, and operational rehearsal. Phases 9 and 10
+do not block Android. Beads milestone: `mirror-line-x5j`.
 
 ## Phase 12
 
-Release readiness — waiting for Phase 11.
+Complete the local release rehearsal after Phase 11. Run the external
+group last. Signing, deployment and release still require separate
+authorization. Beads milestone: `mirror-line-prg`.
+
+### Final external validation
+
+Run this group after the local Android V1 phases and local release rehearsal.
+The entries remain open until verified in their target environment.
+Beads milestone: `mirror-line-3zd`.
+Earlier feature records that refer physical checks to Phase 11 point to
+this final group under the current schedule.
+
+| Work | Evidence needed |
+| --- | --- |
+| Physical Android lifecycle, security and battery (`mirror-line-3zd.1`) | Run the [device protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md) for locking, Doze, process death, OEM behavior and battery measurements. |
+| Physical telephony (`mirror-line-3zd.2`) | Verify carrier SMS/calls, SIM attribution and changes, and observed outcomes on supported devices. Keep unsupported actions unavailable. |
+| Live push and external providers | Use fake FCM and the debug wake fixture for local acceptance. Verify live Android FCM wake under [#307](https://github.com/yildizib/mirror-line/issues/307) and required real mail/provider behavior under `mirror-line-3zd.3`. |
+| VPS and operations (`mirror-line-3zd.4`) | Verify target TLS/HTTPS/WSS, deployment and rollback, backup/restore and monitoring after separate authorization. |
 
 ## Deferred research
 

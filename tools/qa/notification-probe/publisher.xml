@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.yildizib.mirrorline.probe.publisher">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:label="MirrorLine Probe Publisher">
+        <receiver android:name="mirrorline.probe.Publisher" android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

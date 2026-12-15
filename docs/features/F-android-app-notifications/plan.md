@@ -1,0 +1,59 @@
+# Phase 7 — Android app notifications
+
+Issue: [#314](https://github.com/yildizib/mirror-line/issues/314).
+
+Baseline: [Phase 6 accepted](../F-311-android-calls/plan.md). Decisions
+033, 043–044 and 080–092 apply. Preserve the Android-first hub-and-spoke
+design and reuse signed HPKE, the ciphertext event queue, commit-before-ACK
+and the empty local wake fixture. A fake FCM provider exercises the local
+server-to-push boundary; the wake fixture covers the Android sync path.
+Live FCM and device-specific checks are
+in [final external validation](../../tasks.md#final-external-validation).
+
+| Task | Depends on | Local acceptance |
+| --- | --- | --- |
+| N1 Listener feasibility | Phase 6 | Use a fixture Android app posting known notifications on API 37. Record listener permission denial/revocation, post/update/remove callbacks, grouping identifiers, and active `RemoteInput` availability. Compare an allowed user message against excluded service, media and progress notifications. Record unsupported cases. |
+| N2 Consent and event contract | N1 | Add opt-in per-app View and separate Reply grants, both off by default. Use versioned, text-only events with Source/app identity and stable notification/observed-message identity. Removal ends active alerts and reply eligibility; turning off View also disables Reply. Verify wrong app, revoked grant, and stale notification checks locally. |
+| N3 Encrypted delivery | N2 | Wire normal Source capture and Primary sync. On paired emulators and Docker PostgreSQL, verify ciphertext-only storage, local durable commit before ACK, restart, duplicate/update ordering and removal without duplicate history. |
+| N4 Primary privacy and history | N3 | Verify Source/app/conversation grouping with app fallback, search, per-device retention (default 7 days), and three privacy levels with app + sender as default. Source removal clears active alerts while preserving history. Authorized recipient dismissal sync does not alter the Source original or history. |
+| N5 Supported notification reply | N1–N4 | Use the fixture app's active `RemoteInput`; verify separate app and link grants, lock/access constraints, and target freshness. A valid action reaches the fixture once. Unsupported, removed, revoked or offline targets cause no reply. Preserve operation identity and report uncertain outcomes honestly. |
+| N6 Local fake FCM | N3 | Verify the production push sender contract against an injectable local fake with synthetic tokens. Assert that the outbound request is wake-only, exercise provider success, invalid-token and transient-failure responses, and show that provider failure does not lose the queued event. Deliver the signal to the emulator through the existing debug TLS wake fixture. No live project, service-account credentials or Firebase network calls are needed for this check. |
+| N7 Local acceptance | N4–N6 | Run the exact-candidate gate and paired emulator walkthrough with Docker PostgreSQL, fake FCM and the empty TLS wake fixture. Retain logs and hashes; record remaining live-provider and hardware cases separately. |
+
+After N7, Phase 8 starts with the battery/connectivity contract and
+event-driven local fixtures, followed by threshold/reconnect behavior,
+Primary presentation and exact-candidate checks. Real battery and OEM
+measurements remain in the final external group.
+
+## N1 API 37 listener result
+
+Two standalone APKs on the isolated `MirrorLineNotificationProbe` AVD
+passed the probe in `tools/qa/notification-probe`. The publisher and
+listener were separate Android packages. Before notification access and
+after revocation, the publisher posted successfully and the listener
+received no post callback for the corresponding fixture IDs.
+
+- Android delivered post and update callbacks with the same platform key
+  and app-supplied group. Removal reported that the key was no longer
+  active. The ungrouped message had neither an app group nor RemoteInput.
+- The listener received ongoing service, transport/media, progress, and
+  system-generated aggregate entries. Filter those defensively at the
+  Source, use the notification's app-supplied group for a known thread,
+  and never treat Android's aggregate keys as conversations.
+- The active synthetic message exposed a free-form RemoteInput and its
+  mutable PendingIntent delivered the exact fixture reply once. The
+  probe does not establish third-party app compatibility or locked and
+  OEM behavior. Production must recheck the active instance and
+  authorization at dispatch.
+
+APK digests, compiler output, and callback evidence are retained at
+`.git/qa-evidence/phase7-n1/`. No Firebase, hardware, or VPS was used.
+
+To reproduce with a booted, isolated API 37 AVD named
+`MirrorLineNotificationProbe`, build into a new temporary directory and
+replace the example serial with the AVD's verified serial:
+
+```sh
+bash tools/qa/notification-probe/build.sh "$PROBE_APKS"
+python3 tools/qa/notification-probe/verify.py emulator-5564 "$PROBE_APKS"
+```
