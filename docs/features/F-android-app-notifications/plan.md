@@ -138,3 +138,27 @@ duplicate and conflicting-operation checks. Logs:
 `n5-instrumentation.log`, `n5-walkthrough.log`, and
 `n5-n6-final-gate.log`. N7 repeats the local positive and negative
 walkthrough against the integrated candidate.
+
+## N6 fake FCM and TLS wake
+
+The queue publishes a wake request after committing ciphertext. The
+sender can only receive a registration token and transmits a constant
+sync marker. The loopback fake exercises the HTTP v1 sender with
+synthetic credentials. Acceptance, transient failure and explicit
+unregistration preserved queued events. Only unregistration removed
+the matching registration, and unregistered devices stopped producing
+provider requests. The server test is
+`fake FCM wakes with no event data and provider failures preserve the committed queue`.
+
+Android receives the signal through the empty debug TLS wake fixture.
+This uses the separate `verify-notification-wake.py` walkthrough; no
+live Firebase project or network request to Firebase is required.
+
+## N7 candidate acceptance
+
+Run `tools/qa/verify` on the clean detached candidate against `develop`.
+Run the Android notification instrumentation tests and the paired
+walkthroughs for capture, encrypted delivery, history, reply and empty
+TLS wake on that candidate's APK and server JAR. Record the candidate,
+base, output hashes and results in the acceptance evidence linked from
+[#314](https://github.com/yildizib/mirror-line/issues/314).
