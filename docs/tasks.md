@@ -52,7 +52,9 @@ Desktop Companion — deferred while Android-first work is active.
 
 ## Phase 11
 
-Security, performance, and physical verification — waiting for Phase 10.
+Security, performance, and physical verification — waiting for mature
+feature flows. Execute the [Android lifecycle protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md)
+on working feature candidates and consolidate the evidence here.
 
 ## Phase 12
 
