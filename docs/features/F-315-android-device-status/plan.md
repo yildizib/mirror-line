@@ -15,3 +15,36 @@ described in [ADR 0002](../../architecture/adr/0002-trust-and-delivery.md).
 
 Physical battery measurements, carrier behavior, OEM restrictions and
 Doze belong to [final external validation](../../tasks.md#final-external-validation).
+
+The local low-battery policy alerts at or below 20% when the Source is
+discharging. A measured recovery to at least 25% re-arms it; an unknown,
+duplicate, or older observation cannot re-arm it.
+
+## B1 and B2 local results
+
+B1 (`cbc5f6f`) passed ktlint, Detekt, pairing-core JVM tests and Kover.
+The original status probe remains independent of measured device
+observations. B2 (`5eb9ac9`) passed the Android observation test on
+the isolated API 37 `MirrorLine315Status` AVD. The fixture observed
+19%, discharging and charging, loss of the default network, then
+reconnect; it restored the simulated battery and network settings.
+
+## B3 and B4 implementation
+
+The Source keeps one encrypted pending observation per verified grant
+scope. An acknowledged upload clears only the matching sample. The
+Primary transaction records both the receipt and newest protected sample;
+older deliveries cannot replace it. The battery alert state persists with
+the sample, so repeated delivery and reopen do not repeat the transition.
+
+While a verified Source screen still owns the observer, a validated
+reconnect triggers a sync, including when that screen is in the background.
+The same signed grant checks apply to manual upload and reconnect. A
+stopped Source must reopen the sharing screen to resume observation.
+Primary only reads status for the current signed grant and displays a
+sample at or beyond 15 minutes as stale.
+
+The combined gate passed ktlint, Detekt, 64 pairing-core JVM tests, Kover,
+and both Android APK builds. Four API 37 instrumentation tests verified
+battery/network observations, scoped protected storage, reopen, ACK races,
+out-of-order observations and the persisted low-battery band.

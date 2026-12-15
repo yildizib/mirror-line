@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -57,6 +58,12 @@ class DeviceStatusTest {
         for (value in invalid) {
             assertNull(StatusDeliveryEvent.decode(value.encodeToByteArray()), value)
         }
+    }
+
+    @Test
+    fun reportsStalenessAtTheFifteenMinuteBoundary() {
+        assertFalse(status.isStaleAt(observedAt + 15.minutes - 1.seconds))
+        assertTrue(status.isStaleAt(observedAt + 15.minutes))
     }
 
     @Test

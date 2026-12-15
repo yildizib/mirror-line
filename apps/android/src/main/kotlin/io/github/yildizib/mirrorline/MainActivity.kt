@@ -11,6 +11,8 @@ import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.MirrorLineApp
 import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
         val crypto = AndroidDeliveryCrypto(keys)
         val recipientKeys = AndroidRecipientKeys(context, keys, crypto)
         val deliveryStore = AndroidDeliveryStore(context)
+        val deviceStatusStore = AndroidDeviceStatusStore(context)
         val smsOutbox = AndroidSmsOutbox(context)
         val notificationHistory = AndroidNotificationHistory(context)
         val fixture = localDeliveryFixture()
@@ -75,6 +78,8 @@ class MainActivity : ComponentActivity() {
                 notificationHistory = notificationHistory,
                 notificationUpload = AndroidNotificationUpload(context, keys, crypto, fixture.queue),
                 notificationAlerts = AndroidMirroredNotificationAlerts(context, notificationHistory),
+                deviceStatus = deviceStatusStore,
+                deviceStatusAlerts = AndroidDeviceStatusAlerts(context),
             ),
             fixture.wake,
             sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },
@@ -85,6 +90,16 @@ class MainActivity : ComponentActivity() {
             },
             notificationReply = notificationReplies::send,
             sourceDeviceStatus = AndroidDeviceStatus(context).observations(),
+            captureDeviceStatus = { scope, sample ->
+                withContext(Dispatchers.IO) {
+                    withDeviceStatusStorage { deviceStatusStore.capture(scope.storageKey, sample) }
+                }
+            },
+            readDeviceStatus = { link ->
+                withContext(Dispatchers.IO) {
+                    withDeviceStatusStorage { deviceStatusStore.latest(link.deviceStatusScope) }
+                }
+            },
             smsDrafts = AndroidSmsDraftStore(context),
             primarySmsTransport = { link, expiry -> liveCrypto.primaryTransport(link, expiry, context) },
             smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },

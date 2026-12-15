@@ -80,6 +80,7 @@ internal class AndroidPairingAuthorityStore(
             try {
                 requireCommit(preferences.edit().putBoolean(REMOVAL_PENDING, true).commit())
                 deliveryStore.clearOutbox()
+                AndroidDeviceStatusStore(context).use { it.clearPending() }
                 smsOutbox.clear()
                 AndroidCallStore(context).use { it.clearSource() }
                 requireCommit(AndroidNotificationGrants(context).clear())

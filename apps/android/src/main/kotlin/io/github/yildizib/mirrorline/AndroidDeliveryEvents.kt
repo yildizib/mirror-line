@@ -12,6 +12,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryPage
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
+import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
@@ -53,22 +54,34 @@ internal class AndroidDeliveryEvents(
     private val notificationHistory: AndroidNotificationHistory? = null,
     private val notificationUpload: AndroidNotificationUpload? = null,
     private val notificationAlerts: AndroidMirroredNotificationAlerts? = null,
+    private val deviceStatus: AndroidDeviceStatusStore? = null,
+    private val deviceStatusAlerts: AndroidDeviceStatusAlerts? = null,
 ) : DeliveryEventGateway {
     private val sync = Mutex()
 
     override suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit> =
         onDeliveryStorage {
-            val scope = "${link.storageScope}:${link.consent.revision}:${link.lifecycleRevision}:${link.peer.publicKey}"
+            val now = clock.now()
+            val capture = StatusCaptureScope(link.challengeId, link.consent.revision, link.lifecycleRevision)
+            val sample = deviceStatus?.pending(capture.storageKey)?.takeUnless { it.isStaleAt(now) }
+            val base = "${link.storageScope}:${link.consent.revision}:${link.lifecycleRevision}:${link.peer.publicKey}"
+            val scope = sample?.let { "$base:${it.observedAt}" } ?: base
+            store.discardOtherStatusEnvelopes(base, scope)
             val pending = store.pending(scope)
             val envelope =
-                if (pending != null && JSONObject(pending).deliveryEnvelope().isValidAt(clock.now())) {
+                if (pending != null && JSONObject(pending).deliveryEnvelope().isValidAt(now)) {
                     pending
                 } else {
                     if (pending != null) store.removePending(scope, pending)
-                    store.queue(scope, sealStatus(link, signing, crypto, clock.now()).toDeliveryJson().toString())
+                    val payload = sample?.let(StatusDeliveryEvent::encode) ?: StatusDeliveryEvent.encode()
+                    val sealed = sealStatus(link, signing, crypto, now, payload).toDeliveryJson()
+                    store.queue(scope, sealed.toString())
                 }
             val result = queue.enqueue(link, JSONObject(envelope))
-            if (result is PairingResult.Success) store.removePending(scope, envelope)
+            if (result is PairingResult.Success) {
+                if (sample != null) deviceStatus?.markSent(capture.storageKey, sample)
+                store.removePending(scope, envelope)
+            }
             result
         }
 
@@ -196,14 +209,38 @@ internal class AndroidDeliveryEvents(
                 commitNotification(link, envelope, payload)
             }
 
-            StatusDeliveryEvent.matches(envelope.header, payload) -> {
-                store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
+            envelope.header.permission == SharingPermission.ViewStatus -> {
+                commitStatus(link, envelope, payload)
             }
 
             else -> {
                 commitSms(link, envelope, payload)
             }
         }
+    }
+
+    private fun commitStatus(
+        link: VerifiedDeliveryLink,
+        envelope: DeliveryEnvelope,
+        payload: ByteArray,
+    ): Boolean {
+        val scope = link.storageScope
+        val header = envelope.header
+        if (StatusDeliveryEvent.matches(header, payload)) {
+            return store.commitStatus(scope, header.messageId, envelope.toDeliveryJson().toString(), payload)
+        }
+        val now = clock.now()
+        val deadline = now + 1.minutes
+        val observation = StatusDeliveryEvent.observation(header, payload)?.takeIf { it.observedAt <= deadline }
+        val fingerprint = signing.digest(envelope.signedBytes()).toHexString()
+        val result =
+            observation?.let { sample ->
+                deviceStatus?.commit(link.deviceStatusScope, header.messageId, fingerprint, sample)
+            }
+        if (result == StatusCommit.LowBattery && observation != null && !observation.isStaleAt(now)) {
+            deviceStatusAlerts?.lowBattery(header.senderId)
+        }
+        return result != null && result != StatusCommit.Conflict
     }
 
     private fun commitNotification(
@@ -256,6 +293,7 @@ private suspend fun sealStatus(
     signing: PairingDeviceKeys,
     crypto: AndroidDeliveryCrypto,
     now: Instant,
+    payload: ByteArray,
 ): DeliveryEnvelope {
     val publicKey = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(link.peer.publicKey)
     val header =
@@ -270,8 +308,11 @@ private suspend fun sealStatus(
             DeliveryPurpose.Event,
             StatusDeliveryEvent.permission,
         )
-    return crypto.seal(header, publicKey, StatusDeliveryEvent.encode(), now)
+    return crypto.seal(header, publicKey, payload, now)
 }
 
 internal val VerifiedDeliveryLink.storageScope: String
     get() = SmsHistoryScope(local, challengeId, peer.device.deviceId).storageKey
+
+internal val VerifiedDeliveryLink.deviceStatusScope: String
+    get() = "$storageScope:${consent.revision}:$lifecycleRevision"
