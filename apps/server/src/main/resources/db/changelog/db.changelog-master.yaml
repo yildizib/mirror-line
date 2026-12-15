@@ -37,3 +37,10 @@ databaseChangeLog:
         - sqlFile:
             path: 005-android-pairing.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 006-manual-pairing
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 006-manual-pairing.sql
+            relativeToChangelogFile: true

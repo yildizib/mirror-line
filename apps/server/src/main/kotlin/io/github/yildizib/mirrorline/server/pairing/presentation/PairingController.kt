@@ -39,7 +39,7 @@ internal class PairingController(
         val retry = limits.retryAfterSeconds(RegistrationOperation.OfferPairing, servlet.remoteAddr, servlet.remoteAddr)
         return if (retry == null) {
             pairing.offer(request.publicKey)?.let {
-                ok(SourceOfferResponse(it.offer.publicView(), it.credential))
+                ok(SourceOfferResponse(it.offer.publicView(), it.credential, it.manualCode))
             } ?: rejected()
         } else {
             accountRetryAfter(retry)
@@ -70,6 +70,23 @@ internal class PairingController(
         withPairingToken(id, authorization, servlet) { token ->
             progress.forSource(id, token)?.let { ok(it.publicView()) } ?: rejected()
         }
+
+    @PostMapping("/manual-claim")
+    fun manualClaim(
+        @RequestBody request: ManualPairingClaimRequest,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> {
+        val token = bearerToken(authorization) ?: return rejected()
+        val ip = servlet.remoteAddr
+        val retry = limits.retryAfterSeconds(RegistrationOperation.ClaimManualPairing, ip, ip)
+        return if (retry != null) {
+            accountRetryAfter(retry)
+        } else {
+            val claimed = pairing.claimManual(token, request.code, request.primaryPublicKey)
+            claimed?.let { ok(it.publicView()) } ?: rejected()
+        }
+    }
 
     @GetMapping("/{id}/primary")
     fun primaryStatus(
@@ -142,6 +159,11 @@ internal class PairingOfferRequest(
 internal class PairingClaimRequest(
     val sourceKeyId: String,
     val expiresAt: String,
+    val primaryPublicKey: String,
+)
+
+internal class ManualPairingClaimRequest(
+    val code: String,
     val primaryPublicKey: String,
 )
 

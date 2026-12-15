@@ -7,6 +7,7 @@ import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgre
 internal class SourceOfferResponse(
     val offer: PairingOfferResponse,
     val credential: String,
+    val manualCode: String,
 )
 
 internal class PairingOfferResponse(

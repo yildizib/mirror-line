@@ -61,3 +61,16 @@ prove on two emulators that a genuine pair produces one linked device with
 no grants, while mismatched comparison, replay or competing claim cannot
 produce another record. Manual fallback in T3 changes how the same challenge
 is found, not what must be verified.
+
+## Manual fallback
+
+Source shows the `XXXX-XXXX` code with the QR. Primary accepts that
+format or its unhyphenated equivalent, case-insensitively. Codes use
+eight random characters excluding `0`, `O`, `1` and `I`. The server stores
+a lookup digest and resolves the code only for a verified Primary session.
+
+Each account can submit at most five well-formed manual codes in a
+three-minute window, regardless of installation or address. The HTTP
+endpoint also limits requests by address. Manual and QR claims share the
+same row lock, expiry and consumption. The manual code locates the challenge;
+the independently compared transcript code and signatures establish trust.

@@ -18,6 +18,7 @@ internal enum class RegistrationOperation {
     ConfirmSecurity,
     OfferPairing,
     TouchPairing,
+    ClaimManualPairing,
 }
 
 @Component

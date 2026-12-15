@@ -14,6 +14,9 @@ internal interface PairingChallengeRows : JpaRepository<PairingChallengeRow, Lon
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun findByPublicId(publicId: UUID): PairingChallengeRow?
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun findByManualCodeHash(manualCodeHash: String): PairingChallengeRow?
+
     @Query("select c from PairingChallengeRow c where c.publicId = :publicId")
     fun readByPublicId(publicId: UUID): PairingChallengeRow?
 }

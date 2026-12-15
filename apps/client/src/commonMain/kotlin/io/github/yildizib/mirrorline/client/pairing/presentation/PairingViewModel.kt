@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageEx
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.ManualPairingCode
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,7 @@ internal data class PairingUiState(
     val linked: Boolean = false,
     val pending: Boolean = false,
     val error: String? = null,
+    val manualCode: String? = null,
 )
 
 internal class PairingViewModel(
@@ -45,7 +47,18 @@ internal class PairingViewModel(
             val created = gateway.createOffer(connections.keys.publicKey()).requireSuccess()
             sourceOffer = created
             exchange = null
-            PairingUiState(offer = created.offer)
+            PairingUiState(offer = created.offer, manualCode = created.manualCode)
+        }
+    }
+
+    fun readManual(input: String) {
+        launch {
+            val code = ManualPairingCode.normalize(input) ?: throw PairingRejected()
+            val claimed = gateway.claimManual(currentAccessToken, code, connections.keys.publicKey()).requireSuccess()
+            val offer = claimed.transcript.offer
+            val comparison = trust.checkOffer(claimed, offer, onPrimary = true) ?: throw PairingRejected()
+            exchange = claimed
+            PairingUiState(offer = offer, comparison = comparison)
         }
     }
 
@@ -108,7 +121,7 @@ internal class PairingViewModel(
             saveLinkedSource(snapshot, approval, sourceConfirmed)
         } else {
             val comparison = trust.checkOffer(snapshot, offer.offer, onPrimary = false) ?: throw PairingRejected()
-            rememberExchange(snapshot)
+            exchange = snapshot.matching(exchange)
             state.value.copy(comparison = comparison, sourceConfirmed = sourceConfirmed)
         }
     }
@@ -128,17 +141,9 @@ internal class PairingViewModel(
         val offer = state.value.offer ?: throw PairingRejected()
         val progress = gateway.primaryProgress(currentAccessToken, offer).requireSuccess()
         val updated = progress.exchange ?: throw PairingRejected()
-        rememberExchange(updated)
+        exchange = updated.matching(exchange)
         val linked = progress.approval?.let { trust.verifyLinked(updated, it) } ?: false
         return state.value.copy(readyToApprove = trust.hasSourceProof(updated), linked = linked)
-    }
-
-    private fun rememberExchange(updated: PairingExchange) {
-        val original = exchange
-        if (original != null && (original.transcript != updated.transcript || original.revision != updated.revision)) {
-            throw PairingRejected()
-        }
-        exchange = updated
     }
 
     private fun launch(block: suspend () -> PairingUiState) {
@@ -159,6 +164,13 @@ internal class PairingViewModel(
                 mutableState.value = next.copy(pending = false)
             }
     }
+}
+
+private fun PairingExchange.matching(original: PairingExchange?): PairingExchange {
+    if (original != null && (original.transcript != transcript || original.revision != revision)) {
+        throw PairingRejected()
+    }
+    return this
 }
 
 private class PairingRejected : Exception()

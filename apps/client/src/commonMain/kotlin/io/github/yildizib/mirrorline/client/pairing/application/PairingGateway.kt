@@ -13,6 +13,12 @@ interface PairingGateway {
         primaryPublicKey: String,
     ): PairingResult<PairingExchange>
 
+    suspend fun claimManual(
+        accessToken: String,
+        code: String,
+        primaryPublicKey: String,
+    ): PairingResult<PairingExchange>
+
     suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress>
 
     suspend fun primaryProgress(
@@ -62,6 +68,7 @@ fun interface PairingAuthorityStore {
 class SourcePairingOffer(
     val offer: PairingOffer,
     val credential: String,
+    val manualCode: String?,
 )
 
 class PairingExchange(

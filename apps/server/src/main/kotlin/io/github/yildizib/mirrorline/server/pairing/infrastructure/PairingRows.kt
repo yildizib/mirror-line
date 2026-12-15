@@ -43,6 +43,7 @@ internal class PairingChallengeRow(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     var id: Long = 0
+    var manualCodeHash: String? = null
     var primaryId: Long? = null
     var expectedRevision: Long? = null
     var sourceProof: String? = null

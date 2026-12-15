@@ -5,6 +5,7 @@ import io.github.yildizib.mirrorline.pairing.application.ClaimedPairing
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.application.PairingConfirmation
 import io.github.yildizib.mirrorline.pairing.application.PendingPairing
+import io.github.yildizib.mirrorline.pairing.domain.ManualPairingCode
 import io.github.yildizib.mirrorline.pairing.domain.PairingClaimPolicy
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
@@ -13,6 +14,7 @@ import io.github.yildizib.mirrorline.server.account.infrastructure.PairingOwner
 import io.github.yildizib.mirrorline.server.account.infrastructure.PrimaryPairingAccess
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -30,12 +32,21 @@ internal class PairingTransactions(
     private val access: PrimaryPairingAccess,
     private val tokens: OpaqueSessionTokens,
     private val clock: Clock,
+    private val manualAttempts: ManualPairingAttempts,
 ) {
+    private val random = SecureRandom()
+
     @Transactional
     fun offer(sourceKey: String): SourceOffer? {
         val key = PairingPublicKey.parse(sourceKey) ?: return null
         val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
         val credential = tokens.issue()
+        val manualCode =
+            buildString {
+                repeat(ManualPairingCode.LENGTH) {
+                    append(ManualPairingCode.ALPHABET[random.nextInt(ManualPairingCode.ALPHABET.length)])
+                }
+            }
         val row =
             PairingChallengeRow(
                 UuidCreator.getTimeOrderedEpoch(),
@@ -44,9 +55,9 @@ internal class PairingTransactions(
                 credential.hash,
                 now,
                 PairingClaimPolicy.expiresAt(now.toKotlinInstant()).toJavaInstant(),
-            )
+            ).apply { manualCodeHash = tokens.hash(manualCode) }
         challenges.save(row)
-        return SourceOffer(row.offer(key), credential.value)
+        return SourceOffer(row.offer(key), credential.value, ManualPairingCode.display(manualCode))
     }
 
     @Transactional
@@ -55,10 +66,34 @@ internal class PairingTransactions(
         scanned: PairingOffer,
         primaryKey: String,
     ): ClaimedExchange? {
-        val owner = access.lock(accessToken)
+        val owner = access.lock(accessToken) ?: return null
         val challenge =
-            challenges.findByPublicId(UUID.fromString(scanned.challengeId))?.takeIf { it.matchesOffer(scanned) }
-        if (owner == null || challenge == null) return null
+            challenges.findByPublicId(UUID.fromString(scanned.challengeId))?.takeIf {
+                it.offer(checkNotNull(PairingPublicKey.parse(it.sourceKey))) == scanned
+            }
+        return challenge?.let { claimChallenge(owner, it, primaryKey) }
+    }
+
+    @Transactional
+    fun claimManual(
+        accessToken: String,
+        input: String,
+        primaryKey: String,
+    ): ClaimedExchange? {
+        val owner = access.lock(accessToken) ?: return null
+        return ManualPairingCode
+            .normalize(input)
+            ?.takeIf { manualAttempts.takeAttempt(owner.accountId) }
+            ?.let { challenges.findByManualCodeHash(tokens.hash(it)) }
+            ?.let { claimChallenge(owner, it, primaryKey) }
+    }
+
+    private fun claimChallenge(
+        owner: PairingOwner,
+        challenge: PairingChallengeRow,
+        primaryKey: String,
+    ): ClaimedExchange? {
+        if (challenge.primaryId != null || challenge.expiresAt <= clock.instant()) return null
         return findOrCreatePrimary(owner, primaryKey)?.let { primary ->
             buildExchange(challenge, primary)?.let {
                 challenge.primaryId = primary.id
@@ -81,7 +116,7 @@ internal class PairingTransactions(
                 ?.let { primaries.findById(it).orElse(null) }
                 ?.let { buildExchange(challenge, it) }
         if (challenge == null || exchange == null || challenge.consumedAt != null) return false
-        val confirmed = exchange.confirmation.confirmSource(exchange.claimed, signature, now())
+        val confirmed = exchange.confirmation.confirmSource(exchange.claimed, signature, now)
         return if (confirmed == null) {
             false
         } else {
@@ -158,13 +193,8 @@ internal class PairingTransactions(
         val confirmation =
             PairingConfirmation { keyId, bytes, signature -> keys[keyId]?.verifies(bytes, signature) == true }
         val pending = PendingPairing(transcript.offer, challenge.issuedAt.toKotlinInstant())
-        val claimed = confirmation.claim(pending, transcript, now()) ?: return null
+        val claimed = confirmation.claim(pending, transcript, now) ?: return null
         return PairingExchange(claimed, confirmation, challenge, primary)
-    }
-
-    private fun PairingChallengeRow.matchesOffer(scanned: PairingOffer): Boolean {
-        val sourceKey = checkNotNull(PairingPublicKey.parse(sourceKey))
-        return primaryId == null && expiresAt > clock.instant() && offer(sourceKey) == scanned
     }
 
     private fun sourceChallenge(
@@ -188,7 +218,7 @@ internal class PairingTransactions(
         }
     }
 
-    private fun now() = clock.instant().toKotlinInstant()
+    private val now get() = clock.instant().toKotlinInstant()
 }
 
 internal fun PairingChallengeRow.offer(key: PairingPublicKey): PairingOffer =
@@ -236,6 +266,7 @@ private class PairingExchange(
 internal class SourceOffer(
     val offer: PairingOffer,
     val credential: String,
+    val manualCode: String,
 )
 
 internal class ClaimedExchange(

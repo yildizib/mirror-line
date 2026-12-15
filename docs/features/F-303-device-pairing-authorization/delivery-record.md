@@ -27,6 +27,19 @@ instrumentation tests on each emulator. The PostgreSQL race test verifies a
 single winning claim, rejects tampered offer data and premature or repeated
 approval, and checks that precisely one linked record is committed.
 
+## T3 — Manual fallback
+
+2026-12-15 — Local, single-agent verification on the same two API 37
+emulators. Primary first submitted a well-formed incorrect code and saw a
+rejection. Entering the current Source code in lowercase loaded the same
+comparison on both devices. Source confirmation and explicit Primary
+approval then showed the linked state with no grants.
+
+`ktlintCheck`, `detekt`, pairing-core and server coverage verification,
+PostgreSQL-backed server tests and Android debug assembly passed. Coverage
+includes format and ambiguous characters, account attempt exhaustion and
+reset, a manual/QR claim race with one winner, and expiry at three minutes.
+
 ## Final acceptance
 
 Pending K1–K5. Record the candidate and base SHAs, repository quality gate,

@@ -336,6 +336,45 @@ class MirrorLineServerTest {
     }
 
     @Test
+    fun `manual and QR claims share one winner and one expiry`() {
+        val token = verifiedSession("pairing-manual").first
+        val source = checkNotNull(pairing.offer(pairingPublicKey()))
+        val primaryKey = pairingPublicKey()
+        val manual =
+            CompletableFuture.supplyAsync {
+                pairing.claimManual(token, source.manualCode.lowercase(), primaryKey)
+            }
+        val qr = CompletableFuture.supplyAsync { pairing.claim(token, source.offer, primaryKey) }
+        assertThat(listOf(manual.join(), qr.join()).filterNotNull()).hasSize(1)
+        assertThat(pairing.claimManual(token, source.manualCode, primaryKey)).isNull()
+        val expired = checkNotNull(pairing.offer(pairingPublicKey()))
+        clock.advance(Duration.ofMinutes(3))
+        assertThat(pairing.claimManual(token, expired.manualCode, primaryKey)).isNull()
+    }
+
+    @Test
+    fun `incorrect manual codes exhaust a shared account attempt limit`() {
+        val token = verifiedSession("pairing-manual-limit").first
+        val key = pairingPublicKey()
+        val offer = checkNotNull(pairing.offer(pairingPublicKey()))
+        val wrongPrefix = if (offer.manualCode.startsWith("A")) "B" else "A"
+        val wrongCode = wrongPrefix + offer.manualCode.drop(1)
+        repeat(5) { assertThat(pairing.claimManual(token, wrongCode, key)).isNull() }
+        assertThat(pairing.claimManual(token, offer.manualCode, key)).isNull()
+        val status = pairingProgress.forSource(UUID.fromString(offer.offer.challengeId), offer.credential)
+        assertThat(status?.exchange).isNull()
+        clock.advance(Duration.ofMinutes(3))
+        val fresh = checkNotNull(pairing.offer(pairingPublicKey()))
+        val claimed = pairing.claimManual(token, fresh.manualCode.lowercase(), key)
+        assertThat(claimed?.transcript?.offer).isEqualTo(fresh.offer)
+    }
+
+    private fun pairingPublicKey(): String {
+        val key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(key.public.encoded)
+    }
+
+    @Test
     fun `pairing offer exposes a credential only in its uncached creation response`() {
         val publicKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().public
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey.encoded)

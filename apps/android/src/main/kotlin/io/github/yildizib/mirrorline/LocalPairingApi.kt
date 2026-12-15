@@ -20,7 +20,11 @@ internal class LocalPairingApi(
 ) : PairingGateway {
     override suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer> =
         read("", ApiRequest(body = JSONObject().put("publicKey", sourcePublicKey))) {
-            SourcePairingOffer(it.getJSONObject("offer").offer(), it.getString("credential"))
+            SourcePairingOffer(
+                it.getJSONObject("offer").offer(),
+                it.getString("credential"),
+                it.optString("manualCode").takeIf(String::isNotEmpty),
+            )
         }
 
     override suspend fun claim(
@@ -34,6 +38,15 @@ internal class LocalPairingApi(
                 .put("expiresAt", offer.expiresAt.toString())
                 .put("primaryPublicKey", primaryPublicKey)
         return read("/${offer.challengeId}/claim", ApiRequest(token = accessToken, body = body), ::exchange)
+    }
+
+    override suspend fun claimManual(
+        accessToken: String,
+        code: String,
+        primaryPublicKey: String,
+    ): PairingResult<PairingExchange> {
+        val body = JSONObject().put("code", code).put("primaryPublicKey", primaryPublicKey)
+        return read("/manual-claim", ApiRequest(token = accessToken, body = body), ::exchange)
     }
 
     override suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress> =

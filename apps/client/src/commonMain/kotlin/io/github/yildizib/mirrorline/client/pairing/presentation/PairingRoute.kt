@@ -5,12 +5,17 @@ package io.github.yildizib.mirrorline.client.pairing.presentation
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.yildizib.mirrorline.pairing.domain.ManualPairingCode
 
 @Composable
 internal fun PairingRoute(
@@ -59,8 +64,27 @@ private fun PairingEntry(
 ) {
     if (source) {
         Button(onClick = model::startSource, enabled = !pending) { Text("Generate pairing QR") }
-    } else if (!pending) {
-        connections.qr.Scan(model::readQr)
+    } else {
+        if (!pending) connections.qr.Scan(model::readQr)
+        ManualCodeEntry(pending, model::readManual)
+    }
+}
+
+@Composable
+private fun ManualCodeEntry(
+    pending: Boolean,
+    onSubmit: (String) -> Unit,
+) {
+    var code by remember { mutableStateOf("") }
+    OutlinedTextField(
+        value = code,
+        onValueChange = { code = it },
+        label = { Text("Pairing code (XXXX-XXXX)") },
+        singleLine = true,
+        enabled = !pending,
+    )
+    Button(onClick = { onSubmit(code) }, enabled = !pending && ManualPairingCode.normalize(code) != null) {
+        Text("Use pairing code")
     }
 }
 
@@ -84,6 +108,7 @@ private fun PairingComparison(
     } else if (source) {
         Text("Scan this QR on your Primary within three minutes.")
         state.offer?.let { connections.qr.Show(it) }
+        state.manualCode?.let { Text("Manual pairing code: $it") }
     }
     Button(onClick = model::refresh, enabled = !state.pending) { Text("Check pairing status") }
 }
