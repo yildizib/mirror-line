@@ -102,3 +102,23 @@ rejected; the current generation was accepted. `ktlintCheck`, `detekt`,
 server and pairing-core Kover gates, and `:apps:android:assembleDebug` passed.
 Server Kover measured 1,501/1,555 executable lines overall and 134/134
 changed executable production lines in this checkpoint.
+
+### T3 verification checkpoint
+
+The current Primary can acknowledge an event with
+`POST /api/v1/delivery/queue/{challenge}/{message}/ack`. ACK uses the same
+recipient, generation, consent and lifecycle scope as fetch. Fetch leaves
+an item pending until ACK; a repeat ACK succeeds without changing its
+original acknowledgement timestamp. The encrypted row remains until expiry
+to prevent an identical enqueue retry from making it visible again.
+
+The server rejects signed expiries beyond its configurable retention
+window (`mirrorline.delivery.retention-hours`, default 72). Expired events
+are excluded from fetch and ACK; an hourly cleanup deletes expired rows.
+
+Self-verification: all 25 server JVM tests passed. The PostgreSQL HTTP ACK
+regression covered repeated fetch before ACK, rejection of a Source and
+unrelated Primary, repeated ACK, retransmission after ACK, expiry, cleanup
+and replay denial after cleanup. `ktlintCheck`, `detekt`, both Kover gates and
+Android debug assembly passed. Server Kover measured 1,520/1,574 executable
+lines overall and 28/28 changed executable production lines in this checkpoint.

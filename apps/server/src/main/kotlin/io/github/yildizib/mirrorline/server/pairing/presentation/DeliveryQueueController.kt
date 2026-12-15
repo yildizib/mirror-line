@@ -50,6 +50,20 @@ internal class DeliveryQueueController(
         val page = queue.fetch(token, challenge, after.coerceAtLeast(0), limit.coerceIn(1, MAX_DELIVERY_PAGE))
         return page?.let { ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(it) } ?: deliveryDenied()
     }
+
+    @PostMapping("/{message}/ack")
+    fun acknowledge(
+        @PathVariable challenge: UUID,
+        @PathVariable message: UUID,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+    ): ResponseEntity<*> {
+        val token = bearerToken(authorization) ?: return deliveryDenied()
+        return if (queue.acknowledge(token, challenge, message)) {
+            ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build<Void>()
+        } else {
+            deliveryDenied()
+        }
+    }
 }
 
 private fun deliveryDenied(): ResponseEntity<*> {

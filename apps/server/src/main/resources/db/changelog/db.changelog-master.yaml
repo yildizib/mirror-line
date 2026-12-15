@@ -79,3 +79,10 @@ databaseChangeLog:
         - sqlFile:
             path: 011-delivery-queue.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 012-delivery-ack
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 012-delivery-ack.sql
+            relativeToChangelogFile: true

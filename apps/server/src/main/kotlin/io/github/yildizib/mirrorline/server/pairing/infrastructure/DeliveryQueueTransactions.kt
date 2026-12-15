@@ -6,6 +6,7 @@ import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.server.pairing.application.QueuedDeliveryEnvelope
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.JsonNode
@@ -29,6 +30,12 @@ private val eventPermissions =
         SharingPermission.ViewStatus,
     )
 
+private const val VISIBLE_QUEUE_SCOPE = """
+    challenge_id = :challenge and generation = :generation and recipient_key_id = :recipientKey
+    and consent_revision = :consent and lifecycle_revision = :lifecycle
+    and permission in (:permissions) and expires_at > :now
+"""
+
 @Service
 internal class DeliveryQueueTransactions(
     private val directory: DeliveryRecipientDirectory,
@@ -48,7 +55,7 @@ internal class DeliveryQueueTransactions(
         val event = request.decode()?.takeIf { it.isValidAt(clock.instant().toKotlinInstant()) } ?: return false
         val route = directory.eventRoute(credential, challenge, sending = true)
         return route?.let { current ->
-            event.isValidAt(clock.instant().toKotlinInstant()) && current.allows(event) &&
+            isWithinRetention(event) && current.allows(event) &&
                 checkNotNull(PairingPublicKey.parse(current.source.sourceKey))
                     .verifies(event.signedBytes(), request.signature) && store(current, event, request)
         } == true
@@ -62,15 +69,38 @@ internal class DeliveryQueueTransactions(
         limit: Int,
     ): DeliveryPage? {
         val route = directory.eventRoute(credential, challenge, sending = false) ?: return null
-        val allowed =
-            route.source
-                .currentConsent()
-                .permissions
-                .intersect(eventPermissions)
-                .map(SharingPermission::id)
+        val allowed = route.allowedPermissions()
         val rows = if (allowed.isEmpty()) emptyList() else fetchRows(route, allowed, after, limit)
         return DeliveryPage(rows, rows.lastOrNull()?.cursor)
     }
+
+    @Transactional
+    fun acknowledge(
+        credential: String,
+        challenge: UUID,
+        message: UUID,
+    ): Boolean {
+        val route = directory.eventRoute(credential, challenge, sending = false) ?: return false
+        val allowed = route.allowedPermissions()
+        return allowed.isNotEmpty() &&
+            scope(
+                """
+                update delivery_queue set acknowledged_at = coalesce(acknowledged_at, :now)
+                where $VISIBLE_QUEUE_SCOPE and message_id = :message
+                """.trimIndent(),
+                route,
+            ).param("permissions", allowed)
+                .param("now", databaseTime(clock.instant()))
+                .param("message", message)
+                .update() == 1
+    }
+
+    @Scheduled(fixedDelayString = "\${mirrorline.delivery.cleanup-delay:PT1H}", initialDelayString = "PT1H")
+    fun purgeExpired(): Int =
+        jdbc
+            .sql("delete from delivery_queue where expires_at <= :now")
+            .param("now", databaseTime(clock.instant()))
+            .update()
 
     private fun fetchRows(
         route: EventDeliveryRoute,
@@ -81,9 +111,7 @@ internal class DeliveryQueueTransactions(
         scope(
             """
             select id, envelope from delivery_queue
-            where challenge_id = :challenge and generation = :generation and recipient_key_id = :recipientKey
-              and consent_revision = :consent and lifecycle_revision = :lifecycle
-              and permission in (:permissions) and expires_at > :now and id > :after
+            where $VISIBLE_QUEUE_SCOPE and acknowledged_at is null and id > :after
             order by id limit :limit
             """.trimIndent(),
             route,
@@ -100,7 +128,6 @@ internal class DeliveryQueueTransactions(
         request: QueuedDeliveryEnvelope,
     ): Boolean {
         val header = event.header
-        val expiry = minOf(header.expiresAt.toJavaInstant(), clock.instant().plus(retention))
         val envelope = json.writeValueAsString(request)
         return scope(
             """
@@ -117,9 +144,15 @@ internal class DeliveryQueueTransactions(
             route,
         ).param("message", UUID.fromString(header.messageId))
             .param("permission", header.permission.id)
-            .param("expires", databaseTime(expiry))
+            .param("expires", databaseTime(header.expiresAt.toJavaInstant()))
             .param("envelope", envelope)
             .update() == 1
+    }
+
+    private fun isWithinRetention(event: DeliveryEnvelope): Boolean {
+        val now = clock.instant()
+        // The signed expiry must prevent replay once the stored row has been purged.
+        return event.isValidAt(now.toKotlinInstant()) && event.header.expiresAt.toJavaInstant() <= now.plus(retention)
     }
 
     private fun scope(
@@ -155,6 +188,13 @@ private fun EventDeliveryRoute.allows(event: DeliveryEnvelope): Boolean {
     val permitted = header.purpose == DeliveryPurpose.Event && header.permission in allowed
     return recipientMatches && senderMatches && currentGeneration && permitted
 }
+
+private fun EventDeliveryRoute.allowedPermissions(): List<String> =
+    source
+        .currentConsent()
+        .permissions
+        .intersect(eventPermissions)
+        .map(SharingPermission::id)
 
 private fun EventDeliveryRoute.recipientFingerprint(): String {
     val raw = Base64.getUrlDecoder().decode(recipient.publicKey)

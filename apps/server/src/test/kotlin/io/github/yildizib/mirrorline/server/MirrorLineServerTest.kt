@@ -23,6 +23,7 @@ import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecuri
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
 import io.github.yildizib.mirrorline.server.pairing.application.QueuedDeliveryEnvelope
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.DeliveryQueueTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.LinkLifecycleTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
@@ -95,6 +96,9 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var securityMaintenance: AccountSecurityMaintenance
+
+    @Autowired
+    private lateinit var deliveryQueue: DeliveryQueueTransactions
 
     @Autowired
     private lateinit var pairing: PairingTransactions
@@ -560,6 +564,57 @@ class MirrorLineServerTest {
         val removalProof = signedTransition(source, device, id, removed)
         assertThat(links.removeAsSource(link.credential, id, removed.revision, removalProof)).isTrue()
         assertQueueStatus(path, freshEvent, link.credential, token, 403, 403)
+    }
+
+    @Test
+    fun `queue ACK is authorized and idempotent and expired rows are purged`() {
+        val token = verifiedSession("delivery-ack").first
+        val outsider = verifiedSession("delivery-ack-other").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val link = enrollSource(token, source, primary)
+        val id = UUID.fromString(link.offer.challengeId)
+        val path = "/delivery/queue/$id"
+        val header = deliveryFixture(token, link, primary)
+        val event = header.signedJson(source)
+        val ack = "$path/${header.messageId}/ack"
+        updateDeliveryConsent(id, link.credential, source, SourceConsent(1, setOf(SharingPermission.ViewStatus)))
+        val excessive = header.copy(expiresAt = clock.instant().plus(Duration.ofHours(73)).toKotlinInstant())
+        assertThat(apiRequest(path, excessive.signedJson(source), link.credential).statusCode()).isEqualTo(403)
+        assertThat(apiRequest(path, event, link.credential).statusCode()).isEqualTo(202)
+        assertThat(apiRequest(ack, "{}", link.credential).statusCode()).isEqualTo(403)
+        assertThat(apiRequest(ack, "{}", outsider).statusCode()).isEqualTo(403)
+        repeat(2) { assertQueueSize(path, token, 1) }
+        assertThat(apiRequest(ack, "{}", token).statusCode()).isEqualTo(204)
+        assertThat(apiRequest(ack, "{}", token).statusCode()).isEqualTo(204)
+        assertThat(apiRequest(path, event, link.credential).statusCode()).isEqualTo(202)
+        assertQueueSize(path, token, 0)
+        val remaining = header.copy(messageId = UUID.randomUUID().toString()).signedJson(source)
+        assertThat(apiRequest(path, remaining, link.credential).statusCode()).isEqualTo(202)
+        clock.advance(Duration.ofMinutes(1))
+        assertQueueSize(path, token, 0)
+        assertThat(apiRequest(ack, "{}", token).statusCode()).isEqualTo(403)
+        deliveryQueue.purgeExpired()
+        val count =
+            database.queryForObject(
+                "select count(*) from delivery_queue where challenge_id = ?",
+                Long::class.java,
+                id,
+            )
+        assertThat(count).isZero()
+        assertThat(apiRequest(path, event, link.credential).statusCode()).isEqualTo(403)
+    }
+
+    private fun assertQueueSize(
+        path: String,
+        token: String,
+        size: Int,
+    ) {
+        val response = apiRequest(path, token = token)
+        assertThat(response.statusCode()).isEqualTo(200)
+        val items = JsonMapper.shared().readTree(response.body()).path("items")
+        assertThat(items.size()).isEqualTo(size)
     }
 
     private fun assertQueueStatus(
