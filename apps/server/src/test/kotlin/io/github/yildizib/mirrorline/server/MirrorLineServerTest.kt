@@ -1,10 +1,452 @@
 package io.github.yildizib.mirrorline.server
 
+import com.icegreen.greenmail.util.GreenMail
+import com.icegreen.greenmail.util.ServerSetup
+import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
+import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
+import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.doThrow
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.mail.MailSendException
+import org.springframework.mail.SimpleMailMessage
+import org.springframework.mail.javamail.JavaMailSender
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.postgresql.PostgreSQLContainer
+import tools.jackson.databind.json.JsonMapper
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicReference
 
-@SpringBootTest(useMainMethod = SpringBootTest.UseMainMethod.ALWAYS)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    useMainMethod = SpringBootTest.UseMainMethod.ALWAYS,
+    classes = [MirrorLineServer::class, MirrorLineServerTest.ClockConfiguration::class],
+)
+@Testcontainers
+// Keep the live account journeys on one isolated PostgreSQL and SMTP fixture.
+@Suppress("LargeClass")
 class MirrorLineServerTest {
+    @LocalServerPort
+    private var port: Int = 0
+
+    @Autowired
+    private lateinit var database: JdbcTemplate
+
+    @Autowired
+    private lateinit var clock: TestClock
+
+    @Autowired
+    private lateinit var outbox: VerificationMailPoller
+
+    @Autowired
+    private lateinit var securityOutbox: AccountSecurityMailPoller
+
+    @Autowired
+    private lateinit var securityMaintenance: AccountSecurityMaintenance
+
+    @MockitoSpyBean
+    private lateinit var sender: JavaMailSender
+
+    private val client = HttpClient.newHttpClient()
+
     @Test
-    fun startsApplicationContext() = Unit
+    fun `registration stores a password hash and sends one usable verification code`() {
+        assertThat(register("first").statusCode()).isEqualTo(202)
+        assertThat(register("first").statusCode()).isEqualTo(202)
+        assertThat(mailCount("first")).isEqualTo(1)
+        val hash =
+            database.queryForObject(
+                "select password_hash from account where email = 'first@example.test'",
+                String::class.java,
+            )
+        assertThat(hash).startsWith("\$argon2id\$").doesNotContain("Good-123")
+        outbox.dispatch()
+        val code = mailCode("first")
+        assertThat(verify("first", differentCode(code)).statusCode()).isEqualTo(400)
+        assertThat(verify("first", code).statusCode()).isEqualTo(204)
+        assertThat(verify("first", code).statusCode()).isEqualTo(400)
+        assertThat(mailCount("first")).isZero()
+    }
+
+    @Test
+    fun `resend replaces pending mail and preserves failed verifications`() {
+        register("resend")
+        val original = encryptedCode("resend")
+        verify("resend", "wrong")
+        clock.advance(Duration.ofSeconds(60))
+        val response = post("/email-verification/resend", """{"email":"resend@example.test"}""")
+        assertThat(response.statusCode()).isEqualTo(202)
+        val replacement = encryptedCode("resend")
+        assertThat(replacement).isNotEqualTo(original)
+        assertThat(valueForAccount("resend", "failed_attempts")).isEqualTo(1)
+        outbox.dispatch()
+        assertThat(verify("resend", mailCode("resend")).statusCode()).isEqualTo(204)
+    }
+
+    @Test
+    fun `expired queued mail is discarded and the API rejects invalid input`() {
+        val rejected = post("", """{"email":"bad-address","password":"Good-123"}""")
+        assertThat(rejected.statusCode()).isEqualTo(400)
+        assertThat(rejected.body()).contains("ACCOUNT_DETAILS_INVALID", "traceId").doesNotContain("Good-123")
+        assertThat(post("", """{"email":"expired@example.test","password":"bad"}""").statusCode()).isEqualTo(400)
+        register("expired")
+        clock.advance(Duration.ofMinutes(10))
+        outbox.dispatch()
+        assertThat(messagesFor("expired")).isEmpty()
+        assertThat(valueForAccount("expired", "failed_attempts")).isZero()
+        assertThat(verify("expired", "123456").statusCode()).isEqualTo(400)
+    }
+
+    @Test
+    fun `transient mail failure leaves the encrypted code queued for retry`() {
+        register("retry")
+        val encrypted = encryptedCode("retry")
+        doThrow(MailSendException("Synthetic fixture failure"))
+            .doCallRealMethod()
+            .`when`(sender)
+            .send(org.mockito.ArgumentMatchers.any(SimpleMailMessage::class.java))
+
+        outbox.dispatch()
+        assertThat(encryptedCode("retry")).isEqualTo(encrypted)
+        assertThat(messagesFor("retry")).isEmpty()
+        clock.advance(Duration.ofSeconds(60))
+        outbox.dispatch()
+        assertThat(mailCount("retry")).isZero()
+        assertThat(verify("retry", mailCode("retry")).statusCode()).isEqualTo(204)
+    }
+
+    @Test
+    fun `rate limit returns retry after without confirming account existence`() {
+        clock.advance(Duration.ofSeconds(60))
+        repeat(10) { assertThat(verify("missing", "123456").statusCode()).isEqualTo(400) }
+        val limited = verify("missing", "123456")
+        assertThat(limited.statusCode()).isEqualTo(429)
+        val retryHeader = limited.headers().firstValue("Retry-After")
+        val retry = retryHeader.orElseThrow().toLong()
+        assertThat(retry).isBetween(1L, 60L)
+        assertThat(limited.body()).contains("TOO_MANY_REQUESTS")
+        clock.advance(Duration.ofSeconds(retry))
+        assertThat(verify("missing", "123456").statusCode()).isEqualTo(400)
+    }
+
+    @Test
+    fun `verified Primary receives hashed sessions and another installation needs approval`() {
+        val installation = UUID.randomUUID()
+        register("primary")
+        assertThat(signIn(installation).statusCode()).isEqualTo(401)
+        assertThat(signIn(installation).headers().firstValue("Retry-After")).hasValue("30")
+        clock.advance(Duration.ofSeconds(30))
+        outbox.dispatch()
+        assertThat(verify("primary", mailCode("primary")).statusCode()).isEqualTo(204)
+
+        val signedIn = signIn(installation)
+        assertThat(signedIn.statusCode()).isEqualTo(200)
+        assertThat(signedIn.headers().firstValue("Cache-Control")).hasValue("no-store")
+        val tokens = JsonMapper.shared().readTree(signedIn.body())
+        val access = tokens.path("accessToken").asString()
+        val refresh = tokens.path("refreshToken").asString()
+        assertThat(access).hasSize(43).isNotEqualTo(refresh)
+        assertThat(refresh).hasSize(43)
+        assertThat(tokens.path("accessExpiresAt").asString()).isEqualTo(clock.instant().plusSeconds(3600).toString())
+        assertThat(sessionHash()).hasSize(44).isNotEqualTo(access)
+        assertThat(signIn(UUID.randomUUID()).statusCode()).isEqualTo(409)
+        val original = sessionHash()
+        assertThat(signIn(installation).statusCode()).isEqualTo(200)
+        assertThat(sessionHash()).isNotEqualTo(original)
+    }
+
+    @Test
+    fun `concurrent refresh rotates once and logout revokes the rotated pair`() {
+        register("renewal")
+        outbox.dispatch()
+        assertThat(verify("renewal", mailCode("renewal")).statusCode()).isEqualTo(204)
+        val original = sessionTokens(signIn(UUID.randomUUID(), "renewal"))
+        val refresh = sessionRequest("POST", "/refresh", original.second)
+        assertThat(sessionStatus("GET", "", original.first)).isEqualTo(204)
+        clock.advance(Duration.ofHours(1))
+        assertThat(sessionStatus("GET", "", original.first)).isEqualTo(401)
+        val attempts = List(2) { client.sendAsync(refresh, HttpResponse.BodyHandlers.ofString()) }
+        CompletableFuture.allOf(*attempts.toTypedArray()).join()
+        val responses = attempts.map { it.join() }
+        assertThat(responses.map { it.statusCode() }).containsExactlyInAnyOrder(200, 401)
+        val renewed = sessionTokens(responses.single { it.statusCode() == 200 })
+        assertThat(sessionStatus("GET", "", renewed.first)).isEqualTo(204)
+        assertThat(sessionStatus("DELETE", "", renewed.second)).isEqualTo(204)
+        assertThat(sessionStatus("GET", "", renewed.first)).isEqualTo(401)
+        assertThat(sessionStatus("POST", "/refresh", renewed.second)).isEqualTo(401)
+    }
+
+    @Test
+    fun `reset code cannot authorize deletion and resetting revokes the prior session`() {
+        val alias = "security-reset"
+        val session = verifiedSession(alias)
+        val email = "$alias@example.test"
+        assertThat(security("reset-password/code", """{"email":"$email"}""")).isEqualTo(202)
+        securityOutbox.dispatch()
+        val code = securityCode(alias)
+        val deletion = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$code"}"""
+        assertThat(security("delete/confirm", deletion, session.first)).isEqualTo(400)
+        val request = """{"email":"$email","newPassword":"New-1234","currentAddressCode":"$code"}"""
+        assertThat(security("reset-password/confirm", request)).isEqualTo(204)
+        assertThat(security("reset-password/confirm", request)).isEqualTo(400)
+        assertThat(sessionStatus("GET", "", session.first)).isEqualTo(401)
+        assertThat(sessionStatus("POST", "/refresh", session.second)).isEqualTo(401)
+    }
+
+    @Test
+    fun `deletion disables the account and recovery requires a new code`() {
+        val alias = "security-delete"
+        val session = verifiedSession(alias)
+        val email = "$alias@example.test"
+        val address = """{"email":"$email"}"""
+        assertThat(security("delete/code", address, session.first)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val deleteCode = securityCode(alias)
+        val deletion = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$deleteCode"}"""
+        assertThat(security("delete/confirm", deletion, session.first)).isEqualTo(204)
+        assertThat(sessionStatus("GET", "", session.first)).isEqualTo(401)
+        clock.advance(Duration.ofMinutes(1))
+        assertThat(security("recover/code", address)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val recoveryCode = securityCode(alias)
+        val recovery = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$recoveryCode"}"""
+        assertThat(security("recover/confirm", recovery)).isEqualTo(204)
+        assertThat(security("recover/confirm", recovery)).isEqualTo(400)
+        assertThat(signIn(UUID.randomUUID(), alias).statusCode()).isEqualTo(200)
+    }
+
+    @Test
+    fun `email change is bound to the target address and queues both alerts`() {
+        val alias = "security-email"
+        val session = verifiedSession(alias)
+        val address = """{"email":"$alias@example.test","newEmail":"security-new@example.test"}"""
+        assertThat(security("change-email/code", address, session.first)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val current = securityCode(alias)
+        val target = securityCode("security-new")
+        val confirmation =
+            address.dropLast(1) +
+                ""","currentPassword":"Good-123","currentAddressCode":"$current","newAddressCode":"$target"}"""
+        val wrongAddress = confirmation.replace("security-new@", "security-other@")
+        assertThat(security("change-email/confirm", wrongAddress, session.first)).isEqualTo(400)
+        assertThat(security("change-email/confirm", confirmation, session.first)).isEqualTo(204)
+        securityMaintenance.dispatchNotices()
+        assertThat(messagesFor(alias).any { it.subject == "MirrorLine account security alert" }).isTrue()
+        assertThat(messagesFor("security-new").any { it.subject == "MirrorLine account security alert" }).isTrue()
+        assertThat(sessionStatus("GET", "", session.first)).isEqualTo(401)
+    }
+
+    @Test
+    fun `purge releases the reserved address at the recovery deadline`() {
+        val alias = "security-purge"
+        val session = verifiedSession(alias)
+        val email = "$alias@example.test"
+        assertThat(security("delete/code", """{"email":"$email"}""", session.first)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val code = securityCode(alias)
+        val confirmation = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$code"}"""
+        assertThat(security("delete/confirm", confirmation, session.first)).isEqualTo(204)
+        val original = accountId(email)
+        clock.advance(Duration.ofDays(30).minusSeconds(1))
+        securityMaintenance.purgeExpiredAccounts()
+        assertThat(accountId(email)).isEqualTo(original)
+        clock.advance(Duration.ofSeconds(1))
+        securityMaintenance.purgeExpiredAccounts()
+        assertThat(accountId(email)).isNull()
+        assertThat(register(alias).statusCode()).isEqualTo(202)
+        assertThat(accountId(email)).isNotNull().isNotEqualTo(original)
+    }
+
+    private fun accountId(email: String): Long? =
+        database.queryForList("select id from account where email = ?", Long::class.java, email).singleOrNull()
+
+    private fun verifiedSession(alias: String): Pair<String, String> {
+        register(alias)
+        outbox.dispatch()
+        assertThat(verify(alias, mailCode(alias)).statusCode()).isEqualTo(204)
+        return sessionTokens(signIn(UUID.randomUUID(), alias))
+    }
+
+    private fun securityCode(alias: String): String {
+        val message = messagesFor(alias).last { it.subject == "MirrorLine account security code" }
+        return checkNotNull(Regex("\\b[0-9]{6}\\b").find(message.content.toString())).value
+    }
+
+    private fun security(
+        path: String,
+        body: String,
+        token: String? = null,
+    ): Int {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts/security/$path"))
+        request.header("Content-Type", "application/json")
+        token?.let { request.header("Authorization", "Bearer $it") }
+        request.POST(HttpRequest.BodyPublishers.ofString(body))
+        return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
+    private fun sessionTokens(response: HttpResponse<String>): Pair<String, String> {
+        assertThat(response.statusCode()).isEqualTo(200)
+        val json = JsonMapper.shared().readTree(response.body())
+        return json.path("accessToken").asString() to json.path("refreshToken").asString()
+    }
+
+    private fun sessionRequest(
+        method: String,
+        path: String,
+        token: String,
+    ): HttpRequest =
+        HttpRequest
+            .newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts/session$path"))
+            .header("Authorization", "Bearer $token")
+            .method(method, HttpRequest.BodyPublishers.noBody())
+            .build()
+
+    private fun sessionStatus(
+        method: String,
+        path: String,
+        token: String,
+    ): Int = client.send(sessionRequest(method, path, token), HttpResponse.BodyHandlers.discarding()).statusCode()
+
+    private fun signIn(
+        installation: UUID,
+        alias: String = "primary",
+    ): HttpResponse<String> =
+        post(
+            "/sign-in",
+            """{"email":"$alias@example.test","password":"Good-123","installationId":"$installation"}""",
+        )
+
+    private fun sessionHash(): String? =
+        database.queryForObject(
+            "select access_hash from device_session join account on account.id = account_id where email = ?",
+            String::class.java,
+            "primary@example.test",
+        )
+
+    private fun register(alias: String): HttpResponse<String> {
+        val body = """{"email":"$alias@example.test","password":"Good-123"}"""
+        return post("", body)
+    }
+
+    private fun verify(
+        alias: String,
+        code: String,
+    ): HttpResponse<String> = post("/email-verification", """{"email":"$alias@example.test","code":"$code"}""")
+
+    private fun post(
+        path: String,
+        json: String,
+    ): HttpResponse<String> =
+        client.send(
+            HttpRequest
+                .newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts$path"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+
+    private fun mailCode(alias: String): String {
+        val message = messagesFor(alias).single()
+        return checkNotNull(Regex("\\b[0-9]{6}\\b").find(message.content.toString())).value
+    }
+
+    private fun differentCode(code: String): String = if (code == "123456") "654321" else "123456"
+
+    private fun messagesFor(alias: String) =
+        smtp.receivedMessages.filter { message -> message.allRecipients.any { it.toString() == "$alias@example.test" } }
+
+    private fun mailCount(alias: String): Int? =
+        database.queryForObject(
+            "select count(*) from verification_mail join account on account.id = account_id where email = ?",
+            Int::class.java,
+            "$alias@example.test",
+        )
+
+    private fun encryptedCode(alias: String): String? =
+        database.queryForObject(
+            "select encrypted_code from verification_mail join account on account.id = account_id where email = ?",
+            String::class.java,
+            "$alias@example.test",
+        )
+
+    private fun valueForAccount(
+        alias: String,
+        column: String,
+    ): Int? =
+        database.queryForObject(
+            "select $column from account where email = ?",
+            Int::class.java,
+            "$alias@example.test",
+        )
+
+    @TestConfiguration(proxyBeanMethods = false)
+    class ClockConfiguration {
+        @Bean
+        @Primary
+        fun testClock() = TestClock()
+    }
+
+    class TestClock : Clock() {
+        private val now = AtomicReference(Instant.parse("2026-12-15T10:00:00Z"))
+
+        fun advance(duration: Duration) {
+            now.updateAndGet { it.plus(duration) }
+        }
+
+        override fun instant(): Instant = now.get()
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = fixed(instant(), zone)
+    }
+
+    companion object {
+        @Container
+        @JvmStatic
+        val postgres = PostgreSQLContainer("postgres:17-alpine")
+        private val smtp = GreenMail(ServerSetup(0, "127.0.0.1", ServerSetup.PROTOCOL_SMTP)).apply { start() }
+
+        @AfterAll
+        @JvmStatic
+        fun stopMail() = smtp.stop()
+
+        @DynamicPropertySource
+        @JvmStatic
+        fun settings(registry: DynamicPropertyRegistry) {
+            registry.add("spring.datasource.url", postgres::getJdbcUrl)
+            registry.add("spring.datasource.username", postgres::getUsername)
+            registry.add("spring.datasource.password", postgres::getPassword)
+            registry.add("spring.mail.port") { smtp.smtp.port }
+            registry.add("spring.mail.properties.mail.smtp.starttls.enable") { false }
+            registry.add("spring.mail.properties.mail.smtp.starttls.required") { false }
+            registry.add("mirrorline.registration.mail-delay") { "PT1H" }
+            registry.add("mirrorline.registration.mail-from") { "test@example.test" }
+            registry.add("mirrorline.registration.signing-key") { Base64.getEncoder().encodeToString(ByteArray(32)) }
+            registry.add("mirrorline.registration.mail-key") { Base64.getEncoder().encodeToString(ByteArray(32) { 1 }) }
+        }
+    }
 }

@@ -1,0 +1,16 @@
+spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+  mail:
+    host: ${MIRRORLINE_SMTP_HOST:localhost}
+    port: ${MIRRORLINE_SMTP_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
+      mail.smtp.starttls.enable: ${MIRRORLINE_SMTP_STARTTLS:true}
+      mail.smtp.starttls.required: ${MIRRORLINE_SMTP_STARTTLS:true}

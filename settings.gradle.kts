@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "mirror-line"
-include(":apps:android", ":apps:client", ":apps:server")
+include(":apps:android", ":apps:client", ":apps:server", ":apps:server:account-core")

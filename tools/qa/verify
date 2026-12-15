@@ -48,12 +48,15 @@ def capture_outputs(root, evidence):
                 digest.update(chunk)
         outputs[name] = {"path": str(path.relative_to(root)), "sha256": digest.hexdigest()}
 
-    report = root / "apps/server/build/reports/kover/report.xml"
-    if report.is_file():
-        shutil.copyfile(report, evidence / "server-coverage.xml")
-        outputs["server_coverage"] = {"report": "server-coverage.xml"}
-    else:
-        outputs["server_coverage"] = {"error": "Kover XML report is missing"}
+    for module, subdirectory in (("server", "apps/server"), ("account-core", "apps/server/account-core")):
+        report = root / subdirectory / "build/reports/kover/report.xml"
+        key = f"{module}_coverage"
+        filename = f"{module}-coverage.xml"
+        if report.is_file():
+            shutil.copyfile(report, evidence / filename)
+            outputs[key] = {"report": filename}
+        else:
+            outputs[key] = {"error": "Kover XML report is missing"}
     return outputs
 
 
@@ -88,6 +91,8 @@ def main():
                 "detekt",
                 ":apps:server:koverVerify",
                 ":apps:server:koverXmlReport",
+                ":apps:server:account-core:koverVerify",
+                ":apps:server:account-core:koverXmlReport",
             ],
         ),
         (

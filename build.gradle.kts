@@ -3,6 +3,8 @@ plugins {
     id("com.android.kotlin.multiplatform.library") version "9.2.1" apply false
     kotlin("multiplatform") version "2.4.20" apply false
     kotlin("jvm") version "2.4.20" apply false
+    kotlin("plugin.jpa") version "2.4.20" apply false
+    kotlin("plugin.spring") version "2.4.20" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.20" apply false
     id("org.jetbrains.compose") version "1.12.2" apply false
     id("org.springframework.boot") version "4.1.3" apply false

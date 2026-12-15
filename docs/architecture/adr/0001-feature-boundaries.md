@@ -26,6 +26,9 @@ composition roots. Do not start a framework for a domain or application unit
 test. Keep KMP shared code platform-neutral; Android implementations belong
 in Android source sets or the Android host.
 
+See [ADR 0003](0003-compose-presentation.md) for Compose presentation, state
+ownership, and navigation.
+
 ## Verification
 
 - Compile a valid common feature path through the Android build.

@@ -1,0 +1,32 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-account-registration
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 001-account-registration.sql
+            relativeToChangelogFile: true
+  - changeSet:
+      id: 002-primary-session
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 002-primary-session.sql
+            relativeToChangelogFile: true
+  - changeSet:
+      id: 003-session-revocation
+      author: mirrorline
+      changes:
+        - addColumn:
+            tableName: device_session
+            columns:
+              - column:
+                  name: revoked_at
+                  type: TIMESTAMPTZ
+  - changeSet:
+      id: 004-account-security
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 004-account-security.sql
+            relativeToChangelogFile: true
