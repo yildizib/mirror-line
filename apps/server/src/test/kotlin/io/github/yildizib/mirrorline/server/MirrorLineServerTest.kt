@@ -478,28 +478,37 @@ class MirrorLineServerTest {
         assertThat(apiRequest("/pairing/$id/source-confirmation", confirmation, offer.credential).statusCode())
             .isEqualTo(204)
         val primaryStatus = apiRequest("/pairing/$id/primary", token = token)
-        assertThat(
+        val proof =
             JsonMapper
                 .shared()
                 .readTree(primaryStatus.body())
-                .path("exchange")
-                .path("sourceProof")
-                .asString(),
-        ).isEqualTo(sourceProof)
+                .at("/exchange/sourceProof")
+                .asString()
+        assertThat(proof).isEqualTo(sourceProof)
+        approveSourceHttp(token, transcript, exchange.nextRevision, primary)
+        return offer
+    }
+
+    private fun approveSourceHttp(
+        token: String,
+        transcript: PairingTranscript,
+        revision: Long,
+        primary: KeyPair,
+    ) {
         val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
         val approved = sign(primary, PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval))
-        val authorization = PairingEncoding.emptySourceAuthorization(transcript, exchange.nextRevision, validUntil)
+        val authorization = PairingEncoding.emptySourceAuthorization(transcript, revision, validUntil)
         val approval =
             JsonMapper.shared().writeValueAsString(
                 mapOf(
-                    "revision" to exchange.nextRevision,
+                    "revision" to revision,
                     "validUntil" to validUntil.toString(),
                     "confirmationSignature" to approved,
                     "authorizationSignature" to sign(primary, authorization),
                 ),
             )
-        assertThat(apiRequest("/pairing/$id/approve", approval, token).statusCode()).isEqualTo(204)
-        return offer
+        val path = "/pairing/${transcript.offer.challengeId}/approve"
+        assertThat(apiRequest(path, approval, token).statusCode()).isEqualTo(204)
     }
 
     private fun signedTransition(
@@ -535,31 +544,40 @@ class MirrorLineServerTest {
         val contextRequest = """{"publicKey":"${context.previousKey}"}"""
         val contextResponse = apiRequest("/primary-transfer/context", contextRequest, token)
         assertThat(contextResponse.statusCode()).isEqualTo(200)
-        assertThat(
+        val sequence =
             JsonMapper
                 .shared()
                 .readTree(contextResponse.body())
                 .path("sequence")
-                .asLong(),
-        ).isEqualTo(1)
+                .asLong()
+        assertThat(sequence).isEqualTo(1)
         assertThat(approveTransferHttp(proof, possession, token)).isEqualTo(204)
         assertThat(transfers.approve(token, proof, possession)).isFalse()
         assertThat(sessionStatus("GET", "", token)).isEqualTo(401)
         assertThat(sessionStatus("POST", "/refresh", refresh)).isEqualTo(401)
         val (next, _) = sessionTokens(signIn(installation, alias))
+        assertTransferredSource(next, offer, transfer, old, replacement)
+    }
+
+    private fun assertTransferredSource(
+        next: String,
+        offer: SourceOffer,
+        transfer: PrimaryTransfer,
+        old: KeyPair,
+        replacement: KeyPair,
+    ) {
         val link = checkNotNull(links.listPrimaryLinks(next)?.single())
         val progress = checkNotNull(pairingProgress.forSource(link.challengeId, offer.credential))
         assertThat(progress.transfers.single().transfer).isEqualTo(transfer)
         val sources = apiRequest("/device-links", token = next)
         assertThat(sources.statusCode()).isEqualTo(200)
-        assertThat(
+        val listedId =
             JsonMapper
                 .shared()
                 .readTree(sources.body())
-                .get(0)
-                .path("challengeId")
-                .asString(),
-        ).isEqualTo(link.challengeId.toString())
+                .at("/0/challengeId")
+                .asString()
+        assertThat(listedId).isEqualTo(link.challengeId.toString())
         val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
         val oldProof = signedTransition(old, link.sourceDeviceId, link.challengeId, suspend)
         val newProof = signedTransition(replacement, link.sourceDeviceId, link.challengeId, suspend)
@@ -569,13 +587,7 @@ class MirrorLineServerTest {
         val source = apiRequest("/pairing/${link.challengeId}/source", token = offer.credential)
         val state = JsonMapper.shared().readTree(source.body())
         assertThat(state.path("transition").path("status").asString()).isEqualTo("Suspended")
-        assertThat(
-            state
-                .path("transfers")
-                .get(0)
-                .path("publicKey")
-                .asString(),
-        ).isEqualTo(incoming.publicKey)
+        assertThat(state.at("/transfers/0/publicKey").asString()).isEqualTo(transfer.incoming.publicKey)
     }
 
     private fun approveTransferHttp(
