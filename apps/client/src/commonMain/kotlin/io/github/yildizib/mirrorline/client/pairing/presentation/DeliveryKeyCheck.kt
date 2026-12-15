@@ -175,10 +175,13 @@ internal class DeliveryKeySetup(
                 connections.deliveryEvents.sendCalls(link).callSyncStatus()
             }
 
+            DeliveryOperation.Notifications -> {
+                connections.deliveryEvents.sendNotifications(link).notificationSyncStatus()
+            }
+
             DeliveryOperation.Receive -> {
                 val allowed = link.consent.permissions
-                val smsAllowed = SmsPermission.View.sharingPermission in allowed
-                val historyAllowed = smsAllowed || SharingPermission.ViewCalls in allowed
+                val historyAllowed = allowed.any { it in historyPermissions }
                 if (historyAllowed || StatusDeliveryEvent.permission in allowed) {
                     receiveEvents(link, historyAllowed)
                 } else {
@@ -231,7 +234,21 @@ internal class DeliveryKeySetup(
         }
 }
 
-internal enum class DeliveryOperation { Check, Status, Sms, Calls, Receive }
+internal enum class DeliveryOperation { Check, Status, Sms, Calls, Notifications, Receive }
+
+private val historyPermissions =
+    setOf(
+        SharingPermission.ViewSms,
+        SharingPermission.ViewCalls,
+        SharingPermission.ViewNotifications,
+    )
+
+private fun PairingResult<Int>.notificationSyncStatus(): String =
+    when (this) {
+        is PairingResult.Success -> "Pending encrypted notifications synced."
+        PairingResult.Unavailable -> "Delivery unavailable. Retry encrypted notifications."
+        PairingResult.Rejected -> LINK_UNAVAILABLE
+    }
 
 private fun PairingResult<Int>.callSyncStatus(): String =
     when (this) {

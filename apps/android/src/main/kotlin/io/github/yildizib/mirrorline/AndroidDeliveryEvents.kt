@@ -4,6 +4,9 @@ import android.database.sqlite.SQLiteException
 import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryEntry
 import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.DeliveryEventGateway
+import io.github.yildizib.mirrorline.client.pairing.application.NotificationHistoryPage
+import io.github.yildizib.mirrorline.client.pairing.application.NotificationHistoryScope
+import io.github.yildizib.mirrorline.client.pairing.application.NotificationPreferences
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
@@ -14,6 +17,7 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
+import io.github.yildizib.mirrorline.notifications.domain.NotificationId
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
@@ -46,6 +50,9 @@ internal class AndroidDeliveryEvents(
     private val clock: Clock = Clock.System,
     private val smsNotifications: AndroidSmsNotifications? = null,
     private val calls: AndroidCallDelivery? = null,
+    private val notificationHistory: AndroidNotificationHistory? = null,
+    private val notificationUpload: AndroidNotificationUpload? = null,
+    private val notificationAlerts: AndroidMirroredNotificationAlerts? = null,
 ) : DeliveryEventGateway {
     private val sync = Mutex()
 
@@ -72,6 +79,32 @@ internal class AndroidDeliveryEvents(
 
     override suspend fun sendCalls(link: VerifiedDeliveryLink): PairingResult<Int> =
         onDeliveryStorage { calls?.send(link) ?: PairingResult.Rejected }
+
+    override suspend fun sendNotifications(link: VerifiedDeliveryLink): PairingResult<Int> =
+        onDeliveryStorage { notificationUpload?.send(link) ?: PairingResult.Rejected }
+
+    override suspend fun notificationHistory(scopes: List<NotificationHistoryScope>): NotificationHistoryPage? =
+        onDeliveryStorage { notificationHistory?.history(scopes) }
+
+    override suspend fun setNotificationPreferences(preferences: NotificationPreferences) =
+        onDeliveryStorage {
+            notificationHistory?.setPreferences(preferences)
+            notificationAlerts?.clearAll()
+            Unit
+        }
+
+    override suspend fun dismissNotification(
+        scope: NotificationHistoryScope,
+        id: NotificationId,
+        revision: Long,
+    ): Boolean =
+        onDeliveryStorage {
+            if (scope.sourceId != id.sourceId || notificationHistory?.dismiss(scope.storageKey, id, revision) != true) {
+                return@onDeliveryStorage false
+            }
+            notificationAlerts?.clear(scope.storageKey, id)
+            true
+        }
 
     override suspend fun callHistory(scopes: List<CallHistoryScope>): List<CallHistoryEntry> =
         onDeliveryStorage { calls?.history(scopes).orEmpty() }
@@ -154,13 +187,37 @@ internal class AndroidDeliveryEvents(
         payload: ByteArray,
     ): Boolean {
         val message = envelope.header.messageId
-        return if (envelope.header.permission == SharingPermission.ViewCalls) {
-            calls?.commit(link, envelope, payload) == true
-        } else if (StatusDeliveryEvent.matches(envelope.header, payload)) {
-            store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
-        } else {
-            commitSms(link, envelope, payload)
+        return when {
+            envelope.header.permission == SharingPermission.ViewCalls -> {
+                calls?.commit(link, envelope, payload) == true
+            }
+
+            envelope.header.permission == SharingPermission.ViewNotifications -> {
+                commitNotification(link, envelope, payload)
+            }
+
+            StatusDeliveryEvent.matches(envelope.header, payload) -> {
+                store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
+            }
+
+            else -> {
+                commitSms(link, envelope, payload)
+            }
         }
+    }
+
+    private fun commitNotification(
+        link: VerifiedDeliveryLink,
+        envelope: DeliveryEnvelope,
+        payload: ByteArray,
+    ): Boolean {
+        val event = NotificationEventJson.decode(payload)?.takeIf { it.matches(envelope.header) }
+        val history = notificationHistory
+        if (event == null || history == null) return false
+        val fingerprint = signing.digest(envelope.signedBytes()).toHexString()
+        val result = history.applyEvent(link.storageScope, envelope.header.messageId, fingerprint, event)
+        if (result == NotificationCommit.Applied) notificationAlerts?.apply(link.storageScope, event)
+        return result != NotificationCommit.Conflict
     }
 
     private fun commitSms(

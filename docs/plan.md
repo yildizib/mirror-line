@@ -17,22 +17,24 @@ Android screens to each live slice.
 | [5](tasks.md#phase-5) | Android Source → Primary SMS | Supported SMS flows verified on Android |
 | [6](tasks.md#phase-6) | Calls | Supported call flows verified on Android |
 | [7](tasks.md#phase-7) | App notifications | Consent and notification privacy verified |
-| [8](tasks.md#phase-8) | Battery and connectivity | Background, reconnect and battery flows verified with emulators and fixtures; physical measurements deferred to Phase 11 |
+| [8](tasks.md#phase-8) | Battery and connectivity | Background, reconnect and battery flows verified locally; physical measurements deferred to final external validation |
 | [9](tasks.md#phase-9) | iOS Primary | Supported Primary flows verified on iOS |
 | [10](tasks.md#phase-10) | Desktop Companion | Authorized flows verified on supported desktop targets |
-| [11](tasks.md#phase-11) | Android security, performance, infrastructure hardening and physical verification | Begin hardware verification only after Phase 8 and completion of all in-scope Android V1 screens |
-| [12](tasks.md#phase-12) | Release readiness | Release rehearsal and readiness evidence accepted |
+| [11](tasks.md#phase-11) | Local security, performance and infrastructure hardening | Local hardening and operations checks pass |
+| [12](tasks.md#phase-12) | Release rehearsal and final external verification | Local rehearsal passes first; the final external validation group is required for release acceptance |
 
 Current execution is Android-first. iPhone, iPad, iOS simulator, and
 macOS/Desktop work are deferred; phases 9 and 10 are retained as future plans.
 The Android path goes directly from 8 to 11, then 12.
 
-Build infrastructure only as a working feature needs it. Use emulators and
-local fixtures until all in-scope Android V1 screens and their flows are
-complete. Verify physical devices, including hardware-specific Doze and OEM
-behavior, in Phase 11. Add push when sync needs it. Reserve broad load tests
-for Phase 11 and production mail and deployment preparation for Phase 12. Keep the
-existing quality checks and test each slice as it lands.
+Build infrastructure only as a working feature needs it. Complete every
+locally reproducible check with JVM tests, isolated emulators, Docker and
+local service fixtures. Run broad local load checks in Phase 11 and
+rehearse release and operations locally in Phase 12. Run the
+[final external validation group](tasks.md#final-external-validation)
+after that local work. Physical Android, live provider, and VPS evidence
+remain prerequisites for release where applicable. Keep the existing
+quality checks and test each slice as it lands.
 
 V1 uses KMP and Compose Multiplatform with Android first, and a Kotlin Spring
 Boot server. The hub-and-spoke model keeps message content end-to-end encrypted.

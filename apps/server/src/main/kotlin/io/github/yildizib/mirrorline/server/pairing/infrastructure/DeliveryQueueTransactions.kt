@@ -5,6 +5,7 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.server.pairing.application.DeliveryEnvelopeWire
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
@@ -42,6 +43,7 @@ internal class DeliveryQueueTransactions(
     private val jdbc: JdbcClient,
     private val clock: Clock,
     @Value("\${mirrorline.delivery.retention-hours:72}") retentionHours: Long,
+    private val events: ApplicationEventPublisher,
 ) {
     private val retention = Duration.ofHours(retentionHours).also { require(!it.isNegative && !it.isZero) }
     private val json = JsonMapper.shared()
@@ -55,9 +57,12 @@ internal class DeliveryQueueTransactions(
         val event = request.decode()?.takeIf { it.isValidAt(clock.instant().toKotlinInstant()) } ?: return false
         val route = directory.eventRoute(credential, challenge, sending = true)
         return route?.let { current ->
-            isWithinRetention(event) && current.allows(event) &&
-                checkNotNull(PairingPublicKey.parse(current.source.sourceKey))
-                    .verifies(event.signedBytes(), request.signature) && store(current, event, request)
+            val accepted =
+                isWithinRetention(event) && current.allows(event) &&
+                    checkNotNull(PairingPublicKey.parse(current.source.sourceKey))
+                        .verifies(event.signedBytes(), request.signature) && store(current, event, request)
+            if (accepted) events.publishEvent(DeliveryWakeRequested(current.recipient.device))
+            accepted
         } == true
     }
 

@@ -160,7 +160,7 @@ internal suspend fun <T> sendLocalRequest(
             connection.requestMethod = request.method
             connection.instanceFollowRedirects = false
             connection.connectTimeout = REQUEST_TIMEOUT_MILLIS
-            connection.readTimeout = REQUEST_TIMEOUT_MILLIS
+            connection.readTimeout = request.readTimeoutMillis
             request.token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             request.body?.let { body ->
                 connection.doOutput = true
@@ -187,4 +187,5 @@ internal class ApiRequest(
     val token: String? = null,
     val body: JSONObject? = null,
     val oneShot: Boolean = false,
+    val readTimeoutMillis: Int = REQUEST_TIMEOUT_MILLIS,
 )

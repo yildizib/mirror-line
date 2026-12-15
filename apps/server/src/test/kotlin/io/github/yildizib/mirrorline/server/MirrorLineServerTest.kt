@@ -121,6 +121,9 @@ class MirrorLineServerTest {
 
     private val client = HttpClient.newHttpClient()
 
+    @Autowired
+    private lateinit var fakeFcm: FakeFcm
+
     @Test
     fun `registration stores a password hash and sends one usable verification code`() {
         assertThat(register("first").statusCode()).isEqualTo(202)
@@ -525,6 +528,52 @@ class MirrorLineServerTest {
         assertThat(apiRequest(path, token = primary).statusCode()).isEqualTo(expected)
         assertThat(apiRequest(path, token = source).statusCode()).isEqualTo(403)
         assertThat(apiRequest("$path&asSource=true", token = primary).statusCode()).isEqualTo(403)
+    }
+
+    @Test
+    fun `fake FCM wakes with no event data and provider failures preserve the committed queue`() {
+        val primaryToken = verifiedSession("delivery-fcm").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val link = enrollSource(primaryToken, source, primary)
+        val challenge = UUID.fromString(link.offer.challengeId)
+        val queue = "/delivery/queue/$challenge"
+        updateDeliveryConsent(challenge, link.credential, source, SourceConsent(1, setOf(SharingPermission.ViewStatus)))
+        val header = deliveryFixture(primaryToken, link, primary)
+        val token = "synthetic-fcm-registration"
+        val expected = """{"message":{"token":"$token","data":{"wake":"1"}}}"""
+        val json = JsonMapper.shared()
+        val count = fakeFcm.requests.size
+        fakeFcm.register(header.recipientId, token)
+
+        fun enqueue(expectedRows: Int) {
+            val event = header.copy(messageId = UUID.randomUUID().toString()).signedJson(source)
+            assertThat(apiRequest(queue, event, link.credential).statusCode()).isEqualTo(202)
+            assertQueueSize(queue, primaryToken, expectedRows)
+        }
+
+        enqueue(1)
+        fakeFcm.respondWith(503, """{"error":{"status":"UNAVAILABLE"}}""")
+        enqueue(2)
+        assertThat(fakeFcm.registration(header.recipientId)).isEqualTo(token)
+        val invalid =
+            """
+            {"error":{"details":[{
+              "@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"UNREGISTERED"
+            }]}}
+            """.trimIndent()
+        fakeFcm.respondWith(404, invalid)
+        enqueue(3)
+        assertThat(fakeFcm.registration(header.recipientId)).isNull()
+        enqueue(4)
+        val requests = fakeFcm.requests.drop(count)
+        assertThat(requests).hasSize(3)
+        requests.forEach { recorded ->
+            assertThat(recorded.method).isEqualTo("POST")
+            assertThat(recorded.authorization).isEqualTo("Bearer fixture-bearer")
+            assertThat(json.readTree(recorded.body)).isEqualTo(json.readTree(expected))
+        }
     }
 
     @Test
@@ -1232,6 +1281,9 @@ class MirrorLineServerTest {
         @Bean
         @Primary
         fun testClock() = TestClock()
+
+        @Bean
+        internal fun fakeFcm() = FakeFcm()
     }
 
     class TestClock : Clock() {

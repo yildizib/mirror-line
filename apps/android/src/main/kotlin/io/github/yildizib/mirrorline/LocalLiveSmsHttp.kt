@@ -8,6 +8,7 @@ import java.net.HttpURLConnection
 import java.util.UUID
 
 internal class LocalLiveSmsHttp(
+    private val channel: LiveDeliveryChannel = LiveDeliveryChannel.Sms,
     private val open: (String) -> HttpURLConnection = ::openLocalApi,
 ) {
     suspend fun exchange(
@@ -15,7 +16,7 @@ internal class LocalLiveSmsHttp(
         envelope: DeliveryEnvelope,
     ): LiveSmsResponse {
         val request = action(link, envelope)
-        return sendLocalRequest(link.liveSmsPath, LiveSmsResponse.Unavailable, request, open = open) { response ->
+        return sendLocalRequest(path(link), LiveSmsResponse.Unavailable, request, open = open) { response ->
             when (response.responseCode) {
                 HttpURLConnection.HTTP_OK -> {
                     response.read { LiveSmsResponse.Report(it.deliveryEnvelope()) }
@@ -38,8 +39,8 @@ internal class LocalLiveSmsHttp(
     }
 
     suspend fun receive(link: VerifiedDeliveryLink): LiveSmsReceive {
-        val request = ApiRequest("GET", link.credential)
-        val path = "${link.liveSmsPath}/receive"
+        val request = ApiRequest("GET", link.credential, readTimeoutMillis = LIVE_WINDOW_READ_TIMEOUT)
+        val path = "${path(link)}/receive"
         return sendLocalRequest(path, LiveSmsReceive.Unavailable, request, open = open) { response ->
             when (response.responseCode) {
                 HttpURLConnection.HTTP_NO_CONTENT -> {
@@ -65,9 +66,21 @@ internal class LocalLiveSmsHttp(
         exchange: UUID,
         envelope: DeliveryEnvelope,
     ): Boolean =
-        sendLocalRequest("${link.liveSmsPath}/result/$exchange", false, action(link, envelope), open = open) {
+        sendLocalRequest("${path(link)}/result/$exchange", false, action(link, envelope), open = open) {
             it.responseCode == HttpURLConnection.HTTP_NO_CONTENT
         }
+
+    private fun path(link: VerifiedDeliveryLink): String {
+        val challenge = UUID.fromString(link.challengeId)
+        return "/delivery/${channel.segment}/$challenge"
+    }
+}
+
+internal enum class LiveDeliveryChannel(
+    val segment: String,
+) {
+    Sms("sms-live"),
+    Notifications("notification-live"),
 }
 
 internal sealed interface LiveSmsResponse {
@@ -91,13 +104,19 @@ internal sealed interface LiveSmsReceive {
     ) : LiveSmsReceive
 }
 
-private val VerifiedDeliveryLink.liveSmsPath: String
-    get() = "/delivery/sms-live/${UUID.fromString(challengeId)}"
-
 private fun action(
     link: VerifiedDeliveryLink,
     envelope: DeliveryEnvelope,
-): ApiRequest = ApiRequest(token = link.credential, body = envelope.toDeliveryJson(), oneShot = true)
+): ApiRequest =
+    ApiRequest(
+        token = link.credential,
+        body = envelope.toDeliveryJson(),
+        oneShot = true,
+        readTimeoutMillis = LIVE_WINDOW_READ_TIMEOUT,
+    )
+
+// The servlet may expire a long poll on its next background timeout check.
+private const val LIVE_WINDOW_READ_TIMEOUT = 8_000
 
 private inline fun <T> HttpURLConnection.read(parse: (JSONObject) -> T): T? =
     try {

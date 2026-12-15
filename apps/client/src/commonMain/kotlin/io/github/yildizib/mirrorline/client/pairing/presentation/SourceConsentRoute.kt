@@ -56,9 +56,31 @@ internal fun SourceConsentRoute(
             }
             SourceSmsOptions(connections, state, snapshot, setup)
             SourceCallOptions(connections, state, snapshot, setup)
+            SourceNotificationOptions(connections, state, snapshot, setup)
         }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
     }
+}
+
+@Composable
+private fun SourceNotificationOptions(
+    connections: PairingConnections,
+    state: SourceConsentState,
+    snapshot: SourceLinkSnapshot,
+    setup: DeliveryKeySetup,
+) {
+    if (SharingPermission.ViewNotifications !in state.saved.permissions) return
+    val controls = connections.sourceNotificationControls ?: return
+    controls(
+        SourceNotificationAccess(
+            snapshot.link.offer.offer.challengeId,
+            snapshot.link.exchange.transcript.source.deviceId,
+            state.saved,
+            state.lifecycleRevision,
+            snapshot.link.approval.validUntil,
+        ),
+    )
+    DeliveryCheck("Sync encrypted notifications") { setup.source(snapshot, DeliveryOperation.Notifications) }
 }
 
 @Composable
