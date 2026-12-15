@@ -163,3 +163,32 @@ The Source cannot grant new Decline access in this candidate; an existing
 grant can still be unchecked and removed. Primary has no Decline
 dispatch or delayed action. The C2 evidence documents why a late
 screening response and untargeted `endCall()` do not meet C5.
+
+## C6 exact-candidate acceptance
+
+- Implementation candidate: `ad0738ade1170211da10e17d5a1ae4f5ff891801`;
+  `develop` base: `53e156b50cb783b62decead1f28d6aac35b32fe2`.
+- Self-review and local self-verification: `tools/qa/verify` passed in a
+  clean detached checkout with Java 21, Gradle 9.7.1, a 1.5 GB Gradle
+  heap and two workers. The default 512 MB heap failed during Android
+  packaging; the same candidate passed on a fresh checkout with the
+  increased heap. Pairing-core passed 49 JVM tests, account-core passed
+  22, and the server passed 28. JVM Kover recorded 43/43 executable
+  lines and 43/58 branches in the two new pairing-core call sources.
+  It does not measure the Android or Compose changes.
+- Exact debug APK on API 37: 32 Android tests passed and five opt-in
+  tests were skipped. The paired Primary showed grouped `Unknown`
+  records. A data-bearing local wake made no queue request. An empty
+  TLS wake fetched and acknowledged the two call events without
+  Primary manually syncing, adding one protected record. The Source
+  showed a disabled Decline grant, and Google Phone still resolved as
+  the default dialer.
+- The Source keeps the existing phone app and observes only with the
+  granted line on its resumed sharing screen. No reliable caller
+  number, missed-call classification, multi-SIM behavior, or supported
+  targeted Decline was established. Live FCM remains tracked by
+  [#307](https://github.com/yildizib/mirror-line/issues/307). Physical
+  Android, carrier and OEM checks remain in Phase 11.
+
+Local exact-build evidence, artifact digests, coverage XML and emulator
+logs are in `.git/qa-evidence/311-ad0738ade1170211da10e17d5a1ae4f5ff891801-retry/`.
