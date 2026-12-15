@@ -2,10 +2,12 @@
 
 ## Current handoff note
 
-2026-12-15 — 2/6 tasks complete. The work branch is
+2026-12-15 — 2/8 tasks complete. The work branch is
 `feature/300-primary-account-sessions`, based on Phase 1 merge `7756eda`.
 The Pure Kotlin password and email verification policies are in place. Next:
-wire PostgreSQL, the OTP outbox, and Android registration. No PR is open.
+T2a (2A), Android screens and navigation with emulator test data. T3 and T4
+deliver the local server flow in 2B, then T4a and T5 complete session and
+account controls in 2C. No PR is open.
 
 ## Targeted evidence
 
@@ -21,4 +23,4 @@ wire PostgreSQL, the OTP outbox, and Android registration. No PR is open.
 
 ## Final acceptance
 
-Pending K1–K3 on a fixed candidate.
+Pending K0–K3 on a fixed candidate.

@@ -20,9 +20,14 @@
 | --- | --- | --- | --- | --- |
 | V1-300 · [#300](https://github.com/yildizib/mirror-line/issues/300) | P0 | Yes | In progress | [Plan](features/F-300-primary-account-sessions/plan.md) · [Tasks](features/F-300-primary-account-sessions/tasks.md) · [Delivery](features/F-300-primary-account-sessions/delivery-record.md) |
 
+1. **2A · T2a (next):** Android UI, navigation and emulator walkthrough with test data.
+2. **2B · T3 → T4:** Registration, email verification and first login against the local server.
+3. **2C · T4a → T5:** Session management, account security and recovery.
+4. **T6:** Verify and deliver the integrated candidate. No physical device is required for Phase 2.
+
 ## Phase 3
 
-Pairing and authorization — waiting for Phase 2.
+Pairing and authorization — waiting for Phase 2C.
 
 ## Phase 4
 
@@ -54,9 +59,10 @@ Desktop Companion — deferred while Android-first work is active.
 
 ## Phase 11
 
-Security, performance, and physical verification — waiting for mature
-feature flows. Execute the [Android lifecycle protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md)
-on working feature candidates and consolidate the evidence here.
+Security, performance, infrastructure hardening and physical verification —
+waiting for Phase 8 only. Phases 9 and 10 do not block Android. Run the
+[Android lifecycle protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md)
+on mature feature candidates and consolidate device evidence here.
 
 ## Phase 12
 

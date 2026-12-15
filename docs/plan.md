@@ -7,7 +7,9 @@ Deliver vertical slices with the affected client, server, and tests together.
 | --- | --- | --- |
 | [0](tasks.md#phase-0) | Flutter archive and clean Kotlin setup | Legacy reference is traceable; V1 records, skeleton, and local gate are verified |
 | [1](tasks.md#phase-1) | Architecture, security, early platform feasibility planning | Architecture rules verified locally, security decisions recorded, and device protocol ready for a working feature |
-| [2](tasks.md#phase-2) | Accounts and sessions | Registration, verification, recovery, and revocation verified |
+| [2A](tasks.md#phase-2) | Android UI and navigation | On an emulator, navigate from welcome through account screens to the empty home screen using test data |
+| [2B](tasks.md#phase-2) | Registration and first login | Android registers, verifies email and signs in against the local server |
+| [2C](tasks.md#phase-2) | Sessions and account security | Session rotation, revocation, recovery, security settings and deletion verified |
 | [3](tasks.md#phase-3) | Pairing and authorization | Primary-approved pairing and revoked-device rejection verified |
 | [4](tasks.md#phase-4) | E2EE, delivery, ACK, and sync | Encrypted delivery, restart recovery, and replay handling verified |
 | [5](tasks.md#phase-5) | Android Source → Primary SMS | Supported SMS flows verified on Android |
@@ -16,11 +18,18 @@ Deliver vertical slices with the affected client, server, and tests together.
 | [8](tasks.md#phase-8) | Battery and connectivity | Background, reconnect, and battery behavior measured on devices |
 | [9](tasks.md#phase-9) | iOS Primary | Supported Primary flows verified on iOS |
 | [10](tasks.md#phase-10) | Desktop Companion | Authorized flows verified on supported desktop targets |
-| [11](tasks.md#phase-11) | Security, performance, and physical verification | Feature-level physical checks completed and required release-candidate evidence reviewed |
+| [11](tasks.md#phase-11) | Android security, performance, infrastructure hardening and physical verification | Device checks and release-candidate evidence reviewed after Phase 8 |
 | [12](tasks.md#phase-12) | Release readiness | Release rehearsal and readiness evidence accepted |
 
 Current execution is Android-first. iPhone, iPad, iOS simulator, and
 macOS/Desktop work are deferred; phases 9 and 10 are retained as future plans.
+The Android path goes directly from 8 to 11, then 12.
+
+Build infrastructure only as a working feature needs it. Start with the
+emulator and local fixtures. Add push when sync needs it and test Doze and
+OEM behavior on mature Android flows. Reserve broad load tests for Phase 11
+and production mail and deployment preparation for Phase 12. Keep the
+existing quality checks and test each slice as it lands.
 
 V1 uses KMP and Compose Multiplatform with Android first, and a Kotlin Spring
 Boot server. The hub-and-spoke model keeps message content end-to-end encrypted.
