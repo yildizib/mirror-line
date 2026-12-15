@@ -310,3 +310,52 @@ handler or operating-system side effect was used.
 
 `ktlintCheck`, `detekt`, pairing-core and server Kover gates passed.
 All 25 pairing-core JVM tests and all 26 server JVM tests passed.
+
+### T7 exact-candidate verification
+
+Self-review and local verification were performed by one agent.
+
+- Candidate: `d27777b8ffa1046e1f1b2dbe79b6ac0402ad6fc4`.
+- Target `origin/develop` and merge base:
+  `bd5a3dddccc572afdf1eb01e781a4ac0f054cb08`.
+- Environment: macOS 27.2.1 arm64, Microsoft OpenJDK 21.0.12.1,
+  Gradle 9.7.1 and Colima Docker 29.5.2.
+- `tools/qa/verify --candidate <candidate> --base <base> --evidence <external-directory>`
+  ran from a clean detached checkout. Whitespace, Java, Gradle,
+  quality, and build-and-test all returned exit code 0; `source_unchanged`
+  was `true`.
+- The local Git directory retains the manifest, command logs, coverage
+  XMLs and Android instrumentation evidence under
+  `qa-evidence/306-d27777b8ffa1046e1f1b2dbe79b6ac0402ad6fc4/`.
+  Manifest SHA-256:
+  `9b3f9c0fffc1bfb1a0e4c62b0403aa60e82edeb6794e20e097069cc5815f0107`.
+
+| JVM module | Tests passed | Overall executable lines | Changed executable lines |
+| --- | ---: | ---: | ---: |
+| Server (including PostgreSQL and architecture) | 26 | 1,520/1,574 | 234/235 |
+| Account core | 22 | 206/206 | No changed executable lines |
+| Pairing core | 25 | 274/280 | 71/74 |
+
+The changed `PairingRepositories.kt` interface declaration has no
+executable Kover record. JVM coverage does not measure the changed
+Android app or Compose client code; the emulator walkthroughs and
+instrumentation are the evidence for those paths.
+
+| Exact detached artifact | SHA-256 |
+| --- | --- |
+| Android debug APK | `413c037c5df9329bab35f4de6fb6024529b8036227ee10f3f267bbcd0af9a625` |
+| Server boot JAR | `f564ddd1f0d985cd163099619950c5fa2289277061b982b795f027e76212f5af` |
+| Android instrumentation APK | `cf8a88de717e44b5af99a72939ab29590fc831a9ed0e589a428fc1ea18441a4e` |
+
+The detached debug and instrumentation APK builds were installed on
+`MirrorLine306Source` and `MirrorLine306Primary` (API 37). Five normal
+instrumentation tests passed on each; the separately scripted Companion
+fixture was skipped as designed. Every ZIP member in both detached APKs
+matched the corresponding previously exercised APK, although the full
+archive hashes differed. Production sources are unchanged since the
+isolated HTTPS wake walkthrough. The server artifact hash matches the
+JAR used in the earlier live checks.
+
+**T7 local gate: PASS.** Live FCM provider verification is still open;
+the T5 evidence covers the isolated wake fixture. Delivery, final
+acceptance and post-merge cleanup have not been recorded.
