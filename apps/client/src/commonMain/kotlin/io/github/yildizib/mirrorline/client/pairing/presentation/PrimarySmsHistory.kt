@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,9 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
+import io.github.yildizib.mirrorline.client.pairing.application.SmsDraftKey
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryPage
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
+import io.github.yildizib.mirrorline.sms.domain.SmsConversationKey
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 import io.github.yildizib.mirrorline.sms.domain.SmsSim
 import kotlinx.coroutines.delay
@@ -91,7 +94,23 @@ private fun HistoryContent(
     SmsConversationList(
         loaded.page.conversations,
         onMarkRead = { conversation -> onUpdated(delivery.markSmsRead(loaded.scopes, conversation)) },
+        draftControl = { conversation -> ConversationDraft(connections, loaded.scopes, conversation) },
     ) { query -> delivery.smsConversations(loaded.scopes, query).conversations }
+}
+
+@Composable
+private fun ConversationDraft(
+    connections: PairingConnections,
+    scopes: List<SmsHistoryScope>,
+    conversation: SmsConversation,
+) {
+    val store = connections.smsDrafts
+    val peer = conversation.peerAddress
+    val scope = scopes.singleOrNull { it.sourceId == conversation.sourceId }
+    if (store != null && peer != null && scope != null) {
+        val draft = SmsDraftKey(scope, SmsConversationKey(conversation.sourceId, conversation.sim, peer))
+        key(draft) { SmsDraftControl(store, draft) }
+    }
 }
 
 private suspend fun loadSmsHistory(
@@ -147,6 +166,7 @@ private fun RetentionOptions(
 fun SmsConversationList(
     conversations: List<SmsConversation>,
     onMarkRead: (suspend (SmsConversation) -> Unit)? = null,
+    draftControl: (@Composable (SmsConversation) -> Unit)? = null,
     search: suspend (String) -> List<SmsConversation>,
 ) {
     var source by remember { mutableStateOf<String?>(null) }
@@ -165,6 +185,7 @@ fun SmsConversationList(
         Text(conversation.peerAddress ?: "Unknown sender", modifier = Modifier.testTag("sms-sender"))
         Text("Source ${conversation.sourceId.takeLast(FILTER_ID_SUFFIX)} · ${simLabel(conversation.sim)}")
         if (onMarkRead != null) ConversationReadControl(conversation, onMarkRead)
+        draftControl?.invoke(conversation)
     }
 }
 

@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
             ),
             fixture.wake,
             sourceSmsControls = { AndroidSmsControls(context, smsOutbox, it) },
+            smsDrafts = AndroidSmsDraftStore(context),
         )
     }
 

@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthority
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PrimaryTransferGateway
+import io.github.yildizib.mirrorline.client.pairing.application.SmsDraftStore
 import kotlinx.coroutines.flow.Flow
 
 class PairingConnections(
@@ -22,6 +23,7 @@ class PairingConnections(
     val deliveryEvents: DeliveryEventGateway,
     val deliveryWake: Flow<Unit>,
     val sourceSmsControls: (@Composable (SourceSmsAccess) -> Unit)? = null,
+    val smsDrafts: SmsDraftStore? = null,
 )
 
 data class SourceSmsAccess(

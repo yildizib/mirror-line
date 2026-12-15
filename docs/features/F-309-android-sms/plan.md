@@ -210,8 +210,7 @@ pairing-core and 26 server JVM tests, both Kover gates, and both Android
 debug APK builds. The grouping/search file covered 30/30 JVM lines and
 14/14 branches.
 
-Contact-name lookup, draft handling, and additional privacy options
-remain open under S4.
+Contact-name lookup and additional privacy options remain open under S4.
 
 ## S4 Local SMS retention
 
@@ -270,3 +269,33 @@ flag and original encrypted payload. The default Android suite passed
 and 26 server JVM tests, both Kover gates, both Android APK builds and
 server `bootJar` passed. The conversation projection file covered 33/33
 JVM lines and 18/18 branches.
+
+## S4 Primary local encrypted SMS drafts
+
+Primary now offers **Edit SMS draft** for conversations with a known
+peer and an unambiguous verified Source scope. It automatically commits
+edits locally and shows a **Draft** label in the conversation list
+without showing the text. The Android store protects the draft using
+Keystore AES-GCM, authenticating the account/device/generation/link
+scope, Source, SIM activation, and peer address. The stored lookup key
+is an opaque digest of that identity. Clearing the editor deletes only
+that conversation's draft.
+
+This implements the local part of decision 069. Drafts have no server
+sync. Clearing a draft after a successful SMS action will be connected
+when S5 adds the online send/reply flow.
+
+On the paired API 37 Primary, the editor autosaved a draft and the
+on-disk preference held ciphertext. After force-stop/restart, a second
+conversation had an empty editor. The original conversation showed only
+its **Draft** label in the list and restored the exact text when its editor
+opened. The synthetic draft was cleared afterward. The walkthrough and
+logs are retained in the local S1 evidence archive.
+
+Android instrumentation verified reopen with Unicode and whitespace
+preserved, peer/SIM/Source/account isolation, removal of only the open
+conversation's draft, and rejection of ciphertext copied to another
+conversation. The default run passed 15 tests and skipped three opt-in
+fixtures. Lint, Detekt, 33 pairing-core and 26 server JVM tests, both
+Kover gates, both Android APK builds and server `bootJar` passed. JVM
+Kover does not measure the Android draft store or Compose editor.
