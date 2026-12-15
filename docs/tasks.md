@@ -33,7 +33,9 @@
 
 ## Phase 4
 
-Encrypted delivery and sync — ready for Phase 4 planning.
+| Work | Priority | Mandatory | Status | Records |
+| --- | --- | --- | --- | --- |
+| V1-306 · [#306](https://github.com/yildizib/mirror-line/issues/306) | P0 | Yes | In progress | [Delivery contract and tasks](features/F-306-encrypted-delivery/plan.md) |
 
 ## Phase 5
 

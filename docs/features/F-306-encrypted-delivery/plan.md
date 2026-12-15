@@ -1,0 +1,47 @@
+# V1-306 — Android encrypted delivery and sync
+
+[Issue #306](https://github.com/yildizib/mirror-line/issues/306) ·
+[ADR 0002](../../architecture/adr/0002-trust-and-delivery.md) ·
+[Quality profile](../../quality-profile.md)
+
+Prove a live synthetic Android Source → Primary event before integrating
+SMS. Use an isolated PostgreSQL server and two Android emulators. Exercise
+Primary → Companion with a local fixture. Physical checks remain Phase 11.
+
+| Task | Depends on | Acceptance |
+| --- | --- | --- |
+| T1 Envelope contract | #303 | Valid shared vectors; changed authenticated metadata and invalid envelopes are rejected. |
+| T2 Authority | T1 | Enrollment, role, consent, authority generation and recipient keys are checked before enqueue and fetch. Suspended or revoked links fail closed. |
+| T3 Queue and ACK | T2 | Opaque PostgreSQL queue, batched paginated fetch, configurable retention (72 hours by default), and idempotent per-recipient ACK. |
+| T4 Android delivery | T3 | A live event is verified, decrypted and durably committed on Primary before sending ACK. |
+| T5 Restart and sync | T4 | Restart, reconnect and lost ACK do not duplicate effects. An isolated sync trigger exercises the fetch path; push carries only a wake signal. |
+| T6 Hub and action status | T4 | Primary re-encrypts for authorized Companion fixtures. An uncertain operation is queried by ID without retrying its effects. Offline commands are never queued. |
+| T7 Acceptance | T5, T6 | Exact candidate gate, emulator evidence, delivery and verified scoped cleanup. |
+
+The T1 canonical header/signature-input vectors and envelope structure
+validation pass `ktlintCheck`, `detekt`, and pairing-core JVM Kover. HPKE and
+Ed25519 interoperability vectors remain open until the adapter is exercised.
+
+## Envelope contract
+
+JSON transports one recipient envelope at a time. The authenticated header
+binds the schema version, message ID, sender, recipient, authority generation,
+recipient key ID, expiry and a payload purpose. IDs use canonical lowercase
+UUIDs and the HPKE recipient key ID is the lowercase SHA-256 fingerprint of
+its public-key bytes. Payload purpose is part of the authorization check;
+payload content stays encrypted. An action payload carries an operation ID,
+separate from its transport message ID.
+
+Use HPKE base mode with X25519/HKDF-SHA-256 and AES-128-GCM, with the canonical
+header as associated data. Ed25519 signs the canonical header plus the exact
+encapsulated key and ciphertext bytes. Fields are length-prefixed; the header
+and signature use distinct purpose labels. Base64url without padding is the
+JSON representation for binary fields. Validate the version and the current
+sender and recipient authority before using an envelope. The crypto adapters
+must verify the signature before attempting decryption.
+
+A valid unexpired envelope for a currently authorized recipient may be
+committed once. Changing the recipient, purpose or expiry invalidates its
+signature. A failed verification, failed decrypt or failed local commit must
+never produce an ACK. Repeated downloads of an already committed message may
+return the same ACK without applying its effects again.
