@@ -22,6 +22,7 @@ import io.github.yildizib.mirrorline.delivery.domain.SignedRecipientKey
 import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 
@@ -134,19 +135,22 @@ internal class DeliveryKeySetup(
         return if (peer == null) {
             "This device's delivery key is registered. Peer key is unavailable."
         } else if (verifyPeer(local.copy(deviceId = proof.peerId), proof.peerSigningKey, peer)) {
-            if (deliver) deliverStatus(route, proof, local, peer) else "Peer delivery key verified."
+            if (deliver) deliverEvents(route, proof, local, peer) else "Peer delivery key verified."
         } else {
             LINK_UNAVAILABLE
         }
     }
 
-    private suspend fun deliverStatus(
+    private suspend fun deliverEvents(
         route: DeliveryKeyRoute,
         proof: DeliveryLinkProof,
         local: DeliveryDevice,
         peer: SignedRecipientKey,
     ): String {
-        if (StatusDeliveryEvent.permission !in proof.consent.permissions) {
+        val allowed = proof.consent.permissions
+        val statusAllowed = StatusDeliveryEvent.permission in allowed
+        val smsAllowed = SmsPermission.View.sharingPermission in allowed
+        if (!statusAllowed && (route.asSource || !smsAllowed)) {
             return "Source has not allowed device status sharing."
         }
         val link =
@@ -156,7 +160,7 @@ internal class DeliveryKeySetup(
                 local,
                 peer.binding,
                 proof.peerSigningKey,
-                proof.consent.revision,
+                proof.consent,
                 proof.lifecycleRevision,
             )
         return if (route.asSource) {
@@ -166,14 +170,21 @@ internal class DeliveryKeySetup(
                 PairingResult.Rejected -> LINK_UNAVAILABLE
             }
         } else {
-            receiveStatus(link)
+            receiveEvents(link, smsAllowed)
         }
     }
 
-    private suspend fun receiveStatus(link: VerifiedDeliveryLink): String =
-        when (val result = connections.deliveryEvents.receiveStatus(link)) {
+    private suspend fun receiveEvents(
+        link: VerifiedDeliveryLink,
+        smsAllowed: Boolean,
+    ): String =
+        when (val result = connections.deliveryEvents.receiveEvents(link)) {
             is PairingResult.Success -> {
-                if (result.value == 0) "No pending device status." else "Device status committed and acknowledged."
+                if (smsAllowed) {
+                    if (result.value == 0) "No pending events." else "Encrypted events committed and acknowledged."
+                } else {
+                    if (result.value == 0) "No pending device status." else "Device status committed and acknowledged."
+                }
             }
 
             PairingResult.Unavailable -> {

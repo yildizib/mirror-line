@@ -2,11 +2,12 @@ package io.github.yildizib.mirrorline.client.pairing.application
 
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 
 interface DeliveryEventGateway {
     suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit>
 
-    suspend fun receiveStatus(link: VerifiedDeliveryLink): PairingResult<Int>
+    suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int>
 }
 
 data class VerifiedDeliveryLink(
@@ -15,6 +16,6 @@ data class VerifiedDeliveryLink(
     val local: DeliveryDevice,
     val peer: RecipientKeyBinding,
     val peerSigningKey: String,
-    val consentRevision: Long,
+    val consent: SourceConsent,
     val lifecycleRevision: Long,
 )

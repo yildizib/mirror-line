@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
+import java.security.GeneralSecurityException
 import java.util.UUID
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
@@ -26,6 +27,7 @@ internal class AndroidDeliveryEvents(
     private val signing: PairingDeviceKeys,
     private val recipientKeys: AndroidRecipientKeys,
     private val store: AndroidDeliveryStore,
+    private val smsInbox: AndroidSmsInbox,
     private val queue: LocalDeliveryQueue,
     private val clock: Clock = Clock.System,
 ) : DeliveryEventGateway {
@@ -33,14 +35,14 @@ internal class AndroidDeliveryEvents(
 
     override suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit> =
         onDeliveryStorage {
-            val scope = "${link.storageScope}:${link.consentRevision}:${link.lifecycleRevision}:${link.peer.publicKey}"
+            val scope = "${link.storageScope}:${link.consent.revision}:${link.lifecycleRevision}:${link.peer.publicKey}"
             val envelope = pendingStatus(scope) ?: store.queue(scope, sealStatus(link).toDeliveryJson().toString())
             val result = queue.enqueue(link, JSONObject(envelope))
             if (result is PairingResult.Success) store.removePending(scope, envelope)
             result
         }
 
-    override suspend fun receiveStatus(link: VerifiedDeliveryLink): PairingResult<Int> =
+    override suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int> =
         onDeliveryStorage {
             when (val result = queue.fetch(link)) {
                 is PairingResult.Success -> receivePage(link, result.value)
@@ -74,17 +76,31 @@ internal class AndroidDeliveryEvents(
         val matchesRoute =
             header.senderId == link.peer.device.deviceId &&
                 header.recipientId == link.local.deviceId &&
-                header.authorityGeneration == link.local.generation
+                header.authorityGeneration == link.local.generation &&
+                header.permission in link.consent.permissions
         val payload =
             if (matchesRoute) {
                 crypto.open(envelope, link.peerSigningKey, recipientKeys.key(link.local), clock.now())
             } else {
                 null
             }
-        val committed =
-            payload != null && StatusDeliveryEvent.matches(header, payload) &&
-                store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
+        val committed = payload != null && commitEvent(link, envelope, payload)
         return if (committed) queue.acknowledge(link, message) else PairingResult.Rejected
+    }
+
+    private fun commitEvent(
+        link: VerifiedDeliveryLink,
+        envelope: DeliveryEnvelope,
+        payload: ByteArray,
+    ): Boolean {
+        val message = envelope.header.messageId
+        return if (StatusDeliveryEvent.matches(envelope.header, payload)) {
+            store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
+        } else {
+            val sms = SmsEventJson.decode(envelope.header, payload)
+            val fingerprint = signing.digest(envelope.signedBytes()).toHexString()
+            sms != null && smsInbox.commit(link.storageScope, message, fingerprint, sms)
+        }
     }
 
     private fun pendingStatus(scope: String): String? {
@@ -123,6 +139,8 @@ internal class AndroidDeliveryEvents(
                 } catch (cause: SQLiteException) {
                     throw PairingStorageException(cause)
                 } catch (cause: JSONException) {
+                    throw PairingStorageException(cause)
+                } catch (cause: GeneralSecurityException) {
                     throw PairingStorageException(cause)
                 }
             }

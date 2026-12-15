@@ -38,7 +38,14 @@ class MainActivity : ComponentActivity() {
                     AndroidDeviceConfirmation,
                     LocalPrimaryTransferApi(installationId()),
                     LocalDeliveryKeys(recipientKeys),
-                    AndroidDeliveryEvents(crypto, keys, recipientKeys, deliveryStore, fixture.queue),
+                    AndroidDeliveryEvents(
+                        crypto,
+                        keys,
+                        recipientKeys,
+                        deliveryStore,
+                        AndroidSmsInbox(applicationContext),
+                        fixture.queue,
+                    ),
                     fixture.wake,
                 )
             }

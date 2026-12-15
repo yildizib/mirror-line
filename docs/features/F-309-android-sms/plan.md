@@ -81,3 +81,37 @@ including five SMS domain regressions; the two new domain files had
 41/41 measured executable lines covered. Instrumentation output remains
 in the local S1 archive. The Android intake, grant persistence, event
 queue wiring and protected Primary history are S3 work.
+
+## S3 protected Primary inbox checkpoint
+
+Primary sync checks the live signed category consent, verifies and
+decrypts the envelope, and accepts SMS only when its payload matches
+`view-sms`. Primary stores the SMS JSON encrypted with Android Keystore
+AES-GCM, authenticated against scope, message ID and signed-envelope
+fingerprint. Identical replay retains the first receipt; a conflicting
+fingerprint does not overwrite it. ACK follows successful storage.
+
+Self-verification used two paired API 37 AVDs and isolated PostgreSQL.
+Source granted only `view-sms`. The Source instrumentation fixture
+verified the live Primary binding, signed and sealed a synthetic SMS and
+submitted it to the real event queue. PostgreSQL showed one pending
+envelope with neither the address nor the message body in plaintext.
+
+A temporary PostgreSQL trigger rejected the ACK. After force-stop,
+Primary's SQLite already contained one protected receipt for the message
+and the server still had no ACK. Removing the trigger and syncing after
+restart left that receipt byte-for-byte unchanged and stored one ACK.
+The temporary trigger and function were removed. Android instrumentation
+also verified detection of a conflicting fingerprint and a changed
+encryption scope. The default run passed eight tests and skipped the
+two externally orchestrated fixtures as expected.
+
+`ktlintCheck`, `detekt`, both affected Kover gates, 30 pairing-core and
+26 server JVM tests, and Android debug and instrumentation APK assembly
+passed. The live fixture and instrumentation logs are archived locally
+with the S1 evidence.
+
+This checkpoint covers the protected Primary receive path. Source
+broadcast intake, persistent per-slot consent and production Source
+outbox wiring still need to be delivered; the instrumented Source does
+not replace them.
