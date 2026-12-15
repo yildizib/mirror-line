@@ -78,8 +78,9 @@ Desktop Companion — deferred while Android-first work is active.
 
 ## Phase 11
 
-Local security, performance and infrastructure hardening — in progress
-([#317](https://github.com/yildizib/mirror-line/issues/317)).
+Local security, performance and infrastructure hardening — locally accepted
+([#317](https://github.com/yildizib/mirror-line/issues/317),
+[PR #320](https://github.com/yildizib/mirror-line/pull/320)).
 See the [Phase 11 checks](features/F-317-local-hardening/plan.md).
 Use local Docker and emulator fixtures for load, reconnect, restart,
 backup/restore, migrations, and operational rehearsal. Phases 9 and 10
@@ -87,9 +88,9 @@ do not block Android. Beads milestone: `mirror-line-x5j`.
 
 ## Phase 12
 
-Complete the [local release rehearsal #318](https://github.com/yildizib/mirror-line/issues/318)
-after Phase 11. Run the external
-group last. Signing, deployment and release still require separate
+Use the [local release rehearsal](features/F-318-release-rehearsal/plan.md)
+for [#318](https://github.com/yildizib/mirror-line/issues/318) after Phase 11.
+Run the external group last. Signing, deployment and release require separate
 authorization. Beads milestone: `mirror-line-prg`.
 
 ### Final external validation
