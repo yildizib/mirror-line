@@ -43,6 +43,7 @@ class PairingConnections(
 
 data class SourceNotificationAccess(
     val challenge: String,
+    val sourceId: String,
     val consent: SourceConsent,
     val lifecycleRevision: Long,
     val validUntil: Instant,

@@ -46,6 +46,8 @@ internal class AndroidDeliveryEvents(
     private val clock: Clock = Clock.System,
     private val smsNotifications: AndroidSmsNotifications? = null,
     private val calls: AndroidCallDelivery? = null,
+    private val notificationHistory: AndroidNotificationHistory? = null,
+    private val notificationUpload: AndroidNotificationUpload? = null,
 ) : DeliveryEventGateway {
     private val sync = Mutex()
 
@@ -72,6 +74,9 @@ internal class AndroidDeliveryEvents(
 
     override suspend fun sendCalls(link: VerifiedDeliveryLink): PairingResult<Int> =
         onDeliveryStorage { calls?.send(link) ?: PairingResult.Rejected }
+
+    override suspend fun sendNotifications(link: VerifiedDeliveryLink): PairingResult<Int> =
+        onDeliveryStorage { notificationUpload?.send(link) ?: PairingResult.Rejected }
 
     override suspend fun callHistory(scopes: List<CallHistoryScope>): List<CallHistoryEntry> =
         onDeliveryStorage { calls?.history(scopes).orEmpty() }
@@ -154,13 +159,33 @@ internal class AndroidDeliveryEvents(
         payload: ByteArray,
     ): Boolean {
         val message = envelope.header.messageId
-        return if (envelope.header.permission == SharingPermission.ViewCalls) {
-            calls?.commit(link, envelope, payload) == true
-        } else if (StatusDeliveryEvent.matches(envelope.header, payload)) {
-            store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
-        } else {
-            commitSms(link, envelope, payload)
+        return when {
+            envelope.header.permission == SharingPermission.ViewCalls -> {
+                calls?.commit(link, envelope, payload) == true
+            }
+
+            envelope.header.permission == SharingPermission.ViewNotifications -> {
+                commitNotification(link, envelope, payload)
+            }
+
+            StatusDeliveryEvent.matches(envelope.header, payload) -> {
+                store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
+            }
+
+            else -> {
+                commitSms(link, envelope, payload)
+            }
         }
+    }
+
+    private fun commitNotification(
+        link: VerifiedDeliveryLink,
+        envelope: DeliveryEnvelope,
+        payload: ByteArray,
+    ): Boolean {
+        val event = NotificationEventJson.decode(payload)?.takeIf { it.matches(envelope.header) } ?: return false
+        val fingerprint = signing.digest(envelope.signedBytes()).toHexString()
+        return notificationHistory?.commit(link.storageScope, envelope.header.messageId, fingerprint, event) == true
     }
 
     private fun commitSms(

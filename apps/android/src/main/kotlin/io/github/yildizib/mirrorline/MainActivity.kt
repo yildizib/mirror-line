@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
                 AndroidSmsUpload(context, smsOutbox, crypto, keys, fixture.queue),
                 smsNotifications = AndroidSmsNotifications(context),
                 calls = calls,
+                notificationHistory = AndroidNotificationHistory(context),
+                notificationUpload = AndroidNotificationUpload(context, keys, crypto, fixture.queue),
             ),
             fixture.wake,
             sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },

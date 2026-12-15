@@ -4,12 +4,14 @@ package io.github.yildizib.mirrorline
 
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,6 +38,16 @@ internal fun SourceNotificationControls(
 ) {
     val scope = NotificationGrantScope(access.challenge, access.consent.revision, access.lifecycleRevision)
     val store = remember(context) { AndroidNotificationGrants(context) }
+    DisposableEffect(access) {
+        NotificationCaptureSession.access = access
+        onDispose {
+            if (NotificationCaptureSession.access == access) NotificationCaptureSession.access = null
+        }
+    }
+    TextButton(onClick = {
+        val settings = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        context.startActivity(settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }) { Text("Open Android notification access settings") }
     var showApps by remember(scope) { mutableStateOf(false) }
     TextButton(onClick = { showApps = !showApps }) {
         Text(if (showApps) "Hide notification apps" else "Choose notification apps")

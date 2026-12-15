@@ -17,6 +17,8 @@ interface DeliveryEventGateway {
 
     suspend fun sendCalls(link: VerifiedDeliveryLink): PairingResult<Int> = PairingResult.Rejected
 
+    suspend fun sendNotifications(link: VerifiedDeliveryLink): PairingResult<Int> = PairingResult.Rejected
+
     suspend fun callHistory(scopes: List<CallHistoryScope>): List<CallHistoryEntry> = emptyList()
 
     val callUpdates: Flow<Unit> get() = emptyFlow()

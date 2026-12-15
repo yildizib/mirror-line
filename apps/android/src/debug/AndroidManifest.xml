@@ -12,6 +12,13 @@
         </intent>
     </queries>
     <application android:networkSecurityConfig="@xml/debug_network_security">
+        <service android:name=".AndroidAppNotificationListener"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <receiver android:name=".AndroidSmsSentReceiver" android:exported="false" />
         <receiver android:name=".AndroidSmsNotificationReceiver" android:exported="false" />
         <receiver

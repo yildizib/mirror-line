@@ -76,3 +76,27 @@ and both APK builds; the new Kotlin contract covered 59/59 executable
 lines. Android instrumentation reported `OK (1 test)`. Logs:
 `n2-gate.log`, `n2-paired-ui-resume.log` and
 `n2-grants-instrumentation.log` under `.git/qa-evidence/phase7-n1/`.
+
+## N3 encrypted delivery
+
+The debug Android listener captures post, update and removal callbacks
+while the verified Source sharing route is active. Capture and upload
+check the app's current grant activation. Revoking View purges unsent
+events and active snapshots for that activation. Pending events expire,
+and retry reuses the sealed envelope.
+
+An isolated API 37 Source and Primary with Docker PostgreSQL exercised
+the normal sync controls. An ungranted fixture and service, media and
+progress notifications produced no queued events. A granted message
+produced three protected events for one instance. PostgreSQL held three
+ciphertext envelopes. An isolated PostgreSQL trigger forced the first
+ACK to fail after the protected Primary commit. Restart and replay left
+one instance with revisions 0, 1 and 2, and three acknowledged envelopes.
+
+Local walkthrough: `verify-delivery.py` under
+`.git/qa-evidence/phase7-n1/`. The paired fixture uses the publisher
+from `tools/qa/notification-probe`, a loopback backend, and two isolated
+AVDs. Final N3 logs in that directory: `n3-delivery-final-gate.log`,
+`n3-delivery-final-walkthrough.log`, `n3-delivery-final-instrumentation.log`
+(`OK (3 tests)`), and `n3-delivery-final-apk-shas.log`. N7 will repeat
+acceptance from the exact integrated candidate.

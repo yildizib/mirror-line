@@ -83,6 +83,7 @@ internal class AndroidPairingAuthorityStore(
                 smsOutbox.clear()
                 AndroidCallStore(context).use { it.clearSource() }
                 requireCommit(AndroidNotificationGrants(context).clear())
+                AndroidNotificationOutbox(context).use { it.clear() }
                 recipientKeys.clear()
                 keys.clear()
                 encryption.clear()

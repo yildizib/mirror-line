@@ -3,17 +3,20 @@ package io.github.yildizib.mirrorline
 import android.content.Context
 import io.github.yildizib.mirrorline.notifications.domain.NotificationApp
 import io.github.yildizib.mirrorline.notifications.domain.NotificationAppGrant
+import java.util.UUID
 
 internal data class NotificationGrantScope(
     val challenge: String,
     val consentRevision: Long,
     val lifecycleRevision: Long,
 ) {
-    fun key(app: NotificationApp): String = "$challenge:$consentRevision:$lifecycleRevision:${app.id}"
+    val key: String get() = "$challenge:$consentRevision:$lifecycleRevision"
+
+    fun key(app: NotificationApp): String = "$key:${app.id}"
 }
 
 internal class AndroidNotificationGrants(
-    context: Context,
+    private val context: Context,
 ) {
     private val preferences = context.getSharedPreferences("notification-app-grants", Context.MODE_PRIVATE)
 
@@ -34,13 +37,27 @@ internal class AndroidNotificationGrants(
     ): Boolean {
         val key = scope.key(app)
         val editor = preferences.edit()
+        val activation = "$key:activation"
+        val previousActivation = preferences.getString(activation, null)
+        if (grant.view && previousActivation == null) {
+            editor.putString(activation, UUID.randomUUID().toString())
+        }
         when {
             grant.reply -> editor.putInt(key, REPLY_GRANTED)
             grant.view -> editor.putInt(key, VIEW_GRANTED)
-            else -> editor.remove(key)
+            else -> editor.remove(key).remove(activation)
         }
-        return editor.commit()
+        val saved = editor.commit()
+        if (saved && !grant.view && previousActivation != null) {
+            protectNotification { AndroidNotificationOutbox(context).use { it.revoke(scope, previousActivation) } }
+        }
+        return saved
     }
+
+    fun activation(
+        scope: NotificationGrantScope,
+        app: NotificationApp,
+    ): String? = preferences.getString("${scope.key(app)}:activation", null)
 
     fun clear(): Boolean = preferences.edit().clear().commit()
 }
