@@ -25,7 +25,7 @@ def verify_privacy(source, primary, queue, consent, read_rows):
     primary.launch()
     primary.tap("Manage Source links", scroll=True)
     primary.tap("Sync encrypted delivery", scroll=True)
-    primary.find("No pending device status.", scroll=True)
+    primary.find("Source has not allowed device status sharing.", scroll=True)
     if read_rows() != before:
         raise RuntimeError("Revocation changed the protected queue or acknowledged the pending status")
     print("PASS: revocation hid stored status and prevented pending delivery", flush=True)
