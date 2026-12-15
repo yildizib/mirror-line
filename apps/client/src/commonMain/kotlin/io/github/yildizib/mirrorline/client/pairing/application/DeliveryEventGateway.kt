@@ -4,6 +4,7 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
+import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 
 interface DeliveryEventGateway {
     suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit>
@@ -12,11 +13,18 @@ interface DeliveryEventGateway {
 
     suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int>
 
+    suspend fun setSmsHistoryRetention(retention: SmsHistoryRetention)
+
     suspend fun smsConversations(
         scopes: List<SmsHistoryScope>,
         query: String = "",
-    ): List<SmsConversation>
+    ): SmsHistoryPage
 }
+
+data class SmsHistoryPage(
+    val conversations: List<SmsConversation>,
+    val retention: SmsHistoryRetention,
+)
 
 data class SmsHistoryScope(
     val local: DeliveryDevice,

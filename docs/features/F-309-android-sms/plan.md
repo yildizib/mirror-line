@@ -210,5 +210,33 @@ pairing-core and 26 server JVM tests, both Kover gates, and both Android
 debug APK builds. The grouping/search file covered 30/30 JVM lines and
 14/14 branches.
 
-Contact-name lookup, retention, read state, draft handling, and additional
-privacy options remain open under S4.
+Contact-name lookup, read state, draft handling, and additional privacy
+options remain open under S4.
+
+## S4 Local SMS retention
+
+V1 decisions 038–040 set device-local retention to 90 days by default,
+with 7, 30, 90, 365 days or forever selectable under **SMS retention**.
+Primary applies an inclusive cutoff to the authenticated SMS timestamp
+on receipt, history load and search. Loading or searching authorized
+history automatically clears expired encrypted payloads before grouping
+or matching, including receipts already in the original database schema.
+It keeps the scoped message ID and signed-envelope fingerprint to prevent
+redelivery from reviving expired content. The setting is persisted locally.
+Cleanup does not modify the Source's original messages and is not
+scheduled while the app is closed.
+
+In the normal Primary UI on the paired API 37 emulator, a 91-day-old
+protected fixture was absent from the list and body search and its
+SQLite payload was cleared. A one-day-old fixture remained listed and
+searchable after a process force-stop and restart; its encrypted
+receipt was byte-identical. The walkthrough and logs are retained in
+the local S1 evidence archive; fixture rows were removed afterward.
+
+The Android retention regression verified the exact cutoff on reopening
+the inbox, local setting persistence, and that relaxing the policy or
+replaying the same receipt does not resurrect a cleared payload. The
+default Android run passed 12 tests and skipped three opt-in fixtures.
+Self-verification passed lint, Detekt, 33 pairing-core and 26 server JVM
+tests, both Kover gates, both Android debug APK builds and server
+`bootJar`. The retention rule covered 10/10 JVM lines and 4/4 branches.

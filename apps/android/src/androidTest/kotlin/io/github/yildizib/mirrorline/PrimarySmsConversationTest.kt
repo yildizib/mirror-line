@@ -26,7 +26,7 @@ import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import java.util.UUID
-import kotlin.time.Instant
+import kotlin.time.Clock
 
 class PrimarySmsConversationTest {
     @get:Rule
@@ -109,7 +109,7 @@ class PrimarySmsConversationTest {
         val first = SmsSim(0, "00000000-0000-0000-0000-000000000001")
         val second = SmsSim(1, "00000000-0000-0000-0000-000000000002")
         AndroidSmsInbox(context, protector, "$name.db").use { inbox ->
-            val time = Instant.fromEpochSeconds(10)
+            val time = Clock.System.now()
             val event = SmsEvent(SmsEvent.VERSION, first, "+12025550101", SmsDirection.Incoming, time, BODY)
             inbox.commit(sourceA.storageKey, "1", "fp1", event)
             inbox.commit(sourceA.storageKey, "2", "fp2", event.copy(sim = second, peerAddress = "+12025550102"))

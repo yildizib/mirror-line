@@ -16,19 +16,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
+import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryPage
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
+import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 import io.github.yildizib.mirrorline.sms.domain.SmsSim
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private class LoadedSmsHistory(
     val scopes: List<SmsHistoryScope>,
-    val conversations: List<SmsConversation>,
+    val page: SmsHistoryPage,
 )
 
 @Composable
@@ -65,8 +69,9 @@ internal fun PrimarySmsHistory(
 
         else -> {
             if (foreground) {
-                SmsConversationList(loaded.conversations) { query ->
-                    connections.deliveryEvents.smsConversations(loaded.scopes, query)
+                RetentionOptions(connections, loaded.page.retention) { refresh++ }
+                SmsConversationList(loaded.page.conversations) { query ->
+                    connections.deliveryEvents.smsConversations(loaded.scopes, query).conversations
                 }
             }
         }
@@ -89,6 +94,42 @@ private suspend fun loadSmsHistory(
     }
 
 @Composable
+private fun RetentionOptions(
+    connections: PairingConnections,
+    selected: SmsHistoryRetention,
+    onSaved: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    if (saving) {
+        Text("Saving SMS retention…")
+        return
+    }
+    HistoryFilter(
+        "SMS retention",
+        SmsHistoryRetention.entries,
+        selected,
+        SmsHistoryRetention::label,
+    ) { value ->
+        if (value != null && value != selected) {
+            saving = true
+            scope.launch {
+                try {
+                    connections.deliveryEvents.setSmsHistoryRetention(value)
+                    onSaved()
+                } catch (_: PairingStorageException) {
+                    failed = true
+                } finally {
+                    saving = false
+                }
+            }
+        }
+    }
+    if (failed) Text("Could not save SMS history retention.")
+}
+
+@Composable
 fun SmsConversationList(
     conversations: List<SmsConversation>,
     search: suspend (String) -> List<SmsConversation>,
@@ -98,8 +139,8 @@ fun SmsConversationList(
     val sources = conversations.map { it.sourceId }.distinct()
     val sims = conversations.map { it.sim }.distinct()
     val matches = SmsSearch(conversations, search)
-    HistoryFilter("Source", sources, source, { it.takeLast(FILTER_ID_SUFFIX) }) { source = it }
-    HistoryFilter("SIM", sims, sim, ::simLabel) { sim = it }
+    HistoryFilter("Source filter", listOf(null) + sources, source, { it.takeLast(FILTER_ID_SUFFIX) }) { source = it }
+    HistoryFilter("SIM filter", listOf(null) + sims, sim, ::simLabel) { sim = it }
     val visible =
         matches?.filter {
             (source == null || it.sourceId == source) && (sim == null || it.sim == sim)
@@ -145,18 +186,18 @@ private fun SmsSearch(
 @Composable
 private fun <T : Any> HistoryFilter(
     label: String,
-    options: List<T>,
+    options: List<T?>,
     selected: T?,
     describe: (T) -> String,
     onSelected: (T?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        Button(onClick = { expanded = true }, enabled = options.isNotEmpty()) {
-            Text("$label filter: ${selected?.let(describe) ?: "All"}")
+        Button(onClick = { expanded = true }, enabled = options.any { it != null }) {
+            Text("$label: ${selected?.let(describe) ?: "All"}")
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (option in listOf(null) + options) {
+            for (option in options) {
                 DropdownMenuItem(
                     text = { Text(option?.let(describe) ?: "All") },
                     onClick = {
@@ -168,6 +209,15 @@ private fun <T : Any> HistoryFilter(
         }
     }
 }
+
+private fun SmsHistoryRetention.label(): String =
+    when (this) {
+        SmsHistoryRetention.SevenDays -> "7 days"
+        SmsHistoryRetention.ThirtyDays -> "30 days"
+        SmsHistoryRetention.NinetyDays -> "90 days"
+        SmsHistoryRetention.OneYear -> "1 year"
+        SmsHistoryRetention.Forever -> "Forever"
+    }
 
 private const val FILTER_ID_SUFFIX = 8
 private const val SMS_SEARCH_DEBOUNCE_MILLIS = 250L

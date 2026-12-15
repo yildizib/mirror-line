@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.GeneralSecurityException
 import java.util.UUID
-import kotlin.time.Instant
+import kotlin.time.Clock
 
 class AndroidSmsInboxTest {
     @Test
@@ -31,7 +31,7 @@ class AndroidSmsInboxTest {
                 SmsSim(0, UUID.randomUUID().toString()),
                 "+12025550143",
                 SmsDirection.Incoming,
-                Instant.parse("2026-12-15T11:00:00Z"),
+                Clock.System.now(),
                 "SMS probe Türkçe 🙂",
             )
         try {
