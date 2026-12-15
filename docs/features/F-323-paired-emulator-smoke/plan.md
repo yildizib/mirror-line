@@ -26,6 +26,6 @@ tools/qa/run-local-stack \
 
 The runner uses the default emulator HTTP port for the account and pairing
 client and installs only the generated public certificate for the debug TLS
-delivery path. Synthetic credentials are passed to the driver over stdin.
+delivery path. The runner generates a fresh synthetic account for Android.
 The battery value is simulated. Carrier, physical battery, OEM behavior,
 and live providers remain part of grouped external validation.

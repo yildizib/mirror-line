@@ -6,12 +6,12 @@ import base64
 import json
 import os
 import re
+import runpy
 import secrets
 import shutil
 import signal
 import ssl
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.error
@@ -100,10 +100,20 @@ def verified_account(accounts, mail_address, context):
 
 
 def paired_smoke(stack, definition, certificate, args, credentials):
-    subprocess.run(
-        [sys.executable, str(definition.with_name("paired_android.py")), str(args.paired_apk.resolve(strict=True)),
-         str(certificate), *args.source, *args.primary],
-        input=json.dumps(credentials), text=True, check=True,
+    driver = runpy.run_path(str(definition.with_name("paired_android.py")))
+    outage = None
+    if args.delivery_outage:
+        context = ssl.create_default_context(cafile=str(certificate))
+        session = "https://127.0.0.1:18443/api/v1/accounts/session"
+
+        def wait_for_tls():
+            retry(lambda: (request(session, 401, context=context), True))
+
+        verifier = runpy.run_path(str(definition.with_name("delivery_outage.py")))["verify_outage"]
+        outage = lambda primary, sync: verifier(stack, primary, wait_for_tls, sync)
+
+    driver["run_paired"](
+        args.paired_apk.resolve(strict=True), certificate, args.source, args.primary, credentials, outage,
     )
     state = stack(
         "exec", "-T", "database", "psql", "-U", "mirrorline", "-d", "mirrorline",
@@ -123,9 +133,12 @@ def main():
     parser.add_argument("--jar", required=True, type=Path)
     parser.add_argument("--keep-open", action="store_true", help="Keep the verified stack running until interrupted")
     parser.add_argument("--paired-apk", type=Path, help="Also run pairing and delivery on two clean Android emulators")
+    parser.add_argument("--delivery-outage", action="store_true", help="Interrupt TLS before the paired Primary fetch")
     parser.add_argument("--source", nargs=2, metavar=("SERIAL", "AVD"), default=["emulator-5564", "MirrorLineQaSource"])
     parser.add_argument("--primary", nargs=2, metavar=("SERIAL", "AVD"), default=["emulator-5566", "MirrorLineQaPrimary"])
     args = parser.parse_args()
+    if args.delivery_outage and not args.paired_apk:
+        parser.error("--delivery-outage requires --paired-apk")
     jar = args.jar.resolve(strict=True)
     if not jar.is_file():
         parser.error("--jar must point to a server boot JAR")
