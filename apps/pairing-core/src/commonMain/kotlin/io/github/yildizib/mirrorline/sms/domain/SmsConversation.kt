@@ -6,6 +6,7 @@ data class SmsHistoryEntry(
     val sourceId: String,
     val messageId: String,
     val event: SmsEvent,
+    val isRead: Boolean = false,
 )
 
 data class SmsConversation(
@@ -14,6 +15,7 @@ data class SmsConversation(
     val peerAddress: String?,
     val latestAt: Instant,
     val messageCount: Int,
+    val unreadMessageIds: Set<String> = emptySet(),
 )
 
 fun smsConversations(
@@ -36,6 +38,9 @@ fun smsConversations(
                 latest.event.peerAddress,
                 latest.event.occurredAt,
                 messages.size,
+                messages
+                    .filter { !it.isRead && it.event.direction == SmsDirection.Incoming }
+                    .mapTo(mutableSetOf()) { it.messageId },
             )
         }.sortedByDescending { it.latestAt }
 }

@@ -210,8 +210,8 @@ pairing-core and 26 server JVM tests, both Kover gates, and both Android
 debug APK builds. The grouping/search file covered 30/30 JVM lines and
 14/14 branches.
 
-Contact-name lookup, read state, draft handling, and additional privacy
-options remain open under S4.
+Contact-name lookup, draft handling, and additional privacy options
+remain open under S4.
 
 ## S4 Local SMS retention
 
@@ -240,3 +240,33 @@ default Android run passed 12 tests and skipped three opt-in fixtures.
 Self-verification passed lint, Detekt, 33 pairing-core and 26 server JVM
 tests, both Kover gates, both Android debug APK builds and server
 `bootJar`. The retention rule covered 10/10 JVM lines and 4/4 branches.
+
+## S4 Primary local SMS read state
+
+Primary shows unread status for conversations with unread incoming
+receipts. **Mark as read** updates the currently displayed conversation
+snapshot within its verified history scopes. A newer receipt that arrives
+after that snapshot is still unread. SQLite adds a local read flag to
+existing protected receipts without rewriting ciphertext; replay and
+ACK handling do not reset the flag. Search and filters use the same
+persisted state.
+
+This checkpoint covers local Primary state under decision 060. No Source
+SMS provider or remote read-state operation is invoked. Read-state
+propagation to authorized Companions remains open.
+
+On the two paired API 37 emulators, the real S3 SMS changed from Unread
+to Read in the normal Primary UI and stayed Read after force-stop and
+restart. A read-only `content://sms/inbox` query on Source returned the
+identical native row before the change, afterward, and after restart.
+The original Source SMS retained `read=0`. The walkthrough and logs are
+retained in the local S1 evidence archive.
+
+Android instrumentation recreated the v1 receipt schema, migrated it in
+place, and verified that another account and a receipt outside the
+selected snapshot remained unread. Reopen and replay preserved the read
+flag and original encrypted payload. The default Android suite passed
+13 tests and skipped three opt-in fixtures. Lint, Detekt, 33 pairing-core
+and 26 server JVM tests, both Kover gates, both Android APK builds and
+server `bootJar` passed. The conversation projection file covered 33/33
+JVM lines and 18/18 branches.

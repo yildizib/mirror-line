@@ -12,6 +12,7 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
+import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -40,7 +41,14 @@ internal class AndroidDeliveryEvents(
     override suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit> =
         onDeliveryStorage {
             val scope = "${link.storageScope}:${link.consent.revision}:${link.lifecycleRevision}:${link.peer.publicKey}"
-            val envelope = pendingStatus(scope) ?: store.queue(scope, sealStatus(link).toDeliveryJson().toString())
+            val pending = store.pending(scope)
+            val envelope =
+                if (pending != null && JSONObject(pending).deliveryEnvelope().isValidAt(clock.now())) {
+                    pending
+                } else {
+                    if (pending != null) store.removePending(scope, pending)
+                    store.queue(scope, sealStatus(link).toDeliveryJson().toString())
+                }
             val result = queue.enqueue(link, JSONObject(envelope))
             if (result is PairingResult.Success) store.removePending(scope, envelope)
             result
@@ -62,6 +70,15 @@ internal class AndroidDeliveryEvents(
     ): SmsHistoryPage =
         onDeliveryStorage {
             SmsHistoryPage(smsInbox.conversations(scopes, query), smsInbox.retention())
+        }
+
+    override suspend fun markSmsRead(
+        scopes: List<SmsHistoryScope>,
+        conversation: SmsConversation,
+    ): SmsHistoryPage =
+        onDeliveryStorage {
+            smsInbox.markRead(scopes, conversation)
+            SmsHistoryPage(smsInbox.conversations(scopes), smsInbox.retention())
         }
 
     override suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int> =
@@ -122,16 +139,6 @@ internal class AndroidDeliveryEvents(
             val sms = SmsEventJson.decode(envelope.header, payload)
             val fingerprint = signing.digest(envelope.signedBytes()).toHexString()
             sms != null && smsInbox.commit(link.storageScope, message, fingerprint, sms)
-        }
-    }
-
-    private fun pendingStatus(scope: String): String? {
-        val pending = store.pending(scope) ?: return null
-        return if (JSONObject(pending).deliveryEnvelope().isValidAt(clock.now())) {
-            pending
-        } else {
-            store.removePending(scope, pending)
-            null
         }
     }
 

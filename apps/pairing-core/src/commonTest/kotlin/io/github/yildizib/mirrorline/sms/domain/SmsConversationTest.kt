@@ -26,6 +26,8 @@ class SmsConversationTest {
         assertEquals(emptyList(), smsConversations(history, "wrong term"))
         val hidden = SmsHistoryEntry("source", "3", older.copy(peerAddress = null, body = "Hidden sender match"))
         assertEquals(listOf(null), smsConversations(history + hidden, "hidden sender").map { it.peerAddress })
+        val partiallyRead = listOf(history.first().copy(isRead = true), history.last())
+        assertEquals(setOf("2"), smsConversations(partiallyRead, "earlier body").single().unreadMessageIds)
     }
 
     @Test
@@ -49,6 +51,7 @@ class SmsConversationTest {
             )
         assertEquals(5, conversations.size)
         assertEquals(2, conversations.count { it.peerAddress == null })
-        assertEquals(SmsConversation("source-a", original, incoming.peerAddress, later, 2), conversations.first())
+        val newest = SmsConversation("source-a", original, incoming.peerAddress, later, 2, setOf("1"))
+        assertEquals(newest, conversations.first())
     }
 }

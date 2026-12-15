@@ -69,15 +69,29 @@ internal fun PrimarySmsHistory(
 
         else -> {
             if (foreground) {
-                RetentionOptions(connections, loaded.page.retention) { refresh++ }
-                SmsConversationList(loaded.page.conversations) { query ->
-                    connections.deliveryEvents.smsConversations(loaded.scopes, query).conversations
+                HistoryContent(connections, loaded, onRetentionSaved = { refresh++ }) { page ->
+                    history = LoadedSmsHistory(loaded.scopes, page)
                 }
             }
         }
     }
     TextButton(onClick = { refresh++ }, enabled = !loading) { Text("Refresh SMS history") }
     TextButton(onClick = onBack) { Text("Back") }
+}
+
+@Composable
+private fun HistoryContent(
+    connections: PairingConnections,
+    loaded: LoadedSmsHistory,
+    onRetentionSaved: () -> Unit,
+    onUpdated: (SmsHistoryPage) -> Unit,
+) {
+    val delivery = connections.deliveryEvents
+    RetentionOptions(connections, loaded.page.retention, onRetentionSaved)
+    SmsConversationList(
+        loaded.page.conversations,
+        onMarkRead = { conversation -> onUpdated(delivery.markSmsRead(loaded.scopes, conversation)) },
+    ) { query -> delivery.smsConversations(loaded.scopes, query).conversations }
 }
 
 private suspend fun loadSmsHistory(
@@ -132,10 +146,11 @@ private fun RetentionOptions(
 @Composable
 fun SmsConversationList(
     conversations: List<SmsConversation>,
+    onMarkRead: (suspend (SmsConversation) -> Unit)? = null,
     search: suspend (String) -> List<SmsConversation>,
 ) {
-    var source by remember(conversations) { mutableStateOf<String?>(null) }
-    var sim by remember(conversations) { mutableStateOf<SmsSim?>(null) }
+    var source by remember { mutableStateOf<String?>(null) }
+    var sim by remember { mutableStateOf<SmsSim?>(null) }
     val sources = conversations.map { it.sourceId }.distinct()
     val sims = conversations.map { it.sim }.distinct()
     val matches = SmsSearch(conversations, search)
@@ -149,6 +164,39 @@ fun SmsConversationList(
     for (conversation in visible) {
         Text(conversation.peerAddress ?: "Unknown sender", modifier = Modifier.testTag("sms-sender"))
         Text("Source ${conversation.sourceId.takeLast(FILTER_ID_SUFFIX)} · ${simLabel(conversation.sim)}")
+        if (onMarkRead != null) ConversationReadControl(conversation, onMarkRead)
+    }
+}
+
+@Composable
+private fun ConversationReadControl(
+    conversation: SmsConversation,
+    onMarkRead: suspend (SmsConversation) -> Unit,
+) {
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    if (conversation.unreadMessageIds.isEmpty()) {
+        Text("Read")
+    } else {
+        Text("Unread")
+        TextButton(
+            enabled = !busy,
+            onClick = {
+                busy = true
+                failed = false
+                scope.launch {
+                    try {
+                        onMarkRead(conversation)
+                    } catch (_: PairingStorageException) {
+                        failed = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+        ) { Text("Mark as read") }
+        if (failed) Text("Could not mark this conversation as read.")
     }
 }
 
@@ -159,8 +207,8 @@ private fun SmsSearch(
 ): List<SmsConversation>? {
     var query by remember { mutableStateOf("") }
     val term = query.trim()
-    var matches by remember(term) { mutableStateOf<List<SmsConversation>?>(null) }
-    var failed by remember(term) { mutableStateOf(false) }
+    var matches by remember(term, conversations) { mutableStateOf<List<SmsConversation>?>(null) }
+    var failed by remember(term, conversations) { mutableStateOf(false) }
     OutlinedTextField(
         value = query,
         onValueChange = { query = it },
@@ -168,7 +216,7 @@ private fun SmsSearch(
         singleLine = true,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
     )
-    LaunchedEffect(term) {
+    LaunchedEffect(term, conversations) {
         if (term.isNotEmpty()) {
             delay(SMS_SEARCH_DEBOUNCE_MILLIS)
             try {

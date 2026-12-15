@@ -15,6 +15,11 @@ interface DeliveryEventGateway {
 
     suspend fun setSmsHistoryRetention(retention: SmsHistoryRetention)
 
+    suspend fun markSmsRead(
+        scopes: List<SmsHistoryScope>,
+        conversation: SmsConversation,
+    ): SmsHistoryPage
+
     suspend fun smsConversations(
         scopes: List<SmsHistoryScope>,
         query: String = "",

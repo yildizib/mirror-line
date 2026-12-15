@@ -26,7 +26,7 @@ internal class AndroidSmsInbox(
     private val protection: AndroidKeystoreBox = AndroidKeystoreBox("mirrorline-sms-history"),
     databaseName: String = "sms-history.db",
     private val now: () -> Instant = Clock.System::now,
-) : SQLiteOpenHelper(context, databaseName, null, 1) {
+) : SQLiteOpenHelper(context, databaseName, null, 2) {
     private val preferences = context.getSharedPreferences("$databaseName-settings", Context.MODE_PRIVATE)
 
     fun retention(): SmsHistoryRetention =
@@ -44,6 +44,7 @@ internal class AndroidSmsInbox(
             """
             CREATE TABLE sms_receipt (
                 scope TEXT NOT NULL, message_id TEXT NOT NULL, fingerprint TEXT NOT NULL, protected_event TEXT NOT NULL,
+                is_read INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (scope, message_id)
             )
             """.trimIndent(),
@@ -55,7 +56,10 @@ internal class AndroidSmsInbox(
         oldVersion: Int,
         newVersion: Int,
     ) {
-        error("Missing SMS history database migration from $oldVersion to $newVersion.")
+        check(oldVersion == 1 && newVersion == 2) {
+            "Missing SMS history database migration from $oldVersion to $newVersion."
+        }
+        database.execSQL("ALTER TABLE sms_receipt ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0")
     }
 
     fun commit(
@@ -90,6 +94,25 @@ internal class AndroidSmsInbox(
         return smsConversations(scopes.distinct().flatMap { history(it, policy, checkedAt) }, query)
     }
 
+    fun markRead(
+        scopes: List<SmsHistoryScope>,
+        conversation: SmsConversation,
+    ) {
+        writableDatabase.transaction {
+            for (scope in scopes.distinct().filter { it.sourceId == conversation.sourceId }) {
+                for (id in conversation.unreadMessageIds) {
+                    execSQL(
+                        """
+                        UPDATE sms_receipt SET is_read = 1
+                        WHERE scope = ? AND message_id = ? AND protected_event <> ''
+                        """.trimIndent(),
+                        arrayOf(scope.storageKey, id),
+                    )
+                }
+            }
+        }
+    }
+
     private fun history(
         scope: SmsHistoryScope,
         policy: SmsHistoryRetention,
@@ -101,7 +124,7 @@ internal class AndroidSmsInbox(
             val history =
                 rawQuery(
                     """
-                    SELECT message_id, fingerprint, protected_event
+                    SELECT message_id, fingerprint, protected_event, is_read
                     FROM sms_receipt WHERE scope = ? AND protected_event <> ''
                     """.trimIndent(),
                     arrayOf(storage),
@@ -116,7 +139,8 @@ internal class AndroidSmsInbox(
                             if (policy.expires(event.occurredAt, now)) {
                                 expired.add(arrayOf(storage, id, fingerprint))
                             } else {
-                                add(SmsHistoryEntry(scope.sourceId, id, event))
+                                val isRead = rows.getInt(rows.getColumnIndexOrThrow("is_read")) != 0
+                                add(SmsHistoryEntry(scope.sourceId, id, event, isRead))
                             }
                         }
                     }
