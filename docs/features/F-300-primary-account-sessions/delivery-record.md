@@ -6,8 +6,8 @@
 `feature/300-primary-account-sessions`, based on Phase 1 merge `7756eda`.
 The Pure Kotlin policies and debug-only Android account walkthrough are in
 place. Android registration, email verification and first login against the
-local server passed. T4a session lifecycle passed. Next: T5 account
-security and recovery. No PR is open.
+local server passed. T4a session lifecycle passed. T5 account security and
+recovery is in progress. No PR is open.
 
 ## Targeted evidence
 
@@ -91,6 +91,16 @@ security and recovery. No PR is open.
   signed in and reached the unpaired home. After stopping and restarting the
   app, the encrypted session restored successfully. Signing out returned
   to welcome; a second restart remained signed out.
+
+## 2C account security core evidence
+
+- Pure Kotlin policies and confirmation transitions cover the required
+  current-password and email proofs, password reset versus password change,
+  deletion, and the 30-day recovery boundary.
+- ktlint, Detekt and account-core Kover verification passed: 22 tests, zero
+  failures or skips, and 205/205 measured lines. The confirmation store
+  is a test fixture at this checkpoint; PostgreSQL, OTP delivery, HTTP and
+  Android verification for K3 are still outstanding.
 
 ## Final acceptance
 
