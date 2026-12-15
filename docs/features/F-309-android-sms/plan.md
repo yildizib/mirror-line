@@ -153,3 +153,37 @@ the two externally orchestrated fixtures were skipped. Reproduction script
 and logs are retained in the local S1 evidence archive. Physical carrier
 and restricted-permission distribution acceptance remain outside this
 emulator checkpoint.
+
+## S4 Primary conversation list checkpoint
+
+Primary opens **SMS conversations** from its signed-in home. It checks
+live link authority and signed `view-sms` consent before reading local
+history. Receipt queries are scoped to the current account, Primary
+device and generation, pairing challenge, and Source. Existing S3
+receipts are read in place and authenticated with their original AES-GCM
+context; no plaintext history cache or schema migration is introduced.
+
+Conversations group incoming and outgoing history by authenticated Source,
+SIM activation and peer. Unknown senders stay separate. Source and SIM
+filters work independently and in combination; SIM labels distinguish
+different activations even when the slot is the same. The default list
+shows the sender and routing labels; SMS bodies are absent from the list
+model and UI.
+
+The multi-Source/multi-SIM Android regression reopened protected SQLite
+fixtures, excluded another account's receipt, checked filter intersection
+and empty results, and verified that the message body was absent from the
+UI. The normal Primary route on the paired API 37 emulator reopened the
+real S3 receipt after a process restart, applied both filter selections,
+showed the sender, and omitted the message body. The local S1 evidence
+archive retains the S4 walkthrough script and both Android logs.
+
+Self-verification passed `ktlintCheck`, `detekt`, both affected JVM Kover
+gates, 31 pairing-core and 26 server JVM tests, and both Android debug
+APK builds. The default Android run passed ten tests and skipped two
+external fixtures. The conversation grouping file covered 26/26 JVM
+lines and 6/6 branches; JVM Kover does not measure the Android UI.
+
+The list currently needs a reachable server to authorize reads.
+Search, retention, read state, draft handling, and additional privacy
+options remain open under S4.

@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
+import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkVerification
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
@@ -89,12 +91,35 @@ internal class DeliveryKeySetup(
         return primaryProof(credential, challenge)?.let { prepare(route, it, operation) } ?: LINK_UNAVAILABLE
     }
 
+    suspend fun smsHistoryScopes(token: String): List<SmsHistoryScope>? {
+        val links = (connections.links.list(token) as? PairingResult.Success)?.value ?: return null
+        val active = links.filter { it.status == LinkStatus.Active }
+        return if (active.isEmpty()) {
+            emptyList()
+        } else {
+            val local = (connections.deliveryKeys.register(token, null) as? PairingResult.Success)?.value
+            local?.let { device -> active.mapNotNull { verifiedSmsScope(token, device, it) } }
+        }
+    }
+
+    private suspend fun verifiedSmsScope(
+        token: String,
+        device: DeliveryDevice,
+        link: SourceLink,
+    ): SmsHistoryScope? {
+        val proof = primaryProof(token, link.challengeId) ?: return null
+        return SmsHistoryScope(device, link.challengeId, link.sourceDeviceId).takeIf {
+            proof.localId == device.deviceId && proof.peerId == link.sourceDeviceId &&
+                SmsPermission.View.sharingPermission in proof.consent.permissions
+        }
+    }
+
     private suspend fun primaryProof(
         token: String,
         challenge: String,
     ): DeliveryLinkProof? {
         val progress = (connections.gateway.primaryProgress(token, challenge) as? PairingResult.Success)?.value
-        val exchange = progress?.exchange ?: return null
+        val exchange = progress?.exchange?.takeIf { it.transcript.offer.challengeId == challenge } ?: return null
         return progress.approval
             ?.takeIf { trust.hasSourceProof(exchange) && trust.verifyLinked(exchange, it) }
             ?.let {

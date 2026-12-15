@@ -1,0 +1,31 @@
+package io.github.yildizib.mirrorline.sms.domain
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+
+class SmsConversationTest {
+    @Test
+    fun groupsBothDirectionsWithoutMergingSourcesSimActivationsOrUnknownSenders() {
+        val original = SmsSim(0, "00000000-0000-0000-0000-000000000001")
+        val replacement = SmsSim(0, "00000000-0000-0000-0000-000000000002")
+        val earlier = Instant.fromEpochSeconds(10)
+        val later = Instant.fromEpochSeconds(20)
+        val incoming = SmsEvent(SmsEvent.VERSION, original, "+12025550123", SmsDirection.Incoming, earlier, "in")
+        val reply = incoming.copy(direction = SmsDirection.Outgoing, occurredAt = later, body = "out")
+        val conversations =
+            smsConversations(
+                listOf(
+                    SmsHistoryEntry("source-a", "1", incoming),
+                    SmsHistoryEntry("source-a", "2", reply),
+                    SmsHistoryEntry("source-b", "3", incoming),
+                    SmsHistoryEntry("source-a", "4", incoming.copy(sim = replacement)),
+                    SmsHistoryEntry("source-a", "5", incoming.copy(peerAddress = null)),
+                    SmsHistoryEntry("source-a", "6", incoming.copy(peerAddress = null)),
+                ),
+            )
+        assertEquals(5, conversations.size)
+        assertEquals(2, conversations.count { it.peerAddress == null })
+        assertEquals(SmsConversation("source-a", original, incoming.peerAddress, later, 2), conversations.first())
+    }
+}

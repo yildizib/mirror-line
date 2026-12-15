@@ -5,11 +5,14 @@ import io.github.yildizib.mirrorline.client.pairing.application.DeliveryEventGat
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
+import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
+import io.github.yildizib.mirrorline.sms.domain.SmsConversation
+import io.github.yildizib.mirrorline.sms.domain.smsConversations
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,6 +50,9 @@ internal class AndroidDeliveryEvents(
         onDeliveryStorage {
             smsUpload.sync(link)
         }
+
+    override suspend fun smsConversations(scopes: List<SmsHistoryScope>): List<SmsConversation> =
+        onDeliveryStorage { smsConversations(scopes.distinct().flatMap(smsInbox::history)) }
 
     override suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int> =
         onDeliveryStorage {
@@ -154,4 +160,4 @@ internal class AndroidDeliveryEvents(
 }
 
 private val VerifiedDeliveryLink.storageScope: String
-    get() = "${local.accountId}:${local.deviceId}:${local.generation}:$challengeId:${peer.device.deviceId}"
+    get() = SmsHistoryScope(local, challengeId, peer.device.deviceId).storageKey

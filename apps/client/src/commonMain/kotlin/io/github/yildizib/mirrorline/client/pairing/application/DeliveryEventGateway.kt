@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.client.pairing.application
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 
 interface DeliveryEventGateway {
     suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit>
@@ -10,7 +11,15 @@ interface DeliveryEventGateway {
     suspend fun sendSms(link: VerifiedDeliveryLink): PairingResult<Int>
 
     suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int>
+
+    suspend fun smsConversations(scopes: List<SmsHistoryScope>): List<SmsConversation>
 }
+
+data class SmsHistoryScope(
+    val local: DeliveryDevice,
+    val challengeId: String,
+    val sourceId: String,
+)
 
 data class VerifiedDeliveryLink(
     val credential: String,

@@ -5,7 +5,9 @@ import android.content.Context
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
+import io.github.yildizib.mirrorline.sms.domain.SmsHistoryEntry
 import org.json.JSONArray
 
 private const val RECEIPT_CONTEXT = "mirrorline/sms/receipt/1"
@@ -56,7 +58,29 @@ internal class AndroidSmsInbox(
             arrayOf(scope, messageId, fingerprint),
         ) == 1L
     }
+
+    fun history(scope: SmsHistoryScope): List<SmsHistoryEntry> {
+        val storage = scope.storageKey
+        return readableDatabase
+            .rawQuery(
+                "SELECT message_id, fingerprint, protected_event FROM sms_receipt WHERE scope = ?",
+                arrayOf(storage),
+            ).use { rows ->
+                buildList {
+                    while (rows.moveToNext()) {
+                        val id = rows.getString(0)
+                        val context = smsReceiptContext(storage, id, rows.getString(1))
+                        val event = SmsEventJson.decodeStored(protection.decrypt(rows.getString(2), context))
+                        checkNotNull(event) { "Invalid protected SMS receipt." }
+                        add(SmsHistoryEntry(scope.sourceId, id, event))
+                    }
+                }
+            }
+    }
 }
+
+internal val SmsHistoryScope.storageKey: String
+    get() = "${local.accountId}:${local.deviceId}:${local.generation}:$challengeId:$sourceId"
 
 internal fun smsReceiptContext(
     scope: String,

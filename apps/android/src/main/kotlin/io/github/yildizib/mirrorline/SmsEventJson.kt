@@ -25,11 +25,14 @@ internal object SmsEventJson {
     fun decode(
         header: DeliveryHeader,
         payload: ByteArray,
-    ): SmsEvent? =
+    ): SmsEvent? = decodeStored(payload)?.takeIf { it.matches(header) }
+
+    fun decodeStored(payload: ByteArray): SmsEvent? = decodePayload(payload)?.takeIf { it.version == SmsEvent.VERSION }
+
+    private fun decodePayload(payload: ByteArray): SmsEvent? =
         try {
             JSONObject(payload.decodeToString(throwOnInvalidSequence = true))
                 .event()
-                .takeIf { it.matches(header) }
         } catch (_: JSONException) {
             null
         } catch (_: IllegalArgumentException) {
