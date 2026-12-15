@@ -57,3 +57,27 @@ The local Git evidence archive `qa-evidence/309-s1-android-sms/` holds
 the standalone source and manifest, filtered logs and the APK
 (`4087204a9f7e4d2b2d5eb2a3b7a90766097801e97e69bf2d913cd8db0c67a847`).
 The APK was built with Android 37 SDK tools and verified by `apksigner`.
+
+## S2 SMS contract and authorization
+
+The Pure Kotlin contract separates Source category consent, SIM-slot
+grants and the current SIM activation. A slot keeps its grants across a
+replacement while the old activation cannot be used. Recipient access
+also requires current link authority and, for Companion, its own grant.
+The conversation key uses the authenticated sender, SIM activation and
+normalized or preserved address. A hidden address cannot group unrelated
+messages into a single conversation.
+
+The SMS v1 plaintext JSON body contains `kind`, `version`, `sim` (`slot`
+and `activationId`), `peerAddress`, `direction`, `occurredAt` and `body`.
+It is accepted only under an event envelope signed for `view-sms`.
+Android tests exercise Turkish and emoji text, explicit hidden addresses,
+malformed wire data and mismatched versions, categories and purposes.
+
+Self-verification passed `ktlintCheck`, `detekt`, pairing-core JVM and
+Kover gates, Android debug and test APK assembly, and both targeted
+API 37 instrumentation tests. All 30 pairing-core JVM tests passed,
+including five SMS domain regressions; the two new domain files had
+41/41 measured executable lines covered. Instrumentation output remains
+in the local S1 archive. The Android intake, grant persistence, event
+queue wiring and protected Primary history are S3 work.
