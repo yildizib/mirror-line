@@ -407,3 +407,46 @@ and skipped four opt-in fixtures.
 3. Wire Source multipart sizing, the Primary reply and new-SMS flows,
    and draft removal on confirmed success. Verify denied consent,
    SIM replacement, offline Source, and a lost result before S6.
+
+### S5 command and status contract checkpoint
+
+The versioned Android JSON contract uses signed `Action` envelopes for
+commands and status lookups, and `ActionResult` for Source reports. A
+lookup has a distinct payload kind and carries the same operation
+reference without an SMS destination or body. The reference binds the
+operation ID to the Source, Primary, link challenge, authority
+generation, and Reply or Send category. Primary recovery only invokes
+lookup and rejects a report for another operation.
+
+Source rechecks category consent, the slot grant, and current SIM
+activation immediately before calling the sender. A reply resolves the
+recipient from the original Source receipt; a new SMS accepts one
+numeric destination. The SQLite operation store claims an operation
+before dispatch, scopes lookups to the authorized category, and
+preserves a stable result across database reopen. It stores an opaque
+operation key, permission category, and status, separate from delivery
+ACKs, and does not persist the command body or recipient.
+
+Self-verification in the loopback fixture produced one POST and three
+GETs for the same operation ID after a lost response, with one synthetic
+effect. An offline attempt followed by reconnect produced one GET, zero
+POSTs, and zero effects. JVM tests exercised grant separation, SIM and
+consent changes after claim, invalid reply origins, and conflicting
+operation IDs. Android tests sealed and reopened a signed HPKE request,
+checked JSON category and expiry handling, and reopened the Source
+operation store to verify that pending or uncertain operations cannot
+dispatch again.
+
+Lint, Detekt, 44 pairing-core and 26 server JVM tests, both Kover
+gates, server `bootJar`, and both Android debug APK builds passed.
+The isolated API 37 run passed 22 tests, with four opt-in fixtures
+skipped. JVM coverage for the three new production Kotlin files was
+98/98 lines and 90/93 branches; JVM Kover does not measure the Android
+codec or SQLite adapter. Logs are retained in the local S1 evidence
+archive as `s5-contract-gate-final.log` and
+`s5-contract-instrumentation-final.log`.
+
+Production integration still needs the authenticated live route,
+Source reply-origin lookup, Android multipart measurement and sending,
+and the Primary reply/new-SMS screens. The test sender is synthetic;
+this checkpoint does not exercise an actual SMS send.
