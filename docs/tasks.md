@@ -111,11 +111,14 @@ Beads milestone: `mirror-line-p8e`.
 
 [Offline sync and recovery #325](https://github.com/yildizib/mirror-line/issues/325).
 See the [delivery interruption procedure](features/F-325-offline-sync-recovery/plan.md).
+Locally accepted in [PR #331](https://github.com/yildizib/mirror-line/pull/331).
 Beads milestone: `mirror-line-x9i`.
 
 ## Phase 16
 
-Extend authorization and privacy regression coverage. Beads milestone: `mirror-line-ogz`.
+[Authorization and privacy regressions #327](https://github.com/yildizib/mirror-line/issues/327).
+See the [local revocation checks](features/F-327-local-privacy/plan.md).
+Beads milestone: `mirror-line-ogz`.
 
 ## Phase 17
 

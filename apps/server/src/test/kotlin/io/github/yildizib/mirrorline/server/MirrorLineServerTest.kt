@@ -681,7 +681,9 @@ class MirrorLineServerTest {
         val link = enrollSource(token, source, primary)
         val id = UUID.fromString(link.offer.challengeId)
         val path = "/delivery/queue/$id"
-        val event = deliveryFixture(token, link, primary).signedJson(source)
+        val header = deliveryFixture(token, link, primary)
+        val event = header.signedJson(source)
+        val ack = "$path/${header.messageId}/ack"
         assertQueueStatus(path, event, link.credential, token, 403, 200)
         updateDeliveryConsent(id, link.credential, source, SourceConsent(1, setOf(SharingPermission.ViewStatus)))
         assertQueueStatus(path, event, link.credential, token, 202, 200)
@@ -696,9 +698,11 @@ class MirrorLineServerTest {
         assertQueueStatus(path, event, link.credential, token, 403, 200)
         val revoked = JsonMapper.shared().readTree(apiRequest(path, token = token).body())
         assertThat(revoked.path("items").size()).isZero()
+        assertThat(apiRequest(ack, "{}", token).statusCode()).isEqualTo(403)
         updateDeliveryConsent(id, link.credential, source, SourceConsent(3, setOf(SharingPermission.ViewStatus)))
         val regranted = JsonMapper.shared().readTree(apiRequest(path, token = token).body())
         assertThat(regranted.path("items").size()).isZero()
+        assertThat(apiRequest(ack, "{}", token).statusCode()).isEqualTo(403)
         val freshEvent = deliveryFixture(token, link, primary).signedJson(source)
         assertQueueStatus(path, freshEvent, link.credential, token, 202, 200)
         val device = checkNotNull(links.listPrimaryLinks(token)?.single()).sourceDeviceId
