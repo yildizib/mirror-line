@@ -132,11 +132,14 @@ Beads milestone: `mirror-line-my3`.
 
 [Interrupted database recovery #329](https://github.com/yildizib/mirror-line/issues/329).
 See the [local crash rehearsal](features/F-329-database-crash-recovery/plan.md).
+Locally accepted in [PR #338](https://github.com/yildizib/mirror-line/pull/338).
 Beads milestone: `mirror-line-65k`.
 
 ## Phase 19
 
-Verify emulator lifecycle and background behavior. Beads milestone: `mirror-line-xms`.
+[Android lifecycle recovery #330](https://github.com/yildizib/mirror-line/issues/330).
+See the [paired lifecycle checks](features/F-330-android-lifecycle-recovery/plan.md).
+Beads milestone: `mirror-line-xms`.
 
 ## Phase 20
 

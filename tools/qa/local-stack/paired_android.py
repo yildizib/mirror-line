@@ -105,9 +105,20 @@ def sync_status(primary):
     primary.find("Device status committed and acknowledged.", scroll=True)
 
 
-def show_status(primary):
-    primary.tap("Show latest device status", scroll=True)
-    primary.find(lambda value: value.startswith("Battery 19% · not charging") and "observed" in value, scroll=True)
+def show_status(primary, level=19):
+    action = "Show latest device status"
+    denied = "No authorized device status available."
+
+    def observation(value):
+        return value.startswith(f"Battery {level}% · not charging") and "observed" in value
+
+    primary.tap(action, scroll=True)
+    result = primary.find(lambda value: value == denied or observation(value), scroll=True)
+    if result.get("text") == denied:
+        # A recently paired challenge may still be in its shared request window.
+        time.sleep(61 - time.time() % 60)
+        primary.tap(action, scroll=True)
+        primary.find(observation, scroll=True)
 
 
 def set_status_consent(source, enabled):
@@ -151,7 +162,7 @@ def deliver_status(source, primary, outage, privacy):
     print("PASS: encrypted status was queued, committed, acknowledged and displayed", flush=True)
 
 
-def run_paired(apk, certificate, source_identity, primary_identity, credentials, outage, privacy):
+def run_paired(apk, certificate, source_identity, primary_identity, credentials, outage, privacy, lifecycle=None):
     source_serial, source_avd = source_identity
     primary_serial, primary_avd = primary_identity
     if source_serial == primary_serial or source_avd == primary_avd:
@@ -166,3 +177,5 @@ def run_paired(apk, certificate, source_identity, primary_identity, credentials,
         device.launch()
     pair(source, primary, *credentials)
     deliver_status(source, primary, outage, privacy)
+    if lifecycle is not None:
+        lifecycle(source, primary, queue_status, sync_status, show_status)
