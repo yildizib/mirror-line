@@ -2,14 +2,9 @@
 
 ## Current handoff note
 
-2026-12-15 — 5/6 tasks complete. Branch `feature/298-v1-architecture-feasibility`
-starts at Phase 0 merge `edeb4a2`. The feature boundary contract is recorded
-in [ADR 0001](../../architecture/adr/0001-feature-boundaries.md).
-The security boundaries are recorded in
-[ADR 0002](../../architecture/adr/0002-trust-and-delivery.md). Next: verify
-the fixed Android/server candidate, accept the local architecture evidence,
-and deliver the PR. The user deferred physical execution until working
-feature flows exist; physical scenarios remain unverified. No PR is open.
+2026-12-15 — 6/6 tasks complete. [PR #299](https://github.com/yildizib/mirror-line/pull/299)
+merged into `develop`. Continue with [V1-300](../F-300-primary-account-sessions/plan.md).
+Physical scenarios remain unverified and deferred.
 
 ## Architecture check evidence
 
@@ -24,10 +19,13 @@ Application-to-Domain import. The Android/server gate passed on
 `ef18ae550e8ed1b5f7faa54ce10cca2d8e2f5ddc` against `edeb4a2` with three server
 tests, zero failures, and 2/2 server executable lines covered. Manifest
 SHA-256: `864cadab3967635aaa5559fec9820de5e9d6f7d28c9518b22d667e155cc8b000`.
-This evidence predates the scope update to the work records; the final PR
-candidate still needs local verification. Physical acceptance is tracked
-separately in [Phase 11](../../tasks.md#phase-11).
+This evidence predates the scope update; the PR records the final local
+verification. Physical acceptance is tracked in [Phase 11](../../tasks.md#phase-11).
 
 ## Final acceptance
 
-Pending evidence for K1–K3 and a fixed candidate.
+K1–K3 passed on `bd8c58012cd654b693023f30bb05f2a0ce7d9f10`, with K3 limited
+to the protocol and handoff. The [PR](https://github.com/yildizib/mirror-line/pull/299)
+records the exact-candidate evidence and architectural assessment. Merge
+`7756eda` matches the accepted tree. Issue #298 is closed. Task branches,
+three verification worktrees, and local build/test/QA outputs were removed.

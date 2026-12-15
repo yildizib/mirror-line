@@ -12,11 +12,13 @@
 
 | Work | Priority | Mandatory | Status | Records |
 | --- | --- | --- | --- | --- |
-| V1-298 · [#298](https://github.com/yildizib/mirror-line/issues/298) | P0 | Yes | In progress | [Plan](features/F-298-v1-architecture-feasibility/plan.md) · [Tasks](features/F-298-v1-architecture-feasibility/tasks.md) · [Delivery](features/F-298-v1-architecture-feasibility/delivery-record.md) |
+| V1-298 · [#298](https://github.com/yildizib/mirror-line/issues/298) | P0 | Yes | Completed | [Plan](features/F-298-v1-architecture-feasibility/plan.md) · [Tasks](features/F-298-v1-architecture-feasibility/tasks.md) · [Delivery](features/F-298-v1-architecture-feasibility/delivery-record.md) |
 
 ## Phase 2
 
-Accounts and sessions — waiting for Phase 1.
+| Work | Priority | Mandatory | Status | Records |
+| --- | --- | --- | --- | --- |
+| V1-300 · [#300](https://github.com/yildizib/mirror-line/issues/300) | P0 | Yes | In progress | [Plan](features/F-300-primary-account-sessions/plan.md) · [Tasks](features/F-300-primary-account-sessions/tasks.md) · [Delivery](features/F-300-primary-account-sessions/delivery-record.md) |
 
 ## Phase 3
 
