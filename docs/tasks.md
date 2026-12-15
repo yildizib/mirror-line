@@ -18,16 +18,16 @@
 
 | Work | Priority | Mandatory | Status | Records |
 | --- | --- | --- | --- | --- |
-| V1-300 · [#300](https://github.com/yildizib/mirror-line/issues/300) | P0 | Yes | In progress | [Plan](features/F-300-primary-account-sessions/plan.md) · [Tasks](features/F-300-primary-account-sessions/tasks.md) · [Delivery](features/F-300-primary-account-sessions/delivery-record.md) |
+| V1-300 · [#300](https://github.com/yildizib/mirror-line/issues/300) | P0 | Yes | Completed | [Plan](features/F-300-primary-account-sessions/plan.md) · [Tasks](features/F-300-primary-account-sessions/tasks.md) · [Delivery](features/F-300-primary-account-sessions/delivery-record.md) |
 
 1. **2A · T2a (complete):** Android UI, navigation and emulator walkthrough with test data.
 2. **2B · T3 → T4 (complete):** Registration, email verification and first login work with the local server.
 3. **2C · T4a → T5 (complete):** Session management, account security and recovery.
-4. **T6 (in progress):** Verify and deliver the integrated candidate. No physical device is required for Phase 2.
+4. **T6 (complete):** [PR #301](https://github.com/yildizib/mirror-line/pull/301) delivered the verified candidate. No physical device was required for Phase 2.
 
 ## Phase 3
 
-Pairing and authorization — waiting for Phase 2C.
+Pairing and authorization — ready for planning after Phase 2C.
 
 ## Phase 4
 

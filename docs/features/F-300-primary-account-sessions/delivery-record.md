@@ -2,12 +2,9 @@
 
 ## Current handoff note
 
-2026-12-15 — 7/8 tasks complete. The work branch is
-`feature/300-primary-account-sessions`, based on Phase 1 merge `7756eda`.
-The Pure Kotlin policies and debug-only Android account walkthrough are in
-place. Android registration, email verification and first login against the
-local server passed. Session lifecycle and account security passed their
-local checks. T6 integrated candidate verification is in progress.
+2026-12-15 — 8/8 tasks complete. [PR #301](https://github.com/yildizib/mirror-line/pull/301)
+merged into `develop`; [issue #300](https://github.com/yildizib/mirror-line/issues/300)
+is closed. Continue with the [Phase 3 pairing work](../../tasks.md#phase-3).
 
 ## Targeted evidence
 
@@ -124,4 +121,15 @@ local checks. T6 integrated candidate verification is in progress.
 
 ## Final acceptance
 
-Pending K0–K3 on a fixed candidate.
+K0–K3 accepted by the working agent. `tools/qa/verify` passed in a clean
+detached checkout of `acf2e619bc5a02a4faaf08d9e150400d82d4759c`, based on
+`7756eda14af91d7d3f8ac38c19ae5d49a62f5184`. The API 37 instrumentation test
+also passed on that checkout. The PR preserves commands, results, coverage
+and live walkthrough evidence. Merge `56fdd12e2a6530ee8e0e3a24a410f625130f6d83`
+matches the verified tree. Physical and production validation remain
+outside Phase 2.
+
+The implementation branch, detached verification worktree, isolated
+PostgreSQL and Mailpit fixtures, temporary AVD, and task build and QA outputs
+were removed after the PR preserved the evidence. Shared caches, repository
+metadata, and unrelated resources were retained.
