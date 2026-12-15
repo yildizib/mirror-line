@@ -192,3 +192,36 @@ screening response and untargeted `endCall()` do not meet C5.
 
 Local exact-build evidence, artifact digests, coverage XML and emulator
 logs are in `.git/qa-evidence/311-ad0738ade1170211da10e17d5a1ae4f5ff891801-retry/`.
+
+## C4 known-caller acceptance follow-up
+
+The follow-up exercised the production code merged at `bae7a29` on two
+isolated API 37 emulators. The test APK added opt-in Source fixture stages
+that generate a signed known-caller ringing event, its later terminal
+event, and a record with a noncurrent SIM activation. The app received the
+events through the usual encrypted delivery route. This supplies a
+known number for testing without claiming that the role-free native
+callback resolves caller identity.
+
+With `ViewCalls` alone, the Primary showed the known number under
+**Ringing now** before the terminal event and exposed **Copy number**.
+It did not offer SMS. The later terminal event replaced the ringing row
+with `Unknown`.
+
+With separate signed `SendSms` consent but no local sending grant for
+the slot, the composer reported that the SIM was unavailable and the
+Source had no sent SMS row. After granting the slot, a record with a
+noncurrent activation for that same slot still produced no send.
+
+For the original activation, the composer pinned the caller and selected
+the authorized SIM. Pasting into the message field reproduced the exact
+number copied while the call was ringing. Sending a separate fixture
+message produced exactly one row in the Source's native sent provider
+for the known caller. This verifies the paired behavior and native send
+on the emulator; it does not establish carrier delivery.
+
+ktlint, Detekt, and both APK builds passed. The three Source fixture
+stages each reported `OK (1 test)`. The local
+`.git/qa-evidence/311-c4-followup/acceptance.log` records the UI
+assertions and independent sent-provider query. `candidate.log` records
+the code revision, APK digests and emulator API levels.
