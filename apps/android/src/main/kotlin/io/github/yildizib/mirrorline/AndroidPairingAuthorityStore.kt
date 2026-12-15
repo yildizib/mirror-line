@@ -22,7 +22,7 @@ private const val AUTHORITY_RECORD = "source_authority"
 private const val REMOVAL_PENDING = "source_removal_pending"
 
 internal class AndroidPairingAuthorityStore(
-    context: Context,
+    private val context: Context,
     private val keys: AndroidPairingKeys,
     private val recipientKeys: AndroidRecipientKeys,
     private val deliveryStore: AndroidDeliveryStore,
@@ -81,6 +81,7 @@ internal class AndroidPairingAuthorityStore(
                 requireCommit(preferences.edit().putBoolean(REMOVAL_PENDING, true).commit())
                 deliveryStore.clearOutbox()
                 smsOutbox.clear()
+                AndroidCallStore(context).use { it.clearSource() }
                 recipientKeys.clear()
                 keys.clear()
                 encryption.clear()

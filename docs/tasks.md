@@ -45,11 +45,13 @@
 
 ## Phase 6
 
-Calls — waiting for Phase 5.
+| Work | Priority | Mandatory | Status | Records |
+| --- | --- | --- | --- | --- |
+| V1-311 · [#311](https://github.com/yildizib/mirror-line/issues/311) | P0 | Yes | Completed; targeted Decline unavailable | [Acceptance evidence](features/F-311-android-calls/plan.md#c6-exact-candidate-acceptance) |
 
 ## Phase 7
 
-App notifications — waiting for Phase 6. Live Android FCM wake validation
+App notifications — next after Phase 6. Live Android FCM wake validation
 is tracked separately in [#307](https://github.com/yildizib/mirror-line/issues/307).
 
 ## Phase 8
@@ -76,3 +78,9 @@ on the completed Android flows and consolidate device evidence here.
 ## Phase 12
 
 Release readiness — waiting for Phase 11.
+
+## Deferred research
+
+- Android call-ring silencing: investigate per-call behavior with the
+  existing default dialer, DND, and multiple calls. Outside Phase 6
+  acceptance.

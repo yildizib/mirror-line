@@ -55,9 +55,32 @@ internal fun SourceConsentRoute(
                 DeliveryCheck("Send encrypted device status") { setup.source(snapshot, DeliveryOperation.Status) }
             }
             SourceSmsOptions(connections, state, snapshot, setup)
+            SourceCallOptions(connections, state, snapshot, setup)
         }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
     }
+}
+
+@Composable
+private fun SourceCallOptions(
+    connections: PairingConnections,
+    state: SourceConsentState,
+    snapshot: SourceLinkSnapshot,
+    setup: DeliveryKeySetup,
+) {
+    val controls = connections.sourceCallControls ?: return
+    if (SharingPermission.ViewCalls !in state.saved.permissions) return
+    val transcript = snapshot.link.exchange.transcript
+    controls(
+        SourceCallAccess(
+            transcript.offer.challengeId,
+            transcript.source.deviceId,
+            state.saved.revision,
+            state.lifecycleRevision,
+            snapshot.link.approval.validUntil,
+        ),
+    )
+    DeliveryCheck("Sync encrypted calls") { setup.source(snapshot, DeliveryOperation.Calls) }
 }
 
 @Composable
@@ -130,12 +153,14 @@ private fun PermissionOptions(
 ) {
     Text(title, style = MaterialTheme.typography.titleSmall)
     options.forEach { (permission, label) ->
+        val checked = permission in state.draft
+        val canChange = permission != SharingPermission.DeclineCalls || checked
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label)
             Checkbox(
-                checked = permission in state.draft,
+                checked = checked,
                 onCheckedChange = { onToggle(permission) },
-                enabled = !state.saving && !state.retryRequired,
+                enabled = canChange && !state.saving && !state.retryRequired,
             )
         }
     }
@@ -153,6 +178,6 @@ private val actionPermissions =
     mapOf(
         SharingPermission.ReplyToSms to "Reply to SMS",
         SharingPermission.SendSms to "Send new SMS",
-        SharingPermission.DeclineCalls to "Decline calls",
+        SharingPermission.DeclineCalls to "Decline calls (unavailable)",
         SharingPermission.ReplyToNotifications to "Reply to opted-in app notifications",
     )

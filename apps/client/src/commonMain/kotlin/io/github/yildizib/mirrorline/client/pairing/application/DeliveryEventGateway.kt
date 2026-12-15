@@ -1,16 +1,25 @@
 package io.github.yildizib.mirrorline.client.pairing.application
 
+import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 interface DeliveryEventGateway {
     suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit>
 
     suspend fun sendSms(link: VerifiedDeliveryLink): PairingResult<Int>
+
+    suspend fun sendCalls(link: VerifiedDeliveryLink): PairingResult<Int> = PairingResult.Rejected
+
+    suspend fun callHistory(scopes: List<CallHistoryScope>): List<CallHistoryEntry> = emptyList()
+
+    val callUpdates: Flow<Unit> get() = emptyFlow()
 
     suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int>
 
@@ -40,6 +49,18 @@ data class SmsHistoryScope(
     val local: DeliveryDevice,
     val challengeId: String,
     val sourceId: String,
+)
+
+data class CallHistoryScope(
+    val local: DeliveryDevice,
+    val challengeId: String,
+    val sourceId: String,
+    val canSendSms: Boolean,
+)
+
+data class CallHistoryEntry(
+    val scope: CallHistoryScope,
+    val event: IncomingCallEvent,
 )
 
 data class VerifiedDeliveryLink(

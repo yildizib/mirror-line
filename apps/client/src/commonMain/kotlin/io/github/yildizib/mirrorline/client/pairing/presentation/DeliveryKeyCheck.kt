@@ -26,6 +26,7 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.SignedRecipientKey
 import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -170,11 +171,16 @@ internal class DeliveryKeySetup(
                 sendSms(link)
             }
 
+            DeliveryOperation.Calls -> {
+                connections.deliveryEvents.sendCalls(link).callSyncStatus()
+            }
+
             DeliveryOperation.Receive -> {
                 val allowed = link.consent.permissions
                 val smsAllowed = SmsPermission.View.sharingPermission in allowed
-                if (smsAllowed || StatusDeliveryEvent.permission in allowed) {
-                    receiveEvents(link, smsAllowed)
+                val historyAllowed = smsAllowed || SharingPermission.ViewCalls in allowed
+                if (historyAllowed || StatusDeliveryEvent.permission in allowed) {
+                    receiveEvents(link, historyAllowed)
                 } else {
                     STATUS_DENIED
                 }
@@ -204,11 +210,11 @@ internal class DeliveryKeySetup(
 
     private suspend fun receiveEvents(
         link: VerifiedDeliveryLink,
-        smsAllowed: Boolean,
+        historyAllowed: Boolean,
     ): String =
         when (val result = connections.deliveryEvents.receiveEvents(link)) {
             is PairingResult.Success -> {
-                if (smsAllowed) {
+                if (historyAllowed) {
                     if (result.value == 0) "No pending events." else "Encrypted events committed and acknowledged."
                 } else {
                     if (result.value == 0) "No pending device status." else "Device status committed and acknowledged."
@@ -225,7 +231,14 @@ internal class DeliveryKeySetup(
         }
 }
 
-internal enum class DeliveryOperation { Check, Status, Sms, Receive }
+internal enum class DeliveryOperation { Check, Status, Sms, Calls, Receive }
+
+private fun PairingResult<Int>.callSyncStatus(): String =
+    when (this) {
+        is PairingResult.Success -> "Pending encrypted calls synced."
+        PairingResult.Unavailable -> "Delivery unavailable. Retry encrypted calls."
+        PairingResult.Rejected -> LINK_UNAVAILABLE
+    }
 
 private data class DeliveryKeyRoute(
     val credential: String,

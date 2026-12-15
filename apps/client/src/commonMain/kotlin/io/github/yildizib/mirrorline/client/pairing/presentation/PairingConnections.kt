@@ -29,11 +29,22 @@ class PairingConnections(
     val deliveryEvents: DeliveryEventGateway,
     val deliveryWake: Flow<Unit>,
     val sourceSmsControls: (@Composable (SourceSmsAccess) -> Unit)? = null,
+    val sourceCallControls: (@Composable (SourceCallAccess) -> Unit)? = null,
     val smsDrafts: SmsDraftStore? = null,
     val primarySmsTransport: ((VerifiedDeliveryLink, Instant) -> VerifiedPrimarySmsTransport)? = null,
     val smsContactAccess: (@Composable (() -> Unit) -> Unit)? = null,
     val smsNotificationAccess: (@Composable () -> Unit)? = null,
     val smsPendingOperations: SmsPendingOperations? = null,
+    val callNotificationAccess: (@Composable () -> Unit)? = null,
+    val copyCallNumber: ((String) -> Unit)? = null,
+)
+
+data class SourceCallAccess(
+    val challenge: String,
+    val sourceId: String,
+    val consentRevision: Long,
+    val lifecycleRevision: Long,
+    val validUntil: Instant,
 )
 
 data class SourceSmsAccess(
