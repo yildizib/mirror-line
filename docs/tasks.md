@@ -27,7 +27,9 @@
 
 ## Phase 3
 
-Pairing and authorization — ready for planning after Phase 2C.
+| Work | Priority | Mandatory | Status | Records |
+| --- | --- | --- | --- | --- |
+| V1-303 · [#303](https://github.com/yildizib/mirror-line/issues/303) | P0 | Yes | Planned | [Plan](features/F-303-device-pairing-authorization/plan.md) · [Tasks](features/F-303-device-pairing-authorization/tasks.md) · [Delivery](features/F-303-device-pairing-authorization/delivery-record.md) |
 
 ## Phase 4
 
@@ -47,7 +49,8 @@ App notifications — waiting for Phase 6.
 
 ## Phase 8
 
-Battery and connectivity — waiting for Phase 7.
+Battery and connectivity — waiting for Phase 7. Use emulators and fixtures;
+physical measurements are Phase 11 work.
 
 ## Phase 9
 
@@ -60,9 +63,10 @@ Desktop Companion — deferred while Android-first work is active.
 ## Phase 11
 
 Security, performance, infrastructure hardening and physical verification —
-waiting for Phase 8 only. Phases 9 and 10 do not block Android. Run the
+waiting for Phase 8 and completion of all in-scope Android V1 screens.
+Phases 9 and 10 do not block Android. Run the
 [Android lifecycle protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md)
-on mature feature candidates and consolidate device evidence here.
+on the completed Android flows and consolidate device evidence here.
 
 ## Phase 12
 

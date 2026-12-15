@@ -13,6 +13,9 @@ Source: V1 decision record 001–201, in particular decisions 190–199.
 Gherkin and step definitions use English; steps delegate to actual behavior.
 Critical behavior needs tests regardless of percentage. JVM, simulator, and
 fixture results do not provide physical-device or production acceptance.
+Run physical Android checks in Phase 11 after all in-scope Android V1
+screens are complete. Use emulator and isolated integration evidence
+for feature acceptance before then.
 
 Decision 195 defaults: 40 lines per function, 300 per class, five function
 parameters, seven constructor parameters, nesting depth three, cyclomatic
