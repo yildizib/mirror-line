@@ -19,6 +19,7 @@ data class SmsConversation(
     val messageCount: Int,
     val unreadMessageIds: Set<String> = emptySet(),
     val preview: String? = null,
+    val latestIncomingMessageId: String? = null,
 )
 
 fun smsConversations(
@@ -50,6 +51,11 @@ fun smsConversations(
                     .filter { it.isUnread }
                     .mapTo(mutableSetOf()) { it.messageId },
                 preview = latest.event.body.takeIf { privacy == SmsPrivacy.SenderAndContent },
+                latestIncomingMessageId =
+                    messages
+                        .filter { it.event.direction == SmsDirection.Incoming }
+                        .maxByOrNull { it.event.occurredAt }
+                        ?.messageId,
             )
         }.sortedByDescending { it.latestAt }
 }

@@ -9,7 +9,13 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKey
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PrimaryTransferGateway
 import io.github.yildizib.mirrorline.client.pairing.application.SmsDraftStore
+import io.github.yildizib.mirrorline.client.pairing.application.SmsPendingOperations
+import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
+import io.github.yildizib.mirrorline.sms.application.SmsOnlineActions
+import io.github.yildizib.mirrorline.sms.domain.SmsActionScope
+import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.flow.Flow
+import kotlin.time.Instant
 
 class PairingConnections(
     val gateway: PairingGateway,
@@ -24,7 +30,10 @@ class PairingConnections(
     val deliveryWake: Flow<Unit>,
     val sourceSmsControls: (@Composable (SourceSmsAccess) -> Unit)? = null,
     val smsDrafts: SmsDraftStore? = null,
+    val primarySmsTransport: ((VerifiedDeliveryLink, Instant) -> VerifiedPrimarySmsTransport)? = null,
     val smsContactAccess: (@Composable (() -> Unit) -> Unit)? = null,
+    val smsNotificationAccess: (@Composable () -> Unit)? = null,
+    val smsPendingOperations: SmsPendingOperations? = null,
 )
 
 data class SourceSmsAccess(
@@ -32,11 +41,18 @@ data class SourceSmsAccess(
     val consentRevision: Long,
     val lifecycleRevision: Long,
     val enabled: Boolean,
-    val liveSmsEnabled: Boolean = false,
-)
+    val actionPermissions: Set<SmsPermission> = emptySet(),
+) {
+    val liveSmsEnabled: Boolean get() = actionPermissions.isNotEmpty()
+}
 
 interface DeviceConfirmation {
     @Composable
     @Suppress("FunctionNaming", "ktlint:standard:function-naming")
     fun Request(onResult: (Boolean) -> Unit)
 }
+
+data class VerifiedPrimarySmsTransport(
+    val scope: SmsActionScope,
+    val actions: SmsOnlineActions,
+)

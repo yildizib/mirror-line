@@ -4,8 +4,10 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:networkSecurityConfig="@xml/debug_network_security">
         <receiver android:name=".AndroidSmsSentReceiver" android:exported="false" />
+        <receiver android:name=".AndroidSmsNotificationReceiver" android:exported="false" />
         <receiver
             android:name=".AndroidSmsReceiver"
             android:exported="true"

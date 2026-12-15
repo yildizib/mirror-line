@@ -586,5 +586,52 @@ upload and database reopen, a link mismatch, an unknown message, and
 SIM replacement. Evidence: `s5-origin-instrumentation.log` and
 `s5-origin-gate.log` under `.git/qa-evidence/309-s1-android-sms/`.
 
-Primary send/reply walkthroughs, notification reply, and exact-candidate
-acceptance remain open.
+### S5 Primary reply walkthrough
+
+Local self-verification on two API 37 emulators configured View and
+Reply on the normal Source screen, injected a fresh incoming SMS, and
+synced it to the Primary conversation. A reply from the encrypted draft
+editor produced exactly one native Source sent row addressed to the
+original sender. The original native inbox row was byte-identical and
+remained unread; reopening the draft editor showed that the confirmed
+draft was cleared. Separate Source consent and slot grants were
+restored after the test. Local evidence:
+`.git/qa-evidence/309-s1-android-sms/s5-reply-ui-scoped.log`.
+
+### S5 new SMS and durable Primary recovery
+
+The linked Source's **New SMS** control requests active Send-enabled SIM
+slots through a signed, encrypted live query. It does not require View
+or disclose slot data before current Send consent and a matching slot
+grant. Primary submits one explicit recipient and the selected
+activation; Source rechecks the grant and SIM at dispatch.
+
+Before submission, Primary stores an encrypted operation reference and,
+for a conversation draft, a digest of the submitted text. No command,
+recipient, or SMS body is queued for retry. After a restart, the editor
+offers a status lookup using that same ID. A signed `Sent` result clears
+the stored draft only if it still matches; later edits and other drafts
+remain available.
+
+### S6 notification reply
+
+New protected incoming receipts can produce a generic private Android
+notification after durable commit. Repeated commits do not post it again.
+The inline action requires Reply consent and an addressable original
+receipt; New SMS only privacy suppresses the inline action. The private
+receiver accepts an authenticated, one-use, five-minute action. It checks
+the unlocked device, current signed link and consent revision, and the
+retained original receipt before submitting. Source applies the same live
+route, grant, activation, and locked-device checks as an in-app reply.
+When confirmation is pending, the notification can request status by
+the same operation ID. It clears only the matching draft on `Sent`.
+
+The Android notification permission, action receiver, SMS sending
+permission, and send callback receiver are debug-only. Local lint,
+Detekt, JVM test and coverage gates, Android debug/test builds, and the
+release manifest check passed. Standard API 37 instrumentation reported
+28 passed and five opt-in skips, including encrypted Primary recovery
+and tamper/expiry checks for notification tokens. Evidence:
+`.git/qa-evidence/309-s1-android-sms/s6-final-local-gate.log` and
+`s6-final-instrumentation.log`. Final UI and exact-candidate checks
+follow in S7.

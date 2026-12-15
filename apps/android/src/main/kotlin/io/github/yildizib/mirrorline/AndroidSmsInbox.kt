@@ -25,6 +25,8 @@ private const val RECEIPT_CONTEXT = "mirrorline/sms/receipt/1"
 private const val RETENTION_KEY = "retention"
 private const val PRIVACY_KEY = "privacy"
 
+// Keep migrations, settings, and receipt operations within the owning database.
+@Suppress("TooManyFunctions")
 internal class AndroidSmsInbox(
     context: Context,
     private val protection: AndroidKeystoreBox = AndroidKeystoreBox("mirrorline-sms-history"),
@@ -37,6 +39,11 @@ internal class AndroidSmsInbox(
     fun retention(): SmsHistoryRetention =
         SmsHistoryRetention.entries.firstOrNull { it.name == preferences.getString(RETENTION_KEY, null) }
             ?: SmsHistoryRetention.Default
+
+    fun privacy(): SmsPrivacy {
+        val value = preferences.getString(PRIVACY_KEY, null)
+        return SmsPrivacy.entries.firstOrNull { it.name == value } ?: SmsPrivacy.Default
+    }
 
     fun setRetention(value: SmsHistoryRetention) {
         if (!preferences.edit().putString(RETENTION_KEY, value.name).commit()) {
@@ -78,7 +85,14 @@ internal class AndroidSmsInbox(
         messageId: String,
         fingerprint: String,
         event: SmsEvent,
-    ): Boolean {
+    ): Boolean = commitReceipt(scope, messageId, fingerprint, event) != SmsReceiptCommit.Conflict
+
+    fun commitReceipt(
+        scope: String,
+        messageId: String,
+        fingerprint: String,
+        event: SmsEvent,
+    ): SmsReceiptCommit {
         val expired = retention().expires(event.occurredAt, now())
         val values =
             ContentValues().apply {
@@ -89,10 +103,14 @@ internal class AndroidSmsInbox(
                 put("protected_event", if (expired) "" else protection.encrypt(SmsEventJson.encode(event), context))
             }
         return writableDatabase.transaction {
-            insertWithOnConflict("sms_receipt", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            val inserted = insertWithOnConflict("sms_receipt", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
             val identity = arrayOf(scope, messageId, fingerprint)
             if (expired) expireReceipt(identity)
-            DatabaseUtils.longForQuery(this, "SELECT count(*) FROM sms_receipt WHERE $RECEIPT_IDENTITY", identity) == 1L
+            when {
+                inserted && !expired -> SmsReceiptCommit.New
+                inserted || hasReceipt(identity) -> SmsReceiptCommit.Known
+                else -> SmsReceiptCommit.Conflict
+            }
         }
     }
 
@@ -101,8 +119,7 @@ internal class AndroidSmsInbox(
         query: String = "",
     ): SmsHistoryPage {
         val policy = retention()
-        val storedPrivacy = preferences.getString(PRIVACY_KEY, null)
-        val privacy = SmsPrivacy.entries.firstOrNull { it.name == storedPrivacy } ?: SmsPrivacy.Default
+        val privacy = privacy()
         val checkedAt = now()
         val history = scopes.distinct().flatMap { history(it, policy, checkedAt) }
         if (privacy == SmsPrivacy.NewSmsOnly) {
@@ -201,6 +218,11 @@ private fun SQLiteDatabase.expireReceipt(identity: Array<String>) {
 
 internal val SmsHistoryScope.storageKey: String
     get() = "${local.accountId}:${local.deviceId}:${local.generation}:$challengeId:$sourceId"
+
+internal enum class SmsReceiptCommit { New, Known, Conflict }
+
+private fun SQLiteDatabase.hasReceipt(identity: Array<String>): Boolean =
+    DatabaseUtils.longForQuery(this, "SELECT count(*) FROM sms_receipt WHERE $RECEIPT_IDENTITY", identity) == 1L
 
 internal fun smsReceiptContext(
     scope: String,

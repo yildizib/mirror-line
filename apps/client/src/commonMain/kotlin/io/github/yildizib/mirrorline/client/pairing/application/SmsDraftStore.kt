@@ -20,4 +20,10 @@ interface SmsDraftStore {
         key: SmsDraftKey,
         text: String,
     )
+
+    /** Remove the draft only if it still matches the confirmed operation's protected digest. */
+    suspend fun clearIfDigestMatches(
+        key: SmsDraftKey,
+        digest: String,
+    ): Boolean
 }

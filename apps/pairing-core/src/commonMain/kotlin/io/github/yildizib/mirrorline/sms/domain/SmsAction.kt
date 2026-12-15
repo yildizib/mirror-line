@@ -73,6 +73,10 @@ sealed interface SmsDestination {
         }
 
         override val permission: SmsPermission get() = SmsPermission.Send
+
+        companion object {
+            fun parse(address: String): New? = address.takeIf(smsAddress::matches)?.let(::New)
+        }
     }
 }
 

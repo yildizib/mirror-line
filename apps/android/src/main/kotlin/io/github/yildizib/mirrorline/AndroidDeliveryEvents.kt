@@ -28,6 +28,8 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
+// Receipt commit belongs to the protected delivery gateway, before acknowledgement.
+@Suppress("TooManyFunctions")
 internal class AndroidDeliveryEvents(
     private val crypto: AndroidDeliveryCrypto,
     private val signing: PairingDeviceKeys,
@@ -37,6 +39,7 @@ internal class AndroidDeliveryEvents(
     private val queue: LocalDeliveryQueue,
     private val smsUpload: AndroidSmsUpload,
     private val clock: Clock = Clock.System,
+    private val smsNotifications: AndroidSmsNotifications? = null,
 ) : DeliveryEventGateway {
     private val sync = Mutex()
 
@@ -140,10 +143,23 @@ internal class AndroidDeliveryEvents(
         return if (StatusDeliveryEvent.matches(envelope.header, payload)) {
             store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
         } else {
-            val sms = SmsEventJson.decode(envelope.header, payload)
-            val fingerprint = signing.digest(envelope.signedBytes()).toHexString()
-            sms != null && smsInbox.commit(link.storageScope, message, fingerprint, sms)
+            commitSms(link, envelope, payload)
         }
+    }
+
+    private fun commitSms(
+        link: VerifiedDeliveryLink,
+        envelope: DeliveryEnvelope,
+        payload: ByteArray,
+    ): Boolean {
+        val sms = SmsEventJson.decode(envelope.header, payload) ?: return false
+        val message = envelope.header.messageId
+        val fingerprint = signing.digest(envelope.signedBytes()).toHexString()
+        val committed = smsInbox.commitReceipt(link.storageScope, message, fingerprint, sms)
+        if (committed == SmsReceiptCommit.New) {
+            smsNotifications?.incoming(link, message, sms, smsInbox.privacy())
+        }
+        return committed != SmsReceiptCommit.Conflict
     }
 
     private suspend fun <T> onDeliveryStorage(operation: suspend () -> T): T =
@@ -184,5 +200,5 @@ private suspend fun sealStatus(
     return crypto.seal(header, publicKey, StatusDeliveryEvent.encode(), now)
 }
 
-private val VerifiedDeliveryLink.storageScope: String
+internal val VerifiedDeliveryLink.storageScope: String
     get() = SmsHistoryScope(local, challengeId, peer.device.deviceId).storageKey

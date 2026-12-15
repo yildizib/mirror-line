@@ -37,8 +37,20 @@ internal class AndroidSmsDraftStore(
         } else {
             editor.putString(id, protection.encrypt(text.encodeToByteArray(), context))
         }
-        if (!editor.commit()) throw PairingStorageException(IOException("Could not save the SMS draft."))
+        editor.commitDraft()
     }
+
+    override suspend fun clearIfDigestMatches(
+        key: SmsDraftKey,
+        digest: String,
+    ): Boolean =
+        access(key) { id, context ->
+            val encrypted = preferences.getString(id, null) ?: return@access false
+            val draft = protection.decrypt(encrypted, context).decodeToString()
+            if (draft.smsDraftDigest() != digest) return@access false
+            preferences.edit().remove(id).commitDraft()
+            true
+        }
 
     private suspend fun <T> access(
         key: SmsDraftKey,
@@ -59,9 +71,18 @@ internal class AndroidSmsDraftStore(
         }
 }
 
+private fun android.content.SharedPreferences.Editor.commitDraft() {
+    if (!commit()) throw PairingStorageException(IOException("Could not save the SMS draft."))
+}
+
 private val draftStorageAccess = Mutex()
 
-private fun SmsDraftKey.associatedData(): ByteArray =
+internal fun String.smsDraftDigest(): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(encodeToByteArray())
+    return digest.toHexString()
+}
+
+internal fun SmsDraftKey.associatedData(): ByteArray =
     JSONArray(
         listOf(
             "mirrorline/sms/draft/1",

@@ -58,7 +58,16 @@ class SmsConversationTest {
             )
         assertEquals(5, conversations.size)
         assertEquals(2, conversations.count { it.peerAddress == null })
-        val newest = SmsConversation("source-a", original, incoming.peerAddress, later, 2, setOf("1"))
+        val newest =
+            SmsConversation(
+                "source-a",
+                original,
+                incoming.peerAddress,
+                later,
+                2,
+                setOf("1"),
+                latestIncomingMessageId = "1",
+            )
         assertEquals(newest, conversations.first())
     }
 }

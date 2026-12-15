@@ -45,7 +45,10 @@ class AndroidSmsDraftStoreTest {
             assertFalse(persisted.contains(BODY))
             assertFalse(persisted.contains(first.conversation.peerAddress))
             reopened.save(otherPeer, "Other conversation")
-            reopened.save(first, "")
+            assertFalse(reopened.clearIfDigestMatches(first, "Earlier submitted text".smsDraftDigest()))
+            assertEquals(BODY, reopened.load(first))
+            assertTrue(reopened.clearIfDigestMatches(first, BODY.smsDraftDigest()))
+            assertFalse(reopened.clearIfDigestMatches(first, BODY.smsDraftDigest()))
             assertFalse(store.exists(first))
             assertEquals("Other conversation", store.load(otherPeer))
         }

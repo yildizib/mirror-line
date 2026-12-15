@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,11 +21,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.yildizib.mirrorline.client.pairing.presentation.SourceSmsAccess
+import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val smsPermissions = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_PHONE_STATE)
+private val receivePermissions = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_PHONE_STATE)
+private val sendPermissions = arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
 
 @Composable
 internal fun AndroidSmsControls(
@@ -33,6 +36,21 @@ internal fun AndroidSmsControls(
     access: SourceSmsAccess,
 ) {
     val scope = SmsGrantScope(access.challenge, access.consentRevision, access.lifecycleRevision)
+    SmsPermissionControls(context, outbox, scope, SmsPermission.View, access.enabled)
+    for (permission in access.actionPermissions) {
+        key(permission) { SmsPermissionControls(context, outbox, scope, permission, shared = true) }
+    }
+}
+
+@Composable
+private fun SmsPermissionControls(
+    context: Context,
+    outbox: AndroidSmsOutbox,
+    scope: SmsGrantScope,
+    category: SmsPermission,
+    shared: Boolean,
+) {
+    val required = if (category == SmsPermission.View) receivePermissions else sendPermissions
     var refresh by remember { mutableIntStateOf(0) }
     val permissions =
         rememberLauncherForActivityResult(
@@ -44,16 +62,18 @@ internal fun AndroidSmsControls(
     }
     val granted =
         remember(refresh) {
-            smsPermissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+            required.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
         }
-    val slots = rememberSlots(context, outbox, access, scope, granted, refresh)
-    if (!access.enabled) return
+    val slots = rememberSlots(context, outbox, scope, category, shared, granted, refresh)
+    if (!shared) return
     if (!granted) {
-        Button(onClick = { permissions.launch(smsPermissions) }) { Text("Allow Android SMS access") }
+        Button(onClick = { permissions.launch(required) }) {
+            Text(if (category == SmsPermission.View) "Allow Android SMS access" else "Allow Android SMS sending")
+        }
     } else if (slots == null) {
         Text("Could not access SMS sharing settings.")
     } else {
-        SlotButtons(outbox, scope, slots) { refresh++ }
+        SlotButtons(outbox, scope, category, slots) { refresh++ }
     }
 }
 
@@ -61,21 +81,22 @@ internal fun AndroidSmsControls(
 private fun rememberSlots(
     context: Context,
     outbox: AndroidSmsOutbox,
-    access: SourceSmsAccess,
     scope: SmsGrantScope,
+    category: SmsPermission,
+    shared: Boolean,
     granted: Boolean,
     refresh: Int,
 ): Map<Int, Boolean>? {
-    var slots by remember(access, granted) { mutableStateOf<Map<Int, Boolean>?>(emptyMap()) }
-    LaunchedEffect(access, granted, refresh) {
+    var slots by remember(scope, category, shared, granted) { mutableStateOf<Map<Int, Boolean>?>(emptyMap()) }
+    LaunchedEffect(scope, category, shared, granted, refresh) {
         slots =
             try {
                 withContext(Dispatchers.IO) {
-                    if (!access.enabled) outbox.revoke(access.challenge)
-                    if (access.enabled && granted) {
+                    if (!shared) outbox.revoke(scope.challenge)
+                    if (shared && granted) {
                         AndroidSmsSubscriptions(context)
                             .active()
-                            .associate { it.slot to outbox.enabled(scope, it.slot) }
+                            .associate { it.slot to outbox.slotGranted(scope, it.slot, category) }
                     } else {
                         emptyMap()
                     }
@@ -87,10 +108,17 @@ private fun rememberSlots(
     return slots
 }
 
+private fun AndroidSmsOutbox.slotGranted(
+    scope: SmsGrantScope,
+    slot: Int,
+    category: SmsPermission,
+): Boolean = if (category == SmsPermission.View) enabled(scope, slot) else category in actionConsent(scope, slot).grants
+
 @Composable
 private fun SlotButtons(
     outbox: AndroidSmsOutbox,
     scope: SmsGrantScope,
+    category: SmsPermission,
     slots: Map<Int, Boolean>,
     onUpdated: () -> Unit,
 ) {
@@ -106,7 +134,7 @@ private fun SlotButtons(
                 updating = true
                 launch.launch {
                     try {
-                        updateSlot(outbox, scope, slot, enabled)
+                        updateSlot(outbox, scope, slot, category, enabled)
                         error = false
                         onUpdated()
                     } catch (_: SQLiteException) {
@@ -117,7 +145,7 @@ private fun SlotButtons(
                 }
             },
         ) {
-            Text(if (enabled) "Stop sharing SMS on SIM slot ${slot + 1}" else "Share SMS on SIM slot ${slot + 1}")
+            Text(category.slotLabel(slot, enabled))
         }
     }
 }
@@ -126,9 +154,27 @@ private suspend fun updateSlot(
     outbox: AndroidSmsOutbox,
     scope: SmsGrantScope,
     slot: Int,
+    category: SmsPermission,
     enabled: Boolean,
 ) {
     withContext(Dispatchers.IO) {
-        if (enabled) outbox.revoke(scope.challenge, slot) else outbox.grant(scope, slot)
+        when {
+            category != SmsPermission.View -> outbox.setActionGrant(scope, slot, category, !enabled)
+            enabled -> outbox.revoke(scope.challenge, slot)
+            else -> outbox.grant(scope, slot)
+        }
     }
+}
+
+private fun SmsPermission.slotLabel(
+    slot: Int,
+    enabled: Boolean,
+): String {
+    val label =
+        when (this) {
+            SmsPermission.View -> if (enabled) "Stop sharing SMS" else "Share SMS"
+            SmsPermission.Reply -> if (enabled) "Disallow SMS replies" else "Allow SMS replies"
+            SmsPermission.Send -> if (enabled) "Disallow new SMS" else "Allow new SMS"
+        }
+    return "$label on SIM slot ${slot + 1}"
 }

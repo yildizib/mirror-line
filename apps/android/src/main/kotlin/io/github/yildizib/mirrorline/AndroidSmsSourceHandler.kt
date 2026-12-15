@@ -46,7 +46,8 @@ internal class AndroidSmsSourceHandler(
                 sender::send,
                 Clock.System::now,
             )
-        return AndroidLiveSmsSource(actions, crypto).receiveOnce(link) { refresh()?.also { current = it } }
+        val listener = AndroidLiveSmsSource(actions, crypto, availableSendSims = sender::availableSendSims)
+        return listener.receiveOnce(link) { refresh()?.also { current = it } }
     }
 }
 

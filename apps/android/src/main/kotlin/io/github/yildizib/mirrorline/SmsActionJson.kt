@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.sms.application.SmsActionResult
+import io.github.yildizib.mirrorline.sms.application.SmsSendSlotsResult
 import io.github.yildizib.mirrorline.sms.domain.SmsAction
 import io.github.yildizib.mirrorline.sms.domain.SmsActionScope
 import io.github.yildizib.mirrorline.sms.domain.SmsActionStatus
@@ -10,6 +11,7 @@ import io.github.yildizib.mirrorline.sms.domain.SmsDestination
 import io.github.yildizib.mirrorline.sms.domain.SmsOperation
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsSim
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.nio.charset.CharacterCodingException
@@ -79,6 +81,47 @@ internal object SmsActionJson {
                 SmsActionStatus.entries.firstOrNull { it.name.lowercase() == status }
                     ?: throw IllegalArgumentException("Unknown SMS operation status."),
             )
+        }
+
+    fun encodeSendSlotQuery(operation: SmsOperation): ByteArray = operation.json("sms-send-slots-query").bytes()
+
+    fun decodeSendSlotQuery(
+        header: DeliveryHeader,
+        payload: ByteArray,
+        now: Instant,
+    ): SmsOperation? =
+        decode(payload) { json ->
+            require(!json.has("body") && !json.has("address") && !json.has("originalMessageId"))
+            json
+                .operation("sms-send-slots-query", header, DeliveryPurpose.Action, now)
+                .also { require(it.permission == SmsPermission.Send) }
+        }
+
+    fun encodeSendSlots(
+        operation: SmsOperation,
+        sims: List<SmsSim>,
+    ): ByteArray {
+        val slots = JSONArray()
+        sims.forEach { slots.put(JSONObject().put("slot", it.slot).put("activationId", it.activationId)) }
+        return operation.json("sms-send-slots").put("slots", slots).bytes()
+    }
+
+    fun decodeSendSlots(
+        header: DeliveryHeader,
+        payload: ByteArray,
+        now: Instant,
+    ): SmsSendSlotsResult.Available? =
+        decode(payload) { json ->
+            val operation = json.operation("sms-send-slots", header, DeliveryPurpose.ActionResult, now)
+            require(operation.permission == SmsPermission.Send)
+            val slots = json.getJSONArray("slots")
+            val sims =
+                List(slots.length()) { index ->
+                    val item = slots.getJSONObject(index)
+                    SmsSim(requireNotNull(item.get("slot") as? Int), item.string("activationId"))
+                }
+            require(sims.distinctBy(SmsSim::slot).size == sims.size)
+            SmsSendSlotsResult.Available(operation, sims.sortedBy(SmsSim::slot))
         }
 }
 

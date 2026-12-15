@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 
 private const val SOURCE_ID_SUFFIX = 8
 
@@ -44,6 +45,12 @@ internal fun PrimarySourceLinks(
                 DeliveryCheck("Check encrypted delivery") { setup.primary(accessToken(), source.challengeId) }
                 DeliveryCheck("Sync encrypted delivery") {
                     setup.primary(accessToken(), source.challengeId, receive = true)
+                }
+                val operations = connections.smsPendingOperations
+                if (connections.primarySmsTransport != null && operations != null) {
+                    NewSmsControl(source.challengeId, operations) {
+                        accessToken()?.let { setup.primarySmsTransport(it, source.challengeId, SmsPermission.Send) }
+                    }
                 }
             }
         }

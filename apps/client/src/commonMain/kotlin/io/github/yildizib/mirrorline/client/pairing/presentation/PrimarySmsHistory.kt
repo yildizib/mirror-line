@@ -66,6 +66,7 @@ internal fun PrimarySmsHistory(
         loading = false
     }
     Text("SMS conversations")
+    if (foreground) connections.smsNotificationAccess?.invoke()
     when (val loaded = history) {
         null -> {
             Text(if (loading) "Checking SMS access…" else "SMS history is unavailable.")
@@ -73,7 +74,8 @@ internal fun PrimarySmsHistory(
 
         else -> {
             if (foreground) {
-                HistoryContent(connections, loaded, onRetentionSaved = { refresh++ }) { page ->
+                val replyTransport = setup.replyTransport(accessToken)
+                HistoryContent(connections, loaded, replyTransport, onRetentionSaved = { refresh++ }) { page ->
                     history = LoadedSmsHistory(loaded.scopes, page)
                 }
             }
@@ -87,6 +89,7 @@ internal fun PrimarySmsHistory(
 private fun HistoryContent(
     connections: PairingConnections,
     loaded: LoadedSmsHistory,
+    replyTransport: suspend (String) -> VerifiedPrimarySmsTransport?,
     onRetentionSaved: () -> Unit,
     onUpdated: (SmsHistoryPage) -> Unit,
 ) {
@@ -101,7 +104,7 @@ private fun HistoryContent(
     SmsConversationList(
         loaded.page.conversations,
         onMarkRead = { conversation -> onUpdated(delivery.markSmsRead(loaded.scopes, conversation)) },
-        draftControl = { conversation -> ConversationDraft(connections, loaded.scopes, conversation) },
+        draftControl = { conversation -> ConversationDraft(connections, loaded.scopes, conversation, replyTransport) },
     ) { query -> delivery.smsConversations(loaded.scopes, query).conversations }
 }
 
@@ -110,13 +113,19 @@ private fun ConversationDraft(
     connections: PairingConnections,
     scopes: List<SmsHistoryScope>,
     conversation: SmsConversation,
+    replyTransport: suspend (String) -> VerifiedPrimarySmsTransport?,
 ) {
     val store = connections.smsDrafts
     val peer = conversation.peerAddress
     val scope = scopes.singleOrNull { it.sourceId == conversation.sourceId }
     if (store != null && peer != null && scope != null) {
         val draft = SmsDraftKey(scope, SmsConversationKey(conversation.sourceId, conversation.sim, peer))
-        key(draft) { SmsDraftControl(store, draft) }
+        val operations = connections.smsPendingOperations
+        val reply =
+            conversation.latestIncomingMessageId?.let { id ->
+                operations?.let { SmsDraftReply(id, operations) { replyTransport(scope.challengeId) } }
+            }
+        key(draft) { SmsDraftControl(store, draft, reply) }
     }
 }
 

@@ -11,6 +11,7 @@ import io.github.yildizib.mirrorline.sms.domain.SmsActionStatus
 import io.github.yildizib.mirrorline.sms.domain.SmsConversationKey
 import io.github.yildizib.mirrorline.sms.domain.SmsDestination
 import io.github.yildizib.mirrorline.sms.domain.SmsOperation
+import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsSim
 import io.github.yildizib.mirrorline.sms.domain.SmsSlotConsent
 import kotlin.time.Instant
@@ -87,6 +88,19 @@ class SmsSourceActions(
         header: DeliveryHeader,
         operation: SmsOperation,
     ): SmsActionStatus? = if (authorized(header, operation)) operations.status(operation) else null
+
+    fun sendSlots(
+        header: DeliveryHeader,
+        operation: SmsOperation,
+        candidates: () -> List<SmsSim>,
+    ): List<SmsSim>? {
+        if (operation.permission != SmsPermission.Send || !authorized(header, operation)) return null
+        return candidates().filter { sim ->
+            val access = currentAccess(operation, sim)
+            access != null && access.permits(operation, header, now()) &&
+                access.slotConsent?.permitsSource(SmsPermission.Send, sim, access.activeSim, access.consent) == true
+        }
+    }
 
     private fun recipient(action: SmsAction): String? {
         val origin =

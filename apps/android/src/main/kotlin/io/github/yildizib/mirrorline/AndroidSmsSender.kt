@@ -24,6 +24,15 @@ internal class AndroidSmsSender(
 
     fun activeSim(slot: Int): SmsSim? = activeLine(slot)?.let(outbox::activate)
 
+    fun availableSendSims(): List<SmsSim> =
+        if (allowed()) {
+            subscriptions.active().groupBy { it.slot }.values.mapNotNull { lines ->
+                lines.singleOrNull()?.let(outbox::activate)
+            }
+        } else {
+            emptyList()
+        }
+
     fun send(
         operation: SmsOperation,
         sim: SmsSim,
@@ -42,7 +51,7 @@ internal class AndroidSmsSender(
 
     private fun allowed(): Boolean =
         context.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED &&
-            context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false
+            context.smsDeviceUnlocked()
 
     @SuppressLint("MissingPermission")
     private fun sendOnLine(
@@ -113,4 +122,9 @@ internal class AndroidSmsSender(
         } else {
             SmsManager.getSmsManagerForSubscriptionId(subscription)
         }
+}
+
+internal fun Context.smsDeviceUnlocked(): Boolean {
+    val keyguard = getSystemService(KeyguardManager::class.java)
+    return keyguard?.isDeviceLocked == false
 }

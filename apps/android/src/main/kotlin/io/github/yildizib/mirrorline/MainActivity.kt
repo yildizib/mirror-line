@@ -26,6 +26,8 @@ class MainActivity : ComponentActivity() {
         setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts, pairing = pairing) }
     }
 
+    // Keep platform wiring visible at the Android composition root.
+    @Suppress("LongMethod")
     private fun createPairingConnections(): PairingConnections {
         val context = applicationContext
         val keys = AndroidPairingKeys(context)
@@ -37,11 +39,9 @@ class MainActivity : ComponentActivity() {
         val api = LocalPairingApi(keys)
         val authority = AndroidPairingAuthorityStore(context, keys, recipientKeys, deliveryStore, smsOutbox)
         val directory = LocalDeliveryKeys(recipientKeys)
-        val live =
-            AndroidForegroundSmsSource(
-                AndroidSourceSmsLinks(authority, api, keys, directory),
-                AndroidSmsSourceHandler(context, AndroidLiveSmsCrypto(keys, crypto, recipientKeys)),
-            )
+        val liveCrypto = AndroidLiveSmsCrypto(keys, crypto, recipientKeys)
+        val sourceLinks = AndroidSourceSmsLinks(authority, api, keys, directory)
+        val live = AndroidForegroundSmsSource(sourceLinks, AndroidSmsSourceHandler(context, liveCrypto))
         return PairingConnections(
             api,
             keys,
@@ -59,11 +59,15 @@ class MainActivity : ComponentActivity() {
                 AndroidSmsInbox(context),
                 fixture.queue,
                 AndroidSmsUpload(context, smsOutbox, crypto, keys, fixture.queue),
+                smsNotifications = AndroidSmsNotifications(context),
             ),
             fixture.wake,
             sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },
             smsDrafts = AndroidSmsDraftStore(context),
+            primarySmsTransport = { link, expiry -> liveCrypto.primaryTransport(link, expiry, context) },
             smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },
+            smsNotificationAccess = { AndroidSmsNotificationAccess(context) },
+            smsPendingOperations = AndroidSmsPendingOperations(context),
         )
     }
 

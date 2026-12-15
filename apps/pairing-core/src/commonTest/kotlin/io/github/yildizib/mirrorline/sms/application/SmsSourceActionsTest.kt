@@ -56,6 +56,22 @@ class SmsSourceActionsTest {
     }
 
     @Test
+    fun sendSlotDiscoveryRequiresCurrentSendConsentAndDoesNotClaimOrDispatch() {
+        val fixture = SourceFixture(SmsPermission.Send)
+        val operation = fixture.newSms().operation
+        val header = fixture.header(operation)
+        val stale = fixture.sim.copy(activationId = id(8))
+        val candidates = { listOf(fixture.sim, stale) }
+        assertEquals(listOf(fixture.sim), fixture.source.sendSlots(header, operation, candidates))
+        fixture.access = fixture.access.copy(slotConsent = SmsSlotConsent(0, setOf(SmsPermission.Reply)))
+        assertEquals(emptyList(), fixture.source.sendSlots(header, operation, candidates))
+        fixture.access = fixture.access.copy(consent = fixture.access.consent.copy(permissions = emptySet()))
+        assertNull(fixture.source.sendSlots(header, operation) { error("Denied requests may not read SIMs.") })
+        assertEquals(SmsActionStatus.Unknown, fixture.store.status(operation))
+        assertTrue(fixture.sends.isEmpty())
+    }
+
+    @Test
     fun sourceRejectsUnknownReplyOriginAndOtherSourceOrActivation() {
         val fixture = SourceFixture(SmsPermission.Reply)
         val reply = fixture.reply()

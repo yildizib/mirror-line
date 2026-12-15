@@ -24,6 +24,7 @@ import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import java.security.GeneralSecurityException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
@@ -74,6 +75,9 @@ internal class AndroidForegroundSmsSource(
             null
         } catch (_: SQLiteException) {
             Log.w("MirrorLineSms", "Live Source SMS state could not be read.")
+            null
+        } catch (_: GeneralSecurityException) {
+            Log.w("MirrorLineSms", "Live Source SMS state could not be authenticated.")
             null
         }
 }

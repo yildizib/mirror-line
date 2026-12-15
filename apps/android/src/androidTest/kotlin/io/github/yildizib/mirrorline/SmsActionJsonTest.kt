@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.sms.application.SmsActionResult
+import io.github.yildizib.mirrorline.sms.application.SmsSendSlotsResult
 import io.github.yildizib.mirrorline.sms.domain.SmsAction
 import io.github.yildizib.mirrorline.sms.domain.SmsActionScope
 import io.github.yildizib.mirrorline.sms.domain.SmsActionStatus
@@ -53,6 +54,28 @@ class SmsActionJsonTest {
             assertNull(SmsActionJson.decodeLookup(request, payload, now))
             assertNull(crypto.open(sealed, keys.publicKey(), recipient, request.expiresAt))
         }
+    }
+
+    @Test
+    fun sendSlotsUseTheirOwnPayloadKindsAndRejectDuplicateSlots() {
+        val send = operation.copy(permission = SmsPermission.Send)
+        val request = header.copy(permission = SmsPermission.Send.sharingPermission)
+        val query = SmsActionJson.encodeSendSlotQuery(send)
+        assertEquals(send, SmsActionJson.decodeSendSlotQuery(request, query, now))
+        assertNull(SmsActionJson.decodeCommand(request, query, now))
+        assertNull(SmsActionJson.decodeLookup(request, query, now))
+        val response =
+            request.copy(
+                senderId = scope.sourceId,
+                recipientId = scope.primaryId,
+                purpose = DeliveryPurpose.ActionResult,
+            )
+        val sim = SmsSim(0, id(5))
+        val payload = SmsActionJson.encodeSendSlots(send, listOf(sim))
+        val expected = SmsSendSlotsResult.Available(send, listOf(sim))
+        assertEquals(expected, SmsActionJson.decodeSendSlots(response, payload, now))
+        val duplicated = SmsActionJson.encodeSendSlots(send, listOf(sim, sim.copy(activationId = id(8))))
+        assertNull(SmsActionJson.decodeSendSlots(response, duplicated, now))
     }
 
     @Test
