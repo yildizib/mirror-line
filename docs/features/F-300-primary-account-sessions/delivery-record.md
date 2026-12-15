@@ -16,6 +16,10 @@ boundary in ADR 0003. First login follows in T4. No PR is open.
   Nine tests passed with no failures, errors or skips; Kover measured 70/70
   lines in account-core. The fixture verifies the registration transitions,
   not PostgreSQL atomicity, real mail or live Android behavior.
+- T3: registration and verification now use a lifecycle-aware route and
+  ViewModel with an injected Pure Kotlin client contract. `ktlintCheck`,
+  `detekt`, and `:apps:android:connectedDebugAndroidTest` passed; the API 37
+  emulator regression still passes with the debug test adapter.
 
 - The password policy accepts both approved separators and rejects short
   passwords, missing required character groups, and unsupported characters.
