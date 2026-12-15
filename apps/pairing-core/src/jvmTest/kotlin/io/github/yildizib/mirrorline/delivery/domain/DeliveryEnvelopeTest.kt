@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline.delivery.domain
 
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,14 +21,15 @@ class DeliveryEnvelopeTest {
             "a".repeat(64),
             Instant.parse("2026-12-15T12:00:00Z"),
             DeliveryPurpose.Event,
+            SharingPermission.ViewStatus,
         )
 
     @Test
     fun canonicalBytesMatchIndependentFixture() {
         val associatedDataHash = digest(header.associatedData())
-        assertEquals("590564791bef12d962289ff46a24bc6a8d8c9ce003b5ae78fbae17ecaa4f069a", associatedDataHash)
+        assertEquals("644621ea5b39cb478806af13733fbb2f021922a1e10dbe0c0aa6ce37ce7a5f5e", associatedDataHash)
         val signedBytes = envelope().signedBytes()
-        assertEquals("84076ee989da85f9734a07e4429d7ddb51614167b4140b189c160fa11b9196fa", digest(signedBytes))
+        assertEquals("da0188182703e92a32a67129485e8f80c2d08b5bfb9ecb19f8d57bfb0e7b27a7", digest(signedBytes))
     }
 
     @Test
@@ -37,6 +39,8 @@ class DeliveryEnvelopeTest {
         val changedPurpose = header.copy(purpose = DeliveryPurpose.Action)
         assertNotEquals(original, digest(envelope(changedRecipient).signedBytes()))
         assertNotEquals(original, digest(envelope(changedPurpose).signedBytes()))
+        val changedPermission = header.copy(permission = SharingPermission.ViewSms)
+        assertNotEquals(original, digest(envelope(changedPermission).signedBytes()))
     }
 
     @Test

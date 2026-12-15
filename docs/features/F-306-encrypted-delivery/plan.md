@@ -26,7 +26,8 @@ Ed25519 interoperability vectors remain open until the adapter is exercised.
 
 JSON transports one recipient envelope at a time. The authenticated header
 binds the schema version, message ID, sender, recipient, authority generation,
-recipient key ID, expiry and a payload purpose. IDs use canonical lowercase
+recipient key ID, expiry, payload purpose and the permission identifier. This
+lets the server check current consent without decrypting the payload. IDs use canonical lowercase
 UUIDs and the HPKE recipient key ID is the lowercase SHA-256 fingerprint of
 its public-key bytes. Payload purpose is part of the authorization check;
 payload content stays encrypted. An action payload carries an operation ID,

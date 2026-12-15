@@ -1,6 +1,7 @@
 package io.github.yildizib.mirrorline.delivery.domain
 
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import kotlin.time.Instant
 
 private const val VERSION = 1
@@ -28,6 +29,7 @@ data class DeliveryHeader(
     val recipientKeyId: String,
     val expiresAt: Instant,
     val purpose: DeliveryPurpose,
+    val permission: SharingPermission,
 ) {
     fun isValidAt(now: Instant): Boolean =
         version == VERSION && authorityGeneration >= 0 && expiresAt > now &&
@@ -46,6 +48,7 @@ data class DeliveryHeader(
                 recipientKeyId,
                 expiresAt.toString(),
                 purpose.wireName,
+                permission.id,
             ).map(String::encodeToByteArray),
         )
 }
