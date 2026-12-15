@@ -65,3 +65,10 @@ databaseChangeLog:
         - sqlFile:
             path: 009-primary-transfer.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 010-delivery-recipient-keys
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 010-delivery-recipient-keys.sql
+            relativeToChangelogFile: true

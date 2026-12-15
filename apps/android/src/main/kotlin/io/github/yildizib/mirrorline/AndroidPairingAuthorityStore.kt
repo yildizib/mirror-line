@@ -24,6 +24,7 @@ private const val REMOVAL_PENDING = "source_removal_pending"
 internal class AndroidPairingAuthorityStore(
     context: Context,
     private val keys: AndroidPairingKeys,
+    private val recipientKeys: AndroidRecipientKeys,
 ) : PairingAuthorityStore {
     private val preferences = context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
     private val encryption = AndroidKeystoreBox("mirrorline-pairing-authority")
@@ -76,6 +77,7 @@ internal class AndroidPairingAuthorityStore(
         withContext(Dispatchers.IO) {
             try {
                 requireCommit(preferences.edit().putBoolean(REMOVAL_PENDING, true).commit())
+                recipientKeys.clear()
                 keys.clear()
                 encryption.clear()
                 val editor = preferences.edit().remove(AUTHORITY_RECORD).remove(REMOVAL_PENDING)

@@ -20,6 +20,10 @@ internal class AndroidDeliveryCrypto(
 
     fun publicKey(recipient: AsymmetricCipherKeyPair): ByteArray = hpke.serializePublicKey(recipient.public)
 
+    fun privateKey(recipient: AsymmetricCipherKeyPair): ByteArray = hpke.serializePrivateKey(recipient.private)
+
+    fun restoreRecipientKey(encoded: ByteArray): AsymmetricCipherKeyPair = hpke.deserializePrivateKey(encoded, null)
+
     suspend fun seal(
         header: DeliveryHeader,
         recipientPublicKey: ByteArray,

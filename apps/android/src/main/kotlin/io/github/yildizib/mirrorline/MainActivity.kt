@@ -25,10 +25,11 @@ class MainActivity : ComponentActivity() {
         val pairing =
             accounts?.let {
                 val keys = AndroidPairingKeys(applicationContext)
+                val recipientKeys = AndroidRecipientKeys(applicationContext, keys, AndroidDeliveryCrypto(keys))
                 PairingConnections(
                     LocalPairingApi(keys),
                     keys,
-                    AndroidPairingAuthorityStore(applicationContext, keys),
+                    AndroidPairingAuthorityStore(applicationContext, keys, recipientKeys),
                     AndroidPairingQrControls,
                     LocalLinkLifecycleApi(),
                     AndroidDeviceConfirmation,

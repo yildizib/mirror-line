@@ -2,6 +2,8 @@ package io.github.yildizib.mirrorline.server
 
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetup
+import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
+import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.IncomingPrimary
@@ -454,6 +456,52 @@ class MirrorLineServerTest {
         assertThat(pairingProgress.forSource(id, offer.credential)?.linked?.linkStatus).isEqualTo(LinkStatus.Removed)
     }
 
+    @Test
+    fun `recipient key registration requires current enrolled Source authority`() {
+        val token = verifiedSession("recipient-key").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val offer = enrollSource(token, source, primary)
+        val id = UUID.fromString(offer.offer.challengeId)
+        val path = "/delivery/recipient-key?sourceChallenge=$id"
+        val status = apiRequest(path, token = offer.credential)
+        assertThat(status.statusCode()).isEqualTo(200)
+        val mapper = JsonMapper.shared()
+        val response = mapper.readTree(status.body())
+        val device =
+            DeliveryDevice(
+                response.path("accountId").asString(),
+                response.path("deviceId").asString(),
+                response.path("generation").asLong(),
+                response.path("signingKeyId").asString(),
+            )
+        val publicKey = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 7 })
+        val binding = RecipientKeyBinding(device, publicKey)
+
+        fun register(
+            key: RecipientKeyBinding,
+            signer: KeyPair = source,
+        ): Int {
+            val signature = sign(signer, key.signedBytes())
+            val body = mapper.writeValueAsString(mapOf("binding" to key, "signature" to signature))
+            return apiRequest(path, body, offer.credential).statusCode()
+        }
+        assertThat(register(binding, primary)).isEqualTo(403)
+        assertThat(register(binding.copy(device = device.copy(generation = device.generation + 1)))).isEqualTo(403)
+        assertThat(register(binding)).isEqualTo(204)
+        assertThat(register(binding)).isEqualTo(204)
+        val sourceId = UUID.fromString(device.deviceId)
+        val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
+        val suspensionProof = signedTransition(primary, sourceId, id, suspend)
+        assertThat(links.changeAsPrimary(token, id, suspend, suspensionProof)).isTrue()
+        assertThat(register(binding)).isEqualTo(403)
+        val remove = LinkTransition(LinkStatus.Removed, 2, DeviceRole.Source)
+        val removal = signedTransition(source, sourceId, id, remove)
+        assertThat(links.removeAsSource(offer.credential, id, remove.revision, removal)).isTrue()
+        assertThat(register(binding)).isEqualTo(403)
+    }
+
     private fun enrollSource(
         token: String,
         source: KeyPair,
@@ -626,6 +674,8 @@ class MirrorLineServerTest {
         val reset = """{"email":"$email","newPassword":"New-1234","currentAddressCode":"$otp"}"""
         assertThat(security("reset-password/confirm", reset)).isEqualTo(204)
         assertThat(pairingProgress.forSource(id, old.credential)).isNull()
+        val recipientPath = "/delivery/recipient-key?sourceChallenge=$id"
+        assertThat(apiRequest(recipientPath, token = old.credential).statusCode()).isEqualTo(403)
         assertThat(sessionStatus("GET", "", token)).isEqualTo(401)
         val destination = UUID.randomUUID()
         val credentials = """{"email":"$email","password":"New-1234","installationId":"$destination"}"""

@@ -22,7 +22,7 @@ The T1 canonical header/signature-input vectors, JVM Ed25519 tamper test and
 envelope validation pass `ktlintCheck`, `detekt`, and pairing-core JVM Kover.
 The Android HPKE adapter passed an API 37 instrumentation round trip, including
 rejection of a wrong recipient key and modified ciphertext. This test uses an
-isolated key pair; directory enrollment and persistent key storage are pending.
+isolated key pair.
 
 ## Envelope contract
 
@@ -63,3 +63,19 @@ lock so a committed generation change, suspension, or consent withdrawal
 cannot race a new authorized write. Recheck on fetch; possession of a queue
 cursor or previously valid credential does not confer access. Preserve Phase
 3 signed validity checks when adding refresh for long-lived links.
+
+### T2 verification checkpoint
+
+Android persists the X25519 secret under an Android Keystore wrapping key,
+scoped by account, device, generation and signing-key identity. Explicit
+Source removal clears its delivery recipient keys; account recovery uses a
+different key slot. The recipient-key HTTP endpoint verifies the enrolled
+signer and current authority before writing the public key and signature.
+
+The local Gradle gate passed, including 23 PostgreSQL-backed server and
+architecture tests. API 37 instrumentation passed all five tests, including
+recipient key persistence across store recreation and generation isolation.
+HTTP tests covered wrong signer, generation mismatch, suspension, removal
+and revoked authority after OTP recovery. Recipient lookup for sending,
+consent checks at the queue boundary and the integrated Android registration
+flow remain open.

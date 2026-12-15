@@ -1,17 +1,42 @@
 package io.github.yildizib.mirrorline
 
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.time.Instant
 
 class AndroidDeliveryCryptoTest {
+    @Test
+    fun recipientKeySurvivesStoreRecreationAndIsScopedToAuthorityGeneration() {
+        runBlocking {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val signing = AndroidPairingKeys(context)
+            val crypto = AndroidDeliveryCrypto(signing)
+            val device =
+                DeliveryDevice(
+                    "00000000-0000-0000-0000-000000000001",
+                    "00000000-0000-0000-0000-000000000002",
+                    1,
+                    checkNotNull(signing.fingerprint(signing.publicKey())),
+                )
+            val (binding, signature) = AndroidRecipientKeys(context, signing, crypto).proof(device)
+            val reopened = AndroidRecipientKeys(context, signing, crypto)
+            assertEquals(binding, reopened.proof(device).first)
+            assertTrue(signing.verify(signing.publicKey(), binding.signedBytes(), signature))
+            assertNotEquals(binding.publicKey, reopened.proof(device.copy(generation = 2)).first.publicKey)
+        }
+    }
+
     @Test
     fun encryptsForRecipientAndRejectsTamperedCiphertext() {
         runBlocking {
