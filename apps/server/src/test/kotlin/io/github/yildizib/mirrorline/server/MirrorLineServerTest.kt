@@ -606,6 +606,46 @@ class MirrorLineServerTest {
         assertThat(apiRequest(path, event, link.credential).statusCode()).isEqualTo(403)
     }
 
+    @Test
+    fun `delivery queue cannot store commands for a disconnected Source`() {
+        val token = verifiedSession("offline-command").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val link = enrollSource(token, source, primary)
+        val id = UUID.fromString(link.offer.challengeId)
+        val path = "/delivery/queue/$id"
+        val event = deliveryFixture(token, link, primary)
+        val rawKey = ByteArray(32) { 8 }
+        val recipientPath = "/delivery/recipient-key?sourceChallenge=$id"
+        val recipient = registerDeliveryRecipient(recipientPath, link.credential, source, rawKey)
+        val permissions = setOf(SharingPermission.ViewStatus, SharingPermission.SendSms)
+        updateDeliveryConsent(id, link.credential, source, SourceConsent(1, permissions))
+        val command =
+            event.copy(
+                messageId = UUID.randomUUID().toString(),
+                senderId = event.recipientId,
+                recipientId = recipient.deviceId,
+                recipientKeyId = MessageDigest.getInstance("SHA-256").digest(rawKey).toHexString(),
+                purpose = DeliveryPurpose.Action,
+                permission = SharingPermission.SendSms,
+            )
+        assertThat(apiRequest(path, command.signedJson(primary), token).statusCode()).isEqualTo(403)
+        val sourceAction = event.copy(messageId = command.messageId, purpose = DeliveryPurpose.Action)
+        assertThat(apiRequest(path, sourceAction.signedJson(source), link.credential).statusCode()).isEqualTo(403)
+        assertQueueSize(path, token, 0)
+        assertQueueStatus(path, event.signedJson(source), link.credential, token, 202, 200)
+        assertQueueSize(path, token, 1)
+        val stored =
+            database.queryForObject(
+                "SELECT count(*) FROM delivery_queue WHERE challenge_id = ? AND message_id = ?",
+                Long::class.java,
+                id,
+                UUID.fromString(command.messageId),
+            )
+        assertThat(stored).isZero()
+    }
+
     private fun assertQueueSize(
         path: String,
         token: String,
@@ -645,21 +685,8 @@ class MirrorLineServerTest {
         link: SourceOffer,
         primary: KeyPair,
     ): DeliveryHeader {
-        val mapper = JsonMapper.shared()
-        val path = "/delivery/recipient-key"
-        val device = mapper.readTree(apiRequest(path, token = token).body())
         val rawKey = ByteArray(32) { 7 }
-        val encoder = Base64.getUrlEncoder().withoutPadding()
-        val identity =
-            DeliveryDevice(
-                device.path("accountId").asString(),
-                device.path("deviceId").asString(),
-                device.path("generation").asLong(),
-                device.path("signingKeyId").asString(),
-            )
-        val binding = RecipientKeyBinding(identity, encoder.encodeToString(rawKey))
-        val registration = mapOf("binding" to binding, "signature" to sign(primary, binding.signedBytes()))
-        assertThat(apiRequest(path, mapper.writeValueAsString(registration), token).statusCode()).isEqualTo(204)
+        val identity = registerDeliveryRecipient("/delivery/recipient-key", token, primary, rawKey)
         val challenge = UUID.fromString(link.offer.challengeId)
         val transcript = checkNotNull(pairingProgress.forSource(challenge, link.credential)?.exchange).transcript
         return DeliveryHeader(
@@ -673,6 +700,27 @@ class MirrorLineServerTest {
             DeliveryPurpose.Event,
             SharingPermission.ViewStatus,
         )
+    }
+
+    private fun registerDeliveryRecipient(
+        path: String,
+        token: String,
+        signer: KeyPair,
+        rawKey: ByteArray,
+    ): DeliveryDevice {
+        val mapper = JsonMapper.shared()
+        val device = mapper.readTree(apiRequest(path, token = token).body())
+        val identity =
+            DeliveryDevice(
+                device.path("accountId").asString(),
+                device.path("deviceId").asString(),
+                device.path("generation").asLong(),
+                device.path("signingKeyId").asString(),
+            )
+        val binding = RecipientKeyBinding(identity, Base64.getUrlEncoder().withoutPadding().encodeToString(rawKey))
+        val registration = mapOf("binding" to binding, "signature" to sign(signer, binding.signedBytes()))
+        assertThat(apiRequest(path, mapper.writeValueAsString(registration), token).statusCode()).isEqualTo(204)
+        return identity
     }
 
     private fun DeliveryHeader.signedJson(source: KeyPair): String {

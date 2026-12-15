@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.delivery.application
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.http.HttpClient
@@ -17,6 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class OperationStatusFixtureTest {
     @Test
@@ -43,9 +45,30 @@ class OperationStatusFixtureTest {
             Files.deleteIfExists(effects)
         }
     }
+
+    @Test
+    fun `command attempted while Source is offline is not delivered after reconnect`() {
+        val operationId = UUID.randomUUID()
+        val effects = Files.createTempFile("mirrorline-offline-action-fixture-", ".log")
+        try {
+            val origin = SourceActionFixture(effects).use { it.origin }
+            val primary = PrimaryActionFixture(origin)
+            val attempt = primary.submit(operationId)
+            assertEquals(ActionStatus.Offline, attempt.status)
+            assertTrue(Files.readAllLines(effects).isEmpty())
+            SourceActionFixture(effects, origin.port).use { reconnected ->
+                assertEquals(ActionStatus.Unknown, primary.readStatus(attempt))
+                assertEquals(listOf(RequestTrace("GET", operationId)), reconnected.requests)
+                assertTrue(Files.readAllLines(effects).isEmpty())
+                println("Source offline at submit; after reconnect: one GET, zero POSTs, zero synthetic effects.")
+            }
+        } finally {
+            Files.deleteIfExists(effects)
+        }
+    }
 }
 
-private enum class ActionStatus { Uncertain, Completed, Unknown }
+private enum class ActionStatus { Offline, Uncertain, Completed, Unknown }
 
 private data class ActionAttempt(
     val operationId: UUID,
@@ -78,6 +101,8 @@ private class PrimaryActionFixture(
                 404 -> ActionStatus.Unknown
                 else -> ActionStatus.Uncertain
             }
+        } catch (_: ConnectException) {
+            ActionStatus.Offline
         } catch (_: IOException) {
             ActionStatus.Uncertain
         }
@@ -91,11 +116,12 @@ private data class RequestTrace(
 
 private class SourceActionFixture(
     private val effects: Path,
+    port: Int = 0,
 ) : AutoCloseable {
     val requests = CopyOnWriteArrayList<RequestTrace>()
-    private val statusUnavailable = AtomicBoolean(true)
+    private val statusUnavailable = AtomicBoolean(false)
     private val server =
-        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        HttpServer.create(InetSocketAddress("127.0.0.1", port), 0).apply {
             createContext("/operations/", ::handle)
             start()
         }
@@ -114,6 +140,7 @@ private class SourceActionFixture(
                 "POST" -> {
                     // Record every invocation so a duplicate cannot be hidden by fixture deduplication.
                     Files.writeString(effects, "$operationId\n", APPEND)
+                    statusUnavailable.set(true)
                     // Close without response headers after the effect has been written.
                 }
 

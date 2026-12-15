@@ -288,3 +288,25 @@ listener and effect log are cleaned up by the test.
 passed. This is an isolated protocol fixture using a synthetic effect.
 It does not expose an Android action endpoint, execute SMS or other
 external actions, or exercise queuing from an offline client.
+
+### T6 offline command checkpoint
+
+Self-verification used two regressions. The JVM action fixture stopped
+the Source listener before Primary attempted a command. The connection
+was refused, the result was `Offline`, and the synthetic effect log was
+empty. After rebinding Source to the same loopback port, a lookup of
+the same `operationId` returned `Unknown`. Source saw exactly one `GET`,
+zero `POST` requests and zero effect records. The test uses the same
+Primary fixture instance across the disconnection.
+
+The PostgreSQL HTTP regression enrolled both devices, registered their
+recipient keys and granted Source consent for the action category.
+The server rejected the signed Primary-to-Source command with `403`.
+It also rejected an action envelope in the otherwise authorized
+Source-to-Primary event route. Fetch before a fresh status event was
+empty; the fresh event was accepted and fetched, while a direct SQL
+query found zero rows for the rejected command's message ID. No action
+handler or operating-system side effect was used.
+
+`ktlintCheck`, `detekt`, pairing-core and server Kover gates passed.
+All 25 pairing-core JVM tests and all 26 server JVM tests passed.
