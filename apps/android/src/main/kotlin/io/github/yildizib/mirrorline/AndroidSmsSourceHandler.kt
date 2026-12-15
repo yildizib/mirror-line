@@ -7,6 +7,8 @@ import io.github.yildizib.mirrorline.pairing.domain.PermissionAuthority
 import io.github.yildizib.mirrorline.sms.application.SmsActionAccess
 import io.github.yildizib.mirrorline.sms.application.SmsSourceActions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
@@ -18,7 +20,7 @@ internal class AndroidSmsSourceHandler(
     suspend fun receiveOnce(
         link: LiveSmsLink,
         refresh: suspend () -> LiveSmsLink?,
-    ): Boolean =
+    ): LiveSmsWindow =
         withContext(Dispatchers.IO) {
             AndroidSmsOperationStore(context).use { operations ->
                 AndroidSmsOutbox(context).use { outbox ->
@@ -32,9 +34,10 @@ internal class AndroidSmsSourceHandler(
         refresh: suspend () -> LiveSmsLink?,
         operations: AndroidSmsOperationStore,
         outbox: AndroidSmsOutbox,
-    ): Boolean {
+    ): LiveSmsWindow {
         var current = link
-        val sender = AndroidSmsSender(context, outbox, operations) { current.grantScope() }
+        val window = currentCoroutineContext().job
+        val sender = AndroidSmsSender(context, outbox, operations, { current.grantScope() }, { window.isActive })
         val actions =
             SmsSourceActions(
                 operations,

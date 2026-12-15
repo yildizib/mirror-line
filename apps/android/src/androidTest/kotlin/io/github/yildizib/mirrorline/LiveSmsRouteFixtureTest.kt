@@ -53,6 +53,10 @@ class LiveSmsRouteFixtureTest {
                     fixture.configure(enable = stage == "prepare")
                 }
 
+                "grantForeground", "revokeForeground" -> {
+                    fixture.foregroundGrant(enable = stage == "grantForeground")
+                }
+
                 "idle", "serve" -> {
                     fixture.source(checkNotNull(args.getString("operationId")), idle = stage == "idle")
                 }
@@ -62,7 +66,7 @@ class LiveSmsRouteFixtureTest {
                     fixture.primary(operationId, offline = stage == "offline")
                 }
 
-                "sendMultipart", "sendWithoutGrant", "lookupMultipart" -> {
+                "sendMultipart", "sendWithoutGrant", "lookupMultipart", "backgroundMultipart" -> {
                     fixture.multipartPrimary(checkNotNull(args.getString("operationId")), stage)
                 }
 
@@ -165,7 +169,8 @@ private class LiveSmsRouteFixture(
                 listener.receiveOnce(live) {
                     sourceLink().also { live = it }
                 }
-            if (idle) assertFalse(received) else assertTrue(received)
+            val expected = if (idle) LiveSmsWindow.Idle else LiveSmsWindow.Reported
+            assertEquals(expected, received)
             assertEquals(SmsActionStatus.Unknown, store.status(operation))
         }
     }
@@ -185,16 +190,32 @@ private class LiveSmsRouteFixture(
             val body = "MirrorLine ${operationId.takeLast(8)} " + "Türkçe 🙂 ".repeat(32)
             val action = SmsAction(reference, sim, SmsDestination.New("15555215566"), body)
             val result = primary.submit(action)
-            if (stage == "sendWithoutGrant") {
-                assertEquals(SmsActionResult.Reported(reference, SmsActionStatus.Rejected), result)
-            } else {
-                assertTrue(
-                    "Expected platform admission or completion, got $result.",
-                    result == SmsActionResult.Reported(reference, SmsActionStatus.Pending) ||
-                        result == SmsActionResult.Reported(reference, SmsActionStatus.Sent),
-                )
+            when (stage) {
+                "sendWithoutGrant" -> {
+                    val rejected = SmsActionResult.Reported(reference, SmsActionStatus.Rejected)
+                    assertEquals(rejected, result)
+                }
+
+                "backgroundMultipart" -> {
+                    assertEquals(SmsActionResult.Offline, result)
+                }
+
+                else -> {
+                    assertPlatformAccepted(reference, result)
+                }
             }
         }
+    }
+
+    private fun assertPlatformAccepted(
+        reference: SmsOperation,
+        result: SmsActionResult,
+    ) {
+        assertTrue(
+            "Expected platform admission or completion, got $result.",
+            result == SmsActionResult.Reported(reference, SmsActionStatus.Pending) ||
+                result == SmsActionResult.Reported(reference, SmsActionStatus.Sent),
+        )
     }
 
     suspend fun multipartSource(
@@ -215,12 +236,34 @@ private class LiveSmsRouteFixture(
                 val handler = AndroidSmsSourceHandler(context, crypto)
                 var received = false
                 repeat(3) {
-                    if (!received) received = handler.receiveOnce(live) { sourceLink() }
+                    if (!received) received = handler.receiveOnce(live) { sourceLink() } == LiveSmsWindow.Reported
                 }
                 assertTrue(received)
                 verifyMultipartOutcome(reference, stage)
             } finally {
                 if (grantSend) outbox.setActionGrant(grant, sim.slot, SmsPermission.Send, false)
+            }
+        }
+    }
+
+    suspend fun foregroundGrant(enable: Boolean) {
+        val snapshot = sourceSnapshot()
+        val grant =
+            SmsGrantScope(
+                snapshot.link.offer.offer.challengeId,
+                snapshot.consent.revision,
+                snapshot.transition.revision,
+            )
+        val slot = currentSim().slot
+        val fixture = JSONObject(file.readText())
+        AndroidSmsOutbox(context).use { outbox ->
+            if (enable) {
+                assertFalse(SmsPermission.Send in outbox.actionConsent(grant, slot).grants)
+                fixture.put("foregroundGrant", true)
+                file.writeText(fixture.toString())
+                outbox.setActionGrant(grant, slot, SmsPermission.Send, true)
+            } else if (fixture.optBoolean("foregroundGrant")) {
+                outbox.setActionGrant(grant, slot, SmsPermission.Send, false)
             }
         }
     }

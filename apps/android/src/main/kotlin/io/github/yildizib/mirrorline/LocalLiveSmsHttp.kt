@@ -37,16 +37,25 @@ internal class LocalLiveSmsHttp(
         }
     }
 
-    suspend fun receive(link: VerifiedDeliveryLink): LiveSmsRequest? {
+    suspend fun receive(link: VerifiedDeliveryLink): LiveSmsReceive {
         val request = ApiRequest("GET", link.credential)
-        return sendLocalRequest("${link.liveSmsPath}/receive", null, request, open = open) { response ->
-            if (response.responseCode == HttpURLConnection.HTTP_OK) {
-                response.read {
-                    val exchange = UUID.fromString(it.getString("exchange"))
-                    LiveSmsRequest(exchange, it.getJSONObject("envelope").deliveryEnvelope())
+        val path = "${link.liveSmsPath}/receive"
+        return sendLocalRequest(path, LiveSmsReceive.Unavailable, request, open = open) { response ->
+            when (response.responseCode) {
+                HttpURLConnection.HTTP_NO_CONTENT -> {
+                    LiveSmsReceive.Idle
                 }
-            } else {
-                null
+
+                HttpURLConnection.HTTP_OK -> {
+                    response.read {
+                        val exchange = UUID.fromString(it.getString("exchange"))
+                        LiveSmsReceive.Request(exchange, it.getJSONObject("envelope").deliveryEnvelope())
+                    } ?: LiveSmsReceive.Unavailable
+                }
+
+                else -> {
+                    LiveSmsReceive.Unavailable
+                }
             }
         }
     }
@@ -71,10 +80,16 @@ internal sealed interface LiveSmsResponse {
     ) : LiveSmsResponse
 }
 
-internal data class LiveSmsRequest(
-    val exchange: UUID,
-    val envelope: DeliveryEnvelope,
-)
+internal sealed interface LiveSmsReceive {
+    data object Idle : LiveSmsReceive
+
+    data object Unavailable : LiveSmsReceive
+
+    data class Request(
+        val exchange: UUID,
+        val envelope: DeliveryEnvelope,
+    ) : LiveSmsReceive
+}
 
 private val VerifiedDeliveryLink.liveSmsPath: String
     get() = "/delivery/sms-live/${UUID.fromString(challengeId)}"

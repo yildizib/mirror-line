@@ -7,6 +7,8 @@ import io.github.yildizib.mirrorline.sms.application.SmsOnlineActionTransport
 import io.github.yildizib.mirrorline.sms.application.SmsSourceActions
 import io.github.yildizib.mirrorline.sms.domain.SmsAction
 import io.github.yildizib.mirrorline.sms.domain.SmsOperation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -58,21 +60,32 @@ internal class AndroidLiveSmsSource(
     suspend fun receiveOnce(
         link: LiveSmsLink,
         refresh: suspend () -> LiveSmsLink?,
-    ): Boolean {
-        val request = http.receive(link.delivery)
-        val current = request?.let { refresh() }
-        return if (request != null && current != null &&
-            current.scope(asSource = true) == link.scope(asSource = true)
-        ) {
-            report(current, request)
+    ): LiveSmsWindow =
+        when (val received = http.receive(link.delivery)) {
+            LiveSmsReceive.Idle -> LiveSmsWindow.Idle
+            LiveSmsReceive.Unavailable -> LiveSmsWindow.Unavailable
+            is LiveSmsReceive.Request -> handle(link, received, refresh)
+        }
+
+    private suspend fun handle(
+        link: LiveSmsLink,
+        request: LiveSmsReceive.Request,
+        refresh: suspend () -> LiveSmsLink?,
+    ): LiveSmsWindow {
+        currentCoroutineContext().ensureActive()
+        val current = refresh()
+        currentCoroutineContext().ensureActive()
+        val sameSource = current?.scope(asSource = true) == link.scope(asSource = true)
+        return if (current != null && sameSource && report(current, request)) {
+            LiveSmsWindow.Reported
         } else {
-            false
+            LiveSmsWindow.Unavailable
         }
     }
 
     private suspend fun report(
         link: LiveSmsLink,
-        request: LiveSmsRequest,
+        request: LiveSmsReceive.Request,
     ): Boolean {
         val result = evaluate(link, request.envelope)
         val response =
@@ -88,6 +101,7 @@ internal class AndroidLiveSmsSource(
     ): SmsActionResult.Reported? {
         val checkedAt = now()
         val payload = crypto.open(link, envelope, checkedAt) ?: return null
+        currentCoroutineContext().ensureActive()
         val header = envelope.header
         val action = SmsActionJson.decodeCommand(header, payload, checkedAt)
         val operation = action?.operation ?: SmsActionJson.decodeLookup(header, payload, checkedAt)
@@ -97,3 +111,5 @@ internal class AndroidLiveSmsSource(
         }
     }
 }
+
+internal enum class LiveSmsWindow { Idle, Reported, Unavailable }

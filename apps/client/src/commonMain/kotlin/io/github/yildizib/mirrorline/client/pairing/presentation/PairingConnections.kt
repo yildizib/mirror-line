@@ -32,6 +32,7 @@ data class SourceSmsAccess(
     val consentRevision: Long,
     val lifecycleRevision: Long,
     val enabled: Boolean,
+    val liveSmsEnabled: Boolean = false,
 )
 
 interface DeviceConfirmation {

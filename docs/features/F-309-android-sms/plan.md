@@ -539,6 +539,37 @@ archive retains `s5-multipart-gate-final.log`,
 `s5-multipart-instrumentation.log`, `s5-multipart-walkthrough.log`,
 and `s5-multipart-recovery.log`.
 
-The Source reply-origin store, foreground listener lifecycle,
-Primary send/reply screens and draft cleanup remain open. Notification
-reply and final Phase 5 acceptance remain S6 and S7.
+### S5 foreground Source listener
+
+The verified Source sharing screen starts live SMS receive windows only
+while its Android lifecycle is `RESUMED` and the link grants Reply or
+Send. Leaving the screen or pausing the activity cancels the listener.
+An HTTP receive already open at pause can take up to the existing
+server timeout to retire; a canceled listener cannot dispatch its
+payload to Android. The Android sender checks the receive window again
+immediately before `SmsManager` submission. An SMS already submitted
+while foregrounded can still report its platform result.
+
+On resume, Source verifies its signed link and recipient keys before
+opening a new window. Idle windows do not repeatedly register keys.
+A request refreshes the signed Source authorization before dispatch;
+an unavailable link backs off before attempting a new window. No
+request is retained on Android for a later resume.
+
+Local self-verification on two API 37 emulators used the normal Source
+activity and its Sharing settings screen. The authorized foreground
+command created exactly one native sent row. After Home and retirement
+of the receive window, another operation returned `Offline`. On resume,
+a signed lookup of the same operation returned `Unknown`; that command
+created zero sent rows. The walkthrough restored consent, the temporary
+slot grant, and `SEND_SMS`. The lint, analysis, JVM tests and coverage
+gates, server and Android builds, and release manifest check passed.
+Android instrumentation reported 24 passed and five opt-in skips.
+Local evidence: `s5-foreground-walkthrough-budget.log`,
+`s5-foreground-gate-final.log`, and
+`s5-foreground-instrumentation.log` under
+`.git/qa-evidence/309-s1-android-sms/`.
+
+The Source reply-origin store, Primary send/reply screens and draft
+cleanup remain open. Notification reply and final Phase 5 acceptance
+remain S6 and S7.

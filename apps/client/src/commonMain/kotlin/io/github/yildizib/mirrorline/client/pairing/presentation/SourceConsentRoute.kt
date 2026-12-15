@@ -68,9 +68,11 @@ private fun SourceSmsOptions(
     setup: DeliveryKeySetup,
 ) {
     val controls = connections.sourceSmsControls ?: return
-    val enabled = SmsPermission.View.sharingPermission in state.saved.permissions
+    val permissions = state.saved.permissions
+    val enabled = SmsPermission.View.sharingPermission in permissions
+    val liveEnabled = listOf(SmsPermission.Send, SmsPermission.Reply).any { it.sharingPermission in permissions }
     val challenge = snapshot.link.offer.offer.challengeId
-    controls(SourceSmsAccess(challenge, state.saved.revision, state.lifecycleRevision, enabled))
+    controls(SourceSmsAccess(challenge, state.saved.revision, state.lifecycleRevision, enabled, liveEnabled))
     if (enabled) {
         DeliveryCheck("Sync encrypted SMS") { setup.source(snapshot, DeliveryOperation.Sms) }
     }

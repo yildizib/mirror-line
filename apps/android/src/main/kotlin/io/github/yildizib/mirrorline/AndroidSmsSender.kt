@@ -18,6 +18,7 @@ internal class AndroidSmsSender(
     private val outbox: AndroidSmsOutbox,
     private val operations: AndroidSmsOperationStore,
     private val grantScope: () -> SmsGrantScope,
+    private val windowIsActive: () -> Boolean,
 ) {
     private val subscriptions = AndroidSmsSubscriptions(context)
 
@@ -102,7 +103,7 @@ internal class AndroidSmsSender(
         val current = activeLine(sim.slot)
         val sameActivation = current == line && outbox.activate(line) == sim
         val categoryGranted = operation.permission in outbox.actionConsent(grantScope(), sim.slot).grants
-        return allowed() && sameActivation && categoryGranted
+        return allowed() && sameActivation && categoryGranted && windowIsActive()
     }
 
     @Suppress("DEPRECATION")

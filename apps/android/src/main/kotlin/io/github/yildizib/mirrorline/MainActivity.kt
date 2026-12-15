@@ -34,15 +34,23 @@ class MainActivity : ComponentActivity() {
         val deliveryStore = AndroidDeliveryStore(context)
         val smsOutbox = AndroidSmsOutbox(context)
         val fixture = localDeliveryFixture()
+        val api = LocalPairingApi(keys)
+        val authority = AndroidPairingAuthorityStore(context, keys, recipientKeys, deliveryStore, smsOutbox)
+        val directory = LocalDeliveryKeys(recipientKeys)
+        val live =
+            AndroidForegroundSmsSource(
+                AndroidSourceSmsLinks(authority, api, keys, directory),
+                AndroidSmsSourceHandler(context, AndroidLiveSmsCrypto(keys, crypto, recipientKeys)),
+            )
         return PairingConnections(
-            LocalPairingApi(keys),
+            api,
             keys,
-            AndroidPairingAuthorityStore(context, keys, recipientKeys, deliveryStore, smsOutbox),
+            authority,
             AndroidPairingQrControls,
             LocalLinkLifecycleApi(),
             AndroidDeviceConfirmation,
             LocalPrimaryTransferApi(installationId()),
-            LocalDeliveryKeys(recipientKeys),
+            directory,
             AndroidDeliveryEvents(
                 crypto,
                 keys,
@@ -53,7 +61,7 @@ class MainActivity : ComponentActivity() {
                 AndroidSmsUpload(context, smsOutbox, crypto, keys, fixture.queue),
             ),
             fixture.wake,
-            sourceSmsControls = { AndroidSmsControls(context, smsOutbox, it) },
+            sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },
             smsDrafts = AndroidSmsDraftStore(context),
             smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },
         )
