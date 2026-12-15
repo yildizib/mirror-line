@@ -157,3 +157,26 @@ io.github.yildizib.mirrorline.test/androidx.test.runner.AndroidJUnitRunner`
 reported `OK (5 tests)`. The PostgreSQL fault demonstrates a failed ACK
 write; it does not simulate loss of a successful ACK response or exercise
 a push wake.
+
+### T5 successful ACK response-loss checkpoint
+
+Self-verification used candidate `c8a44e29e3a06ecbde78757fd602c9ff5d4911d7`,
+the same debug APK as T4 and the two API 37 Android emulators. Source
+sent a fresh encrypted status event. A loopback relay on the fixture API
+port forwarded Primary's ACK to the unmodified server, read HTTP `204`,
+then closed the emulator connection without sending any response bytes.
+Primary reported that sync was unavailable. An independent PostgreSQL
+query showed the ACK was committed, and reopening Primary's SQLite
+database after force-stop showed exactly one record for the tested event.
+
+With the relay disconnected, Primary could not refresh its Source links.
+After restoring a direct connection to the fixture server, the normal
+**Sync encrypted delivery** control reported **No pending device status**.
+The PostgreSQL ACK timestamp matched exactly before and after sync,
+there were zero pending queue rows, and all four existing SQLite rows
+matched byte-for-byte, with exactly one row for the tested event.
+
+The temporary relay and its backend listener were removed; the original
+local fixture port was restored. This verifies reconnect through the
+manual sync trigger. An isolated automatic wake and push payload
+verification remain open.
