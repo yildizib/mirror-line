@@ -118,11 +118,14 @@ Beads milestone: `mirror-line-x9i`.
 
 [Authorization and privacy regressions #327](https://github.com/yildizib/mirror-line/issues/327).
 See the [local revocation checks](features/F-327-local-privacy/plan.md).
+Locally accepted in [PR #336](https://github.com/yildizib/mirror-line/pull/336).
 Beads milestone: `mirror-line-ogz`.
 
 ## Phase 17
 
-Measure local backend load and queue behavior. Beads milestone: `mirror-line-my3`.
+[Authenticated queue load #328](https://github.com/yildizib/mirror-line/issues/328).
+See the [local workload](features/F-328-local-queue-load/plan.md).
+Beads milestone: `mirror-line-my3`.
 
 ## Phase 18
 

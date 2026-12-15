@@ -33,6 +33,7 @@ import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceOffer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.mockito.Mockito.doThrow
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -618,6 +619,111 @@ class MirrorLineServerTest {
 
     private fun queueMessageIds(items: JsonNode): List<String> =
         List(items.size()) { index -> items.get(index).requiredAt("/envelope/messageId").asString() }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "MIRRORLINE_QA_QUEUE_LOAD", matches = "true")
+    fun `queue workload drains four Sources without losing or duplicating events`() {
+        val token = verifiedSession("queue-load").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val primary = signing.generateKeyPair()
+        val workloads = List(4) { prepareQueueLoad(token, signing.generateKeyPair(), primary) }
+        timeQueueLoad("enqueue", workloads) { workload ->
+            workload.events.keys.map { message ->
+                timedRequest {
+                    apiRequest(workload.path, workload.events.getValue(message), workload.credential).statusCode()
+                }.also { assertThat(it.status).isEqualTo(202) }
+            }
+        }
+        timeQueueLoad("fetch", workloads) { workload -> readWorkloadPages(token, workload) }
+        timeQueueLoad("ack", workloads) { workload ->
+            workload.events.keys.map { message ->
+                timedRequest { apiRequest("${workload.path}/$message/ack", "{}", token).statusCode() }
+                    .also { assertThat(it.status).isEqualTo(204) }
+            }
+        }
+        workloads.forEach { workload ->
+            assertQueueSize(workload.path, token, 0)
+            val acknowledged =
+                database.queryForObject(
+                    "select count(acknowledged_at) from delivery_queue where challenge_id = ?",
+                    Long::class.java,
+                    workload.challenge,
+                )
+            assertThat(acknowledged).isEqualTo(workload.events.size.toLong())
+        }
+        println("QUEUE_LOAD sources=4 events=512 acknowledged=512 pending=0")
+    }
+
+    private fun readWorkloadPages(
+        token: String,
+        workload: QueueLoadSource,
+    ): List<QueueLoadTiming> {
+        val fetched = mutableListOf<String>()
+        val timing = mutableListOf<QueueLoadTiming>()
+        var cursor = 0L
+        for (page in 0..8) {
+            val start = System.nanoTime()
+            val response = apiRequest("${workload.path}?after=$cursor", token = token)
+            timing.add(QueueLoadTiming(response.statusCode(), System.nanoTime() - start))
+            assertThat(response.statusCode()).isEqualTo(200)
+            val body = JsonMapper.shared().readTree(response.body())
+            fetched.addAll(queueMessageIds(body.path("items")))
+            if (body.path("nextCursor").isNull) break
+            cursor = body.path("nextCursor").asLong()
+        }
+        assertThat(fetched).containsExactlyElementsOf(workload.events.keys)
+        return timing
+    }
+
+    private fun prepareQueueLoad(
+        token: String,
+        source: KeyPair,
+        primary: KeyPair,
+    ): QueueLoadSource {
+        val link = enrollSource(token, source, primary)
+        val challenge = UUID.fromString(link.offer.challengeId)
+        updateDeliveryConsent(challenge, link.credential, source, SourceConsent(1, setOf(SharingPermission.ViewStatus)))
+        val header = deliveryFixture(token, link, primary)
+        val events = List(128) { header.copy(messageId = UUID.randomUUID().toString()) }
+        val envelopes = events.associate { it.messageId to it.signedJson(source) }
+        return QueueLoadSource(challenge, "/delivery/queue/$challenge", link.credential, envelopes)
+    }
+
+    private fun timeQueueLoad(
+        stage: String,
+        workloads: List<QueueLoadSource>,
+        operation: (QueueLoadSource) -> List<QueueLoadTiming>,
+    ) {
+        val start = System.nanoTime()
+        val tasks = workloads.map { CompletableFuture.supplyAsync { operation(it) } }
+        val results = tasks.flatMap { it.get(60, TimeUnit.SECONDS) }
+        val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        val sorted = results.map { TimeUnit.NANOSECONDS.toMicros(it.nanos) }.sorted()
+        val statuses = results.groupingBy { it.status }.eachCount()
+        val median = sorted[(sorted.size * 50 + 99) / 100 - 1]
+        val tail = sorted[(sorted.size * 95 + 99) / 100 - 1]
+        println(
+            "QUEUE_LOAD stage=$stage requests=${results.size} statuses=$statuses " +
+                "wall_ms=$elapsed p50_us=$median p95_us=$tail",
+        )
+    }
+
+    private fun timedRequest(request: () -> Int): QueueLoadTiming {
+        val start = System.nanoTime()
+        return QueueLoadTiming(request(), System.nanoTime() - start)
+    }
+
+    private data class QueueLoadSource(
+        val challenge: UUID,
+        val path: String,
+        val credential: String,
+        val events: Map<String, String>,
+    )
+
+    private data class QueueLoadTiming(
+        val status: Int,
+        val nanos: Long,
+    )
 
     private data class QueueWorkload(
         val path: String,
