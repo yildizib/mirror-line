@@ -35,11 +35,11 @@
 
 | Work | Priority | Mandatory | Status | Records |
 | --- | --- | --- | --- | --- |
-| V1-306 · [#306](https://github.com/yildizib/mirror-line/issues/306) | P0 | Yes | In progress | [Delivery contract and tasks](features/F-306-encrypted-delivery/plan.md) |
+| V1-306 · [#306](https://github.com/yildizib/mirror-line/issues/306) | P0 | Yes | Completed | [Delivery contract and acceptance evidence](features/F-306-encrypted-delivery/plan.md) |
 
 ## Phase 5
 
-Android SMS — waiting for Phase 4.
+Android SMS — ready to start.
 
 ## Phase 6
 
@@ -47,7 +47,8 @@ Calls — waiting for Phase 5.
 
 ## Phase 7
 
-App notifications — waiting for Phase 6.
+App notifications — waiting for Phase 6. Live Android FCM wake validation
+is tracked separately in [#307](https://github.com/yildizib/mirror-line/issues/307).
 
 ## Phase 8
 

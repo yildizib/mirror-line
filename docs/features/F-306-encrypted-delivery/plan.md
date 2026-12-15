@@ -356,6 +356,11 @@ archive hashes differed. Production sources are unchanged since the
 isolated HTTPS wake walkthrough. The server artifact hash matches the
 JAR used in the earlier live checks.
 
-**T7 local gate: PASS.** Live FCM provider verification is still open;
-the T5 evidence covers the isolated wake fixture. Delivery, final
-acceptance and post-merge cleanup have not been recorded.
+### Phase 4 acceptance
+
+**T7 local gate: PASS.** Phase 4 is accepted for Android delivery with
+the isolated wake fixture. The fixture demonstrated a data-free signal,
+HTTPS fetch and ACK, and one durable receipt after repeat wake and
+reconnect. Live FCM integration and provider validation are tracked in
+[#307](https://github.com/yildizib/mirror-line/issues/307), independently
+of Phase 5 Android SMS. Physical validation remains in Phase 11.
