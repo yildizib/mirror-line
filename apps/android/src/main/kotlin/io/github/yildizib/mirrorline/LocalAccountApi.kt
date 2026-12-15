@@ -165,7 +165,9 @@ internal suspend fun <T> sendLocalRequest(
             request.body?.let { body ->
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().encodeToByteArray()) }
+                val bytes = body.toString().encodeToByteArray()
+                if (request.oneShot) connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
             }
             respond(connection)
         } catch (_: IOException) {
@@ -184,4 +186,5 @@ internal class ApiRequest(
     val method: String = "POST",
     val token: String? = null,
     val body: JSONObject? = null,
+    val oneShot: Boolean = false,
 )

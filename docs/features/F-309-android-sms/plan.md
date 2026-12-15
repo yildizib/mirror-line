@@ -446,7 +446,52 @@ codec or SQLite adapter. Logs are retained in the local S1 evidence
 archive as `s5-contract-gate-final.log` and
 `s5-contract-instrumentation-final.log`.
 
-Production integration still needs the authenticated live route,
-Source reply-origin lookup, Android multipart measurement and sending,
-and the Primary reply/new-SMS screens. The test sender is synthetic;
-this checkpoint does not exercise an actual SMS send.
+### S5 authenticated live Source route
+
+`/api/v1/delivery/sms-live/{challenge}` exchanges signed HPKE envelopes
+only when that Source has an outstanding authenticated receive
+request. The server checks the active link, current authority
+generation, consent revision, action category, and both registered
+device keys. It pairs that particular receive request with one
+Primary response and holds the response handles for at most four
+seconds. There is no command inbox to drain on reconnect. The
+existing event queue still rejects action envelopes.
+
+An authenticated submit with no eligible receiver returns `503` with
+`MirrorLine-Live-SMS: no-receiver`. A result timeout after handoff
+leaves the result unknown to Primary, which can query the same
+operation ID. A Source result must match the live exchange and action
+category; Primary separately verifies the signed operation reference.
+This in-process route runs on the existing single server instance;
+both requests must reach that instance.
+
+The Android transport sends a command once, refreshes the Source's
+verified link after receiving it, and calls the SMS action or lookup
+handler based on the decrypted payload. Production integration still
+needs the Source reply-origin store, Android multipart measurement and
+sending, the Source listener's foreground lifecycle, and the Primary
+reply/new-SMS screens. The live fixture does not send a carrier SMS.
+
+Server HTTP integration verified a `503` for offline submission and
+`204` with an empty body when Source next connected. A separate
+authenticated exchange returned the exact signed Source report.
+The server rejected an unauthorized listener, a wrong signature, an
+ungranted Reply command, and an unrelated or completed result
+exchange. Both live tests verified that the event queue stayed empty.
+
+On the paired API 37 Source and Primary, six opt-in stages passed
+(`prepare`, `offline`, `idle`, `serve`, `recover`, `restore`). They
+used real Android signing and HPKE with the isolated Spring/PostgreSQL
+service. After reconnect, the Primary's signed lookup for the same
+operation ID returned `Unknown`. The Source sender was never called;
+the delivery queue count was unchanged. The fixture restored the
+original Source permission set.
+
+Lint, Detekt, 44 pairing-core and 28 server JVM tests, both Kover
+gates, server `bootJar`, and both Android debug APK builds passed.
+The default Android suite passed 22 tests and skipped five opt-in
+fixtures. The three new server route files covered 88/88 JVM lines
+and 51/77 branches. JVM Kover does not measure the Android transport.
+Logs are retained in the local S1 evidence archive as
+`s5-live-gate-final.log`, `s5-live-walkthrough.log`, and
+`s5-live-instrumentation.log`.

@@ -3,7 +3,7 @@ package io.github.yildizib.mirrorline.server.pairing.infrastructure
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
-import io.github.yildizib.mirrorline.server.pairing.application.QueuedDeliveryEnvelope
+import io.github.yildizib.mirrorline.server.pairing.application.DeliveryEnvelopeWire
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.scheduling.annotation.Scheduled
@@ -50,7 +50,7 @@ internal class DeliveryQueueTransactions(
     fun enqueue(
         credential: String,
         challenge: UUID,
-        request: QueuedDeliveryEnvelope,
+        request: DeliveryEnvelopeWire,
     ): Boolean {
         val event = request.decode()?.takeIf { it.isValidAt(clock.instant().toKotlinInstant()) } ?: return false
         val route = directory.eventRoute(credential, challenge, sending = true)
@@ -125,7 +125,7 @@ internal class DeliveryQueueTransactions(
     private fun store(
         route: EventDeliveryRoute,
         event: DeliveryEnvelope,
-        request: QueuedDeliveryEnvelope,
+        request: DeliveryEnvelopeWire,
     ): Boolean {
         val header = event.header
         val envelope = json.writeValueAsString(request)

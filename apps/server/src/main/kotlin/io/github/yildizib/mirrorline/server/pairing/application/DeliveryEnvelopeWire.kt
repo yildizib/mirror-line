@@ -7,7 +7,7 @@ import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import kotlin.io.encoding.Base64
 import kotlin.time.Instant
 
-internal data class QueuedDeliveryEnvelope(
+internal data class DeliveryEnvelopeWire(
     val version: Int,
     val messageId: String,
     val senderId: String,

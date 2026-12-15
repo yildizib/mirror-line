@@ -74,6 +74,21 @@ internal class DeliveryRecipientDirectory(
         }
     }
 
+    @Transactional
+    fun liveSmsAuthority(
+        credential: String,
+        challengeId: UUID,
+        asSource: Boolean,
+    ): LiveSmsAuthority? {
+        val owner = (if (asSource) sourceOwner(credential, challengeId) else primary(credential)) ?: return null
+        val primaryKey = primaries.currentSigningKey(owner.id)
+        val primary = primaryKey?.let { enrolled(owner, owner.devicePublicId, it) }?.livePeer(::registered)
+        return activeSource(owner, challengeId)?.let { link ->
+            val source = link.enrolledSource(owner)?.livePeer(::registered)
+            if (source != null && primary != null) LiveSmsAuthority(primary, source, link) else null
+        }
+    }
+
     private fun registered(recipient: EnrolledDeliveryDevice): SignedRecipientKey? =
         jdbc
             .sql(
@@ -121,21 +136,15 @@ internal class DeliveryRecipientDirectory(
         credential: String,
         challengeId: UUID?,
     ): EnrolledDeliveryDevice? {
-        if (challengeId != null) return source(credential, challengeId)
+        if (challengeId != null) {
+            return sourceOwner(credential, challengeId)?.let { activeSource(it, challengeId)?.enrolledSource(it) }
+        }
         return primary(credential)?.let { enrolled(it, it.devicePublicId, it.signingKey) }
     }
 
     private fun primary(credential: String): PairingPrimaryRow? =
         access.lock(credential)?.let { owner ->
             primaries.findByAccountId(owner.accountId)?.takeIf { it.isOwnedBy(owner) }
-        }
-
-    private fun source(
-        credential: String,
-        challengeId: UUID,
-    ): EnrolledDeliveryDevice? =
-        sourceOwner(credential, challengeId)?.let { owner ->
-            activeSource(owner, challengeId)?.enrolledSource(owner)
         }
 
     private fun sourceOwner(
@@ -175,6 +184,9 @@ private data class EnrolledDeliveryDevice(
     val device: DeliveryDevice,
     val signingKey: PairingPublicKey,
 )
+
+private fun EnrolledDeliveryDevice.livePeer(read: (EnrolledDeliveryDevice) -> SignedRecipientKey?): LiveSmsPeer? =
+    read(this)?.let { LiveSmsPeer(it.binding, signingKey) }
 
 private fun enrolled(
     primary: PairingPrimaryRow,

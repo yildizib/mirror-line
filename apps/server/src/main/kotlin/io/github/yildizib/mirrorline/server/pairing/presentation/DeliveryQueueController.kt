@@ -2,7 +2,7 @@ package io.github.yildizib.mirrorline.server.pairing.presentation
 
 import io.github.yildizib.mirrorline.server.account.presentation.accountProblem
 import io.github.yildizib.mirrorline.server.account.presentation.bearerToken
-import io.github.yildizib.mirrorline.server.pairing.application.QueuedDeliveryEnvelope
+import io.github.yildizib.mirrorline.server.pairing.application.DeliveryEnvelopeWire
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.DeliveryQueueTransactions
 import org.springframework.http.CacheControl
 import org.springframework.http.HttpHeaders
@@ -29,7 +29,7 @@ internal class DeliveryQueueController(
     fun enqueue(
         @PathVariable challenge: UUID,
         @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
-        @RequestBody envelope: QueuedDeliveryEnvelope,
+        @RequestBody envelope: DeliveryEnvelopeWire,
     ): ResponseEntity<*> {
         val token = bearerToken(authorization) ?: return deliveryDenied()
         return if (queue.enqueue(token, challenge, envelope)) {

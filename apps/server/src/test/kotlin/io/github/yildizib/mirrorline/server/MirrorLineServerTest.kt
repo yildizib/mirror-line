@@ -22,7 +22,7 @@ import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
-import io.github.yildizib.mirrorline.server.pairing.application.QueuedDeliveryEnvelope
+import io.github.yildizib.mirrorline.server.pairing.application.DeliveryEnvelopeWire
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.DeliveryQueueTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.LinkLifecycleTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
@@ -67,6 +67,7 @@ import java.time.ZoneOffset
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.toKotlinInstant
 
@@ -646,6 +647,104 @@ class MirrorLineServerTest {
         assertThat(stored).isZero()
     }
 
+    @Test
+    fun `offline live SMS command is never delivered after Source reconnects`() {
+        val fixture = liveSmsFixture("live-sms-offline")
+        val command = fixture.command.signedJson(fixture.primary)
+        val unavailable = apiRequest(fixture.path, command, fixture.token)
+        assertThat(unavailable.statusCode()).isEqualTo(503)
+        assertThat(unavailable.headers().firstValue("MirrorLine-Live-SMS")).hasValue("no-receiver")
+        val idle = apiRequest("${fixture.path}/receive", token = fixture.sourceCredential)
+        assertThat(idle.statusCode()).isEqualTo(204)
+        assertThat(idle.body()).isEmpty()
+        assertQueueSize("/delivery/queue/${fixture.challenge}", fixture.token, 0)
+        println("Offline live route returned 503; reconnect returned 204 with no envelope and no queue rows.")
+    }
+
+    @Test
+    fun `authenticated SMS exchange forwards only to the waiting Source and returns its signed result`() {
+        val fixture = liveSmsFixture("live-sms-roundtrip")
+        val path = fixture.path
+        assertThat(apiRequest("$path/receive", token = fixture.token).statusCode()).isEqualTo(403)
+        val wrongSigner = fixture.command.signedJson(fixture.source)
+        assertThat(apiRequest(path, wrongSigner, fixture.token).statusCode()).isEqualTo(403)
+        val noGrant = fixture.command.copy(permission = SharingPermission.ReplyToSms).signedJson(fixture.primary)
+        assertThat(apiRequest(path, noGrant, fixture.token).statusCode()).isEqualTo(403)
+        val receiver = openLiveReceiver(fixture)
+        val primary =
+            CompletableFuture.supplyAsync {
+                apiRequest(path, fixture.command.signedJson(fixture.primary), fixture.token)
+            }
+        val delivery = receiver.get(8, TimeUnit.SECONDS)
+        assertThat(delivery.statusCode()).isEqualTo(200)
+        val received = JsonMapper.shared().readTree(delivery.body())
+        val exchange = received.path("exchange").asString()
+        assertThat(received.path("envelope").path("messageId").asString()).isEqualTo(fixture.command.messageId)
+        val result = fixture.result.signedJson(fixture.source)
+        assertThat(apiRequest("$path/result/$exchange", result, fixture.token).statusCode()).isEqualTo(403)
+        val incorrectExchange = "$path/result/${UUID.randomUUID()}"
+        assertThat(apiRequest(incorrectExchange, result, fixture.sourceCredential).statusCode()).isEqualTo(404)
+        assertThat(apiRequest("$path/result/$exchange", result, fixture.sourceCredential).statusCode()).isEqualTo(204)
+        val reported = primary.get(8, TimeUnit.SECONDS)
+        assertThat(reported.statusCode()).isEqualTo(200)
+        assertThat(JsonMapper.shared().readTree(reported.body())).isEqualTo(JsonMapper.shared().readTree(result))
+        assertThat(apiRequest("$path/result/$exchange", result, fixture.sourceCredential).statusCode()).isEqualTo(404)
+        assertQueueSize("/delivery/queue/${fixture.challenge}", fixture.token, 0)
+    }
+
+    private fun openLiveReceiver(fixture: LiveSmsFixture): CompletableFuture<HttpResponse<String>> {
+        val receivers =
+            List(2) {
+                CompletableFuture.supplyAsync {
+                    apiRequest("${fixture.path}/receive", token = fixture.sourceCredential)
+                }
+            }
+        val first = CompletableFuture.anyOf(*receivers.toTypedArray()).get(8, TimeUnit.SECONDS) as HttpResponse<*>
+        assertThat(first.statusCode()).isEqualTo(409)
+        return receivers.single { !it.isDone }
+    }
+
+    private fun liveSmsFixture(alias: String): LiveSmsFixture {
+        val token = verifiedSession(alias).first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val source = signing.generateKeyPair()
+        val primary = signing.generateKeyPair()
+        val link = enrollSource(token, source, primary)
+        val id = UUID.fromString(link.offer.challengeId)
+        val event = deliveryFixture(token, link, primary)
+        val rawKey = ByteArray(32) { 8 }
+        val recipientPath = "/delivery/recipient-key?sourceChallenge=$id"
+        val recipient = registerDeliveryRecipient(recipientPath, link.credential, source, rawKey)
+        updateDeliveryConsent(id, link.credential, source, SourceConsent(1, setOf(SharingPermission.SendSms)))
+        val result =
+            event.copy(
+                purpose = DeliveryPurpose.ActionResult,
+                permission = SharingPermission.SendSms,
+                expiresAt = clock.instant().plusSeconds(20).toKotlinInstant(),
+            )
+        val command =
+            result.copy(
+                messageId = UUID.randomUUID().toString(),
+                senderId = result.recipientId,
+                recipientId = recipient.deviceId,
+                recipientKeyId = MessageDigest.getInstance("SHA-256").digest(rawKey).toHexString(),
+                purpose = DeliveryPurpose.Action,
+            )
+        return LiveSmsFixture(id, token, link.credential, primary, source, command, result)
+    }
+
+    private data class LiveSmsFixture(
+        val challenge: UUID,
+        val token: String,
+        val sourceCredential: String,
+        val primary: KeyPair,
+        val source: KeyPair,
+        val command: DeliveryHeader,
+        val result: DeliveryHeader,
+    ) {
+        val path: String get() = "/delivery/sms-live/$challenge"
+    }
+
     private fun assertQueueSize(
         path: String,
         token: String,
@@ -731,10 +830,10 @@ class MirrorLineServerTest {
     private fun signedFixture(
         header: DeliveryHeader,
         source: KeyPair,
-    ): QueuedDeliveryEnvelope {
+    ): DeliveryEnvelopeWire {
         val unsigned = DeliveryEnvelope(header, ByteArray(32), ByteArray(16), byteArrayOf())
         val encoder = Base64.getUrlEncoder().withoutPadding()
-        return QueuedDeliveryEnvelope(
+        return DeliveryEnvelopeWire(
             header.version,
             header.messageId,
             header.senderId,
