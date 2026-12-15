@@ -1,0 +1,50 @@
+services:
+  database:
+    image: postgres:16.10-alpine
+    environment:
+      POSTGRES_DB: mirrorline
+      POSTGRES_USER: mirrorline
+      POSTGRES_PASSWORD: ${QA_DB_PASSWORD:?Use run-local-stack}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mirrorline -d mirrorline"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  mail:
+    image: axllent/mailpit:v1.27.10
+    ports:
+      - "127.0.0.1::8025"
+
+  server:
+    image: eclipse-temurin:21-jre-alpine
+    command: ["java", "-jar", "/fixture/server.jar"]
+    depends_on:
+      database:
+        condition: service_healthy
+      mail:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/mirrorline
+      SPRING_DATASOURCE_USERNAME: mirrorline
+      SPRING_DATASOURCE_PASSWORD: ${QA_DB_PASSWORD:?Use run-local-stack}
+      MIRRORLINE_REGISTRATION_SIGNING_KEY: ${QA_SIGNING_KEY:?Use run-local-stack}
+      MIRRORLINE_REGISTRATION_MAIL_KEY: ${QA_MAIL_KEY:?Use run-local-stack}
+      MIRRORLINE_REGISTRATION_MAIL_FROM: fixture@example.test
+      MIRRORLINE_SMTP_HOST: mail
+      MIRRORLINE_SMTP_PORT: "1025"
+      MIRRORLINE_SMTP_STARTTLS: "false"
+    volumes:
+      - "${QA_ARTIFACT_DIR:?Use run-local-stack}:/fixture:ro"
+    ports:
+      - "127.0.0.1:${QA_HTTP_PORT:-8080}:8080"
+
+  tls:
+    image: caddy:2.10.2-alpine
+    command: ["caddy", "run", "--config", "/fixture/Caddyfile", "--adapter", "caddyfile"]
+    depends_on:
+      - server
+    volumes:
+      - "${QA_TLS_DIR:?Use run-local-stack}:/fixture:ro"
+    ports:
+      - "127.0.0.1:${QA_HTTPS_PORT:-18443}:18443"

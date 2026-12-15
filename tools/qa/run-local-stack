@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Run an isolated MirrorLine Compose stack and verify a synthetic account over TLS."""
+
+import argparse
+import base64
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import ssl
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from uuid import uuid4
+
+
+def request(url, expected=200, *, payload=None, token=None, context=None):
+    headers = {}
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    body = None if payload is None else json.dumps(payload).encode()
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+    )
+    try:
+        with opener.open(urllib.request.Request(url, body, headers), timeout=4) as response:
+            status = response.status
+            result = response.read()
+    except urllib.error.HTTPError as error:
+        status = error.code
+        result = b""
+    if status != expected:
+        raise RuntimeError(f"{url} returned {status}, expected {expected}")
+    return json.loads(result) if result else None
+
+
+def retry(action, timeout=60):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            result = action()
+            if result:
+                return result
+        except (OSError, RuntimeError) as error:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Local stack did not reach the expected state") from error
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Local stack did not reach the expected state")
+        time.sleep(0.5)
+
+
+def account_smoke(https_port, mail_address, certificate):
+    context = ssl.create_default_context(cafile=str(certificate))
+    accounts = f"https://127.0.0.1:{https_port}/api/v1/accounts"
+    retry(lambda: (request(f"{accounts}/session", 401, context=context), True))
+    try:
+        request(f"{accounts}/session", 401)
+    except urllib.error.URLError as error:
+        if not isinstance(error.reason, ssl.SSLCertVerificationError):
+            raise
+    else:
+        raise RuntimeError("The fixture certificate was trusted without its explicit trust anchor")
+
+    email = f"qa-{uuid4().hex}@example.test"
+    password = f"Qa-1-{secrets.token_hex(12)}"
+    request(accounts, 202, payload={"email": email, "password": password}, context=context)
+
+    def mail_code():
+        mailbox = request(f"http://{mail_address}/api/v1/messages")
+        for message in mailbox["messages"]:
+            if any(recipient["Address"] == email for recipient in message["To"]):
+                delivered = request(f"http://{mail_address}/api/v1/message/{message['ID']}")
+                match = re.search(r"\b[0-9]{6}\b", delivered["Text"])
+                if match:
+                    return match.group()
+        return None
+
+    code = retry(mail_code)
+    request(f"{accounts}/email-verification", 204, payload={"email": email, "code": code}, context=context)
+    session = request(
+        f"{accounts}/sign-in",
+        payload={"email": email, "password": password, "installationId": str(uuid4())},
+        context=context,
+    )
+    request(f"{accounts}/session", 204, token=session["accessToken"], context=context)
+    print("PASS: TLS trust, registration, Mailpit verification, sign-in and authorized session", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jar", required=True, type=Path)
+    parser.add_argument("--keep-open", action="store_true", help="Keep the verified stack running until interrupted")
+    args = parser.parse_args()
+    jar = args.jar.resolve(strict=True)
+    if not jar.is_file():
+        parser.error("--jar must point to a server boot JAR")
+    http_port = int(os.environ.get("QA_HTTP_PORT", "8080"))
+    https_port = int(os.environ.get("QA_HTTPS_PORT", "18443"))
+    project = f"mirrorline-qa-{uuid4().hex[:12]}"
+    compose = ["docker-compose"] if shutil.which("docker-compose") else ["docker", "compose"]
+    definition = Path(__file__).resolve().parent / "local-stack" / "compose.yaml"
+    command = [*compose, "--env-file", os.devnull, "--project-name", project, "--file", str(definition)]
+    # Colima and Docker Desktop share the home directory with the Docker VM.
+    with tempfile.TemporaryDirectory(prefix=".mirrorline-qa-", dir=Path.home()) as directory:
+        tls = Path(directory) / "tls"
+        artifacts = Path(directory) / "artifacts"
+        tls.mkdir()
+        artifacts.mkdir()
+        shutil.copyfile(definition.with_name("Caddyfile"), tls / "Caddyfile")
+        shutil.copyfile(jar, artifacts / "server.jar")
+        certificate = tls / "fixture.crt"
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+             "-subj", "/CN=MirrorLine local QA", "-addext", "subjectAltName=IP:127.0.0.1,IP:10.0.2.2",
+             "-keyout", str(tls / "fixture.key"), "-out", str(certificate)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        env = dict(os.environ, QA_DB_PASSWORD=secrets.token_hex(24), QA_ARTIFACT_DIR=str(artifacts), QA_TLS_DIR=str(tls))
+        for key in ("QA_SIGNING_KEY", "QA_MAIL_KEY"):
+            env[key] = base64.b64encode(secrets.token_bytes(32)).decode()
+
+        def stack(*arguments, capture=False):
+            return subprocess.run([*command, *arguments], env=env, check=True, text=True, capture_output=capture)
+
+        def interrupt(_signum, _frame):
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, interrupt)
+        try:
+            print(f"Starting {project}", flush=True)
+            stack("up", "--detach")
+            mail_address = stack("port", "mail", "8025", capture=True).stdout.strip()
+            account_smoke(https_port, mail_address, certificate)
+            if args.keep_open:
+                print(f"HTTP 127.0.0.1:{http_port} | HTTPS 127.0.0.1:{https_port} | Mailpit {mail_address}", flush=True)
+                print(f"Fixture certificate: {certificate}. Press Ctrl-C to clean up.", flush=True)
+                while True:
+                    signal.pause()
+        except KeyboardInterrupt:
+            if not args.keep_open:
+                raise
+        finally:
+            stack("down", "--volumes")
+            project_filter = f"label=com.docker.compose.project={project}"
+            for resource in ("container", "network", "volume"):
+                arguments = ["docker", resource, "ls", "--quiet", "--filter", project_filter]
+                if resource == "container":
+                    arguments.append("--all")
+                if subprocess.check_output(arguments, text=True).strip():
+                    raise RuntimeError(f"Compose project left a {resource}: {project}")
+            print("PASS: disposable Compose containers, networks and volumes removed", flush=True)
+
+
+if __name__ == "__main__":
+    main()
