@@ -10,6 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import io.github.yildizib.mirrorline.client.pairing.application.DeliveryLinkProof
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
@@ -55,7 +59,7 @@ internal fun DeliveryCheck(
             }
         },
     ) { Text(label) }
-    status?.let { Text(it) }
+    status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
 }
 
 internal class DeliveryKeySetup(

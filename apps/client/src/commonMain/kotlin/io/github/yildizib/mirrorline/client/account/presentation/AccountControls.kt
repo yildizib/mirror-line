@@ -10,6 +10,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -44,6 +47,13 @@ internal fun Heading(
 ) {
     Text(title, style = MaterialTheme.typography.headlineMedium)
     Text(description, style = MaterialTheme.typography.bodyLarge)
+}
+
+@Composable
+internal fun AccountError(message: String?) {
+    message?.let {
+        Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+    }
 }
 
 @Composable

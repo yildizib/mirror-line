@@ -139,11 +139,14 @@ Beads milestone: `mirror-line-65k`.
 
 [Android lifecycle recovery #330](https://github.com/yildizib/mirror-line/issues/330).
 See the [paired lifecycle checks](features/F-330-android-lifecycle-recovery/plan.md).
+Locally accepted in [PR #339](https://github.com/yildizib/mirror-line/pull/339).
 Beads milestone: `mirror-line-xms`.
 
 ## Phase 20
 
-Verify Android UX, accessibility and failure feedback. Beads milestone: `mirror-line-0ju`.
+[Android UX and accessibility #332](https://github.com/yildizib/mirror-line/issues/332).
+See the [local accessibility checks](features/F-332-android-accessibility/plan.md).
+Beads milestone: `mirror-line-0ju`.
 
 ## Phase 21
 

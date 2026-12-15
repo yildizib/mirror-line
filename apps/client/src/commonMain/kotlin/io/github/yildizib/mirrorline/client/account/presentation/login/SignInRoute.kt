@@ -4,7 +4,6 @@ package io.github.yildizib.mirrorline.client.account.presentation.login
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
 import io.github.yildizib.mirrorline.client.account.application.SignIn
+import io.github.yildizib.mirrorline.client.account.presentation.AccountError
 import io.github.yildizib.mirrorline.client.account.presentation.AccountField
 import io.github.yildizib.mirrorline.client.account.presentation.Heading
 import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
@@ -58,7 +58,7 @@ private fun SignInScreen(
     Heading("Sign in", "Use your verified account to continue.")
     AccountField("Email", email, { email = it }, KeyboardType.Email, !state.loading, state.error != null)
     AccountField("Password", password, { password = it }, KeyboardType.Password, !state.loading, state.error != null)
-    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    AccountError(state.error)
     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     PrimaryAction("Sign in", enabled = !state.loading) {
         focus.clearFocus()

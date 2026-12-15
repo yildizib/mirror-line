@@ -4,7 +4,6 @@ package io.github.yildizib.mirrorline.client.account.presentation.security
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.yildizib.mirrorline.client.account.application.AccountSecurity
 import io.github.yildizib.mirrorline.client.account.application.SecurityAddress
 import io.github.yildizib.mirrorline.client.account.application.SecurityOperation
+import io.github.yildizib.mirrorline.client.account.presentation.AccountError
 import io.github.yildizib.mirrorline.client.account.presentation.AccountField
 import io.github.yildizib.mirrorline.client.account.presentation.Heading
 import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
@@ -62,7 +62,7 @@ internal fun AccountSecurityRoute(
             }
         }
     }
-    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    AccountError(state.error)
     if (state.pending) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (state.step != SecurityStep.Complete) TextButton(onClick = exit) { Text("Back") }
 }
