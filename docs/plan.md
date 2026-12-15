@@ -1,6 +1,6 @@
 # MirrorLine yol haritası
 
-Durum kesiti: 12 Aralık 2026. `develop` ve `origin/develop` aynı commit'te (`708392774`). Açık PR yok; altı açık issue var. Son yayımlanan sürüm [v0.4.0](https://github.com/yildizib/mirror-line/releases/tag/v0.4.0). [Sabit tarihsel listede](https://github.com/yildizib/mirror-line/blob/708392774d0a77d3face05610b595c94e5d175bb/openspec/changes/add-server-backed-e2e-sync/tasks.md) 34/43 madde işaretli; bu sayı fiziksel kabul veya sürüm hazırlığı anlamına gelmez.
+Durum kesiti: 15 Aralık 2026. `develop` ve `origin/develop` `7e56863`'te (F-285 birleşimi, PR #286). Açık PR yok; altı açık ürün issue'su var (#287–#292). Faz 0 (F-285) tamamlandı. Son yayımlanan sürüm [v0.4.0](https://github.com/yildizib/mirror-line/releases/tag/v0.4.0). [Sabit tarihsel listede](https://github.com/yildizib/mirror-line/blob/708392774d0a77d3face05610b595c94e5d175bb/openspec/changes/add-server-backed-e2e-sync/tasks.md) 34/43 madde işaretli; bu sayı fiziksel kabul veya sürüm hazırlığı anlamına gelmez.
 
 Ürün kapsamı Android öncelikli, Android/iOS ile sınırlı. Mevcut [mobil refactor planı](refactor/plan.md), [detay görevleri](refactor/tasks.md) ve [teslim kaydı](refactor/teslim-kaydi.md) kendi yerlerinde devam eder. Doğrulama koşulları: [kalite profili](quality-profile.md).
 

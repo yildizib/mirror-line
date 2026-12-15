@@ -2,7 +2,7 @@
 
 ## Güncel devir notu
 
-2026-12-12 — 1/17 uç görev tamamlandı. [#285](https://github.com/yildizib/mirror-line/issues/285), `chore/sdlc-migration-285`, taban `708392774`, son aday `9de47fc`. Mimar `qa` ve `records` kapsamını doğruladı; mobil LCOV yardımcı sözleşmesi düzeltiliyor. İlk sonraki adım yeni sabit adayda değişen yardımcıları inceletmek. PR henüz yok.
+2026-12-15 — 18/18 uç görev tamamlandı. [#285](https://github.com/yildizib/mirror-line/issues/285) kapalı; [PR #286](https://github.com/yildizib/mirror-line/pull/286) `develop`'a birleşti (`7e56863`, kabul edilen aday `64df65a`). Açık PR yok; kalan iş yok. Sıradaki adım: yeni iş açılışında [docs/tasks.md](../../tasks.md) satırını kontrol et. Kayıt uzlaştırması [#293](https://github.com/yildizib/mirror-line/issues/293).
 
 ## T1 — Mimar teslimi
 
@@ -44,7 +44,13 @@ T13 devam `e7f7a80a5af1c90aadb750ea2add95abcab30281`: yedi hedefli regresyon ge�
 
 ## Son kabul
 
-Bekliyor.
+- **Kabul edilen aday:** `64df65a59f0107f481221049a2f769dea90d037c`; taban `708392774d0a77d3face05610b595c94e5d175bb`; birleşim `7e5686351e21820dd2a386d3fd71f34b8e6e028c` (ağaç adayla aynı).
+- **K1–K3:** Reviewer ve Mimar onayı; bağımsız Tester 62 yolluk envanteri ve on açık maddenin aktarımını doğruladı.
+- **K4:** Altı eski issue için ardıl #287–#292 doğrulandı; eski issue'lar kapatıldı, fiziksel/üretim kabulü açık kaldı.
+- **K5:** Tester ön onayı 14:26:16Z, `qa` ve `records` PASS, QA onayı 14:31:16Z. Python değişen satır kapsamı 615/665; bağımsız Bash+inline 138/139. Ham kabuk kapsamı ana araçta ölçülmedi (UNKNOWN). Fiziksel cihaz, üretim, dal veya dağıtım kanıtı değildir.
+- **K6:** Uygulamanın CI ve Android Release workflow'ları birleşimden sonra kapatıldı; Pages etkin kaldı. Sürüm veya dağıtım yapılmadı.
+- **Temizlik:** Birleşen dal ve sekiz temiz worktree kaldırıldı; yerel değişiklikler ve kanıt korundu.
+- **Kaynak:** [Kabul ve devir kaydı](https://github.com/yildizib/mirror-line/issues/285#issuecomment-7653895087). Bu bölüm [#293](https://github.com/yildizib/mirror-line/issues/293) ile bu kanıttan aktarıldı.
 
 ## T11 — Birleşik aday
 

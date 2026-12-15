@@ -4,7 +4,7 @@
 
 | İş | Öncelik | Faz | Zorunlu | Durum | Plan / detay |
 |---|---|---|---|---|---|
-| F-285 — [#285](https://github.com/yildizib/mirror-line/issues/285) Çalışma düzenine geçiş | P0 | 0 | Evet | Sürüyor | [Plan](features/F-285-sdlc-migration/plan.md) · [Görevler](features/F-285-sdlc-migration/tasks.md) · [Teslim](features/F-285-sdlc-migration/teslim-kaydi.md) |
+| F-285 — [#285](https://github.com/yildizib/mirror-line/issues/285) Çalışma düzenine geçiş | P0 | 0 | Evet | Tamamlandı | [Plan](features/F-285-sdlc-migration/plan.md) · [Görevler](features/F-285-sdlc-migration/tasks.md) · [Teslim](features/F-285-sdlc-migration/teslim-kaydi.md) |
 | F-198 — [#198](https://github.com/yildizib/mirror-line/issues/198) Sunucu geçişi | P1 | 2 → 4 | Evet | Sürüyor | [Plan](features/F-198-server-cutover/plan.md) · [Görevler](features/F-198-server-cutover/tasks.md) · [Teslim](features/F-198-server-cutover/teslim-kaydi.md) |
 | F-195 — [#195](https://github.com/yildizib/mirror-line/issues/195) Ürün UI ve platform uyumu | P1 | 2 | Evet | Sürüyor | [Plan](features/F-195-product-ui/plan.md) · [Görevler](features/F-195-product-ui/tasks.md) · [Teslim](features/F-195-product-ui/teslim-kaydi.md) |
 | F-196 — [#196](https://github.com/yildizib/mirror-line/issues/196) Bağımsız ağlarda parite | P1 | 3 | Evet | Bekliyor | [Plan](features/F-196-device-parity/plan.md) · [Görevler](features/F-196-device-parity/tasks.md) · [Teslim](features/F-196-device-parity/teslim-kaydi.md) |
@@ -14,7 +14,7 @@
 
 ## 0. Çalışma düzenine geçiş
 
-#285 öncelikli. Mevcut ürün kapsamını ve kanıtlarını aktar, eski araç zincirini çıkar, yeni GitHub işleri doğrulandıktan sonra eski açık takip kayıtlarını kapat.
+#285 tamamlandı: [PR #286](https://github.com/yildizib/mirror-line/pull/286) `develop`'a birleşti, altı ardıl issue (#287–#292) doğrulandı ve #285 kapandı. Kabul ve devir kaydı: [issue yorumu](https://github.com/yildizib/mirror-line/issues/285#issuecomment-7653895087). Sonrasındaki kayıt uzlaştırması [#293](https://github.com/yildizib/mirror-line/issues/293).
 
 ## 1. Entegrasyon dalı
 
