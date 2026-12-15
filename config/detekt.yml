@@ -18,9 +18,13 @@ style:
     active: true
     includes: ['**/domain/**', '**/application/**']
     forbiddenImports:
-      - value: 'android\..*|androidx\..*|io\.ktor\..*|org\.springframework\..*|org\.hibernate\..*|jakarta\.persistence\..*'
-        reason: 'Keep the core independent of platform, UI, transport, and persistence frameworks.'
-      - value: 'io\.github\.yildizib\.mirrorline\..*\.(infrastructure|presentation)\..*'
-        reason: 'Depend on the port or contract instead of an outer-layer implementation.'
+      - 'android.**'
+      - 'androidx.**'
+      - 'io.ktor.**'
+      - 'org.springframework.**'
+      - 'org.hibernate.**'
+      - 'jakarta.persistence.**'
+      - 'io.github.yildizib.mirrorline.**.infrastructure.**'
+      - 'io.github.yildizib.mirrorline.**.presentation.**'
   MaxLineLength:
     maxLineLength: 120

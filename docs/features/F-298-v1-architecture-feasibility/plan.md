@@ -2,7 +2,9 @@
 
 [Issue #298](https://github.com/yildizib/mirror-line/issues/298) ·
 [Roadmap](../../plan.md) · [Quality profile](../../quality-profile.md) ·
-[Feature boundaries ADR](../../architecture/adr/0001-feature-boundaries.md)
+[Feature boundaries ADR](../../architecture/adr/0001-feature-boundaries.md) ·
+[Trust and delivery ADR](../../architecture/adr/0002-trust-and-delivery.md) ·
+[Android lifecycle protocol](android-feasibility.md)
 
 Give contributors enforceable boundaries for the first feature slices and
 establish what Android Source and Android Primary can reliably do under
