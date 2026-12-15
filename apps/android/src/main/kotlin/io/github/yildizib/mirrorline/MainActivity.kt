@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
                 val crypto = AndroidDeliveryCrypto(keys)
                 val recipientKeys = AndroidRecipientKeys(applicationContext, keys, crypto)
                 val deliveryStore = AndroidDeliveryStore(applicationContext)
+                val fixture = localDeliveryFixture()
                 PairingConnections(
                     LocalPairingApi(keys),
                     keys,
@@ -37,7 +38,8 @@ class MainActivity : ComponentActivity() {
                     AndroidDeviceConfirmation,
                     LocalPrimaryTransferApi(installationId()),
                     LocalDeliveryKeys(recipientKeys),
-                    AndroidDeliveryEvents(crypto, keys, recipientKeys, deliveryStore, LocalDeliveryQueue()),
+                    AndroidDeliveryEvents(crypto, keys, recipientKeys, deliveryStore, fixture.queue),
+                    fixture.wake,
                 )
             }
         setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts, pairing = pairing) }

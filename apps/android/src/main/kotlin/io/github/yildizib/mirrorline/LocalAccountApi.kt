@@ -145,16 +145,17 @@ internal suspend fun <T> sendLocalAccountRequest(
     unavailable: T,
     request: ApiRequest,
     respond: (HttpURLConnection) -> T,
-): T = sendLocalRequest("/accounts$path", unavailable, request, respond)
+): T = sendLocalRequest("/accounts$path", unavailable, request, respond = respond)
 
 internal suspend fun <T> sendLocalRequest(
     path: String,
     unavailable: T,
     request: ApiRequest,
+    open: (String) -> HttpURLConnection = ::openLocalApi,
     respond: (HttpURLConnection) -> T,
 ): T =
     withContext(Dispatchers.IO) {
-        val connection = URI.create("$LOCAL_API_URL$path").toURL().openConnection() as HttpURLConnection
+        val connection = open(path)
         try {
             connection.requestMethod = request.method
             connection.instanceFollowRedirects = false
@@ -173,6 +174,11 @@ internal suspend fun <T> sendLocalRequest(
             connection.disconnect()
         }
     }
+
+internal fun openLocalApi(path: String): HttpURLConnection {
+    val endpoint = URI.create("$LOCAL_API_URL$path").toURL()
+    return endpoint.openConnection() as HttpURLConnection
+}
 
 internal class ApiRequest(
     val method: String = "POST",

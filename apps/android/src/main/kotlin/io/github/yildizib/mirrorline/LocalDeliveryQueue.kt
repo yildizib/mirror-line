@@ -8,7 +8,9 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.net.HttpURLConnection
 
-internal class LocalDeliveryQueue {
+internal class LocalDeliveryQueue(
+    private val open: (String) -> HttpURLConnection = ::openLocalApi,
+) {
     suspend fun enqueue(
         link: VerifiedDeliveryLink,
         envelope: JSONObject,
@@ -24,6 +26,7 @@ internal class LocalDeliveryQueue {
             link.path,
             PairingResult.Unavailable,
             ApiRequest("GET", link.credential),
+            open = open,
         ) { connection ->
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_OK -> readPage(connection)
@@ -51,7 +54,7 @@ internal class LocalDeliveryQueue {
         body: JSONObject?,
         successCode: Int,
     ): PairingResult<Unit> =
-        sendLocalRequest(path, PairingResult.Unavailable, ApiRequest(token = credential, body = body)) {
+        sendLocalRequest(path, PairingResult.Unavailable, ApiRequest(token = credential, body = body), open = open) {
             when (it.responseCode) {
                 successCode -> PairingResult.Success(Unit)
                 HttpURLConnection.HTTP_FORBIDDEN -> PairingResult.Rejected

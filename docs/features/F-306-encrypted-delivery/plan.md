@@ -180,3 +180,47 @@ The temporary relay and its backend listener were removed; the original
 local fixture port was restored. This verifies reconnect through the
 manual sync trigger. An isolated automatic wake and push payload
 verification remain open.
+
+### T5 isolated automatic wake checkpoint
+
+The Android debug fixture accepts the `io.github.yildizib.mirrorline.debug.DELIVERY_WAKE`
+broadcast only from a sender with `android.permission.DUMP` and only when
+there are no extras. The collector receives `Unit`; the signed-in Primary
+lists its own active links and uses the same verified receive path as manual
+sync. The fixture is active only when `files/delivery-fixture.crt` is
+provisioned in the debug app's private storage. That certificate is the
+only trust anchor for its queue connections to `https://10.0.2.2:18443`;
+normal HTTPS hostname validation remains enabled. The release APK does not
+contain the debug wake action.
+
+Self-verification used the T4 Source and Primary API 37 emulators and a
+temporary TLS listener with an IP SAN for `10.0.2.2`. The listener forwarded
+queue requests to the existing loopback PostgreSQL-backed fixture; it
+recorded methods, status codes and negotiated TLS versions without logging
+credentials or payloads. The Android debug APK SHA-256 was
+`02e6b56d79fcda6b9c90785fecfdcf06428f744dd15ffc0b004e2708b2ccfd1e`.
+After provisioning the fixture certificate and launching the signed-in
+Primary on its home screen, the following commands exercised the boundary:
+
+```sh
+adb -s emulator-5566 shell am broadcast --receiver-foreground \
+  -a io.github.yildizib.mirrorline.debug.DELIVERY_WAKE \
+  -p io.github.yildizib.mirrorline --es event fixture-payload-must-be-rejected
+adb -s emulator-5566 shell am broadcast --receiver-foreground \
+  -a io.github.yildizib.mirrorline.debug.DELIVERY_WAKE \
+  -p io.github.yildizib.mirrorline
+```
+
+| Check | Observed |
+| --- | --- |
+| Source queues a fresh event | HTTPS `POST` returned `202` over TLS 1.2. Primary had made no queue request. |
+| Broadcast includes an event extra | No HTTPS queue request; the event remained pending in PostgreSQL. |
+| Empty broadcast on Primary home | HTTPS fetch `200` and ACK `204`, both TLS 1.2, without pressing manual sync. SQLite held one record for the event. |
+| Repeat after force-stopping and reopening Primary | HTTPS fetch `200`, no second ACK, original ACK timestamp unchanged, zero pending events, and SQLite remained at five rows with exactly one for the tested event. |
+
+Local checks passed: `ktlintCheck`, `detekt`, both Kover gates, 23
+pairing-core and 25 server JVM tests, debug and release builds, and
+`OK (5 tests)` in API 37 instrumentation. The temporary TLS listener, key
+and app-private certificates were removed. This evidence covers the isolated
+wake signal and HTTPS queue transport; it does not exercise an FCM provider
+or a wake when the debug app has no active Primary session.

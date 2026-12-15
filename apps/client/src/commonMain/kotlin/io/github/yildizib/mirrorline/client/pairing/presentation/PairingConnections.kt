@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthority
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PrimaryTransferGateway
+import kotlinx.coroutines.flow.Flow
 
 class PairingConnections(
     val gateway: PairingGateway,
@@ -19,6 +20,7 @@ class PairingConnections(
     val transfer: PrimaryTransferGateway,
     val deliveryKeys: DeliveryKeyGateway,
     val deliveryEvents: DeliveryEventGateway,
+    val deliveryWake: Flow<Unit>,
 )
 
 interface DeviceConfirmation {
