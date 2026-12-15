@@ -88,7 +88,12 @@ internal class JpaAccountSecurityStore(
         when (update) {
             is AccountSecurityUpdate.Password -> {
                 account.passwordHash = update.hash
-                if (update.revokeDeviceAuthority) session?.let(sessions::delete) else session?.revokeAt(now)
+                if (update.revokeDeviceAuthority) {
+                    account.authorityGeneration++
+                    session?.let(sessions::delete)
+                } else {
+                    session?.revokeAt(now)
+                }
                 queueNotice(account.id, account.email, "Your MirrorLine account password was updated.")
             }
 
@@ -101,12 +106,14 @@ internal class JpaAccountSecurityStore(
 
             is AccountSecurityUpdate.Remove -> {
                 account.deletedAt = update.at.toJavaInstant()
+                account.authorityGeneration++
                 session?.revokeAt(now)
                 queueNotice(account.id, account.email, "Your account was disabled. You can recover it for 30 days.")
             }
 
             AccountSecurityUpdate.Restore -> {
                 account.deletedAt = null
+                account.authorityGeneration++
                 session?.let(sessions::delete)
             }
         }

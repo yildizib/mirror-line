@@ -1,0 +1,88 @@
+package io.github.yildizib.mirrorline.client.pairing.application
+
+import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+
+interface PairingGateway {
+    suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer>
+
+    suspend fun claim(
+        accessToken: String,
+        offer: PairingOffer,
+        primaryPublicKey: String,
+    ): PairingResult<PairingExchange>
+
+    suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress>
+
+    suspend fun primaryProgress(
+        accessToken: String,
+        offer: PairingOffer,
+    ): PairingResult<PairingProgress>
+
+    suspend fun confirmSource(
+        offer: SourcePairingOffer,
+        signature: String,
+    ): PairingResult<Unit>
+
+    suspend fun approve(
+        accessToken: String,
+        offer: PairingOffer,
+        approval: PairingApproval,
+    ): PairingResult<Unit>
+}
+
+interface PairingDeviceKeys {
+    suspend fun publicKey(): String
+
+    suspend fun sign(bytes: ByteArray): String
+
+    fun fingerprint(publicKey: String): String?
+
+    fun verify(
+        publicKey: String,
+        bytes: ByteArray,
+        signature: String,
+    ): Boolean
+
+    fun digest(bytes: ByteArray): ByteArray
+}
+
+class PairingStorageException(
+    cause: Throwable,
+) : Exception("Device pairing storage failed.", cause)
+
+fun interface PairingAuthorityStore {
+    suspend fun save(
+        exchange: PairingExchange,
+        approval: PairingApproval,
+    )
+}
+
+class SourcePairingOffer(
+    val offer: PairingOffer,
+    val credential: String,
+)
+
+class PairingExchange(
+    val transcript: PairingTranscript,
+    val sourcePublicKey: String,
+    val primaryPublicKey: String,
+    val revision: Long,
+    val sourceProof: String?,
+)
+
+class PairingProgress(
+    val exchange: PairingExchange?,
+    val approval: PairingApproval?,
+)
+
+sealed interface PairingResult<out T> {
+    data class Success<T>(
+        val value: T,
+    ) : PairingResult<T>
+
+    data object Rejected : PairingResult<Nothing>
+
+    data object Unavailable : PairingResult<Nothing>
+}

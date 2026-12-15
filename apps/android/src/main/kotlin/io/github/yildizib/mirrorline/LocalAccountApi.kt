@@ -16,7 +16,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 
-private const val LOCAL_ACCOUNTS_URL = "http://10.0.2.2:8080/api/v1/accounts"
+private const val LOCAL_API_URL = "http://10.0.2.2:8080/api/v1"
 private const val REQUEST_TIMEOUT_MILLIS = 5_000
 private const val HTTP_TOO_MANY_REQUESTS = 429
 
@@ -145,9 +145,16 @@ internal suspend fun <T> sendLocalAccountRequest(
     unavailable: T,
     request: ApiRequest,
     respond: (HttpURLConnection) -> T,
+): T = sendLocalRequest("/accounts$path", unavailable, request, respond)
+
+internal suspend fun <T> sendLocalRequest(
+    path: String,
+    unavailable: T,
+    request: ApiRequest,
+    respond: (HttpURLConnection) -> T,
 ): T =
     withContext(Dispatchers.IO) {
-        val connection = URI.create("$LOCAL_ACCOUNTS_URL$path").toURL().openConnection() as HttpURLConnection
+        val connection = URI.create("$LOCAL_API_URL$path").toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = request.method
             connection.instanceFollowRedirects = false

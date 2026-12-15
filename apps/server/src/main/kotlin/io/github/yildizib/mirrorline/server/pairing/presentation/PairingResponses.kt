@@ -1,0 +1,72 @@
+package io.github.yildizib.mirrorline.server.pairing.presentation
+
+import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.ClaimedExchange
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgressView
+
+internal class SourceOfferResponse(
+    val offer: PairingOfferResponse,
+    val credential: String,
+)
+
+internal class PairingOfferResponse(
+    val id: String,
+    val sourceKeyId: String,
+    val expiresAt: String,
+)
+
+internal class PairingParticipantResponse(
+    val deviceId: String,
+    val publicKey: String,
+)
+
+internal class PairingExchangeResponse(
+    val offer: PairingOfferResponse,
+    val accountId: String,
+    val source: PairingParticipantResponse,
+    val primary: PairingParticipantResponse,
+    val revision: Long,
+    val sourceProof: String?,
+)
+
+internal class PairingLinkedResponse(
+    val validUntil: String,
+    val revision: Long,
+    val authorizationSignature: String,
+    val approvalSignature: String,
+)
+
+internal class PairingProgressResponse(
+    val exchange: PairingExchangeResponse?,
+    val linked: PairingLinkedResponse?,
+)
+
+internal fun PairingOffer.publicView(): PairingOfferResponse =
+    PairingOfferResponse(
+        challengeId,
+        sourceKeyId,
+        expiresAt.toString(),
+    )
+
+internal fun ClaimedExchange.publicView(): PairingExchangeResponse =
+    PairingExchangeResponse(
+        transcript.offer.publicView(),
+        transcript.accountId,
+        PairingParticipantResponse(transcript.source.deviceId, sourcePublicKey),
+        PairingParticipantResponse(transcript.primary.deviceId, primaryPublicKey),
+        nextRevision,
+        sourceProof,
+    )
+
+internal fun PairingProgressView.publicView(): PairingProgressResponse =
+    PairingProgressResponse(
+        exchange?.publicView(),
+        linked?.let {
+            PairingLinkedResponse(
+                it.validUntil.toString(),
+                it.revision,
+                it.authorizationSignature,
+                it.approvalSignature,
+            )
+        },
+    )

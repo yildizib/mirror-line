@@ -1,0 +1,172 @@
+package io.github.yildizib.mirrorline.server.pairing.presentation
+
+import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.server.account.presentation.RegistrationOperation
+import io.github.yildizib.mirrorline.server.account.presentation.RegistrationRequestLimits
+import io.github.yildizib.mirrorline.server.account.presentation.accountProblem
+import io.github.yildizib.mirrorline.server.account.presentation.accountRetryAfter
+import io.github.yildizib.mirrorline.server.account.presentation.bearerToken
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
+import jakarta.servlet.http.HttpServletRequest
+import org.springframework.http.CacheControl
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
+import kotlin.time.Instant
+
+@RestController
+@RequestMapping("/api/v1/pairing")
+internal class PairingController(
+    private val pairing: PairingTransactions,
+    private val progress: PairingProgress,
+    private val limits: RegistrationRequestLimits,
+) {
+    @PostMapping
+    fun offer(
+        @RequestBody request: PairingOfferRequest,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> {
+        val retry = limits.retryAfterSeconds(RegistrationOperation.OfferPairing, servlet.remoteAddr, servlet.remoteAddr)
+        return if (retry == null) {
+            pairing.offer(request.publicKey)?.let {
+                ok(SourceOfferResponse(it.offer.publicView(), it.credential))
+            } ?: rejected()
+        } else {
+            accountRetryAfter(retry)
+        }
+    }
+
+    @PostMapping("/{id}/claim")
+    fun claim(
+        @PathVariable id: UUID,
+        @RequestBody request: PairingClaimRequest,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { token ->
+            val expiry = parseInstant(request.expiresAt)
+            val scanned = expiry?.let { PairingOffer(id.toString(), request.sourceKeyId, it) }
+            scanned
+                ?.let { pairing.claim(token, it, request.primaryPublicKey) }
+                ?.let { ok(it.publicView()) } ?: rejected()
+        }
+
+    @GetMapping("/{id}/source")
+    fun sourceStatus(
+        @PathVariable id: UUID,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { token ->
+            progress.forSource(id, token)?.let { ok(it.publicView()) } ?: rejected()
+        }
+
+    @GetMapping("/{id}/primary")
+    fun primaryStatus(
+        @PathVariable id: UUID,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { token ->
+            progress.forPrimary(id, token)?.let { ok(it.publicView()) } ?: rejected()
+        }
+
+    @PostMapping("/{id}/source-confirmation")
+    fun confirm(
+        @PathVariable id: UUID,
+        @RequestBody request: SourceProofRequest,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { token ->
+            if (pairing.confirmSource(id, token, request.signature)) {
+                ResponseEntity.noContent().build<Void>()
+            } else {
+                rejected()
+            }
+        }
+
+    @PostMapping("/{id}/approve")
+    fun approve(
+        @PathVariable id: UUID,
+        @RequestBody request: PrimaryApprovalRequest,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { token ->
+            val validity = parseInstant(request.validUntil)
+            if (validity != null && pairing.approve(token, id, request.approval(validity))) {
+                ResponseEntity.noContent().build<Void>()
+            } else {
+                rejected()
+            }
+        }
+
+    private fun withPairingToken(
+        id: UUID,
+        authorization: String?,
+        servlet: HttpServletRequest,
+        action: (String) -> ResponseEntity<*>,
+    ): ResponseEntity<*> {
+        val token = bearerToken(authorization) ?: return rejected()
+        val retry = limits.retryAfterSeconds(RegistrationOperation.TouchPairing, servlet.remoteAddr, id.toString())
+        return if (retry == null) action(token) else accountRetryAfter(retry)
+    }
+
+    private fun rejected(): ResponseEntity<*> {
+        val problem = accountProblem(HttpStatus.BAD_REQUEST, "PAIRING_REJECTED")
+        return ResponseEntity.badRequest().body(problem)
+    }
+
+    private fun <T : Any> ok(value: T): ResponseEntity<T> =
+        ResponseEntity
+            .ok()
+            .cacheControl(CacheControl.noStore())
+            .body(value)
+}
+
+internal class PairingOfferRequest(
+    val publicKey: String,
+)
+
+internal class PairingClaimRequest(
+    val sourceKeyId: String,
+    val expiresAt: String,
+    val primaryPublicKey: String,
+)
+
+internal class SourceProofRequest(
+    val signature: String,
+)
+
+internal class PrimaryApprovalRequest(
+    val revision: Long,
+    val validUntil: String,
+    val confirmationSignature: String,
+    val authorizationSignature: String,
+) {
+    fun approval(validity: Instant): PairingApproval =
+        PairingApproval(
+            revision,
+            validity,
+            confirmationSignature,
+            authorizationSignature,
+        )
+}
+
+private fun parseInstant(value: String): Instant? =
+    try {
+        Instant.parse(value)
+    } catch (_: IllegalArgumentException) {
+        null
+    }

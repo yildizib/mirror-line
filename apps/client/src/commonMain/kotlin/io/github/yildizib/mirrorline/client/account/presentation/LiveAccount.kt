@@ -20,11 +20,17 @@ import io.github.yildizib.mirrorline.client.account.presentation.login.SignInRou
 import io.github.yildizib.mirrorline.client.account.presentation.registration.RegistrationRoute
 import io.github.yildizib.mirrorline.client.account.presentation.security.AccountSecurityRoute
 import io.github.yildizib.mirrorline.client.account.presentation.security.title
+import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
+import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
 
 private enum class LocalAccountScreen { Welcome, Registration, SignIn }
 
 @Composable
-internal fun LiveAccount(accounts: LocalAccountConnections) {
+internal fun LiveAccount(
+    accounts: LocalAccountConnections,
+    pairing: PairingConnections?,
+    onSource: () -> Unit,
+) {
     val sessions = viewModel { SessionViewModel(accounts.session) }
     val state by sessions.state.collectAsStateWithLifecycle()
     Text("Local account test")
@@ -34,7 +40,7 @@ internal fun LiveAccount(accounts: LocalAccountConnections) {
         }
 
         SessionScreen.SignedOut -> {
-            SignedOutAccount(accounts, sessions::use)
+            SignedOutAccount(accounts, sessions::use, onSource.takeIf { pairing != null })
         }
 
         SessionScreen.RestoreFailed -> {
@@ -43,7 +49,7 @@ internal fun LiveAccount(accounts: LocalAccountConnections) {
         }
 
         is SessionScreen.Active -> {
-            ActiveAccount(accounts, sessions, session)
+            ActiveAccount(accounts, sessions, session, pairing)
         }
     }
 }
@@ -53,11 +59,18 @@ private fun ActiveAccount(
     accounts: LocalAccountConnections,
     sessions: SessionViewModel,
     session: SessionScreen.Active,
+    pairing: PairingConnections?,
 ) {
     var security by rememberSaveable { mutableStateOf<SecurityOperation?>(null) }
+    var pairingOpen by rememberSaveable { mutableStateOf(false) }
+    if (pairingOpen && pairing != null) {
+        PairingRoute(pairing, onBack = { pairingOpen = false }, accessToken = sessions::accessToken)
+        return
+    }
     val operation = security
     if (operation == null) {
-        Heading("Your devices", "No devices paired yet.")
+        Heading("Your devices", "Use this Primary to approve a Source device.")
+        if (pairing != null) PrimaryAction("Pair a Source") { pairingOpen = true }
         if (session.signOutFailed) Text("Could not finish signing out. Try again.")
         SecurityActions(signedIn = true) { security = it }
         PrimaryAction("Sign out", onClick = sessions::signOut)
@@ -73,6 +86,7 @@ private fun ActiveAccount(
 private fun SignedOutAccount(
     accounts: LocalAccountConnections,
     onSession: (PrimarySession) -> Unit,
+    onSource: (() -> Unit)?,
 ) {
     var screen by rememberSaveable { mutableStateOf(LocalAccountScreen.Welcome) }
     var security by rememberSaveable { mutableStateOf<SecurityOperation?>(null) }
@@ -85,6 +99,7 @@ private fun SignedOutAccount(
             Heading("Welcome", "Create a test account to verify the connection to the local server.")
             PrimaryAction("Create account") { screen = LocalAccountScreen.Registration }
             PrimaryAction("Sign in") { screen = LocalAccountScreen.SignIn }
+            if (onSource != null) PrimaryAction("Set up as a Source", onClick = onSource)
             SecurityActions(signedIn = false) { security = it }
         }
 

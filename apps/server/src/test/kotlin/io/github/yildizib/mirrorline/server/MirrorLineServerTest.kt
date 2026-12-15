@@ -2,9 +2,14 @@ package io.github.yildizib.mirrorline.server
 
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetup
+import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
+import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
@@ -30,6 +35,9 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -39,6 +47,7 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.toKotlinInstant
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -66,6 +75,12 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var securityMaintenance: AccountSecurityMaintenance
+
+    @Autowired
+    private lateinit var pairing: PairingTransactions
+
+    @Autowired
+    private lateinit var pairingProgress: PairingProgress
 
     @MockitoSpyBean
     private lateinit var sender: JavaMailSender
@@ -279,6 +294,85 @@ class MirrorLineServerTest {
         assertThat(register(alias).statusCode()).isEqualTo(202)
         assertThat(accountId(email)).isNotNull().isNotEqualTo(original)
     }
+
+    @Test
+    fun `one QR claim wins and the signed approval is consumed atomically`() {
+        val accessToken = verifiedSession("pairing-qr").first
+        val keyGenerator = KeyPairGenerator.getInstance("Ed25519")
+        val source = keyGenerator.generateKeyPair()
+        val primary = keyGenerator.generateKeyPair()
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val issued = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        val primaryKey = encoder.encodeToString(primary.public.encoded)
+        val id = UUID.fromString(issued.offer.challengeId)
+        assertThat(pairingProgress.forSource(id, "wrong-credential")).isNull()
+        assertThat(checkNotNull(pairingProgress.forSource(id, issued.credential)).exchange).isNull()
+        assertThat(pairing.claim(accessToken, issued.offer.copy(sourceKeyId = "tampered"), primaryKey)).isNull()
+        val claims = List(2) { CompletableFuture.supplyAsync { pairing.claim(accessToken, issued.offer, primaryKey) } }
+        val won = claims.mapNotNull { it.join() }.single()
+        val sourceProof = sign(source, PairingEncoding.transcript(won.transcript, PairingPurpose.SourceConfirmation))
+        val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
+        val primaryProof = sign(primary, PairingEncoding.transcript(won.transcript, PairingPurpose.PrimaryApproval))
+        val authorization = PairingEncoding.emptySourceAuthorization(won.transcript, won.nextRevision, validUntil)
+        val approval = PairingApproval(won.nextRevision, validUntil, primaryProof, sign(primary, authorization))
+        assertThat(pairing.approve(accessToken, id, approval)).isFalse()
+        assertThat(pairing.confirmSource(id, "wrong-credential", sourceProof)).isFalse()
+        assertThat(pairing.confirmSource(id, issued.credential, sourceProof)).isTrue()
+        assertThat(pairing.approve(accessToken, id, approval)).isTrue()
+        assertThat(pairing.approve(accessToken, id, approval)).isFalse()
+        assertThat(pairing.claim(accessToken, issued.offer, primaryKey)).isNull()
+        val linked = checkNotNull(pairingProgress.forPrimary(id, accessToken)?.linked)
+        assertThat(linked.authorizationSignature).isEqualTo(approval.authorizationSignature)
+        assertThat(sessionStatus("GET", "", accessToken)).isEqualTo(204)
+        val insertCount = "select count(*) from paired_source where challenge_id = ?"
+        val stored = database.queryForObject(insertCount, Int::class.java, id)
+        assertThat(stored).isEqualTo(1)
+        val unclaimed = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        clock.advance(Duration.ofMinutes(3))
+        assertThat(pairing.claim(accessToken, unclaimed.offer, primaryKey)).isNull()
+        assertThat(pairingProgress.forSource(id, issued.credential)?.linked?.revision).isEqualTo(approval.revision)
+        clock.advance(Duration.ofMinutes(27))
+        assertThat(pairingProgress.forSource(id, issued.credential)).isNull()
+    }
+
+    @Test
+    fun `pairing offer exposes a credential only in its uncached creation response`() {
+        val publicKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().public
+        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey.encoded)
+        val created = pairingRequest("", """{"publicKey":"$encoded"}""")
+        assertThat(created.statusCode()).isEqualTo(200)
+        assertThat(created.headers().firstValue("Cache-Control")).hasValue("no-store")
+        val data = JsonMapper.shared().readTree(created.body())
+        val id = data.path("offer").path("id").asString()
+        assertThat(data.path("credential").asString()).hasSize(43)
+        val claim = """{"sourceKeyId":"unused","expiresAt":"invalid","primaryPublicKey":"x"}"""
+        val rejected = pairingRequest("/$id/claim", claim)
+        assertThat(rejected.statusCode()).isEqualTo(400)
+        assertThat(rejected.body()).doesNotContain(data.path("credential").asString())
+    }
+
+    private fun pairingRequest(
+        path: String,
+        body: String,
+    ): HttpResponse<String> =
+        client.send(
+            HttpRequest
+                .newBuilder(URI.create("http://127.0.0.1:$port/api/v1/pairing$path"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+
+    private fun sign(
+        keys: KeyPair,
+        bytes: ByteArray,
+    ): String =
+        Signature.getInstance("Ed25519").run {
+            initSign(keys.private)
+            update(bytes)
+            Base64.getUrlEncoder().withoutPadding().encodeToString(sign())
+        }
 
     private fun accountId(email: String): Long? =
         database.queryForList("select id from account where email = ?", Long::class.java, email).singleOrNull()

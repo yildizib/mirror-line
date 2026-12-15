@@ -7,7 +7,7 @@ Source: V1 decision record 001–201, in particular decisions 190–199.
 | Kotlin lint and analysis | Gradle ktlint and Detekt | `./gradlew ktlintCheck detekt` |
 | Architecture | Server ArchUnit and KMP static boundary checks; violations fail the build | Server rule runs with `:apps:server:test`; shared KMP code compiles through the Android build. Add dependency rules with the first core feature modules |
 | Tests | Unit, integration, architecture, selected Cucumber-JVM BDD, critical E2E, and physical-device tests where applicable | `:apps:server:test` runs the bootstrap smoke and architecture checks; product scenarios are pending the relevant features |
-| Coverage | JVM Kover: domain 95%, application 90%, security/crypto integration 95%, infrastructure 80%, presentation 70%, overall 80%; exclude generated code | Server bootstrap overall and account-core Domain checks run in `tools/qa/verify`, with separate XML reports. Add other layer measurements as they land; these reports do not measure UI or native targets |
+| Coverage | JVM Kover: domain 95%, application 90%, security/crypto integration 95%, infrastructure 80%, presentation 70%, overall 80%; exclude generated code | `tools/qa/verify` runs server, account-core and shared pairing-core checks with separate XML reports. These reports do not measure UI or native targets. |
 | Builds | Build the active Android client and server and record toolchain and artifact evidence | `:apps:android:assembleDebug :apps:server:bootJar` |
 
 Gherkin and step definitions use English; steps delegate to actual behavior.

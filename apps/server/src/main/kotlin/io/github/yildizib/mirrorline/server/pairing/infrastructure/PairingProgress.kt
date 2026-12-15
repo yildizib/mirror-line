@@ -1,0 +1,86 @@
+package io.github.yildizib.mirrorline.server.pairing.infrastructure
+
+import io.github.yildizib.mirrorline.pairing.domain.PairingParty
+import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.server.account.infrastructure.OpaqueSessionTokens
+import io.github.yildizib.mirrorline.server.account.infrastructure.PrimaryPairingAccess
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.util.UUID
+
+@Service
+@Transactional(readOnly = true)
+internal class PairingProgress(
+    private val challenges: PairingChallengeRows,
+    private val primaries: PairingPrimaryRows,
+    private val sources: PairedSourceRows,
+    private val access: PrimaryPairingAccess,
+    private val tokens: OpaqueSessionTokens,
+    private val clock: Clock,
+) {
+    fun forSource(
+        id: UUID,
+        credential: String,
+    ): PairingProgressView? {
+        val row = open(id)
+        if (row == null || row.sourceCredentialHash != tokens.hash(credential)) return null
+        val primaryId = row.primaryId
+        return if (primaryId == null) {
+            PairingProgressView()
+        } else {
+            val primary = primaries.findById(primaryId).orElse(null)
+            primary?.takeIf { access.generationIsCurrent(it.accountId, it.authorityGeneration) }?.let { view(row, it) }
+        }
+    }
+
+    @Transactional
+    fun forPrimary(
+        id: UUID,
+        token: String,
+    ): PairingProgressView? {
+        val owner = access.lock(token)
+        val row = open(id)
+        if (owner == null || row == null) return null
+        val primary = primaries.findByAccountId(owner.accountId)
+        return primary?.takeIf { it.isOwnedBy(owner) && row.primaryId == it.id }?.let { view(row, it) }
+    }
+
+    private fun open(id: UUID): PairingChallengeRow? {
+        val now = clock.instant()
+        val row = challenges.readByPublicId(id) ?: return null
+        val validUntil = row.consumedAt?.let { sources.findByChallengeId(id)?.validUntil } ?: row.expiresAt
+        return row.takeIf { now < validUntil }
+    }
+
+    private fun view(
+        row: PairingChallengeRow,
+        primary: PairingPrimaryRow,
+    ): PairingProgressView =
+        PairingProgressView(
+            ClaimedExchange(
+                row.transcript(primary),
+                row.sourceKey,
+                primary.signingKey,
+                checkNotNull(row.expectedRevision),
+                row.sourceProof,
+            ),
+            row.consumedAt?.let { sources.findByChallengeId(row.publicId) },
+        )
+}
+
+internal class PairingProgressView(
+    val exchange: ClaimedExchange? = null,
+    val linked: PairedSourceRow? = null,
+)
+
+internal fun PairingChallengeRow.transcript(primary: PairingPrimaryRow): PairingTranscript {
+    val sourceKey = checkNotNull(PairingPublicKey.parse(sourceKey))
+    val primaryKey = checkNotNull(PairingPublicKey.parse(primary.signingKey))
+    return PairingTranscript(
+        offer(sourceKey),
+        primary.accountPublicId.toString(),
+        PairingParty(sourceDeviceId.toString(), sourceKey.id),
+        PairingParty(primary.devicePublicId.toString(), primaryKey.id),
+    )
+}

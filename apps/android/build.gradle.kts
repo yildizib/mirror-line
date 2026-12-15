@@ -19,7 +19,11 @@ android {
 
 dependencies {
     implementation(project(":apps:client"))
+    implementation(project(":apps:pairing-core"))
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("org.jetbrains.compose.material3:material3:1.9.0")
+    implementation("com.google.zxing:core:3.5.4")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.84")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.12.1")
     // API 37 removed InputManager.getInstance(), which Espresso 3.7 still calls.
     androidTestImplementation("androidx.test.espresso:espresso-core:3.8.0-alpha04")

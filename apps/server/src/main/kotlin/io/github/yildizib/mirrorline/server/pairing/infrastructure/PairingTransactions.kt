@@ -1,0 +1,247 @@
+package io.github.yildizib.mirrorline.server.pairing.infrastructure
+
+import com.github.f4b6a3.uuid.UuidCreator
+import io.github.yildizib.mirrorline.pairing.application.ClaimedPairing
+import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.application.PairingConfirmation
+import io.github.yildizib.mirrorline.pairing.application.PendingPairing
+import io.github.yildizib.mirrorline.pairing.domain.PairingClaimPolicy
+import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.server.account.infrastructure.OpaqueSessionTokens
+import io.github.yildizib.mirrorline.server.account.infrastructure.PairingOwner
+import io.github.yildizib.mirrorline.server.account.infrastructure.PrimaryPairingAccess
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+import kotlin.time.toJavaInstant
+import kotlin.time.toKotlinInstant
+
+@Service
+@Transactional(readOnly = true)
+internal class PairingTransactions(
+    private val challenges: PairingChallengeRows,
+    private val primaries: PairingPrimaryRows,
+    private val sources: PairedSourceRows,
+    private val access: PrimaryPairingAccess,
+    private val tokens: OpaqueSessionTokens,
+    private val clock: Clock,
+) {
+    @Transactional
+    fun offer(sourceKey: String): SourceOffer? {
+        val key = PairingPublicKey.parse(sourceKey) ?: return null
+        val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        val credential = tokens.issue()
+        val row =
+            PairingChallengeRow(
+                UuidCreator.getTimeOrderedEpoch(),
+                UuidCreator.getTimeOrderedEpoch(),
+                sourceKey,
+                credential.hash,
+                now,
+                PairingClaimPolicy.expiresAt(now.toKotlinInstant()).toJavaInstant(),
+            )
+        challenges.save(row)
+        return SourceOffer(row.offer(key), credential.value)
+    }
+
+    @Transactional
+    fun claim(
+        accessToken: String,
+        scanned: PairingOffer,
+        primaryKey: String,
+    ): ClaimedExchange? {
+        val owner = access.lock(accessToken)
+        val challenge =
+            challenges.findByPublicId(UUID.fromString(scanned.challengeId))?.takeIf { it.matchesOffer(scanned) }
+        if (owner == null || challenge == null) return null
+        return findOrCreatePrimary(owner, primaryKey)?.let { primary ->
+            buildExchange(challenge, primary)?.let {
+                challenge.primaryId = primary.id
+                challenge.expectedRevision = primary.revision + 1
+                it.view()
+            }
+        }
+    }
+
+    @Transactional
+    fun confirmSource(
+        challengeId: UUID,
+        credential: String,
+        signature: String,
+    ): Boolean {
+        val challenge = sourceChallenge(challengeId, credential)
+        val exchange =
+            challenge
+                ?.primaryId
+                ?.let { primaries.findById(it).orElse(null) }
+                ?.let { buildExchange(challenge, it) }
+        if (challenge == null || exchange == null || challenge.consumedAt != null) return false
+        val confirmed = exchange.confirmation.confirmSource(exchange.claimed, signature, now())
+        return if (confirmed == null) {
+            false
+        } else {
+            challenge.sourceProof = confirmed.sourceSignature
+            true
+        }
+    }
+
+    @Transactional
+    fun approve(
+        accessToken: String,
+        challengeId: UUID,
+        approval: PairingApproval,
+    ): Boolean {
+        val owner = access.lock(accessToken)
+        val challenge = challenges.findByPublicId(challengeId)
+        val primary = owner?.let { primaries.findByAccountId(it.accountId) }
+        if (owner == null || challenge == null || primary == null) return false
+        return primary.isOwnedBy(owner) && challenge.primaryId == primary.id &&
+            approveLocked(challenge, primary, approval)
+    }
+
+    private fun approveLocked(
+        challenge: PairingChallengeRow,
+        primary: PairingPrimaryRow,
+        approval: PairingApproval,
+    ): Boolean {
+        val now = clock.instant()
+        val expectedRevision = primary.revision + 1
+        if (!challenge.isApprovable(expectedRevision, approval, now)) return false
+        val exchange = buildExchange(challenge, primary)
+        val confirmed =
+            exchange?.let {
+                it.confirmation.confirmSource(it.claimed, checkNotNull(challenge.sourceProof), now.toKotlinInstant())
+            }
+        return if (confirmed == null || !exchange.confirmation.authorize(confirmed, approval, now.toKotlinInstant())) {
+            false
+        } else {
+            storeApproval(challenge, primary, approval, now)
+            true
+        }
+    }
+
+    private fun storeApproval(
+        challenge: PairingChallengeRow,
+        primary: PairingPrimaryRow,
+        approval: PairingApproval,
+        now: Instant,
+    ) {
+        sources.save(
+            PairedSourceRow(
+                primary.id,
+                challenge.publicId,
+                challenge.sourceDeviceId,
+                challenge.sourceKey,
+                approval.revision,
+                approval.validUntil.toJavaInstant(),
+                approval.authorizationSignature,
+                approval.confirmationSignature,
+            ),
+        )
+        primary.revision = approval.revision
+        challenge.consumedAt = now
+    }
+
+    private fun buildExchange(
+        challenge: PairingChallengeRow,
+        primary: PairingPrimaryRow,
+    ): PairingExchange? {
+        val sourceKey = checkNotNull(PairingPublicKey.parse(challenge.sourceKey))
+        val primaryKey = checkNotNull(PairingPublicKey.parse(primary.signingKey))
+        val transcript = challenge.transcript(primary)
+        val keys = mapOf(sourceKey.id to sourceKey, primaryKey.id to primaryKey)
+        val confirmation =
+            PairingConfirmation { keyId, bytes, signature -> keys[keyId]?.verifies(bytes, signature) == true }
+        val pending = PendingPairing(transcript.offer, challenge.issuedAt.toKotlinInstant())
+        val claimed = confirmation.claim(pending, transcript, now()) ?: return null
+        return PairingExchange(claimed, confirmation, challenge, primary)
+    }
+
+    private fun PairingChallengeRow.matchesOffer(scanned: PairingOffer): Boolean {
+        val sourceKey = checkNotNull(PairingPublicKey.parse(sourceKey))
+        return primaryId == null && expiresAt > clock.instant() && offer(sourceKey) == scanned
+    }
+
+    private fun sourceChallenge(
+        id: UUID,
+        credential: String,
+    ): PairingChallengeRow? {
+        val hash = tokens.hash(credential)
+        return challenges.findByPublicId(id)?.takeIf { it.sourceCredentialHash == hash }
+    }
+
+    private fun findOrCreatePrimary(
+        owner: PairingOwner,
+        key: String,
+    ): PairingPrimaryRow? {
+        if (PairingPublicKey.parse(key) == null) return null
+        val existing = primaries.findByAccountId(owner.accountId)
+        return if (existing == null) {
+            primaries.save(owner.newRow(key))
+        } else {
+            existing.takeIf { it.isOwnedBy(owner) && it.signingKey == key }
+        }
+    }
+
+    private fun now() = clock.instant().toKotlinInstant()
+}
+
+internal fun PairingChallengeRow.offer(key: PairingPublicKey): PairingOffer =
+    PairingOffer(publicId.toString(), key.id, expiresAt.toKotlinInstant())
+
+private fun PairingOwner.newRow(key: String): PairingPrimaryRow =
+    PairingPrimaryRow(
+        accountId,
+        UuidCreator.getTimeOrderedEpoch(),
+        UuidCreator.getTimeOrderedEpoch(),
+        installationId,
+        authorityGeneration,
+        key,
+    )
+
+internal fun PairingPrimaryRow.isOwnedBy(owner: PairingOwner): Boolean =
+    accountId == owner.accountId &&
+        installationId == owner.installationId &&
+        authorityGeneration == owner.authorityGeneration
+
+private fun PairingChallengeRow.isApprovable(
+    revision: Long,
+    approval: PairingApproval,
+    now: Instant,
+): Boolean =
+    consumedAt == null && sourceProof != null && expectedRevision == revision &&
+        approval.revision == revision && approval.validUntil.toJavaInstant() <= now.plus(Duration.ofDays(1))
+
+private class PairingExchange(
+    val claimed: ClaimedPairing,
+    val confirmation: PairingConfirmation,
+    val challenge: PairingChallengeRow,
+    val primary: PairingPrimaryRow,
+) {
+    fun view(): ClaimedExchange =
+        ClaimedExchange(
+            claimed.transcript,
+            challenge.sourceKey,
+            primary.signingKey,
+            primary.revision + 1,
+            challenge.sourceProof,
+        )
+}
+
+internal class SourceOffer(
+    val offer: PairingOffer,
+    val credential: String,
+)
+
+internal class ClaimedExchange(
+    val transcript: PairingTranscript,
+    val sourcePublicKey: String,
+    val primaryPublicKey: String,
+    val nextRevision: Long,
+    val sourceProof: String?,
+)
