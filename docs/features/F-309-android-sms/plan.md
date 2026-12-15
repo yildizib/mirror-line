@@ -467,10 +467,9 @@ both requests must reach that instance.
 
 The Android transport sends a command once, refreshes the Source's
 verified link after receiving it, and calls the SMS action or lookup
-handler based on the decrypted payload. Production integration still
-needs the Source reply-origin store, Android multipart measurement and
-sending, the Source listener's foreground lifecycle, and the Primary
-reply/new-SMS screens. The live fixture does not send a carrier SMS.
+handler based on the decrypted payload. The authenticated route
+checkpoint used a synthetic sender. The platform sender is verified
+separately below.
 
 Server HTTP integration verified a `503` for offline submission and
 `204` with an empty body when Source next connected. A separate
@@ -495,3 +494,51 @@ and 51/77 branches. JVM Kover does not measure the Android transport.
 Logs are retained in the local S1 evidence archive as
 `s5-live-gate-final.log`, `s5-live-walkthrough.log`, and
 `s5-live-instrumentation.log`.
+
+### S5 Android multipart send checkpoint
+
+The live Source handler uses Android's `SmsManager` for the requested
+active subscription. It checks the current SIM activation and the
+separate Send or Reply slot grant immediately before dispatch. View
+permission cannot authorize sending. The Android platform divides the
+message and reports a sent result per part. The Source durably records
+the expected parts before submission and marks the operation `Sent`
+only after all distinct parts report success. An explicit failure
+among completed parts records `Failed`; duplicate callbacks do not
+change a part's first recorded result. No callback or status lookup
+causes a second submission.
+
+The part callback uses an explicit immutable one-shot intent targeting
+a non-exported receiver. Both that receiver and `SEND_SMS` are confined
+to the debug manifest. The callback state contains only the opaque
+operation key, part number, and outcome. The version-2 outbox and
+operation-store schemas add tables without rewriting existing records.
+
+On the isolated paired API 37 emulators, a live command with valid
+Source consent but no Send grant for the requesting SIM was rejected
+before an operation claim or platform submission. With the local slot
+grant, the Primary submitted a Unicode SMS through the authenticated
+live route. Android split it into six parts, all six sent callbacks
+reported success, and the Source's native sent provider contained one
+matching SMS. No matching SMS was observed in the peer inbox. This
+verifies platform submission and sent results, not network delivery.
+The first lookup was unavailable. A later lookup on a reopened
+Source database returned `Sent` for the same operation ID, without
+resubmitting; the native sent-provider count stayed at one. The
+walkthrough restored the original Source consent, removed the test
+slot grant, and revoked the temporary Android permission.
+
+Lint, Detekt, 44 pairing-core and 28 server JVM tests, both Kover
+gates, server `bootJar`, both Android debug APK builds, and release
+manifest processing passed. The default Android suite passed 24
+tests and skipped five opt-in fixtures, including the paired
+walkthrough. Android instrumentation verified callback aggregation,
+no overwrite by duplicate callbacks, and persistence across reopen.
+Android code is outside JVM Kover measurement. The local S1 evidence
+archive retains `s5-multipart-gate-final.log`,
+`s5-multipart-instrumentation.log`, `s5-multipart-walkthrough.log`,
+and `s5-multipart-recovery.log`.
+
+The Source reply-origin store, foreground listener lifecycle,
+Primary send/reply screens and draft cleanup remain open. Notification
+reply and final Phase 5 acceptance remain S6 and S7.

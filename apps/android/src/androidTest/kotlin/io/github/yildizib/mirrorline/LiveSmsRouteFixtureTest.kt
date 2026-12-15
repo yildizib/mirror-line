@@ -1,6 +1,7 @@
 package io.github.yildizib.mirrorline
 
 import android.content.Context
+import android.os.Bundle
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
@@ -25,6 +26,7 @@ import io.github.yildizib.mirrorline.sms.domain.SmsSim
 import io.github.yildizib.mirrorline.sms.domain.SmsSlotConsent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +60,14 @@ class LiveSmsRouteFixtureTest {
                 "offline", "recover" -> {
                     val operationId = checkNotNull(args.getString("operationId"))
                     fixture.primary(operationId, offline = stage == "offline")
+                }
+
+                "sendMultipart", "sendWithoutGrant", "lookupMultipart" -> {
+                    fixture.multipartPrimary(checkNotNull(args.getString("operationId")), stage)
+                }
+
+                "acceptMultipart", "denyMultipart", "serveMultipartLookup" -> {
+                    fixture.multipartSource(checkNotNull(args.getString("operationId")), stage)
                 }
 
                 else -> {
@@ -160,6 +170,90 @@ private class LiveSmsRouteFixture(
         }
     }
 
+    suspend fun multipartPrimary(
+        operationId: String,
+        stage: String,
+    ) {
+        val fixture = JSONObject(file.readText())
+        val link = primaryLink(fixture.getString("challenge"))
+        val reference = SmsOperation(link.scope(asSource = false), operationId, SmsPermission.Send)
+        val primary = SmsOnlineActions(AndroidLiveSmsPrimary(link, crypto))
+        if (stage == "lookupMultipart") {
+            assertEquals(SmsActionResult.Reported(reference, SmsActionStatus.Sent), primary.recover(reference))
+        } else {
+            val sim = SmsSim(fixture.getInt("slot"), fixture.getString("activation"))
+            val body = "MirrorLine ${operationId.takeLast(8)} " + "Türkçe 🙂 ".repeat(32)
+            val action = SmsAction(reference, sim, SmsDestination.New("15555215566"), body)
+            val result = primary.submit(action)
+            if (stage == "sendWithoutGrant") {
+                assertEquals(SmsActionResult.Reported(reference, SmsActionStatus.Rejected), result)
+            } else {
+                assertTrue(
+                    "Expected platform admission or completion, got $result.",
+                    result == SmsActionResult.Reported(reference, SmsActionStatus.Pending) ||
+                        result == SmsActionResult.Reported(reference, SmsActionStatus.Sent),
+                )
+            }
+        }
+    }
+
+    suspend fun multipartSource(
+        operationId: String,
+        stage: String,
+    ) {
+        val live = sourceLink()
+        val reference = SmsOperation(live.scope(asSource = true), operationId, SmsPermission.Send)
+        val consent = live.delivery.consent
+        val grant = SmsGrantScope(live.delivery.challengeId, consent.revision, live.delivery.lifecycleRevision)
+        val sim = currentSim()
+        val grantSend = stage == "acceptMultipart"
+        AndroidSmsOutbox(context).use { outbox ->
+            assertFalse(SmsPermission.Send in outbox.actionConsent(grant, sim.slot).grants)
+            if (grantSend) outbox.setActionGrant(grant, sim.slot, SmsPermission.Send, true)
+            try {
+                emit("waitingForSms", 1)
+                val handler = AndroidSmsSourceHandler(context, crypto)
+                var received = false
+                repeat(3) {
+                    if (!received) received = handler.receiveOnce(live) { sourceLink() }
+                }
+                assertTrue(received)
+                verifyMultipartOutcome(reference, stage)
+            } finally {
+                if (grantSend) outbox.setActionGrant(grant, sim.slot, SmsPermission.Send, false)
+            }
+        }
+    }
+
+    private suspend fun verifyMultipartOutcome(
+        reference: SmsOperation,
+        stage: String,
+    ) {
+        AndroidSmsOperationStore(context).use { store ->
+            if (stage == "acceptMultipart") {
+                withTimeout(15_000) {
+                    while (store.status(reference) == SmsActionStatus.Pending) delay(100)
+                }
+            }
+            if (stage == "denyMultipart") {
+                assertEquals(SmsActionStatus.Unknown, store.status(reference))
+            } else {
+                assertEquals(SmsActionStatus.Sent, store.status(reference))
+                store.readableDatabase
+                    .rawQuery(
+                        "SELECT count(*), sum(sent) FROM sms_operation_part WHERE operation_key = ?",
+                        arrayOf(reference.callbackKey()),
+                    ).use { parts ->
+                        assertTrue(parts.moveToFirst())
+                        val count = parts.getInt(0)
+                        assertTrue("Android must divide the fixture message into multiple parts.", count > 1)
+                        assertEquals(count, parts.getInt(1))
+                        emit("successfulSmsParts", count)
+                    }
+            }
+        }
+    }
+
     private fun sourceAccess(live: LiveSmsLink): SmsActionAccess {
         val sim = currentSim()
         val consent = live.delivery.consent
@@ -233,3 +327,11 @@ private class LiveSmsRouteFixture(
 }
 
 private fun <T> PairingResult<T>.value(): T = (this as PairingResult.Success).value
+
+private fun emit(
+    field: String,
+    value: Int,
+) {
+    val info = Bundle().apply { putInt(field, value) }
+    InstrumentationRegistry.getInstrumentation().sendStatus(2, info)
+}

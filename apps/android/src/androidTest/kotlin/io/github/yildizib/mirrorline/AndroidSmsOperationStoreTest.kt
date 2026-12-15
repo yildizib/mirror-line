@@ -104,6 +104,36 @@ class AndroidSmsOperationStoreTest {
         val access = SmsActionAccess(scope, consent, authority, slot, sim)
         return SmsSourceActions(store, { _, _ -> access }, { _, _ -> null }, { _, _, _, _ -> send() }, { now })
     }
+
+    @Test
+    fun multipartSuccessRequiresAllDistinctCallbacksAcrossDatabaseReopen() {
+        AndroidSmsOperationStore(context, FIXTURE_DATABASE).use { store ->
+            assertFalse(store.prepareParts(operation, 3))
+            assertTrue(store.claim(operation))
+            assertTrue(store.prepareParts(operation, 3))
+            assertFalse(store.prepareParts(operation, 3))
+            store.recordPart(operation.callbackKey(), 0, true)
+            store.recordPart(operation.callbackKey(), 0, false)
+            store.recordPart(operation.callbackKey(), 2, true)
+            assertEquals(SmsActionStatus.Pending, store.status(operation))
+        }
+        AndroidSmsOperationStore(context, FIXTURE_DATABASE).use { store ->
+            store.recordPart(operation.callbackKey(), 1, true)
+            assertEquals(SmsActionStatus.Sent, store.status(operation))
+        }
+    }
+
+    @Test
+    fun aFailedPartCannotBeOverwrittenByALaterDuplicateResult() {
+        AndroidSmsOperationStore(context, FIXTURE_DATABASE).use { store ->
+            assertTrue(store.claim(operation))
+            assertTrue(store.prepareParts(operation, 2))
+            store.recordPart(operation.callbackKey(), 0, false)
+            store.recordPart(operation.callbackKey(), 1, true)
+            store.recordPart(operation.callbackKey(), 0, true)
+            assertEquals(SmsActionStatus.Failed, store.status(operation))
+        }
+    }
 }
 
 private fun id(lastDigit: Int): String = "00000000-0000-4000-8000-00000000000$lastDigit"

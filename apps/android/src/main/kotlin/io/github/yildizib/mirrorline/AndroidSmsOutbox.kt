@@ -7,7 +7,9 @@ import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
+import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsSim
+import io.github.yildizib.mirrorline.sms.domain.SmsSlotConsent
 import org.json.JSONArray
 import java.util.UUID
 
@@ -32,8 +34,9 @@ internal class AndroidSmsOutbox(
     context: Context,
     private val protection: AndroidKeystoreBox = AndroidKeystoreBox("mirrorline-sms-outbox"),
     databaseName: String = "sms-outbox.db",
-) : SQLiteOpenHelper(context, databaseName, null, 1) {
+) : SQLiteOpenHelper(context, databaseName, null, 2) {
     override fun onCreate(database: SQLiteDatabase) {
+        database.createSmsActionGrants()
         database.execSQL(
             """
             CREATE TABLE sms_slot (
@@ -65,7 +68,8 @@ internal class AndroidSmsOutbox(
         oldVersion: Int,
         newVersion: Int,
     ) {
-        error("Missing SMS outbox migration from $oldVersion to $newVersion.")
+        check(oldVersion == 1 && newVersion == 2) { "Missing SMS outbox migration from $oldVersion to $newVersion." }
+        database.createSmsActionGrants()
     }
 
     fun activate(line: AndroidSmsLine): SmsSim =
@@ -113,6 +117,56 @@ internal class AndroidSmsOutbox(
         slot: Int,
     ): Boolean = readableDatabase.grantRevision(scope.challenge, slot, scope.lifecycleRevision) == scope.consentRevision
 
+    fun setActionGrant(
+        scope: SmsGrantScope,
+        slot: Int,
+        permission: SmsPermission,
+        enabled: Boolean,
+    ) {
+        require(permission != SmsPermission.View && slot >= 0)
+        if (enabled) {
+            val values =
+                ContentValues().apply {
+                    put("challenge", scope.challenge)
+                    put("slot", slot)
+                    put("permission", permission.name)
+                    put("consent_revision", scope.consentRevision)
+                    put("lifecycle_revision", scope.lifecycleRevision)
+                }
+            writableDatabase.replaceOrThrow("sms_action_grant", null, values)
+        } else {
+            writableDatabase.delete(
+                "sms_action_grant",
+                "challenge = ? AND slot = ? AND permission = ?",
+                arrayOf(scope.challenge, slot.toString(), permission.name),
+            )
+        }
+    }
+
+    fun actionConsent(
+        scope: SmsGrantScope,
+        slot: Int,
+    ): SmsSlotConsent =
+        readableDatabase
+            .rawQuery(
+                """
+                SELECT permission FROM sms_action_grant
+                WHERE challenge = ? AND slot = ? AND consent_revision = ? AND lifecycle_revision = ?
+                """.trimIndent(),
+                arrayOf(
+                    scope.challenge,
+                    slot.toString(),
+                    scope.consentRevision.toString(),
+                    scope.lifecycleRevision.toString(),
+                ),
+            ).use { rows ->
+                val grants =
+                    buildSet {
+                        while (rows.moveToNext()) add(SmsPermission.valueOf(rows.getString(0)))
+                    }
+                SmsSlotConsent(slot, grants)
+            }
+
     fun revoke(
         challenge: String,
         slot: Int? = null,
@@ -128,6 +182,7 @@ internal class AndroidSmsOutbox(
     fun clear() {
         writableDatabase.transaction {
             delete("sms_grant", null, null)
+            delete("sms_action_grant", null, null)
             delete("sms_pending", null, null)
             delete("sms_slot", null, null)
             protection.clear()
@@ -261,6 +316,18 @@ private fun captureContext(
     challenge: String,
     id: String,
 ): ByteArray = JSONArray(listOf("mirrorline/sms/capture/1", challenge, id)).toString().encodeToByteArray()
+
+private fun SQLiteDatabase.createSmsActionGrants() {
+    execSQL(
+        """
+        CREATE TABLE sms_action_grant (
+            challenge TEXT NOT NULL, slot INTEGER NOT NULL, permission TEXT NOT NULL,
+            consent_revision INTEGER NOT NULL, lifecycle_revision INTEGER NOT NULL,
+            PRIMARY KEY (challenge, slot, permission)
+        )
+        """.trimIndent(),
+    )
+}
 
 private fun Cursor.pendingSms(): PendingSms =
     PendingSms(
