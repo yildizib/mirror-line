@@ -72,3 +72,10 @@ databaseChangeLog:
         - sqlFile:
             path: 010-delivery-recipient-keys.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 011-delivery-queue
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 011-delivery-queue.sql
+            relativeToChangelogFile: true

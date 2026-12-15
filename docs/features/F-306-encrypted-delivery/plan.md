@@ -87,5 +87,18 @@ a public key and signature. PIN-confirmed suspension hid delivery controls
 on Primary and, after a status refresh, Source; the HTTP regression also
 rejects lookup for suspended and removed links.
 
-The category consent and current-authority checks at the queue boundary
-remain open. This checkpoint does not send an event or issue an ACK.
+The PostgreSQL queue authorizes Source enqueue and Primary fetch under the
+existing account and link locks. Enqueue verifies the signed event against
+the current device IDs, generation, recipient key and Source category
+consent. Fetch filters by current consent and lifecycle revisions, so
+withdrawing and regranting consent does not reveal earlier events.
+
+Self-verification: the 24 server JVM tests passed, including PostgreSQL HTTP
+scenarios that verified duplicate enqueue and cursor pagination, filtered
+withdrawn events, denied suspended and removed links on both paths, and
+denied old Source and Primary credentials after OTP recovery. A correctly
+signed event for the replacement recipient with a stale generation was
+rejected; the current generation was accepted. `ktlintCheck`, `detekt`,
+server and pairing-core Kover gates, and `:apps:android:assembleDebug` passed.
+Server Kover measured 1,501/1,555 executable lines overall and 134/134
+changed executable production lines in this checkpoint.

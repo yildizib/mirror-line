@@ -50,13 +50,28 @@ internal class DeliveryRecipientDirectory(
     ): SignedRecipientKey? {
         val recipient =
             if (asSource) {
-                sourcePrimary(credential, challengeId)?.let { primary ->
+                val owner = sourceOwner(credential, challengeId)
+                owner?.takeIf { activeSource(it, challengeId)?.enrolledSource(it) != null }?.let { primary ->
                     primaries.currentSigningKey(primary.id)?.let { enrolled(primary, primary.devicePublicId, it) }
                 }
             } else {
-                primary(credential)?.let { sourceFor(it, challengeId) }
+                primary(credential)?.let { activeSource(it, challengeId)?.enrolledSource(it) }
             }
         return recipient?.let(::registered)
+    }
+
+    // The caller holds a transaction through queue access, retaining the account and link locks.
+    fun eventRoute(
+        credential: String,
+        challengeId: UUID,
+        sending: Boolean,
+    ): EventDeliveryRoute? {
+        val account = (if (sending) sourceOwner(credential, challengeId) else primary(credential)) ?: return null
+        return activeSource(account, challengeId)?.let { source ->
+            val currentKey = primaries.currentSigningKey(account.id)
+            val recipient = currentKey?.let { enrolled(account, account.devicePublicId, it) }?.let(::registered)
+            recipient?.let { EventDeliveryRoute(source, it.binding) }
+        }
     }
 
     private fun registered(recipient: EnrolledDeliveryDevice): SignedRecipientKey? =
@@ -115,18 +130,13 @@ internal class DeliveryRecipientDirectory(
             primaries.findByAccountId(owner.accountId)?.takeIf { it.isOwnedBy(owner) }
         }
 
-    private fun sourcePrimary(
-        credential: String,
-        challengeId: UUID,
-    ): PairingPrimaryRow? {
-        val primary = sourceOwner(credential, challengeId) ?: return null
-        return primary.takeIf { sourceFor(it, challengeId) != null }
-    }
-
     private fun source(
         credential: String,
         challengeId: UUID,
-    ): EnrolledDeliveryDevice? = sourceOwner(credential, challengeId)?.let { sourceFor(it, challengeId) }
+    ): EnrolledDeliveryDevice? =
+        sourceOwner(credential, challengeId)?.let { owner ->
+            activeSource(owner, challengeId)?.enrolledSource(owner)
+        }
 
     private fun sourceOwner(
         credential: String,
@@ -141,17 +151,24 @@ internal class DeliveryRecipientDirectory(
         return primary
     }
 
-    private fun sourceFor(
+    private fun activeSource(
         primary: PairingPrimaryRow,
         challengeId: UUID,
-    ): EnrolledDeliveryDevice? {
+    ): PairedSourceRow? {
         val now = clock.instant()
         return sources
             .lockByChallengeId(challengeId)
             ?.takeIf { it.primaryId == primary.id && it.linkStatus == LinkStatus.Active && now < it.validUntil }
-            ?.let { enrolled(primary, it.sourceDeviceId, it.sourceKey) }
     }
 }
+
+private fun PairedSourceRow.enrolledSource(primary: PairingPrimaryRow): EnrolledDeliveryDevice? =
+    enrolled(primary, sourceDeviceId, sourceKey)
+
+internal data class EventDeliveryRoute(
+    val source: PairedSourceRow,
+    val recipient: RecipientKeyBinding,
+)
 
 private data class EnrolledDeliveryDevice(
     val accountId: Long,
