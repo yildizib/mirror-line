@@ -51,8 +51,9 @@
 
 ## Phase 7
 
-App notifications — in progress after Phase 6
-([#314](https://github.com/yildizib/mirror-line/issues/314)).
+App notifications — locally accepted
+([#314](https://github.com/yildizib/mirror-line/issues/314),
+[PR #316](https://github.com/yildizib/mirror-line/pull/316)).
 See the [ordered Phase 7 tasks](features/F-android-app-notifications/plan.md).
 Beads milestone: `mirror-line-h7p`.
 Live Android FCM [#307](https://github.com/yildizib/mirror-line/issues/307)
@@ -60,8 +61,10 @@ is in final external validation.
 
 ## Phase 8
 
-Battery and connectivity — waiting for Phase 7. Use emulators and fixtures;
-physical measurements are final external validation work. Beads milestone:
+Battery and connectivity — in progress
+([#315](https://github.com/yildizib/mirror-line/issues/315)).
+See the [ordered Phase 8 tasks](features/F-315-android-device-status/plan.md).
+Physical measurements are final external validation work. Beads milestone:
 `mirror-line-egx`.
 
 ## Phase 9
