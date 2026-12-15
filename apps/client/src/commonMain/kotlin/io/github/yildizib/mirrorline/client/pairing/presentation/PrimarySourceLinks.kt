@@ -46,6 +46,7 @@ internal fun PrimarySourceLinks(
                 DeliveryCheck("Sync encrypted delivery") {
                     setup.primary(accessToken(), source.challengeId, receive = true)
                 }
+                PrimaryDeviceStatus(connections, accessToken, source)
                 val operations = connections.smsPendingOperations
                 if (connections.primarySmsTransport != null && operations != null) {
                     NewSmsControl(source.challengeId, operations) {

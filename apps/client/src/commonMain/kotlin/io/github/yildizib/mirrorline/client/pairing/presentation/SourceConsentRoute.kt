@@ -21,7 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
+import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
@@ -51,15 +53,33 @@ internal fun SourceConsentRoute(
         if (state.verified && state.status == LinkStatus.Active) {
             val setup = remember(connections) { DeliveryKeySetup(connections) }
             DeliveryCheck("Check encrypted delivery") { setup.source(snapshot) }
-            if (SharingPermission.ViewStatus in state.saved.permissions) {
-                DeliveryCheck("Send encrypted device status") { setup.source(snapshot, DeliveryOperation.Status) }
-            }
+            SourceStatusOptions(connections, state, snapshot, setup)
             SourceSmsOptions(connections, state, snapshot, setup)
             SourceCallOptions(connections, state, snapshot, setup)
             SourceNotificationOptions(connections, state, snapshot, setup)
         }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
     }
+}
+
+@Composable
+private fun SourceStatusOptions(
+    connections: PairingConnections,
+    state: SourceConsentState,
+    snapshot: SourceLinkSnapshot,
+    setup: DeliveryKeySetup,
+) {
+    if (SharingPermission.ViewStatus !in state.saved.permissions) return
+    val scope =
+        StatusCaptureScope(snapshot.link.offer.offer.challengeId, state.saved.revision, state.lifecycleRevision)
+    SourceDeviceStatus(connections, scope, snapshot.link.approval.validUntil) {
+        try {
+            setup.source(snapshot, DeliveryOperation.Status)
+        } catch (_: PairingStorageException) {
+            // Keep the protected sample available for the next sync.
+        }
+    }
+    DeliveryCheck("Send encrypted device status") { setup.source(snapshot, DeliveryOperation.Status) }
 }
 
 @Composable

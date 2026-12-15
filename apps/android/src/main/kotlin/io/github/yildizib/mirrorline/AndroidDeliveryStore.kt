@@ -58,6 +58,15 @@ internal class AndroidDeliveryStore(
         writableDatabase.delete("outbox", "scope = ? AND envelope = ?", arrayOf(scope, envelope))
     }
 
+    fun discardOtherStatusEnvelopes(
+        base: String,
+        keep: String,
+    ) {
+        val prefix = "$base:"
+        val filter = "scope != ? AND (scope = ? OR substr(scope, 1, ?) = ?)"
+        writableDatabase.delete("outbox", filter, arrayOf(keep, base, prefix.length.toString(), prefix))
+    }
+
     fun commitStatus(
         scope: String,
         message: String,
