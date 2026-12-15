@@ -224,3 +224,46 @@ pairing-core and 25 server JVM tests, debug and release builds, and
 and app-private certificates were removed. This evidence covers the isolated
 wake signal and HTTPS queue transport; it does not exercise an FCM provider
 or a wake when the debug app has no active Primary session.
+
+### T6 Companion forwarding checkpoint
+
+Self-verification used the API 37 Source and Primary fixtures
+(`emulator-5564`, `emulator-5566`) and a separate, task-owned API 37
+`MirrorLine306Companion` (`emulator-5570`). Source sent a fresh status
+event through the normal app flow. Primary verified it, committed it to
+SQLite and ACKed it on the PostgreSQL queue. The Companion instrumentation
+fixture then read that exact committed Primary envelope.
+
+The fixture provisioned the Primary identity and a possession-signed
+Companion recipient binding through ADB. Primary resolved the live link,
+verified the Source's signed consent and reverified the inbox envelope
+before applying the Companion grant. Missing or suspended grants, a
+stale grant revision, and absent Source permission all denied
+forwarding. The authorized outgoing envelope retained the logical event
+ID, had Primary as sender and Companion as recipient, and its HPKE
+ciphertext differed from the Source envelope. Only the signed, sealed
+envelope was copied to the Companion fixture for delivery.
+
+`CompanionDeliveryFixtureTest#runCompanionFixture` passed its five
+instrumentation invocations: `primary` on Primary, `companion` on the
+Companion, `forward` on Primary with the PostgreSQL event `messageId`,
+then `receive` on the Companion with `expectedBefore` values `0` and `1`.
+The Companion rejected tampered ciphertext, verified Primary's
+signature, decrypted the valid status and durably committed it. After
+force-stop and replay of the same wire envelope, its SQLite record count
+remained exactly one and both its receipt and the Primary inbox were
+unchanged. Self-checks also passed `ktlintCheck`, `detekt`, both Kover
+gates, 23 pairing-core and 25 server JVM tests, and debug and test APK
+assembly. The default Android instrumentation run passed its five normal
+tests and skipped the external fixture stage, as expected. Test APK SHA-256:
+`589c59dfbe588c915d2de9ac136054229b4036ac535fe22c965c3c4e2c63ef30`.
+
+The instrumentation stages take `-e companionFixture <stage>` with the
+normal AndroidJUnitRunner. Copy `phase4-companion-primary.json` from
+Primary to Companion before `companion`, then
+`phase4-companion-recipient.json` back to Primary before `forward`.
+Deliver `phase4-companion-envelope.json` to the Companion before
+`receive`. All three fixture files use the respective app's private
+`files` directory. This is an instrumented local Companion client; it
+does not add public Companion enrollment or server routing. Action
+status lookup remains open.
