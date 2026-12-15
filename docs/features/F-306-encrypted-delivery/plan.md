@@ -267,3 +267,24 @@ Deliver `phase4-companion-envelope.json` to the Companion before
 `files` directory. This is an instrumented local Companion client; it
 does not add public Companion enrollment or server routing. Action
 status lookup remains open.
+
+### T6 uncertain action status checkpoint
+
+Self-verification used `OperationStatusFixtureTest` with a loopback HTTP
+Source and a synthetic append-only effect log. Source received one action
+request, recorded its effect, and closed the connection without returning
+response headers. Primary observed an uncertain result. The first status
+query returned `503`; the next two returned completed.
+
+The fixture independently asserted the complete request trace:
+`POST`, `GET`, `GET`, `GET`, all with the same `operationId`. The effect log
+contained exactly one entry both immediately after the lost response and
+after the final query. Source records every submission in this fixture,
+so server deduplication cannot hide an accidental resubmission. The
+listener and effect log are cleaned up by the test.
+
+`ktlintCheck`, `detekt`, `:apps:pairing-core:jvmTest` and
+`:apps:pairing-core:koverVerify` passed; all 24 pairing-core JVM tests
+passed. This is an isolated protocol fixture using a synthetic effect.
+It does not expose an Android action endpoint, execute SMS or other
+external actions, or exercise queuing from an offline client.
