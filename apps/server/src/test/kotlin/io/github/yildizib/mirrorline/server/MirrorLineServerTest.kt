@@ -370,7 +370,11 @@ class MirrorLineServerTest {
         val permissionProof = sign(source, PairingEncoding.sourceConsent(transcript, linkRevision, view))
         assertThat(sourceConsent.update(id, "wrong-credential", view, permissionProof)).isFalse()
         assertThat(sourceConsent.update(id, credential, view.copy(permissions = emptySet()), permissionProof)).isFalse()
-        assertThat(sourceConsent.update(id, credential, view, permissionProof)).isTrue()
+        val consentBody = """{"revision":1,"permissions":["view-sms"],"signature":"$permissionProof"}"""
+        assertThat(apiRequest("/pairing/$id/source-consent", consentBody, credential).statusCode()).isEqualTo(204)
+        val sourceStatus = apiRequest("/pairing/$id/source", token = credential)
+        val accepted = JsonMapper.shared().readTree(sourceStatus.body()).path("consent")
+        assertThat(accepted.path("signature").asString()).isEqualTo(permissionProof)
         assertThat(sourceConsent.update(id, credential, view, permissionProof)).isTrue()
 
         val remove = SourceConsent(2)
@@ -458,15 +462,43 @@ class MirrorLineServerTest {
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val offer = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
         val id = UUID.fromString(offer.offer.challengeId)
-        val exchange = checkNotNull(pairing.claim(token, offer.offer, encoder.encodeToString(primary.public.encoded)))
+        val claim =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "sourceKeyId" to offer.offer.sourceKeyId,
+                    "expiresAt" to offer.offer.expiresAt.toString(),
+                    "primaryPublicKey" to encoder.encodeToString(primary.public.encoded),
+                ),
+            )
+        assertThat(apiRequest("/pairing/$id/claim", claim, token).statusCode()).isEqualTo(200)
+        val exchange = checkNotNull(pairingProgress.forSource(id, offer.credential)?.exchange)
         val transcript = exchange.transcript
         val sourceProof = sign(source, PairingEncoding.transcript(transcript, PairingPurpose.SourceConfirmation))
-        assertThat(pairing.confirmSource(id, offer.credential, sourceProof)).isTrue()
+        val confirmation = """{"signature":"$sourceProof"}"""
+        assertThat(apiRequest("/pairing/$id/source-confirmation", confirmation, offer.credential).statusCode())
+            .isEqualTo(204)
+        val primaryStatus = apiRequest("/pairing/$id/primary", token = token)
+        assertThat(
+            JsonMapper
+                .shared()
+                .readTree(primaryStatus.body())
+                .path("exchange")
+                .path("sourceProof")
+                .asString(),
+        ).isEqualTo(sourceProof)
         val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
         val approved = sign(primary, PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval))
         val authorization = PairingEncoding.emptySourceAuthorization(transcript, exchange.nextRevision, validUntil)
-        val approval = PairingApproval(exchange.nextRevision, validUntil, approved, sign(primary, authorization))
-        assertThat(pairing.approve(token, id, approval)).isTrue()
+        val approval =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "revision" to exchange.nextRevision,
+                    "validUntil" to validUntil.toString(),
+                    "confirmationSignature" to approved,
+                    "authorizationSignature" to sign(primary, authorization),
+                ),
+            )
+        assertThat(apiRequest("/pairing/$id/approve", approval, token).statusCode()).isEqualTo(204)
         return offer
     }
 
@@ -500,7 +532,17 @@ class MirrorLineServerTest {
         val proof = SignedPrimaryTransfer(transfer, sign(old, PairingEncoding.primaryTransfer(transfer)))
         val possession = sign(replacement, PairingEncoding.incomingPrimary(incoming))
         assertThat(transfers.approve(token, proof, "wrong-possession")).isFalse()
-        assertThat(transfers.approve(token, proof, possession)).isTrue()
+        val contextRequest = """{"publicKey":"${context.previousKey}"}"""
+        val contextResponse = apiRequest("/primary-transfer/context", contextRequest, token)
+        assertThat(contextResponse.statusCode()).isEqualTo(200)
+        assertThat(
+            JsonMapper
+                .shared()
+                .readTree(contextResponse.body())
+                .path("sequence")
+                .asLong(),
+        ).isEqualTo(1)
+        assertThat(approveTransferHttp(proof, possession, token)).isEqualTo(204)
         assertThat(transfers.approve(token, proof, possession)).isFalse()
         assertThat(sessionStatus("GET", "", token)).isEqualTo(401)
         assertThat(sessionStatus("POST", "/refresh", refresh)).isEqualTo(401)
@@ -508,11 +550,53 @@ class MirrorLineServerTest {
         val link = checkNotNull(links.listPrimaryLinks(next)?.single())
         val progress = checkNotNull(pairingProgress.forSource(link.challengeId, offer.credential))
         assertThat(progress.transfers.single().transfer).isEqualTo(transfer)
+        val sources = apiRequest("/device-links", token = next)
+        assertThat(sources.statusCode()).isEqualTo(200)
+        assertThat(
+            JsonMapper
+                .shared()
+                .readTree(sources.body())
+                .get(0)
+                .path("challengeId")
+                .asString(),
+        ).isEqualTo(link.challengeId.toString())
         val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
         val oldProof = signedTransition(old, link.sourceDeviceId, link.challengeId, suspend)
         val newProof = signedTransition(replacement, link.sourceDeviceId, link.challengeId, suspend)
         assertThat(links.changeAsPrimary(next, link.challengeId, suspend, oldProof)).isFalse()
-        assertThat(links.changeAsPrimary(next, link.challengeId, suspend, newProof)).isTrue()
+        val body = """{"status":"Suspended","revision":1,"signature":"$newProof"}"""
+        assertThat(apiRequest("/device-links/${link.challengeId}/primary", body, next).statusCode()).isEqualTo(204)
+        val source = apiRequest("/pairing/${link.challengeId}/source", token = offer.credential)
+        val state = JsonMapper.shared().readTree(source.body())
+        assertThat(state.path("transition").path("status").asString()).isEqualTo("Suspended")
+        assertThat(
+            state
+                .path("transfers")
+                .get(0)
+                .path("publicKey")
+                .asString(),
+        ).isEqualTo(incoming.publicKey)
+    }
+
+    private fun approveTransferHttp(
+        proof: SignedPrimaryTransfer,
+        possession: String,
+        token: String,
+    ): Int {
+        val incoming = proof.transfer.incoming
+        val body =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "requestId" to incoming.requestId,
+                    "installationId" to incoming.installationId,
+                    "publicKey" to incoming.publicKey,
+                    "expiresAt" to incoming.expiresAt.toString(),
+                    "context" to proof.transfer.context,
+                    "possession" to possession,
+                    "approval" to proof.approval,
+                ),
+            )
+        return apiRequest("/primary-transfer/approve", body, token).statusCode()
     }
 
     @Test
@@ -545,30 +629,34 @@ class MirrorLineServerTest {
     fun `pairing offer exposes a credential only in its uncached creation response`() {
         val publicKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().public
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey.encoded)
-        val created = pairingRequest("", """{"publicKey":"$encoded"}""")
+        val created = apiRequest("/pairing", """{"publicKey":"$encoded"}""")
         assertThat(created.statusCode()).isEqualTo(200)
         assertThat(created.headers().firstValue("Cache-Control")).hasValue("no-store")
         val data = JsonMapper.shared().readTree(created.body())
         val id = data.path("offer").path("id").asString()
         assertThat(data.path("credential").asString()).hasSize(43)
         val claim = """{"sourceKeyId":"unused","expiresAt":"invalid","primaryPublicKey":"x"}"""
-        val rejected = pairingRequest("/$id/claim", claim)
+        val rejected = apiRequest("/pairing/$id/claim", claim)
         assertThat(rejected.statusCode()).isEqualTo(400)
         assertThat(rejected.body()).doesNotContain(data.path("credential").asString())
     }
 
-    private fun pairingRequest(
+    private fun apiRequest(
         path: String,
-        body: String,
-    ): HttpResponse<String> =
-        client.send(
-            HttpRequest
-                .newBuilder(URI.create("http://127.0.0.1:$port/api/v1/pairing$path"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build(),
-            HttpResponse.BodyHandlers.ofString(),
-        )
+        body: String? = null,
+        token: String? = null,
+    ): HttpResponse<String> {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/api/v1$path"))
+        token?.let { request.header("Authorization", "Bearer $it") }
+        if (body == null) {
+            request.GET()
+        } else {
+            request.header("Content-Type", "application/json").POST(
+                HttpRequest.BodyPublishers.ofString(body),
+            )
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString())
+    }
 
     private fun sign(
         keys: KeyPair,
