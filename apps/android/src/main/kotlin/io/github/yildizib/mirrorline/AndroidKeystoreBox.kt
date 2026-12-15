@@ -31,6 +31,10 @@ internal class AndroidKeystoreBox(
         return cipher.doFinal(bytes, NONCE_BYTES, bytes.size - NONCE_BYTES)
     }
 
+    fun clear() {
+        KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(alias)
+    }
+
     private fun key(): SecretKey {
         val keystore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         val existing = keystore.getKey(alias, null) as? SecretKey

@@ -5,38 +5,89 @@ package io.github.yildizib.mirrorline.client.pairing.presentation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 
 @Composable
 internal fun SourceConsentRoute(
     connections: PairingConnections,
-    session: SourceConsentSession,
+    snapshot: SourceLinkSnapshot,
 ) {
     val model =
-        viewModel(key = "source-consent-${session.offer.offer.challengeId}") {
-            SourceConsentViewModel(connections, session)
+        viewModel(key = "source-consent-${snapshot.link.offer.offer.challengeId}") {
+            SourceConsentViewModel(connections, snapshot)
         }
     val state by model.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(model) {
+        model.refresh()
+        onPauseOrDispose {}
+    }
+    when (state.status) {
+        LinkStatus.Active -> if (state.verified) SharingOptions(state, model)
+        LinkStatus.Suspended -> Text("Source suspended. Sharing and access are paused.")
+        LinkStatus.Removed -> Text("Source disconnected. This device’s MirrorLine link and keys were cleared.")
+    }
+    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (state.status != LinkStatus.Removed) {
+        Button(onClick = model::refresh, enabled = !state.saving) { Text("Check link status") }
+        SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
+    }
+}
+
+@Composable
+private fun SharingOptions(
+    state: SourceConsentState,
+    model: SourceConsentViewModel,
+) {
     Text("Sharing settings", style = MaterialTheme.typography.titleMedium)
     if (state.saved.permissions.isEmpty()) Text("Source linked. No event permissions granted.")
     PermissionOptions("Data", dataPermissions, state, model::toggle)
     PermissionOptions("Actions", actionPermissions, state, model::toggle)
-    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     Button(
         onClick = model::save,
         enabled = !state.saving && state.draft != state.saved.permissions,
     ) {
         Text("Save sharing permissions")
+    }
+}
+
+@Composable
+private fun SourceDisconnect(
+    enabled: Boolean,
+    onDisconnect: () -> Unit,
+) {
+    var confirm by remember { mutableStateOf(false) }
+    TextButton(onClick = { confirm = true }, enabled = enabled) { Text("Disconnect Source") }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Disconnect this Source?") },
+            text = { Text("MirrorLine clears this link and its keys. Original device data stays on this device.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    onDisconnect()
+                }) { Text("Disconnect") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
     }
 }
 

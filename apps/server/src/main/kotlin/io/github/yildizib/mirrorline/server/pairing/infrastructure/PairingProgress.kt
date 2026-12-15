@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline.server.pairing.infrastructure
 
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.server.account.infrastructure.OpaqueSessionTokens
@@ -49,8 +50,10 @@ internal class PairingProgress(
     private fun open(id: UUID): PairingChallengeRow? {
         val now = clock.instant()
         val row = challenges.readByPublicId(id) ?: return null
-        val validUntil = row.consumedAt?.let { sources.findByChallengeId(id)?.validUntil } ?: row.expiresAt
-        return row.takeIf { now < validUntil }
+        val linked = row.consumedAt?.let { sources.findByChallengeId(id) }
+        val validUntil = linked?.validUntil ?: row.expiresAt
+        val blocked = linked != null && linked.linkStatus != LinkStatus.Active
+        return row.takeIf { blocked || now < validUntil }
     }
 
     private fun view(

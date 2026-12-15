@@ -29,10 +29,10 @@ internal fun PairingRoute(
             PairingViewModel(connections, accessToken)
         }
     val state by model.state.collectAsStateWithLifecycle()
-    val consent = model.consentSession
+    val sourceLink = model.sourceLink
     Text(if (source) "Set up as a Source" else "Pair a Source", style = MaterialTheme.typography.headlineSmall)
     when {
-        consent != null -> SourceConsentRoute(connections, consent)
+        sourceLink != null -> SourceConsentRoute(connections, sourceLink)
         state.linked -> Text("Source linked. No event permissions granted.")
         state.offer == null -> PairingEntry(connections, model, state.pending, source)
         else -> PairingComparison(connections, model, state, source)

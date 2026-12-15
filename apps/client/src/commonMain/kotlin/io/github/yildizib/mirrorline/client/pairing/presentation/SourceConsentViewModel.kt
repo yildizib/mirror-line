@@ -2,37 +2,53 @@ package io.github.yildizib.mirrorline.client.pairing.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
-import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
+import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
+import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransition
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkVerification
+import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-
-internal class SourceConsentSession(
-    val offer: SourcePairingOffer,
-    val exchange: PairingExchange,
-    val consent: SourceConsent,
-)
+import kotlin.time.Clock
 
 internal data class SourceConsentState(
     val saved: SourceConsent = SourceConsent(),
     val draft: Set<SharingPermission> = emptySet(),
     val saving: Boolean = false,
     val retryRequired: Boolean = false,
+    val status: LinkStatus = LinkStatus.Active,
+    val verified: Boolean = true,
     val error: String? = null,
 )
 
 internal class SourceConsentViewModel(
     private val connections: PairingConnections,
-    private val session: SourceConsentSession,
+    initial: SourceLinkSnapshot,
 ) : ViewModel() {
+    private var link = initial.link
+    private val verification =
+        SourceLinkVerification(
+            connections.gateway,
+            connections.keys,
+            connections.authority,
+            PairingTrust(connections.keys, Clock.System::now),
+        )
     private val mutableState =
-        MutableStateFlow(SourceConsentState(saved = session.consent, draft = session.consent.permissions))
+        MutableStateFlow(
+            SourceConsentState(
+                saved = initial.consent,
+                draft = initial.consent.permissions,
+                status = initial.transition.status,
+            ),
+        )
     val state = mutableState.asStateFlow()
 
     fun toggle(permission: SharingPermission) {
@@ -44,7 +60,10 @@ internal class SourceConsentViewModel(
 
     fun save() {
         val current = state.value
-        if (current.saving || current.saved.permissions == current.draft) return
+        val canEdit = current.verified && current.status == LinkStatus.Active
+        if (!canEdit || current.saving || current.saved.permissions == current.draft) {
+            return
+        }
         val consent = SourceConsent(current.saved.revision + 1, current.draft)
         mutableState.value = current.copy(saving = true, error = null)
         viewModelScope.launch {
@@ -66,12 +85,70 @@ internal class SourceConsentViewModel(
         }
     }
 
+    fun refresh() {
+        inspect { verification.read(link) }
+    }
+
+    fun disconnect() {
+        inspect {
+            val exchange = link.exchange
+            val transcript = exchange.transcript
+            val change = LinkTransition(LinkStatus.Removed, link.lifecycleRevision + 1, DeviceRole.Source)
+            val bytes =
+                PairingEncoding.linkTransition(
+                    transcript.offer.challengeId,
+                    transcript.source.deviceId,
+                    exchange.revision,
+                    change,
+                )
+            val proof = SignedLinkTransition(change, connections.keys.sign(bytes))
+            when (connections.links.removeAsSource(link.offer, proof)) {
+                PairingResult.Rejected -> PairingResult.Rejected
+                else -> verification.read(link)
+            }
+        }
+    }
+
+    private fun inspect(read: suspend () -> PairingResult<SourceLinkSnapshot>) {
+        val current = state.value
+        if (current.saving || current.status == LinkStatus.Removed) return
+        mutableState.value = current.copy(saving = true)
+        viewModelScope.launch {
+            val result =
+                try {
+                    read()
+                } catch (_: PairingStorageException) {
+                    PairingResult.Unavailable
+                }
+            mutableState.value =
+                when (result) {
+                    is PairingResult.Success -> observed(result.value, current)
+                    else -> current.copy(saving = false, verified = false, error = "Could not verify this Source link.")
+                }
+        }
+    }
+
+    private fun observed(
+        observed: SourceLinkSnapshot,
+        current: SourceConsentState,
+    ): SourceConsentState {
+        link = observed.link
+        val active = observed.transition.status == LinkStatus.Active
+        val sameConsent = active && observed.consent == current.saved
+        return SourceConsentState(
+            saved = observed.consent,
+            draft = if (sameConsent) current.draft else observed.consent.permissions,
+            status = observed.transition.status,
+            retryRequired = sameConsent && current.retryRequired,
+        )
+    }
+
     private suspend fun submit(consent: SourceConsent): PairingResult<Unit> {
-        val exchange = session.exchange
+        val exchange = link.exchange
         val bytes = PairingEncoding.sourceConsent(exchange.transcript, exchange.revision, consent)
         return try {
             val signature = connections.keys.sign(bytes)
-            connections.gateway.updateSourceConsent(session.offer, consent, signature)
+            connections.gateway.updateSourceConsent(link.offer, consent, signature)
         } catch (_: PairingStorageException) {
             PairingResult.Unavailable
         }

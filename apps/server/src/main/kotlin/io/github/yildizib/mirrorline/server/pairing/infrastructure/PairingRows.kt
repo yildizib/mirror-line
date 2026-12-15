@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline.server.pairing.infrastructure
 
+import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -76,4 +77,9 @@ internal class PairedSourceRow(
     var consentRevision: Long = 0
     var consentPermissions: String = ""
     var consentSignature: String? = null
+    var lifecycleRevision: Long = 0
+
+    @Enumerated(EnumType.STRING)
+    var lifecycleActor: DeviceRole? = null
+    var lifecycleSignature: String? = null
 }

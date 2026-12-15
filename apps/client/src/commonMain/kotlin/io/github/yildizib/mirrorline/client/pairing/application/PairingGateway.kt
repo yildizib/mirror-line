@@ -69,12 +69,15 @@ interface PairingAuthorityStore {
     suspend fun save(link: LinkedSource)
 
     suspend fun load(): LinkedSource?
+
+    suspend fun clear()
 }
 
-class LinkedSource(
+data class LinkedSource(
     val offer: SourcePairingOffer,
     val exchange: PairingExchange,
     val approval: PairingApproval,
+    val lifecycleRevision: Long = 0,
 )
 
 class SourcePairingOffer(
@@ -95,6 +98,7 @@ class PairingProgress(
     val exchange: PairingExchange?,
     val approval: PairingApproval?,
     val consent: SignedSourceConsent?,
+    val transition: SignedLinkTransition?,
 )
 
 class SignedSourceConsent(

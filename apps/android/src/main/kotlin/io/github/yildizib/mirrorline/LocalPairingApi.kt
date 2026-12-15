@@ -5,9 +5,13 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PairingProgress
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
+import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransition
 import io.github.yildizib.mirrorline.client.pairing.application.SignedSourceConsent
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
@@ -112,6 +116,7 @@ internal class LocalPairingApi(
                 )
             },
             json.optJSONObject("consent")?.let(::consent),
+            json.optJSONObject("transition")?.let(::transition),
         )
 
     private fun exchange(json: JSONObject): PairingExchange {
@@ -130,6 +135,16 @@ internal class LocalPairingApi(
         return PairingExchange(transcript, sourceKey, primaryKey, json.getLong("revision"), proof)
     }
 }
+
+private fun transition(json: JSONObject): SignedLinkTransition =
+    SignedLinkTransition(
+        LinkTransition(
+            LinkStatus.valueOf(json.getString("status")),
+            json.getLong("revision"),
+            DeviceRole.valueOf(json.getString("actor")),
+        ),
+        json.getString("signature"),
+    )
 
 private fun consent(json: JSONObject): SignedSourceConsent {
     val permissions = json.getJSONArray("permissions")

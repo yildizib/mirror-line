@@ -2,6 +2,7 @@ package io.github.yildizib.mirrorline
 
 import android.content.Context
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
+import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
@@ -12,6 +13,7 @@ import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.bouncycastle.crypto.util.PublicKeyFactory
 import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -30,18 +32,29 @@ internal class AndroidPairingKeys(
     private val encoder = Base64.getUrlEncoder().withoutPadding()
 
     override suspend fun publicKey(): String =
-        withContext(Dispatchers.IO) {
-            val raw = signingKey().generatePublicKey().encoded
+        withDeviceKey { key ->
+            val raw = key.generatePublicKey().encoded
             val publicKey = SubjectPublicKeyInfo(ed25519Algorithm, raw)
             encoder.encodeToString(publicKey.encoded)
         }
 
     override suspend fun sign(bytes: ByteArray): String =
-        withContext(Dispatchers.IO) {
+        withDeviceKey { key ->
             val signer = Ed25519Signer()
-            signer.init(true, signingKey())
+            signer.init(true, key)
             signer.update(bytes, 0, bytes.size)
             encoder.encodeToString(signer.generateSignature())
+        }
+
+    private suspend fun <T> withDeviceKey(block: (Ed25519PrivateKeyParameters) -> T): T =
+        withContext(Dispatchers.IO) {
+            try {
+                block(signingKey())
+            } catch (cause: IOException) {
+                throw PairingStorageException(cause)
+            } catch (cause: GeneralSecurityException) {
+                throw PairingStorageException(cause)
+            }
         }
 
     override fun fingerprint(publicKey: String): String? {
@@ -73,6 +86,15 @@ internal class AndroidPairingKeys(
     }
 
     override fun digest(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+    fun clear() {
+        synchronized(pairingKeyLock) {
+            encryption.clear()
+            if (!preferences.edit().remove(PAIRING_SEED).commit()) {
+                throw IOException("Could not clear device signing key.")
+            }
+        }
+    }
 
     private fun signingKey(): Ed25519PrivateKeyParameters =
         synchronized(pairingKeyLock) {

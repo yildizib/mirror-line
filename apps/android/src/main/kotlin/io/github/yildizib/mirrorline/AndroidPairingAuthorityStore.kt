@@ -19,6 +19,7 @@ import java.security.GeneralSecurityException
 import kotlin.time.Instant
 
 private const val AUTHORITY_RECORD = "source_authority"
+private const val REMOVAL_PENDING = "source_removal_pending"
 
 internal class AndroidPairingAuthorityStore(
     context: Context,
@@ -46,6 +47,7 @@ internal class AndroidPairingAuthorityStore(
                     .put("validUntil", approval.validUntil.toString())
                     .put("confirmationSignature", approval.confirmationSignature)
                     .put("authorizationSignature", approval.authorizationSignature)
+                    .put("lifecycleRevision", link.lifecycleRevision)
             val encrypted = encrypt(record)
             if (!preferences.edit().putString(AUTHORITY_RECORD, encrypted).commit()) {
                 throw PairingStorageException(IOException("Could not save Source authority."))
@@ -55,6 +57,10 @@ internal class AndroidPairingAuthorityStore(
 
     override suspend fun load(): LinkedSource? =
         withContext(Dispatchers.IO) {
+            if (preferences.getBoolean(REMOVAL_PENDING, false)) {
+                clear()
+                return@withContext null
+            }
             val encrypted = preferences.getString(AUTHORITY_RECORD, null) ?: return@withContext null
             try {
                 parse(JSONObject(decrypt(encrypted)))
@@ -64,6 +70,26 @@ internal class AndroidPairingAuthorityStore(
                 throw PairingStorageException(cause)
             }
         }
+
+    override suspend fun clear() {
+        withContext(Dispatchers.IO) {
+            try {
+                requireCommit(preferences.edit().putBoolean(REMOVAL_PENDING, true).commit())
+                keys.clear()
+                encryption.clear()
+                val editor = preferences.edit().remove(AUTHORITY_RECORD).remove(REMOVAL_PENDING)
+                requireCommit(editor.commit())
+            } catch (cause: IOException) {
+                throw PairingStorageException(cause)
+            } catch (cause: GeneralSecurityException) {
+                throw PairingStorageException(cause)
+            }
+        }
+    }
+
+    private fun requireCommit(committed: Boolean) {
+        if (!committed) throw IOException("Could not persist Source cleanup.")
+    }
 
     private fun decrypt(encrypted: String): String =
         try {
@@ -92,7 +118,8 @@ internal class AndroidPairingAuthorityStore(
                 record.getString("authorizationSignature"),
             )
         val exchange = PairingExchange(transcript, sourceKey, primaryKey, revision, null)
-        return LinkedSource(SourcePairingOffer(offer, credential, null), exchange, approval)
+        val lifecycleRevision = record.optLong("lifecycleRevision")
+        return LinkedSource(SourcePairingOffer(offer, credential, null), exchange, approval, lifecycleRevision)
     }
 
     private fun encrypt(record: JSONObject): String =

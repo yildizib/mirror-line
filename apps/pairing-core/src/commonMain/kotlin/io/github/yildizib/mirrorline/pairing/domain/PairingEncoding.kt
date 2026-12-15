@@ -74,6 +74,25 @@ object PairingEncoding {
             ) + consent.permissions.map(SharingPermission::id).sorted(),
         )
 
+    fun linkTransition(
+        offerId: String,
+        sourceId: String,
+        linkRevision: Long,
+        change: LinkTransition,
+    ): ByteArray =
+        encode(
+            listOf(
+                VERSION,
+                "link-transition",
+                offerId,
+                sourceId,
+                linkRevision.toString(),
+                change.revision.toString(),
+                change.actor.name,
+                change.status.name,
+            ),
+        )
+
     private fun encode(fields: List<String>): ByteArray {
         val utf8 = fields.map(String::encodeToByteArray)
         val result = ByteArray(utf8.sumOf { LENGTH_BYTES + it.size })

@@ -22,6 +22,7 @@ import io.github.yildizib.mirrorline.client.account.presentation.security.Accoun
 import io.github.yildizib.mirrorline.client.account.presentation.security.title
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
+import io.github.yildizib.mirrorline.client.pairing.presentation.PrimarySourceLinks
 
 private enum class LocalAccountScreen { Welcome, Registration, SignIn }
 
@@ -63,14 +64,22 @@ private fun ActiveAccount(
 ) {
     var security by rememberSaveable { mutableStateOf<SecurityOperation?>(null) }
     var pairingOpen by rememberSaveable { mutableStateOf(false) }
+    var linksOpen by rememberSaveable { mutableStateOf(false) }
     if (pairingOpen && pairing != null) {
         PairingRoute(pairing, onBack = { pairingOpen = false }, accessToken = sessions::accessToken)
+        return
+    }
+    if (linksOpen && pairing != null) {
+        PrimarySourceLinks(pairing, sessions::accessToken) { linksOpen = false }
         return
     }
     val operation = security
     if (operation == null) {
         Heading("Your devices", "Use this Primary to approve a Source device.")
-        if (pairing != null) PrimaryAction("Pair a Source") { pairingOpen = true }
+        if (pairing != null) {
+            PrimaryAction("Pair a Source") { pairingOpen = true }
+            PrimaryAction("Manage Source links") { linksOpen = true }
+        }
         if (session.signOutFailed) Text("Could not finish signing out. Try again.")
         SecurityActions(signedIn = true) { security = it }
         PrimaryAction("Sign out", onClick = sessions::signOut)

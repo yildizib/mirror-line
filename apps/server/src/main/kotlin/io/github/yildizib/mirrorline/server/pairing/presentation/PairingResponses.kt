@@ -1,5 +1,7 @@
 package io.github.yildizib.mirrorline.server.pairing.presentation
 
+import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.ClaimedExchange
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgressView
@@ -42,6 +44,14 @@ internal class PairingProgressResponse(
     val exchange: PairingExchangeResponse?,
     val linked: PairingLinkedResponse?,
     val consent: SourceConsentResponse?,
+    val transition: LinkTransitionResponse?,
+)
+
+internal class LinkTransitionResponse(
+    val status: LinkStatus,
+    val revision: Long,
+    val actor: DeviceRole,
+    val signature: String,
 )
 
 internal class SourceConsentResponse(
@@ -82,6 +92,12 @@ internal fun PairingProgressView.publicView(): PairingProgressResponse =
             source.consentSignature?.let { signature ->
                 val consent = source.currentConsent()
                 SourceConsentResponse(consent.revision, consent.permissions.map { it.id }.toSet(), signature)
+            }
+        },
+        linked?.let { source ->
+            source.lifecycleSignature?.let {
+                val actor = checkNotNull(source.lifecycleActor)
+                LinkTransitionResponse(source.linkStatus, source.lifecycleRevision, actor, it)
             }
         },
     )

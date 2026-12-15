@@ -3,6 +3,9 @@ package io.github.yildizib.mirrorline.server
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetup
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
@@ -11,9 +14,11 @@ import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.LinkLifecycleTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceConsentTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceOffer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
@@ -88,6 +93,9 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var sourceConsent: SourceConsentTransactions
+
+    @Autowired
+    private lateinit var links: LinkLifecycleTransactions
 
     @MockitoSpyBean
     private lateinit var sender: JavaMailSender
@@ -405,6 +413,62 @@ class MirrorLineServerTest {
         val key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         return Base64.getUrlEncoder().withoutPadding().encodeToString(key.public.encoded)
     }
+
+    @Test
+    fun `suspension stops updates and removal cannot be reversed`() {
+        val token = verifiedSession("lifecycle-primary").first
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val source = keys.generateKeyPair()
+        val primary = keys.generateKeyPair()
+        val offer = enrollSource(token, source, primary)
+        val id = UUID.fromString(offer.offer.challengeId)
+        val linked = checkNotNull(links.listPrimaryLinks(token)?.single())
+        val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
+        val proof = signedTransition(primary, linked.sourceDeviceId, id, suspend)
+        val wrongKey = signedTransition(source, linked.sourceDeviceId, id, suspend)
+        assertThat(links.changeAsPrimary(token, id, suspend, wrongKey)).isFalse()
+        assertThat(links.changeAsPrimary(token, id, suspend, proof)).isTrue()
+        assertThat(pairingProgress.forSource(id, offer.credential)?.linked?.linkStatus).isEqualTo(LinkStatus.Suspended)
+        assertThat(sourceConsent.update(id, offer.credential, SourceConsent(1), proof)).isFalse()
+        val resume = LinkTransition(LinkStatus.Active, 2, DeviceRole.Primary)
+        val resumeProof = signedTransition(primary, linked.sourceDeviceId, id, resume)
+        assertThat(links.changeAsPrimary(token, id, resume, resumeProof)).isTrue()
+        assertThat(links.changeAsPrimary(token, id, suspend, proof)).isFalse()
+        val remove = LinkTransition(LinkStatus.Removed, 3, DeviceRole.Source)
+        val removal = signedTransition(source, linked.sourceDeviceId, id, remove)
+        assertThat(links.removeAsSource(offer.credential, id, remove.revision, removal)).isTrue()
+        assertThat(links.removeAsSource(offer.credential, id, remove.revision, removal)).isTrue()
+        assertThat(links.listPrimaryLinks(token)).isEmpty()
+        clock.advance(Duration.ofMinutes(31))
+        assertThat(pairingProgress.forSource(id, offer.credential)?.linked?.linkStatus).isEqualTo(LinkStatus.Removed)
+    }
+
+    private fun enrollSource(
+        token: String,
+        source: KeyPair,
+        primary: KeyPair,
+    ): SourceOffer {
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val offer = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        val id = UUID.fromString(offer.offer.challengeId)
+        val exchange = checkNotNull(pairing.claim(token, offer.offer, encoder.encodeToString(primary.public.encoded)))
+        val transcript = exchange.transcript
+        val sourceProof = sign(source, PairingEncoding.transcript(transcript, PairingPurpose.SourceConfirmation))
+        assertThat(pairing.confirmSource(id, offer.credential, sourceProof)).isTrue()
+        val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
+        val approved = sign(primary, PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval))
+        val authorization = PairingEncoding.emptySourceAuthorization(transcript, exchange.nextRevision, validUntil)
+        val approval = PairingApproval(exchange.nextRevision, validUntil, approved, sign(primary, authorization))
+        assertThat(pairing.approve(token, id, approval)).isTrue()
+        return offer
+    }
+
+    private fun signedTransition(
+        actor: KeyPair,
+        sourceId: UUID,
+        challenge: UUID,
+        change: LinkTransition,
+    ): String = sign(actor, PairingEncoding.linkTransition(challenge.toString(), sourceId.toString(), 1, change))
 
     @Test
     fun `pairing offer exposes a credential only in its uncached creation response`() {

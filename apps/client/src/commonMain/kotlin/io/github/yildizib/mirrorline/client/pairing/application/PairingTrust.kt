@@ -1,6 +1,9 @@
 package io.github.yildizib.mirrorline.client.pairing.application
 
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
@@ -43,11 +46,12 @@ class PairingTrust(
     fun verifyLinked(
         confirmed: PairingExchange,
         approval: PairingApproval,
+        requireCurrent: Boolean = true,
     ): Boolean {
         val transcript = confirmed.transcript
         val confirmation = PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval)
         val record = PairingEncoding.emptySourceAuthorization(transcript, approval.revision, approval.validUntil)
-        return approval.revision == confirmed.revision && now() < approval.validUntil &&
+        return approval.revision == confirmed.revision && (!requireCurrent || now() < approval.validUntil) &&
             keys.verify(confirmed.primaryPublicKey, confirmation, approval.confirmationSignature) &&
             keys.verify(confirmed.primaryPublicKey, record, approval.authorizationSignature)
     }
@@ -70,5 +74,28 @@ class PairingTrust(
         if (signed == null) return SourceConsent()
         val bytes = PairingEncoding.sourceConsent(exchange.transcript, exchange.revision, signed.consent)
         return signed.consent.takeIf { keys.verify(exchange.sourcePublicKey, bytes, signed.signature) }
+    }
+
+    fun verifiedTransition(
+        exchange: PairingExchange,
+        transition: SignedLinkTransition?,
+    ): LinkTransition? {
+        if (transition == null) return LinkTransition(LinkStatus.Active, 0, DeviceRole.Primary)
+        val change = transition.change
+        val transcript = exchange.transcript
+        val key =
+            when (change.actor) {
+                DeviceRole.Primary -> exchange.primaryPublicKey
+                DeviceRole.Source -> exchange.sourcePublicKey.takeIf { change.status == LinkStatus.Removed }
+                DeviceRole.Companion -> null
+            }
+        val bytes =
+            PairingEncoding.linkTransition(
+                transcript.offer.challengeId,
+                transcript.source.deviceId,
+                exchange.revision,
+                change,
+            )
+        return change.takeIf { key != null && it.revision > 0 && keys.verify(key, bytes, transition.signature) }
     }
 }

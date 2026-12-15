@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline.server.pairing.infrastructure
 
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
@@ -30,5 +31,8 @@ internal interface PairedSourceRows : JpaRepository<PairedSourceRow, Long> {
 
     fun findByPrimaryIdOrderByRevision(primaryId: Long): List<PairedSourceRow>
 
-    fun countByPrimaryId(primaryId: Long): Long
+    fun countByPrimaryIdAndLinkStatusNot(
+        primaryId: Long,
+        status: LinkStatus,
+    ): Long
 }

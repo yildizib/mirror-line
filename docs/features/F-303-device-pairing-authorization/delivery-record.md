@@ -61,6 +61,28 @@ These controls establish category consent. Collection, actual actions,
 per-SIM selection and per-app notification opt-in are exercised in their
 respective event phases.
 
+## T5 — Suspend, resume and disconnect
+
+2026-12-15 — Local, single-agent verification on two API 37 emulators.
+Canceling Android's device PIN prompt left the selected link active.
+Completing the prompt suspended that Source; its next status check locked
+sharing controls. PIN-confirmed resume restored the existing link and its
+settings. A different device link stayed active throughout.
+
+Primary then removed the selected link while Source was stopped. On restart,
+Source verified the signed removal and cleared its pairing seed and encrypted
+authority. An unrelated file in the app sandbox remained. The same Android
+installation enrolled again with a fresh key and challenge, then initiated
+its own disconnect; the unrelated file survived again. PostgreSQL recorded
+separate Primary- and Source-initiated removals. Removed links are terminal,
+and their signed status is available after the original grant expires.
+
+The local Gradle quality gates passed, including PostgreSQL tests for
+wrong-key rejection, suspension, resume, replay rejection, and idempotent
+Source-initiated removal. Device PIN was tested on the emulator. Actual
+event queuing belongs to Phase 4; the suspended link state already denies
+consent updates and event authorization.
+
 ## Final acceptance
 
 Pending K1–K5. Record the candidate and base SHAs, repository quality gate,

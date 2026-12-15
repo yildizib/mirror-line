@@ -51,3 +51,10 @@ databaseChangeLog:
         - sqlFile:
             path: 007-source-consent.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 008-source-link-lifecycle
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 008-source-link-lifecycle.sql
+            relativeToChangelogFile: true
