@@ -41,7 +41,10 @@ internal fun PrimarySourceLinks(
         SourceLinkControls(source, !state.pending) { request = LinkAction(source, it) }
         if (source.status == LinkStatus.Active) {
             androidx.compose.runtime.key(source.challengeId) {
-                DeliveryKeyCheck { setup.forPrimary(accessToken(), source.challengeId) }
+                DeliveryCheck("Check encrypted delivery") { setup.primary(accessToken(), source.challengeId) }
+                DeliveryCheck("Sync encrypted delivery") {
+                    setup.primary(accessToken(), source.challengeId, receive = true)
+                }
             }
         }
     }

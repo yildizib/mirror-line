@@ -25,16 +25,19 @@ class MainActivity : ComponentActivity() {
         val pairing =
             accounts?.let {
                 val keys = AndroidPairingKeys(applicationContext)
-                val recipientKeys = AndroidRecipientKeys(applicationContext, keys, AndroidDeliveryCrypto(keys))
+                val crypto = AndroidDeliveryCrypto(keys)
+                val recipientKeys = AndroidRecipientKeys(applicationContext, keys, crypto)
+                val deliveryStore = AndroidDeliveryStore(applicationContext)
                 PairingConnections(
                     LocalPairingApi(keys),
                     keys,
-                    AndroidPairingAuthorityStore(applicationContext, keys, recipientKeys),
+                    AndroidPairingAuthorityStore(applicationContext, keys, recipientKeys, deliveryStore),
                     AndroidPairingQrControls,
                     LocalLinkLifecycleApi(),
                     AndroidDeviceConfirmation,
                     LocalPrimaryTransferApi(installationId()),
                     LocalDeliveryKeys(recipientKeys),
+                    AndroidDeliveryEvents(crypto, keys, recipientKeys, deliveryStore, LocalDeliveryQueue()),
                 )
             }
         setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts, pairing = pairing) }

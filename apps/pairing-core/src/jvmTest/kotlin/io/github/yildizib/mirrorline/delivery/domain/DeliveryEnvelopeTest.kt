@@ -55,6 +55,15 @@ class DeliveryEnvelopeTest {
     }
 
     @Test
+    fun statusPayloadMustMatchSignedEventCategory() {
+        val status = StatusDeliveryEvent.encode()
+        assertTrue(StatusDeliveryEvent.matches(header, status))
+        assertFalse(StatusDeliveryEvent.matches(header.copy(permission = SharingPermission.ViewSms), status))
+        assertFalse(StatusDeliveryEvent.matches(header.copy(purpose = DeliveryPurpose.Action), status))
+        assertFalse(StatusDeliveryEvent.matches(header, "different operation".encodeToByteArray()))
+    }
+
+    @Test
     fun rejectsExpiredOrMalformedEnvelopes() {
         assertTrue(envelope().isValidAt(now))
         assertFalse(envelope().isValidAt(header.expiresAt))

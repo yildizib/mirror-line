@@ -25,6 +25,7 @@ internal class AndroidPairingAuthorityStore(
     context: Context,
     private val keys: AndroidPairingKeys,
     private val recipientKeys: AndroidRecipientKeys,
+    private val deliveryStore: AndroidDeliveryStore,
 ) : PairingAuthorityStore {
     private val preferences = context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
     private val encryption = AndroidKeystoreBox("mirrorline-pairing-authority")
@@ -77,6 +78,7 @@ internal class AndroidPairingAuthorityStore(
         withContext(Dispatchers.IO) {
             try {
                 requireCommit(preferences.edit().putBoolean(REMOVAL_PENDING, true).commit())
+                deliveryStore.clearOutbox()
                 recipientKeys.clear()
                 keys.clear()
                 encryption.clear()

@@ -49,7 +49,10 @@ internal fun SourceConsentRoute(
         Button(onClick = model::refresh, enabled = !state.saving) { Text("Check link status") }
         if (state.verified && state.status == LinkStatus.Active) {
             val setup = remember(connections) { DeliveryKeySetup(connections) }
-            DeliveryKeyCheck { setup.forSource(snapshot) }
+            DeliveryCheck("Check encrypted delivery") { setup.source(snapshot) }
+            if (SharingPermission.ViewStatus in state.saved.permissions) {
+                DeliveryCheck("Send encrypted device status") { setup.source(snapshot, send = true) }
+            }
         }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
     }

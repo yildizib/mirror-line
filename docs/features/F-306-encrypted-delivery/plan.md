@@ -122,3 +122,38 @@ unrelated Primary, repeated ACK, retransmission after ACK, expiry, cleanup
 and replay denial after cleanup. `ktlintCheck`, `detekt`, both Kover gates and
 Android debug assembly passed. Server Kover measured 1,520/1,574 executable
 lines overall and 28/28 changed executable production lines in this checkpoint.
+
+### T4 verification checkpoint
+
+The Android debug flow can send a synthetic `view-status` event from Source
+sharing settings and fetch it from Primary's linked Source screen. Source
+commits the signed HPKE envelope to its SQLite outbox before submitting it.
+Primary checks the verified pairing identities, generation, Ed25519
+signature, recipient key and decrypted event category, then commits the
+status and envelope to SQLite before calling ACK. A repeated envelope for
+the same message does not insert a second inbox record.
+
+Self-verification used `MirrorLine306Source` and `MirrorLine306Primary`
+(API 37, `emulator-5564` and `emulator-5566`), the isolated `mirrorline-306-db`
+PostgreSQL fixture and the Android debug APK with SHA-256
+`d451491519618caf25863b9d4e8b378355f25bbfc69ccf3a1c361df1936efe38`.
+Only `view-status` consent was enabled. PostgreSQL started with no delivery
+rows. Temporary fixture triggers rejected enqueue and then ACK; both
+triggers and the fixture function were removed after verification.
+
+| Check | Expected and observed |
+| --- | --- |
+| Enqueue failure | PostgreSQL had zero rows; reopening Source's SQLite database after force-stop showed one encrypted outbox row. |
+| Source retry | The same message ID reached PostgreSQL, the stored envelope did not contain the fixture plaintext, and ACK was absent. |
+| ACK failure | PostgreSQL still had no ACK; reopening Primary's SQLite database after force-stop showed exactly one inbox record with the same ID and decoded status. |
+| Primary retry | The same event was ACKed, the durable inbox still had one row, the following sync was empty and the Source outbox was empty. |
+
+`ktlintCheck`, `detekt`, pairing-core and server Kover gates, Android debug
+assembly and Android test APK assembly passed. The local check finished
+with 23 pairing-core JVM tests and 25 server JVM tests passing. The
+pairing-core test rejects a status payload under a different signed
+category or purpose. `adb -s emulator-5566 shell am instrument -w
+io.github.yildizib.mirrorline.test/androidx.test.runner.AndroidJUnitRunner`
+reported `OK (5 tests)`. The PostgreSQL fault demonstrates a failed ACK
+write; it does not simulate loss of a successful ACK response or exercise
+a push wake.

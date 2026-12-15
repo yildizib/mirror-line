@@ -4,7 +4,6 @@ import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import kotlin.time.Instant
 
-private const val VERSION = 1
 private const val ENCAPSULATED_KEY_BYTES = 32
 private const val SIGNATURE_BYTES = 64
 private const val MIN_CIPHERTEXT_BYTES = 16
@@ -51,6 +50,10 @@ data class DeliveryHeader(
                 permission.id,
             ).map(String::encodeToByteArray),
         )
+
+    companion object {
+        const val VERSION = 1
+    }
 }
 
 class DeliveryEnvelope(
