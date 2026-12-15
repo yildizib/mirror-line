@@ -1,11 +1,12 @@
 package io.github.yildizib.mirrorline.delivery.domain
 
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.Signature
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -34,13 +35,23 @@ class DeliveryEnvelopeTest {
 
     @Test
     fun bindsRecipientAndPurposeToSignatureInput() {
-        val original = digest(envelope().signedBytes())
+        val original = envelope().signedBytes()
+        val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val signer = Signature.getInstance("Ed25519")
+        signer.initSign(keys.private)
+        signer.update(original)
+        val signature = signer.sign()
         val changedRecipient = header.copy(recipientId = header.messageId)
         val changedPurpose = header.copy(purpose = DeliveryPurpose.Action)
-        assertNotEquals(original, digest(envelope(changedRecipient).signedBytes()))
-        assertNotEquals(original, digest(envelope(changedPurpose).signedBytes()))
         val changedPermission = header.copy(permission = SharingPermission.ViewSms)
-        assertNotEquals(original, digest(envelope(changedPermission).signedBytes()))
+        val verifier = Signature.getInstance("Ed25519")
+        verifier.initVerify(keys.public)
+        verifier.update(original)
+        assertTrue(verifier.verify(signature))
+        for (changed in listOf(changedRecipient, changedPurpose, changedPermission)) {
+            verifier.update(envelope(changed).signedBytes())
+            assertFalse(verifier.verify(signature))
+        }
     }
 
     @Test
