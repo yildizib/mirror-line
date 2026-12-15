@@ -108,6 +108,41 @@ and expiry of the previous authority generation after OTP reset.
 
 ## Final acceptance
 
-Pending K1–K5. Record the candidate and base SHAs, repository quality gate,
-architecture and coverage results, two-emulator walkthrough and scoped
-retentions. Keep durable evidence before removing task-owned resources.
+2026-12-15 — K1–K5 accepted for Android local delivery. Review and
+verification were self-performed by one agent. The [feature PR #304](https://github.com/yildizib/mirror-line/pull/304)
+merged to `develop` as `ed068b8d178464a639936fd1c440c650681510a6`.
+
+- Candidate: `c370e720eb0825365d985144cbe6bd0129d88bf5`.
+- Base: `6b8b3b2774d408beab71fdc82e01106a27363b51`.
+- `tools/qa/verify --candidate <candidate> --base <base> --evidence <external-directory>`
+  passed from a clean detached checkout. Whitespace, toolchain, ktlint,
+  Detekt, Kover, server ArchUnit, Android assembly and server boot JAR passed.
+- JVM test results: 22 server (including PostgreSQL and architecture tests),
+  22 account-core and 18 pairing-core tests passed. Changed executable lines:
+  server 668/698 and pairing-core 206/209; account-core had no changed
+  executable lines. These JVM reports do not measure Android UI.
+- Exact-candidate Android test APK assembly passed. Instrumentation ran
+  on the two isolated API 37 emulator instances and passed 3/3 on each.
+  The walkthroughs above cover actual Android interactions against the
+  isolated server; the final production code is identical to the code used
+  in the transfer and OTP walkthroughs.
+- Debug APK SHA-256:
+  `47437d92264f6d2642e078c94e8fb33caa0276028126e617d69fb45facd7b080`.
+  Server JAR SHA-256:
+  `741deab88ec07b94954e0fe442c32cfb2144c3df7313fcbf81e5d66e25f8285d`.
+
+QR input used a crop of the live Source emulator's screen; the replacement
+flow used an additional isolated API 37 emulator. The device PIN checks used
+Android's credential screen. Physical validation remains Phase 11. iOS,
+iPadOS, macOS and Desktop remain deferred.
+
+## Cleanup
+
+After the feature merged, the merged tree matched the tested candidate.
+The three detached QA worktrees, generated build/test outputs, QA fixture
+directories, task logs and feature branch were removed. The local Spring
+Boot instance, three task-owned Android emulators, PostgreSQL container and
+its anonymous volume, and Mailpit container were stopped and removed.
+The pre-existing emulator, other Docker resources, shared Gradle caches and
+prior project evidence were retained. The acceptance summaries and artifact
+hashes are recorded here and in the feature PR.

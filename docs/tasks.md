@@ -29,11 +29,11 @@
 
 | Work | Priority | Mandatory | Status | Records |
 | --- | --- | --- | --- | --- |
-| V1-303 · [#303](https://github.com/yildizib/mirror-line/issues/303) | P0 | Yes | Planned | [Plan](features/F-303-device-pairing-authorization/plan.md) · [Tasks](features/F-303-device-pairing-authorization/tasks.md) · [Delivery](features/F-303-device-pairing-authorization/delivery-record.md) |
+| V1-303 · [#303](https://github.com/yildizib/mirror-line/issues/303) | P0 | Yes | Completed | [PR #304](https://github.com/yildizib/mirror-line/pull/304) · [Plan](features/F-303-device-pairing-authorization/plan.md) · [Tasks](features/F-303-device-pairing-authorization/tasks.md) · [Delivery](features/F-303-device-pairing-authorization/delivery-record.md) |
 
 ## Phase 4
 
-Encrypted delivery and sync — waiting for Phase 3.
+Encrypted delivery and sync — ready for Phase 4 planning.
 
 ## Phase 5
 

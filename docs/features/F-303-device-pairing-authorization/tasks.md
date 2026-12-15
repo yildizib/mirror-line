@@ -11,4 +11,4 @@ behavior tests. Start the next task after recording the preceding evidence.
 | V1-303/T4 | K3 | T2 | Source consent UI, separate data/action grants, Companion grant ceiling and independent role quotas. Use local fixtures for Companion and delayed permission requests. | Completed |
 | V1-303/T5 | K4 | T4 | Disconnect, authenticated Primary removal, suspension and reconnection; enforce denial before dependent operations and test selective cleanup. | Completed |
 | V1-303/T6 | K5 | T5 | Integrate trusted Primary transfer and OTP recovery with existing account/session lifecycle. Preserve authorized links only on verified transfer; require fresh QR enrollment after recovery. | Completed |
-| V1-303/T7 | K1–K5 | T3, T6 | Verify the fixed candidate, review grant and signature failure paths, record local tests, deliver the PR and verify post-merge cleanup. | In progress |
+| V1-303/T7 | K1–K5 | T3, T6 | Verify the fixed candidate, review grant and signature failure paths, record local tests, deliver the PR and verify post-merge cleanup. | Completed |
