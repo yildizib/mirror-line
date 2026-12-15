@@ -1,0 +1,18 @@
+complexity:
+  CyclomaticComplexMethod:
+    allowedComplexity: 10
+  CognitiveComplexMethod:
+    active: true
+    allowedComplexity: 15
+  LargeClass:
+    allowedLines: 300
+  LongMethod:
+    allowedLines: 40
+  LongParameterList:
+    allowedFunctionParameters: 5
+    allowedConstructorParameters: 7
+  NestedBlockDepth:
+    allowedDepth: 3
+style:
+  MaxLineLength:
+    maxLineLength: 120

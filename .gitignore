@@ -1,0 +1,12 @@
+/.agents/
+/.beads/
+/.beads.gate.lock
+/.engineering-skills-lab.json
+/.opencode/
+/.serena/
+/.worktrees/
+/.qa-evidence/
+.gradle/
+.kotlin/
+build/
+local.properties
