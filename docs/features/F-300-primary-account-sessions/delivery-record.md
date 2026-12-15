@@ -2,11 +2,11 @@
 
 ## Current handoff note
 
-2026-12-15 — 4/8 tasks complete. The work branch is
+2026-12-15 — 5/8 tasks complete. The work branch is
 `feature/300-primary-account-sessions`, based on Phase 1 merge `7756eda`.
 The Pure Kotlin policies and debug-only Android account walkthrough are in
-place. T3 registration and email verification work on Android against the
-local server. Next: first login in T4. No PR is open.
+place. Android registration, email verification and first login against the
+local server passed. Next: T4a session lifecycle. No PR is open.
 
 ## Targeted evidence
 
@@ -61,6 +61,22 @@ local server. Next: first login in T4. No PR is open.
   cleartext policy is limited to the emulator host alias.
 - This evidence covers K1. It does not cover first login, device session
   lifecycle, recovery, production delivery or physical devices.
+
+## 2B first-login evidence
+
+- Solo local verification: ktlint, Detekt, Android debug build, API 37
+  instrumentation, and the server Boot archive passed. Account-core:
+  13 tests and 114/114 Kover lines. Server: six integration and two
+  architecture tests; 299/307 Kover lines. No failures, errors or skips.
+- Server integration rejected an unverified account, enforced a retry delay,
+  returned opaque credentials for the verified account, and required
+  approval for another installation. Signing in again on the same
+  installation replaced the stored credential hashes.
+- A verified synthetic account signed in from Android on API 37 against the
+  running local server and reached **No devices paired yet**. PostgreSQL held
+  two distinct hashes with the expected access and refresh lifetimes.
+  Android keeps this session only in memory at this checkpoint. Restoration,
+  refresh, logout and immediate server-side revocation remain in T4a.
 
 ## Final acceptance
 

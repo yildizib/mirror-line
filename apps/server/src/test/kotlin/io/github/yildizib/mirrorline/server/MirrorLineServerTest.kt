@@ -23,6 +23,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
+import tools.jackson.databind.json.JsonMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -33,6 +34,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
 @SpringBootTest(
@@ -131,9 +133,52 @@ class MirrorLineServerTest {
         repeat(10) { assertThat(verify("missing", "123456").statusCode()).isEqualTo(400) }
         val limited = verify("missing", "123456")
         assertThat(limited.statusCode()).isEqualTo(429)
-        assertThat(limited.headers().firstValue("Retry-After")).hasValue("60")
+        val retryHeader = limited.headers().firstValue("Retry-After")
+        val retry = retryHeader.orElseThrow().toLong()
+        assertThat(retry).isBetween(1L, 60L)
         assertThat(limited.body()).contains("TOO_MANY_REQUESTS")
+        clock.advance(Duration.ofSeconds(retry))
+        assertThat(verify("missing", "123456").statusCode()).isEqualTo(400)
     }
+
+    @Test
+    fun `verified Primary receives hashed sessions and another installation needs approval`() {
+        val installation = UUID.randomUUID()
+        register("primary")
+        assertThat(signIn(installation).statusCode()).isEqualTo(401)
+        assertThat(signIn(installation).headers().firstValue("Retry-After")).hasValue("30")
+        clock.advance(Duration.ofSeconds(30))
+        outbox.dispatch()
+        assertThat(verify("primary", mailCode("primary")).statusCode()).isEqualTo(204)
+
+        val signedIn = signIn(installation)
+        assertThat(signedIn.statusCode()).isEqualTo(200)
+        assertThat(signedIn.headers().firstValue("Cache-Control")).hasValue("no-store")
+        val tokens = JsonMapper.shared().readTree(signedIn.body())
+        val access = tokens.path("accessToken").asString()
+        val refresh = tokens.path("refreshToken").asString()
+        assertThat(access).hasSize(43).isNotEqualTo(refresh)
+        assertThat(refresh).hasSize(43)
+        assertThat(tokens.path("accessExpiresAt").asString()).isEqualTo(clock.instant().plusSeconds(3600).toString())
+        assertThat(sessionHash()).hasSize(44).isNotEqualTo(access)
+        assertThat(signIn(UUID.randomUUID()).statusCode()).isEqualTo(409)
+        val original = sessionHash()
+        assertThat(signIn(installation).statusCode()).isEqualTo(200)
+        assertThat(sessionHash()).isNotEqualTo(original)
+    }
+
+    private fun signIn(installation: UUID): HttpResponse<String> =
+        post(
+            "/sign-in",
+            """{"email":"primary@example.test","password":"Good-123","installationId":"$installation"}""",
+        )
+
+    private fun sessionHash(): String? =
+        database.queryForObject(
+            "select access_hash from device_session join account on account.id = account_id where email = ?",
+            String::class.java,
+            "primary@example.test",
+        )
 
     private fun register(alias: String): HttpResponse<String> {
         val body = """{"email":"$alias@example.test","password":"Good-123"}"""

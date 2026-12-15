@@ -6,3 +6,10 @@ databaseChangeLog:
         - sqlFile:
             path: 001-account-registration.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 002-primary-session
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 002-primary-session.sql
+            relativeToChangelogFile: true

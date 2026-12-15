@@ -4,14 +4,28 @@ import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.MirrorLineApp
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val demoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        val localRegistration =
-            if (demoEnabled && intent.getBooleanExtra("local_registration", false)) LocalRegistrationApi() else null
-        setContent { MirrorLineApp(demoEnabled = demoEnabled, localRegistration = localRegistration) }
+        val accounts =
+            if (demoEnabled && intent.getBooleanExtra("local_registration", false)) {
+                val api = LocalAccountApi(installationId())
+                LocalAccountConnections(api, api)
+            } else {
+                null
+            }
+        setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts) }
+    }
+
+    private fun installationId(): String {
+        val preferences = getSharedPreferences("local-installation", MODE_PRIVATE)
+        return preferences.getString("id", null) ?: UUID.randomUUID().toString().also {
+            preferences.edit().putString("id", it).apply()
+        }
     }
 }

@@ -11,10 +11,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
-import java.util.UUID
 
-private const val MAX_EMAIL_LENGTH = 254
-private const val MAX_PASSWORD_LENGTH = 128
 private const val MAX_CODE_LENGTH = 6
 
 @RestController
@@ -70,33 +67,13 @@ internal class RegistrationController(
         servlet: HttpServletRequest,
         action: (String) -> ResponseEntity<*>,
     ): ResponseEntity<*> {
-        val email = address?.trim()?.lowercase().orEmpty()
-        if (email.length > MAX_EMAIL_LENGTH || !emailPattern.matches(email)) return invalid("ACCOUNT_DETAILS_INVALID")
+        val email = accountEmail(address) ?: return invalid("ACCOUNT_DETAILS_INVALID")
         val retry = limits.retryAfterSeconds(operation, servlet.remoteAddr, email)
-        return if (retry == null) action(email) else tooManyRequests(retry)
+        return if (retry == null) action(email) else accountRetryAfter(retry)
     }
-
-    private fun tooManyRequests(retry: Long): ResponseEntity<ProblemDetail> =
-        ResponseEntity
-            .status(HttpStatus.TOO_MANY_REQUESTS)
-            .header("Retry-After", retry.toString())
-            .body(problem(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS"))
 
     private fun invalid(code: String): ResponseEntity<ProblemDetail> =
-        ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, code))
-
-    private fun problem(
-        status: HttpStatus,
-        code: String,
-    ): ProblemDetail =
-        ProblemDetail.forStatus(status).apply {
-            setProperty("code", code)
-            setProperty("traceId", UUID.randomUUID().toString())
-        }
-
-    private companion object {
-        val emailPattern = Regex("[a-z0-9.!#\\$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)+")
-    }
+        ResponseEntity.badRequest().body(accountProblem(HttpStatus.BAD_REQUEST, code))
 }
 
 internal class CreateAccountRequest(

@@ -18,12 +18,15 @@ internal class RegistrationConfiguration {
     fun accountClock(): Clock = Clock.systemUTC()
 
     @Bean
+    fun accountPasswordEncoder(): Argon2PasswordEncoder = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8()
+
+    @Bean
     fun registrationService(
         store: JpaRegistrationStore,
         cryptography: RegistrationCryptography,
         clock: Clock,
+        encoder: Argon2PasswordEncoder,
     ): RegistrationService {
-        val encoder = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8()
         val passwords = RegistrationPasswordHasher { checkNotNull(encoder.encode(it)) }
         return RegistrationService(store, passwords, cryptography) { clock.instant().toKotlinInstant() }
     }
