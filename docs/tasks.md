@@ -22,8 +22,8 @@
 
 1. **2A · T2a (complete):** Android UI, navigation and emulator walkthrough with test data.
 2. **2B · T3 → T4 (complete):** Registration, email verification and first login work with the local server.
-3. **2C · T4a (complete) → T5 (in progress):** Session management, account security and recovery.
-4. **T6:** Verify and deliver the integrated candidate. No physical device is required for Phase 2.
+3. **2C · T4a → T5 (complete):** Session management, account security and recovery.
+4. **T6 (in progress):** Verify and deliver the integrated candidate. No physical device is required for Phase 2.
 
 ## Phase 3
 

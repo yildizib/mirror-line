@@ -2,12 +2,12 @@
 
 ## Current handoff note
 
-2026-12-15 — 6/8 tasks complete. The work branch is
+2026-12-15 — 7/8 tasks complete. The work branch is
 `feature/300-primary-account-sessions`, based on Phase 1 merge `7756eda`.
 The Pure Kotlin policies and debug-only Android account walkthrough are in
 place. Android registration, email verification and first login against the
-local server passed. T4a session lifecycle passed. T5 account security and
-recovery is in progress. No PR is open.
+local server passed. Session lifecycle and account security passed their
+local checks. T6 integrated candidate verification is in progress.
 
 ## Targeted evidence
 
@@ -101,6 +101,26 @@ recovery is in progress. No PR is open.
   failures or skips, and 205/205 measured lines. The confirmation store
   is a test fixture at this checkpoint; PostgreSQL, OTP delivery, HTTP and
   Android verification for K3 are still outstanding.
+
+## 2C account security evidence
+
+- Solo local verification passed ktlint, Detekt, server Boot archive and the
+  API 37 instrumentation test. Testcontainers PostgreSQL and local SMTP:
+  11 integration tests and two ArchUnit rules passed. The rules now import
+  the actual Domain and Application packages and require matching classes.
+  The shared integration test class has a size exception to keep one
+  isolated PostgreSQL/SMTP fixture for the live account scenarios.
+- Kover measured 619/642 server lines (402/418 infrastructure, 215/222 server
+  presentation) and 206/206 account-core lines across 22 unit tests.
+- API tests proved action/recipient-scoped codes, replay rejection, session
+  revocation, email changes with alerts to both addresses and deletion at
+  the 30-day boundary. Enrollment and real device grants belong to Phase 3;
+  the account tests verify server session authority only.
+- Live Android API 37 walkthrough against local PostgreSQL and Mailpit:
+  password reset rejected a wrong code, accepted the delivered code and
+  permitted login with the replacement password. Authenticated deletion
+  signed out the app. A fresh recovery code and the current password
+  restored sign-in. No physical or production environment was used.
 
 ## Final acceptance
 

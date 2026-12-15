@@ -1,10 +1,16 @@
 package io.github.yildizib.mirrorline.server
 
+import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.junit.AnalyzeClasses
 import com.tngtech.archunit.junit.ArchTest
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
+import io.github.yildizib.mirrorline.account.application.RegistrationService
+import io.github.yildizib.mirrorline.account.domain.AccountSecurityPolicy
 
-@AnalyzeClasses(packagesOf = [MirrorLineServer::class])
+@AnalyzeClasses(
+    packagesOf = [MirrorLineServer::class, RegistrationService::class, AccountSecurityPolicy::class],
+    importOptions = [ImportOption.DoNotIncludeTests::class],
+)
 class ServerArchitectureTest {
     @ArchTest
     val coreDoesNotDependOnFrameworks =
@@ -18,9 +24,12 @@ class ServerArchitectureTest {
                 "org.hibernate..",
                 "jakarta.persistence..",
                 "io.ktor..",
+                "kotlinx..",
+                "tools.jackson..",
+                "com.fasterxml.jackson..",
                 "..infrastructure..",
                 "..presentation..",
-            ).allowEmptyShould(true)
+            )
 
     @ArchTest
     val domainDoesNotDependOnApplication =
@@ -30,5 +39,4 @@ class ServerArchitectureTest {
             .should()
             .dependOnClassesThat()
             .resideInAPackage("..application..")
-            .allowEmptyShould(true)
 }

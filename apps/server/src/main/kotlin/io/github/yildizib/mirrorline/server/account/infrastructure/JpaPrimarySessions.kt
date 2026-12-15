@@ -66,7 +66,8 @@ internal class JpaPrimarySessions(
     override fun findForSignIn(email: String): SignInAccount? {
         val account = accounts.findByEmail(email) ?: return null
         val installation = sessions.findByAccountId(account.id)?.installationId?.toString()
-        return SignInAccount(account.id, account.passwordHash, account.verifiedAt != null, installation)
+        val eligible = account.verifiedAt != null && account.deletedAt == null
+        return SignInAccount(account.id, account.passwordHash, eligible, installation)
     }
 
     override fun replace(
@@ -125,7 +126,8 @@ internal class JpaPrimarySessions(
         tokenHash: String,
         kind: SessionTokenKind,
     ): DeviceSessionRow? {
-        if (accounts.lockById(accountId) == null) return null
+        val account = accounts.lockById(accountId)
+        if (account == null || account.deletedAt != null) return null
         return sessions.findByAccountId(accountId)?.takeIf { row ->
             tokenHash == if (kind == SessionTokenKind.Access) row.accessHash else row.refreshHash
         }

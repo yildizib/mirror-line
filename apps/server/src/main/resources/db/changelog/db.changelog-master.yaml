@@ -23,3 +23,10 @@ databaseChangeLog:
               - column:
                   name: revoked_at
                   type: TIMESTAMPTZ
+  - changeSet:
+      id: 004-account-security
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 004-account-security.sql
+            relativeToChangelogFile: true

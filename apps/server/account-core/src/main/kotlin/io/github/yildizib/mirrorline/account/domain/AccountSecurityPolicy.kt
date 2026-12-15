@@ -42,6 +42,8 @@ object AccountSecurityPolicy {
 
     fun recoveryDeadline(deletedAt: Instant): Instant = deletedAt + recoveryWindow
 
+    fun purgeCutoff(now: Instant): Instant = now - recoveryWindow
+
     fun canRecover(
         deletedAt: Instant,
         now: Instant,

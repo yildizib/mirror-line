@@ -8,8 +8,8 @@
 | V1-300/T3 | Working agent | K1 | T2a | 2B: Wire live registration and verification through feature ViewModel state, a Pure Kotlin application boundary, an API adapter, and local PostgreSQL and mail | Completed — [integration evidence](delivery-record.md#2b-registration-evidence) |
 | V1-300/T4 | Working agent | K2 | T3 | 2B: Extend the same presentation boundary to first login; verify opaque device token issuance, invalid credentials and arrival at the unpaired home screen | Completed — [first-login evidence](delivery-record.md#2b-first-login-evidence) |
 | V1-300/T4a | Working agent | K2 | T4 | 2C: Verify Android session restoration, renewal, atomic rotation, logout, revocation and rejection of revoked tokens | Completed — [session evidence](delivery-record.md#2c-session-evidence) |
-| V1-300/T5 | Working agent | K3 | T4a | 2C: Verify password reset, security settings, deletion and account recovery on Android and server | In progress |
-| V1-300/T6 | Working agent | K0–K3 | T5 | Fixed candidate verification, acceptance, PR, merge, and cleanup | Waiting |
+| V1-300/T5 | Working agent | K3 | T4a | 2C: Verify password reset, security settings, deletion and account recovery on Android and server | Completed — [account security evidence](delivery-record.md#2c-account-security-evidence) |
+| V1-300/T6 | Working agent | K0–K3 | T5 | Fixed candidate verification, acceptance, PR, merge, and cleanup | In progress |
 
 ### T3 checkpoints
 

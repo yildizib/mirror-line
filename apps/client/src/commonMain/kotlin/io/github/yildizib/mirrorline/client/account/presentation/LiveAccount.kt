@@ -15,8 +15,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
+import io.github.yildizib.mirrorline.client.account.application.SecurityOperation
 import io.github.yildizib.mirrorline.client.account.presentation.login.SignInRoute
 import io.github.yildizib.mirrorline.client.account.presentation.registration.RegistrationRoute
+import io.github.yildizib.mirrorline.client.account.presentation.security.AccountSecurityRoute
+import io.github.yildizib.mirrorline.client.account.presentation.security.title
 
 private enum class LocalAccountScreen { Welcome, Registration, SignIn }
 
@@ -40,9 +43,28 @@ internal fun LiveAccount(accounts: LocalAccountConnections) {
         }
 
         is SessionScreen.Active -> {
-            Heading("Your devices", "No devices paired yet.")
-            if (session.signOutFailed) Text("Could not finish signing out. Try again.")
-            PrimaryAction("Sign out", onClick = sessions::signOut)
+            ActiveAccount(accounts, sessions, session)
+        }
+    }
+}
+
+@Composable
+private fun ActiveAccount(
+    accounts: LocalAccountConnections,
+    sessions: SessionViewModel,
+    session: SessionScreen.Active,
+) {
+    var security by rememberSaveable { mutableStateOf<SecurityOperation?>(null) }
+    val operation = security
+    if (operation == null) {
+        Heading("Your devices", "No devices paired yet.")
+        if (session.signOutFailed) Text("Could not finish signing out. Try again.")
+        SecurityActions(signedIn = true) { security = it }
+        PrimaryAction("Sign out", onClick = sessions::signOut)
+    } else {
+        AccountSecurityRoute(operation, accounts.security, sessions::accessToken) { completed ->
+            security = null
+            if (completed) sessions.restore()
         }
     }
 }
@@ -53,11 +75,17 @@ private fun SignedOutAccount(
     onSession: (PrimarySession) -> Unit,
 ) {
     var screen by rememberSaveable { mutableStateOf(LocalAccountScreen.Welcome) }
+    var security by rememberSaveable { mutableStateOf<SecurityOperation?>(null) }
+    security?.let {
+        AccountSecurityRoute(it, accounts.security, { null }) { security = null }
+        return
+    }
     when (screen) {
         LocalAccountScreen.Welcome -> {
             Heading("Welcome", "Create a test account to verify the connection to the local server.")
             PrimaryAction("Create account") { screen = LocalAccountScreen.Registration }
             PrimaryAction("Sign in") { screen = LocalAccountScreen.SignIn }
+            SecurityActions(signedIn = false) { security = it }
         }
 
         LocalAccountScreen.Registration -> {
@@ -77,5 +105,15 @@ private fun SignedOutAccount(
                 onBack = { screen = LocalAccountScreen.Welcome },
             )
         }
+    }
+}
+
+@Composable
+private fun SecurityActions(
+    signedIn: Boolean,
+    onSelect: (SecurityOperation) -> Unit,
+) {
+    SecurityOperation.entries.filter { it.signedIn == signedIn }.forEach { operation ->
+        PrimaryAction(operation.title) { onSelect(operation) }
     }
 }

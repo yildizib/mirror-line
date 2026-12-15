@@ -23,6 +23,7 @@ internal class AccountRow {
     var verificationDigest: String = ""
     var failedAttempts: Int = 0
     var verifiedAt: Instant? = null
+    var deletedAt: Instant? = null
     var createdAt: Instant = Instant.EPOCH
     var updatedAt: Instant = Instant.EPOCH
 

@@ -19,6 +19,12 @@ private const val TOKEN_LENGTH = 43
 private const val BEARER_PREFIX = "Bearer "
 private val tokenPattern = Regex("[A-Za-z0-9_-]{$TOKEN_LENGTH}")
 
+internal fun bearerToken(authorization: String?): String? =
+    authorization
+        ?.takeIf { it.startsWith(BEARER_PREFIX, ignoreCase = true) }
+        ?.substring(BEARER_PREFIX.length)
+        ?.takeIf { it.length == TOKEN_LENGTH && tokenPattern.matches(it) }
+
 @RestController
 @RequestMapping("/api/v1/accounts/session")
 internal class SessionController(
@@ -59,12 +65,7 @@ internal class SessionController(
         servlet: HttpServletRequest,
         action: (String) -> ResponseEntity<*>,
     ): ResponseEntity<*> {
-        val token =
-            authorization
-                ?.takeIf { it.startsWith(BEARER_PREFIX, ignoreCase = true) }
-                ?.substring(BEARER_PREFIX.length)
-                ?.takeIf { it.length == TOKEN_LENGTH && tokenPattern.matches(it) }
-                ?: return sessionRejected()
+        val token = bearerToken(authorization) ?: return sessionRejected()
         val retry = limits.retryAfterSeconds(operation, servlet.remoteAddr, tokens.hash(token))
         return if (retry == null) action(token) else accountRetryAfter(retry)
     }

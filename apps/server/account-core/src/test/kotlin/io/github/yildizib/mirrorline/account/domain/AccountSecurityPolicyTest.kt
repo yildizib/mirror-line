@@ -33,5 +33,6 @@ class AccountSecurityPolicyTest {
         assertTrue(AccountSecurityPolicy.canRecover(deletedAt, deletedAt))
         assertTrue(AccountSecurityPolicy.canRecover(deletedAt, deletedAt + 30.days - 1.seconds))
         assertFalse(AccountSecurityPolicy.canRecover(deletedAt, deletedAt + 30.days))
+        assertEquals(deletedAt, AccountSecurityPolicy.purgeCutoff(deletedAt + 30.days))
     }
 }

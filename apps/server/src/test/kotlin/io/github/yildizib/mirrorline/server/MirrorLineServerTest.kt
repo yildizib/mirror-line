@@ -2,6 +2,8 @@ package io.github.yildizib.mirrorline.server
 
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetup
+import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
+import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
@@ -44,6 +46,8 @@ import java.util.concurrent.atomic.AtomicReference
     classes = [MirrorLineServer::class, MirrorLineServerTest.ClockConfiguration::class],
 )
 @Testcontainers
+// Keep the live account journeys on one isolated PostgreSQL and SMTP fixture.
+@Suppress("LargeClass")
 class MirrorLineServerTest {
     @LocalServerPort
     private var port: Int = 0
@@ -56,6 +60,12 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var outbox: VerificationMailPoller
+
+    @Autowired
+    private lateinit var securityOutbox: AccountSecurityMailPoller
+
+    @Autowired
+    private lateinit var securityMaintenance: AccountSecurityMaintenance
 
     @MockitoSpyBean
     private lateinit var sender: JavaMailSender
@@ -187,6 +197,114 @@ class MirrorLineServerTest {
         assertThat(sessionStatus("DELETE", "", renewed.second)).isEqualTo(204)
         assertThat(sessionStatus("GET", "", renewed.first)).isEqualTo(401)
         assertThat(sessionStatus("POST", "/refresh", renewed.second)).isEqualTo(401)
+    }
+
+    @Test
+    fun `reset code cannot authorize deletion and resetting revokes the prior session`() {
+        val alias = "security-reset"
+        val session = verifiedSession(alias)
+        val email = "$alias@example.test"
+        assertThat(security("reset-password/code", """{"email":"$email"}""")).isEqualTo(202)
+        securityOutbox.dispatch()
+        val code = securityCode(alias)
+        val deletion = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$code"}"""
+        assertThat(security("delete/confirm", deletion, session.first)).isEqualTo(400)
+        val request = """{"email":"$email","newPassword":"New-1234","currentAddressCode":"$code"}"""
+        assertThat(security("reset-password/confirm", request)).isEqualTo(204)
+        assertThat(security("reset-password/confirm", request)).isEqualTo(400)
+        assertThat(sessionStatus("GET", "", session.first)).isEqualTo(401)
+        assertThat(sessionStatus("POST", "/refresh", session.second)).isEqualTo(401)
+    }
+
+    @Test
+    fun `deletion disables the account and recovery requires a new code`() {
+        val alias = "security-delete"
+        val session = verifiedSession(alias)
+        val email = "$alias@example.test"
+        val address = """{"email":"$email"}"""
+        assertThat(security("delete/code", address, session.first)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val deleteCode = securityCode(alias)
+        val deletion = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$deleteCode"}"""
+        assertThat(security("delete/confirm", deletion, session.first)).isEqualTo(204)
+        assertThat(sessionStatus("GET", "", session.first)).isEqualTo(401)
+        clock.advance(Duration.ofMinutes(1))
+        assertThat(security("recover/code", address)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val recoveryCode = securityCode(alias)
+        val recovery = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$recoveryCode"}"""
+        assertThat(security("recover/confirm", recovery)).isEqualTo(204)
+        assertThat(security("recover/confirm", recovery)).isEqualTo(400)
+        assertThat(signIn(UUID.randomUUID(), alias).statusCode()).isEqualTo(200)
+    }
+
+    @Test
+    fun `email change is bound to the target address and queues both alerts`() {
+        val alias = "security-email"
+        val session = verifiedSession(alias)
+        val address = """{"email":"$alias@example.test","newEmail":"security-new@example.test"}"""
+        assertThat(security("change-email/code", address, session.first)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val current = securityCode(alias)
+        val target = securityCode("security-new")
+        val confirmation =
+            address.dropLast(1) +
+                ""","currentPassword":"Good-123","currentAddressCode":"$current","newAddressCode":"$target"}"""
+        val wrongAddress = confirmation.replace("security-new@", "security-other@")
+        assertThat(security("change-email/confirm", wrongAddress, session.first)).isEqualTo(400)
+        assertThat(security("change-email/confirm", confirmation, session.first)).isEqualTo(204)
+        securityMaintenance.dispatchNotices()
+        assertThat(messagesFor(alias).any { it.subject == "MirrorLine account security alert" }).isTrue()
+        assertThat(messagesFor("security-new").any { it.subject == "MirrorLine account security alert" }).isTrue()
+        assertThat(sessionStatus("GET", "", session.first)).isEqualTo(401)
+    }
+
+    @Test
+    fun `purge releases the reserved address at the recovery deadline`() {
+        val alias = "security-purge"
+        val session = verifiedSession(alias)
+        val email = "$alias@example.test"
+        assertThat(security("delete/code", """{"email":"$email"}""", session.first)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val code = securityCode(alias)
+        val confirmation = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$code"}"""
+        assertThat(security("delete/confirm", confirmation, session.first)).isEqualTo(204)
+        val original = accountId(email)
+        clock.advance(Duration.ofDays(30).minusSeconds(1))
+        securityMaintenance.purgeExpiredAccounts()
+        assertThat(accountId(email)).isEqualTo(original)
+        clock.advance(Duration.ofSeconds(1))
+        securityMaintenance.purgeExpiredAccounts()
+        assertThat(accountId(email)).isNull()
+        assertThat(register(alias).statusCode()).isEqualTo(202)
+        assertThat(accountId(email)).isNotNull().isNotEqualTo(original)
+    }
+
+    private fun accountId(email: String): Long? =
+        database.queryForList("select id from account where email = ?", Long::class.java, email).singleOrNull()
+
+    private fun verifiedSession(alias: String): Pair<String, String> {
+        register(alias)
+        outbox.dispatch()
+        assertThat(verify(alias, mailCode(alias)).statusCode()).isEqualTo(204)
+        return sessionTokens(signIn(UUID.randomUUID(), alias))
+    }
+
+    private fun securityCode(alias: String): String {
+        val message = messagesFor(alias).last { it.subject == "MirrorLine account security code" }
+        return checkNotNull(Regex("\\b[0-9]{6}\\b").find(message.content.toString())).value
+    }
+
+    private fun security(
+        path: String,
+        body: String,
+        token: String? = null,
+    ): Int {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts/security/$path"))
+        request.header("Content-Type", "application/json")
+        token?.let { request.header("Authorization", "Bearer $it") }
+        request.POST(HttpRequest.BodyPublishers.ofString(body))
+        return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
     }
 
     private fun sessionTokens(response: HttpResponse<String>): Pair<String, String> {

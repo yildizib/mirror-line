@@ -52,6 +52,8 @@ internal class SessionViewModel(
         }
     }
 
+    fun accessToken(): String? = active?.accessToken
+
     fun signOut() {
         val session = active ?: return
         run(SessionScreen.Active(signOutFailed = true)) {

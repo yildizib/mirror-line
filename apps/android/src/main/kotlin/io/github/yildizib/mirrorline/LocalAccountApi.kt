@@ -51,7 +51,7 @@ internal class LocalAccountApi(
         password: String,
     ): SignInOutcome {
         val body = JSONObject().put("email", email).put("password", password).put("installationId", installationId)
-        return send("/sign-in", SignInOutcome.Unavailable, ApiRequest(body = body)) { connection ->
+        return sendLocalAccountRequest("/sign-in", SignInOutcome.Unavailable, ApiRequest(body = body)) { connection ->
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_OK -> {
                     parseSession(connection)?.let(SignInOutcome::Accepted) ?: SignInOutcome.Unavailable
@@ -77,10 +77,14 @@ internal class LocalAccountApi(
     }
 
     override suspend fun check(accessToken: String): SessionStatus =
-        send("/session", SessionStatus.Unavailable, ApiRequest("GET", accessToken), ::status)
+        sendLocalAccountRequest("/session", SessionStatus.Unavailable, ApiRequest("GET", accessToken), ::status)
 
     override suspend fun refresh(refreshToken: String): RestoreSession =
-        send("/session/refresh", RestoreSession.Unavailable, ApiRequest(token = refreshToken)) { connection ->
+        sendLocalAccountRequest(
+            "/session/refresh",
+            RestoreSession.Unavailable,
+            ApiRequest(token = refreshToken),
+        ) { connection ->
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_OK -> {
                     val session = parseSession(connection)
@@ -98,7 +102,7 @@ internal class LocalAccountApi(
         }
 
     override suspend fun revoke(refreshToken: String): SessionStatus =
-        send("/session", SessionStatus.Unavailable, ApiRequest("DELETE", refreshToken), ::status)
+        sendLocalAccountRequest("/session", SessionStatus.Unavailable, ApiRequest("DELETE", refreshToken), ::status)
 
     private fun status(connection: HttpURLConnection): SessionStatus =
         when (connection.responseCode) {
@@ -126,7 +130,7 @@ internal class LocalAccountApi(
         body: JSONObject,
         rejected: RegistrationOutcome,
     ): RegistrationOutcome =
-        send(path, RegistrationOutcome.Unavailable, ApiRequest(body = body)) { connection ->
+        sendLocalAccountRequest(path, RegistrationOutcome.Unavailable, ApiRequest(body = body)) { connection ->
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_ACCEPTED, HttpURLConnection.HTTP_NO_CONTENT -> RegistrationOutcome.Accepted
                 HttpURLConnection.HTTP_BAD_REQUEST -> rejected
@@ -134,37 +138,37 @@ internal class LocalAccountApi(
                 else -> RegistrationOutcome.Unavailable
             }
         }
-
-    private suspend fun <T> send(
-        path: String,
-        unavailable: T,
-        request: ApiRequest,
-        respond: (HttpURLConnection) -> T,
-    ): T =
-        withContext(Dispatchers.IO) {
-            val connection = URI.create("$LOCAL_ACCOUNTS_URL$path").toURL().openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = request.method
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = REQUEST_TIMEOUT_MILLIS
-                connection.readTimeout = REQUEST_TIMEOUT_MILLIS
-                request.token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-                request.body?.let { body ->
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    connection.outputStream.use { it.write(body.toString().encodeToByteArray()) }
-                }
-                respond(connection)
-            } catch (_: IOException) {
-                unavailable
-            } finally {
-                connection.disconnect()
-            }
-        }
-
-    private class ApiRequest(
-        val method: String = "POST",
-        val token: String? = null,
-        val body: JSONObject? = null,
-    )
 }
+
+internal suspend fun <T> sendLocalAccountRequest(
+    path: String,
+    unavailable: T,
+    request: ApiRequest,
+    respond: (HttpURLConnection) -> T,
+): T =
+    withContext(Dispatchers.IO) {
+        val connection = URI.create("$LOCAL_ACCOUNTS_URL$path").toURL().openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = request.method
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = REQUEST_TIMEOUT_MILLIS
+            connection.readTimeout = REQUEST_TIMEOUT_MILLIS
+            request.token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            request.body?.let { body ->
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toString().encodeToByteArray()) }
+            }
+            respond(connection)
+        } catch (_: IOException) {
+            unavailable
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+internal class ApiRequest(
+    val method: String = "POST",
+    val token: String? = null,
+    val body: JSONObject? = null,
+)

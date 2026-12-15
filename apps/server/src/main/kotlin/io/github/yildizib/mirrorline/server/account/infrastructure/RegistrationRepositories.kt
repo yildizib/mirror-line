@@ -9,6 +9,12 @@ import org.springframework.data.jpa.repository.Query
 import java.time.Instant
 
 internal interface AccountRows : JpaRepository<AccountRow, Long> {
+    fun existsByEmail(email: String): Boolean
+
+    @Modifying
+    @Query("delete from AccountRow a where a.deletedAt <= :cutoff")
+    fun purgeDeletedBeforeOrAt(cutoff: Instant): Int
+
     @Modifying
     @Query(
         value = """

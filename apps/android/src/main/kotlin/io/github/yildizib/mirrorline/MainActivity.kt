@@ -16,7 +16,8 @@ class MainActivity : ComponentActivity() {
         val accounts =
             if (demoEnabled && intent.getBooleanExtra("local_registration", false)) {
                 val api = LocalAccountApi(installationId())
-                LocalAccountConnections(api, api, SessionLifecycle(api, AndroidSessionStore(applicationContext)))
+                val session = SessionLifecycle(api, AndroidSessionStore(applicationContext))
+                LocalAccountConnections(api, api, session, LocalAccountSecurityApi())
             } else {
                 null
             }
