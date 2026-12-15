@@ -12,6 +12,7 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
@@ -40,6 +41,7 @@ internal class AndroidDeliveryEvents(
     private val smsUpload: AndroidSmsUpload,
     private val clock: Clock = Clock.System,
     private val smsNotifications: AndroidSmsNotifications? = null,
+    private val calls: AndroidCallDelivery? = null,
 ) : DeliveryEventGateway {
     private val sync = Mutex()
 
@@ -63,6 +65,9 @@ internal class AndroidDeliveryEvents(
         onDeliveryStorage {
             smsUpload.sync(link)
         }
+
+    override suspend fun sendCalls(link: VerifiedDeliveryLink): PairingResult<Int> =
+        onDeliveryStorage { calls?.send(link) ?: PairingResult.Rejected }
 
     override suspend fun setSmsHistoryRetention(retention: SmsHistoryRetention) =
         onDeliveryStorage {
@@ -140,7 +145,9 @@ internal class AndroidDeliveryEvents(
         payload: ByteArray,
     ): Boolean {
         val message = envelope.header.messageId
-        return if (StatusDeliveryEvent.matches(envelope.header, payload)) {
+        return if (envelope.header.permission == SharingPermission.ViewCalls) {
+            calls?.commit(link, envelope, payload) == true
+        } else if (StatusDeliveryEvent.matches(envelope.header, payload)) {
             store.commitStatus(link.storageScope, message, envelope.toDeliveryJson().toString(), payload)
         } else {
             commitSms(link, envelope, payload)

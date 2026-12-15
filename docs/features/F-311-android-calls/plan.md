@@ -104,3 +104,24 @@ process behavior still need evidence. An unclassified end is `Unknown`.
 Neither screening after its deadline nor untargeted `endCall()` can
 meet C5 under the selected product scope. Leave the live action
 unavailable rather than blocking or hanging up a different call.
+
+## C3 encrypted delivery checkpoint
+
+Source capture requires signed `ViewCalls` consent, Android phone-state
+permission and a local grant for the current SIM activation. Call events
+are protected before entering the local outbox; retries reuse the sealed
+envelope. Primary writes the protected event and its replay receipt in
+one transaction before acknowledging delivery.
+
+Local API 37 instrumentation passed both call cases. The fixture checked
+the committed row from a separate SQLite connection before returning an
+ACK response, forced the first ACK to fail, and reopened the store.
+Replaying the terminal event and then delivering the older ringing event
+left one `Unknown` record. The Source fixture verified that retry reused
+the exact ciphertext and that revoking the slot grant removed its
+pending event. The standard Android runner returned `OK (35 tests)`
+including the existing opt-in fixture assumptions. ktlint, Detekt,
+pairing-core JVM tests and Kover, and both Android APK builds passed.
+Logs: `c3-gate.log`, `c3-call-instrumentation.log`, and
+`c3-standard-instrumentation.log` in `.git/qa-evidence/311-call-probe/`.
+The paired native-call walkthrough remains a separate acceptance check.

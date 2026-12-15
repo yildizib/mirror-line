@@ -12,6 +12,8 @@ interface DeliveryEventGateway {
 
     suspend fun sendSms(link: VerifiedDeliveryLink): PairingResult<Int>
 
+    suspend fun sendCalls(link: VerifiedDeliveryLink): PairingResult<Int> = PairingResult.Rejected
+
     suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int>
 
     suspend fun setSmsHistoryRetention(retention: SmsHistoryRetention)

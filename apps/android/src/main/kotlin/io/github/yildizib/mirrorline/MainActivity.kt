@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
         val deliveryStore = AndroidDeliveryStore(context)
         val smsOutbox = AndroidSmsOutbox(context)
         val fixture = localDeliveryFixture()
+        val callStore = AndroidCallStore(context)
+        val calls = AndroidCallDelivery(context, callStore, crypto, keys, fixture.queue)
         val api = LocalPairingApi(keys)
         val authority = AndroidPairingAuthorityStore(context, keys, recipientKeys, deliveryStore, smsOutbox)
         val directory = LocalDeliveryKeys(recipientKeys)
@@ -60,9 +62,11 @@ class MainActivity : ComponentActivity() {
                 fixture.queue,
                 AndroidSmsUpload(context, smsOutbox, crypto, keys, fixture.queue),
                 smsNotifications = AndroidSmsNotifications(context),
+                calls = calls,
             ),
             fixture.wake,
             sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },
+            sourceCallControls = { SourceCallControls(context, callStore, it) },
             smsDrafts = AndroidSmsDraftStore(context),
             primarySmsTransport = { link, expiry -> liveCrypto.primaryTransport(link, expiry, context) },
             smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },

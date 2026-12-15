@@ -55,9 +55,32 @@ internal fun SourceConsentRoute(
                 DeliveryCheck("Send encrypted device status") { setup.source(snapshot, DeliveryOperation.Status) }
             }
             SourceSmsOptions(connections, state, snapshot, setup)
+            SourceCallOptions(connections, state, snapshot, setup)
         }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
     }
+}
+
+@Composable
+private fun SourceCallOptions(
+    connections: PairingConnections,
+    state: SourceConsentState,
+    snapshot: SourceLinkSnapshot,
+    setup: DeliveryKeySetup,
+) {
+    val controls = connections.sourceCallControls ?: return
+    if (SharingPermission.ViewCalls !in state.saved.permissions) return
+    val transcript = snapshot.link.exchange.transcript
+    controls(
+        SourceCallAccess(
+            transcript.offer.challengeId,
+            transcript.source.deviceId,
+            state.saved.revision,
+            state.lifecycleRevision,
+            snapshot.link.approval.validUntil,
+        ),
+    )
+    DeliveryCheck("Sync encrypted calls") { setup.source(snapshot, DeliveryOperation.Calls) }
 }
 
 @Composable
