@@ -1,0 +1,59 @@
+# F-309 — Android SMS
+
+[#309](https://github.com/yildizib/mirror-line/issues/309) ·
+[Phase 4 delivery](../F-306-encrypted-delivery/plan.md) ·
+[ADR 0002](../../architecture/adr/0002-trust-and-delivery.md) ·
+[Quality profile](../../quality-profile.md)
+
+Implement classic Android SMS from Source to Primary, with separate online
+actions. The accepted Phase 4 event queue remains event-only. Live FCM
+[#307](https://github.com/yildizib/mirror-line/issues/307), actual carrier
+verification, physical devices and Apple/Desktop targets are outside this
+slice.
+
+| Task | Depends on | Acceptance |
+| --- | --- | --- |
+| S1 Android feasibility | Phase 4 | Establish SMS receive, subscription identity, send callbacks and notification reply behavior on isolated emulator fixtures. Record denied runtime permissions, platform role and distribution constraints; use deterministic fixtures for SIM changes and unavailable carrier callbacks. |
+| S2 Contract and authorization | S1 | Versioned SMS payload and conversation identity keyed by Source, SIM and normalized number. View, reply and new-send grants are independent and per SIM. Reject mismatched category, revoked permission and stale SIM credentials. |
+| S3 Incoming SMS | S2 | Inject an SMS through the Android Source, persist its sealed event before upload, and durably commit protected SMS history on Primary before ACK. Repeat delivery and process restart preserve one message; PostgreSQL never stores the plaintext. |
+| S4 Conversations and privacy | S3 | Unified conversation list, Source/SIM filters, encrypted local search and retention, sender-only default, read state and local encrypted drafts. Mirror read state without changing the Source's original SMS. |
+| S5 Online reply and new SMS | S2, S3 | Reply uses the originating active SIM; new SMS chooses an authorized SIM and one recipient. Source computes multipart length through Android. Recheck permission and SIM immediately before send. Store operation status separately from delivery ACK; an uncertain result is queried by ID and never automatically resent. Offline commands are not queued. |
+| S6 Notification reply and integration | S4, S5 | Apply the same permission, device-lock, reachability and SIM checks to supported Android notification replies. An invalid or expired action has no side effect; clear a draft only after success. |
+| S7 Exact-candidate acceptance | S6 | Run the detached local gate, two-emulator critical walkthroughs and failure fixtures, then retain evidence before scoped cleanup. |
+
+## Engineering boundaries
+
+Keep SMS identity, consent and state transitions in Pure Kotlin. Keep
+Android broadcasts, subscriptions, multipart sizing and sending outside
+the core. Reuse the Phase 4 envelope, recipient directory and event
+queue; existing synthetic status storage is not a place for plaintext
+SMS. Carrier delivery, local send result and transport ACK are distinct.
+
+## S1 emulator feasibility
+
+Self-verification used fresh API 37 AVDs `MirrorLineSmsS1` and
+`MirrorLineSmsS1Peer`, a standalone debug APK targeting API 36, and
+only synthetic data. The probe declared `RECEIVE_SMS`, `SEND_SMS`,
+`READ_PHONE_STATE` and `POST_NOTIFICATIONS`; it was not the default SMS
+handler. No SMS permissions were added to MirrorLine's application.
+
+| Check | Observed |
+| --- | --- |
+| Before runtime grants | `ROLE_SMS` available but not held. No active subscription was exposed, Unicode multipart sizing and the send call were denied, and an injected SMS did not reach the probe. The empty subscription list does not establish that the device has no SIM. |
+| After grants | Both AVDs reported one active subscription (`1`, slot `0`). Android split the Unicode sample with Turkish characters and emoji into five parts. A new injected SMS reached the Source as one part with subscription `1`. |
+| Emulator send | The Source submitted to the test emulator number on subscription `1` and received both sent and delivery callbacks with `RESULT_OK`. The peer probe did not observe that SMS; callbacks demonstrate platform plumbing only and do not prove peer or carrier receipt. |
+| Notification reply | Android's notification shade exposed the local `RemoteInput` action. Sending the synthetic 11-character reply invoked the probe callback; the reply handler did not send an SMS. |
+
+The restricted SMS runtime permissions were granted in the test
+installation via `adb pm grant`. This does not establish Play Store
+distribution eligibility or availability on other devices. Treat missing
+permissions, subscription identity and unavailable callbacks as explicit
+states. For Phase 5 acceptance use deterministic fixtures for dual-SIM,
+SIM replacement and unknown or missing carrier results. Do not infer
+success from a transport ACK or assume the emulator's delivery callback
+establishes physical receipt.
+
+The local Git evidence archive `qa-evidence/309-s1-android-sms/` holds
+the standalone source and manifest, filtered logs and the APK
+(`4087204a9f7e4d2b2d5eb2a3b7a90766097801e97e69bf2d913cd8db0c67a847`).
+The APK was built with Android 37 SDK tools and verified by `apksigner`.

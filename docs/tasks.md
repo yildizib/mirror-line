@@ -39,7 +39,9 @@
 
 ## Phase 5
 
-Android SMS — ready to start.
+| Work | Priority | Mandatory | Status | Records |
+| --- | --- | --- | --- | --- |
+| V1-309 · [#309](https://github.com/yildizib/mirror-line/issues/309) | P0 | Yes | In progress | [Plan and tasks](features/F-309-android-sms/plan.md) |
 
 ## Phase 6
 
