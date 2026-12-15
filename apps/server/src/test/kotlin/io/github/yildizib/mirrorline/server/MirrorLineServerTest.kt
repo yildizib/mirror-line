@@ -50,6 +50,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
 import java.net.http.HttpClient
@@ -529,6 +530,101 @@ class MirrorLineServerTest {
         assertThat(apiRequest(path, token = source).statusCode()).isEqualTo(403)
         assertThat(apiRequest("$path&asSource=true", token = primary).statusCode()).isEqualTo(403)
     }
+
+    @Test
+    fun `paired progress resumes after its retry window without accepting the wrong role`() {
+        clock.advance(Duration.ofMinutes(1))
+        val token = verifiedSession("pairing-window").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val link = enrollSource(token, signing.generateKeyPair(), signing.generateKeyPair())
+        val path = "/pairing/${link.offer.challengeId}"
+        assertThat(apiRequest("$path/source", token = link.credential).statusCode()).isEqualTo(200)
+        val limited =
+            (1..10)
+                .asSequence()
+                .map { apiRequest("$path/primary", token = token) }
+                .first { it.statusCode() == 429 }
+        val retrySeconds =
+            limited
+                .headers()
+                .firstValue("Retry-After")
+                .orElseThrow()
+                .toLong()
+        assertThat(retrySeconds).isBetween(1L, 60L)
+        assertThat(apiRequest("$path/source", token = link.credential).statusCode()).isEqualTo(429)
+        clock.advance(Duration.ofSeconds(retrySeconds))
+        assertThat(apiRequest("$path/source", token = token).statusCode()).isEqualTo(400)
+        assertThat(apiRequest("$path/source", token = link.credential).statusCode()).isEqualTo(200)
+        assertThat(apiRequest("$path/primary", token = token).statusCode()).isEqualTo(200)
+    }
+
+    @Test
+    fun `paging and replay keep pending messages isolated across two Sources`() {
+        val token = verifiedSession("delivery-paging").first
+        val signing = KeyPairGenerator.getInstance("Ed25519")
+        val primary = signing.generateKeyPair()
+        val first = stageQueuedMessages(token, signing.generateKeyPair(), primary, Duration.ofMinutes(1))
+        val second = stageQueuedMessages(token, signing.generateKeyPair(), primary, Duration.ofMinutes(2))
+        val initial = queuePage(first.path, token)
+        val firstPageIds = queueMessageIds(initial.path("items"))
+        assertThat(firstPageIds).hasSize(16).contains(first.message).doesNotContain(second.message)
+        val after = initial.path("nextCursor").asLong()
+        assertThat(after).isPositive()
+        val remaining = queuePage("${first.path}?after=$after", token)
+        assertThat(queueMessageIds(remaining.path("items"))).hasSize(4).doesNotContainAnyElementsOf(firstPageIds)
+        assertThat(queuePage(first.path, token)).isEqualTo(initial)
+        assertThat(apiRequest("${second.path}/${first.message}/ack", "{}", token).statusCode()).isEqualTo(403)
+        assertThat(apiRequest("${first.path}/${first.message}/ack", "{}", token).statusCode()).isEqualTo(204)
+        assertThat(apiRequest(first.path, first.envelope, first.credential).statusCode()).isEqualTo(202)
+        val visible = queuePage(first.path, token).path("items")
+        assertThat(queueMessageIds(visible)).doesNotContain(first.message)
+        val unaffected = queuePage(second.path, token).path("items")
+        assertThat(queueMessageIds(unaffected)).contains(second.message).doesNotContain(first.message)
+        clock.advance(Duration.ofMinutes(1))
+        deliveryQueue.purgeExpired()
+        assertQueueSize(first.path, token, 0)
+        assertThat(queuePage(second.path, token).path("items")).isEqualTo(unaffected)
+    }
+
+    private fun stageQueuedMessages(
+        token: String,
+        source: KeyPair,
+        primary: KeyPair,
+        lifetime: Duration,
+    ): QueueWorkload {
+        val link = enrollSource(token, source, primary)
+        val challenge = UUID.fromString(link.offer.challengeId)
+        updateDeliveryConsent(challenge, link.credential, source, SourceConsent(1, setOf(SharingPermission.ViewStatus)))
+        val expiresAt = clock.instant().plus(lifetime).toKotlinInstant()
+        val header = deliveryFixture(token, link, primary).copy(expiresAt = expiresAt)
+        val path = "/delivery/queue/$challenge"
+        val first = header.signedJson(source)
+        assertThat(apiRequest(path, first, link.credential).statusCode()).isEqualTo(202)
+        repeat(19) {
+            val old = header.copy(messageId = UUID.randomUUID().toString()).signedJson(source)
+            assertThat(apiRequest(path, old, link.credential).statusCode()).isEqualTo(202)
+        }
+        return QueueWorkload(path, header.messageId, first, link.credential)
+    }
+
+    private fun queuePage(
+        path: String,
+        token: String,
+    ): JsonNode {
+        val response = apiRequest(path, token = token)
+        assertThat(response.statusCode()).isEqualTo(200)
+        return JsonMapper.shared().readTree(response.body())
+    }
+
+    private fun queueMessageIds(items: JsonNode): List<String> =
+        List(items.size()) { index -> items.get(index).requiredAt("/envelope/messageId").asString() }
+
+    private data class QueueWorkload(
+        val path: String,
+        val message: String,
+        val envelope: String,
+        val credential: String,
+    )
 
     @Test
     fun `fake FCM wakes with no event data and provider failures preserve the committed queue`() {

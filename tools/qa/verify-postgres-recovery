@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Rehearse backup, restore, restart and rollback using disposable PostgreSQL."""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from uuid import uuid4
+
+
+def docker(*args, input_bytes=None):
+    return subprocess.run(["docker", *args], input=input_bytes, stdout=subprocess.PIPE, check=True).stdout
+
+
+def sql(container, statement):
+    return docker("exec", "-i", container, "psql", "-U", "mirrorline", "-d", "mirrorline",
+                  "-XqAt", "-v", "ON_ERROR_STOP=1",
+                  input_bytes=("SET TIME ZONE 'UTC';\n" + statement).encode()).decode().strip()
+
+
+@contextmanager
+def database(label, password):
+    name = f"mirrorline-local-recovery-{label}-{uuid4().hex[:8]}"
+    docker("run", "-d", "--label", "mirrorline.qa=local-recovery", "--name", name,
+           "-e", "POSTGRES_USER=mirrorline", "-e", "POSTGRES_DB=mirrorline",
+           "-e", f"POSTGRES_PASSWORD={password}", "-p", "127.0.0.1::5432", "postgres:16-alpine")
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            probe = subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1",
+                                    "-U", "mirrorline", "-d", "mirrorline"], capture_output=True)
+            if probe.returncode == 0:
+                break
+            time.sleep(0.3)
+        else:
+            raise RuntimeError("PostgreSQL did not start")
+        address = docker("port", name, "5432").decode().strip()
+        if not address.startswith("127.0.0.1:"):
+            raise RuntimeError("PostgreSQL fixture must be bound to loopback")
+        yield name, address
+    finally:
+        docker("rm", "--force", "--volumes", name)
+        if docker("ps", "--all", "--filter", f"name=^/{name}$", "--quiet").strip():
+            raise RuntimeError(f"Disposable PostgreSQL container still exists: {name}")
+
+
+@contextmanager
+def server(jar, address, password, evidence, label):
+    signing_key, mail_key = (base64.b64encode(secrets.token_bytes(32)).decode() for _ in range(2))
+    env = {"PATH": os.environ["PATH"]}
+    env.update({
+        "SPRING_DATASOURCE_URL": f"jdbc:postgresql://{address}/mirrorline",
+        "SPRING_DATASOURCE_USERNAME": "mirrorline",
+        "SPRING_DATASOURCE_PASSWORD": password,
+        "MIRRORLINE_REGISTRATION_SIGNING_KEY": signing_key,
+        "MIRRORLINE_REGISTRATION_MAIL_KEY": mail_key,
+        "MIRRORLINE_REGISTRATION_MAIL_FROM": "fixture@example.test",
+        "MIRRORLINE_SMTP_HOST": "127.0.0.1",
+    })
+    log = evidence / f"{label}.log"
+    with log.open("wb") as output:
+        service = subprocess.Popen(["java", "-jar", str(jar), "--server.address=127.0.0.1", "--server.port=0"],
+                                   cwd=evidence, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline and service.poll() is None:
+                text = log.read_text()
+                port = re.search(r"Tomcat started on port (\d+)", text)
+                if port and "Started MirrorLineServerKt" in text:
+                    break
+                time.sleep(0.25)
+            else:
+                raise RuntimeError(f"{label} failed startup; inspect {log.name}")
+            url = f"http://127.0.0.1:{port[1]}/api/v1/accounts/session"
+            try:
+                urllib.request.urlopen(url, timeout=5).close()
+            except urllib.error.HTTPError as error:
+                if error.code != 401:
+                    raise
+            else:
+                raise AssertionError("Unauthenticated session check unexpectedly succeeded")
+            yield
+        finally:
+            if service.poll() is None:
+                service.terminate()
+                try:
+                    service.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    service.kill()
+                    service.wait()
+            text = log.read_text()
+            if any(secret in text for secret in (password, signing_key, mail_key)):
+                log.unlink()
+                raise AssertionError("Fixture secret appeared in the server log")
+
+
+def seed(container):
+    sql(container, """
+        INSERT INTO account (id,email,password_hash,verification_digest,created_at,updated_at)
+        VALUES (1,'recovery@example.test','synthetic-hash',repeat('a',64),now(),now());
+        INSERT INTO pairing_primary
+            (id,account_id,account_public_id,device_public_id,installation_id,authority_generation,signing_key)
+        VALUES (1,1,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,repeat('b',64));
+        INSERT INTO pairing_challenge
+            (public_id,source_device_id,source_key,source_credential_hash,issued_at,expires_at,primary_id,expected_revision)
+        VALUES (gen_random_uuid(),gen_random_uuid(),repeat('c',64),repeat('d',64),now(),now()+interval '1 day',1,1);
+        INSERT INTO paired_source
+            (primary_id,challenge_id,source_device_id,source_key,revision,valid_until,authorization_signature,approval_signature)
+        SELECT 1,public_id,source_device_id,source_key,1,expires_at,repeat('e',88),repeat('f',88) FROM pairing_challenge;
+        INSERT INTO delivery_queue (challenge_id,message_id,generation,recipient_key_id,consent_revision,lifecycle_revision,
+                                    permission,expires_at,envelope,acknowledged_at)
+        SELECT public_id,gen_random_uuid(),1,repeat('a',64),0,0,'view-status',expires_at,
+               json_build_object('ciphertext',encode(sha256(item::text::bytea),'base64'))::text,
+               CASE WHEN item % 2 = 0 THEN now() END
+        FROM pairing_challenge CROSS JOIN generate_series(1,40) AS item;
+    """)
+
+
+def snapshot(container):
+    return sql(container, """
+        SELECT json_build_object(
+            'schema', (SELECT json_agg(row_to_json(m) ORDER BY orderexecuted) FROM databasechangelog m),
+            'migration_unlocked', (SELECT NOT locked FROM databasechangeloglock WHERE id = 1),
+            'accounts', (SELECT json_agg(row_to_json(a) ORDER BY id) FROM account a),
+            'primaries', (SELECT json_agg(row_to_json(p) ORDER BY id) FROM pairing_primary p),
+            'challenges', (SELECT json_agg(row_to_json(c) ORDER BY id) FROM pairing_challenge c),
+            'links', (SELECT json_agg(row_to_json(p) ORDER BY id) FROM paired_source p),
+            'queue', (SELECT json_agg(row_to_json(q) ORDER BY id) FROM delivery_queue q)
+        );
+    """)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", required=True, type=Path)
+    parser.add_argument("--rollback", required=True, type=Path)
+    parser.add_argument("--evidence", required=True, type=Path)
+    args = parser.parse_args()
+    candidate, rollback = args.candidate.resolve(strict=True), args.rollback.resolve(strict=True)
+    evidence = args.evidence.resolve()
+    evidence.mkdir(parents=True, exist_ok=False)
+    password = secrets.token_hex(24)
+    with ExitStack() as fixtures:
+        origin, origin_address = fixtures.enter_context(database("origin", password))
+        restored, restored_address = fixtures.enter_context(database("restored", password))
+        with server(rollback, origin_address, password, evidence, "baseline"):
+            seed(origin)
+            expected = snapshot(origin)
+        backup = docker("exec", origin, "pg_dump", "-U", "mirrorline", "-d", "mirrorline", "--format=custom")
+        docker("exec", "-i", restored, "pg_restore", "-U", "mirrorline", "-d", "mirrorline",
+               "--exit-on-error", input_bytes=backup)
+        for label, artifact in [("candidate", candidate), ("restart", candidate), ("rollback", rollback)]:
+            with server(artifact, restored_address, password, evidence, label):
+                if snapshot(restored) != expected:
+                    raise AssertionError(f"Recovery state changed during {label}")
+                print(f"{label}: HTTP authorization, Liquibase state, linkage and queue match", flush=True)
+    state = json.loads(expected)
+    acknowledged = sum(row["acknowledged_at"] is not None for row in state["queue"])
+    if not state["migration_unlocked"] or (len(state["links"]), len(state["queue"]), acknowledged) != (1, 40, 20):
+        raise AssertionError("Fixture did not preserve the expected migration and queue state")
+    report = {
+        "candidate_sha256": hashlib.sha256(candidate.read_bytes()).hexdigest(),
+        "rollback_sha256": hashlib.sha256(rollback.read_bytes()).hexdigest(),
+        "backup_sha256": hashlib.sha256(backup).hexdigest(),
+        "links": len(state["links"]),
+        "queued_rows": len(state["queue"]),
+        "acknowledged": acknowledged,
+        "pending": len(state["queue"]) - acknowledged,
+        "migrations": len(state["schema"]),
+        "status": "PASS",
+    }
+    (evidence / "recovery.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()
