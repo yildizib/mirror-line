@@ -18,9 +18,11 @@ Primary → Companion with a local fixture. Physical checks remain Phase 11.
 | T6 Hub and action status | T4 | Primary re-encrypts for authorized Companion fixtures. An uncertain operation is queried by ID without retrying its effects. Offline commands are never queued. |
 | T7 Acceptance | T5, T6 | Exact candidate gate, emulator evidence, delivery and verified scoped cleanup. |
 
-The T1 canonical header/signature-input vectors and envelope structure
-validation pass `ktlintCheck`, `detekt`, and pairing-core JVM Kover. HPKE and
-Ed25519 interoperability vectors remain open until the adapter is exercised.
+The T1 canonical header/signature-input vectors, JVM Ed25519 tamper test and
+envelope validation pass `ktlintCheck`, `detekt`, and pairing-core JVM Kover.
+The Android HPKE adapter passed an API 37 instrumentation round trip, including
+rejection of a wrong recipient key and modified ciphertext. This test uses an
+isolated key pair; directory enrollment and persistent key storage are pending.
 
 ## Envelope contract
 
@@ -46,3 +48,18 @@ committed once. Changing the recipient, purpose or expiry invalidates its
 signature. A failed verification, failed decrypt or failed local commit must
 never produce an ACK. Repeated downloads of an already committed message may
 return the same ACK without applying its effects again.
+
+## Delivery authority integration
+
+Keep X25519 encryption keys separate from the Phase 3 Ed25519 keys. Bind a
+recipient encryption key to the account generation and enrolled device using
+that device's existing signing key. Obtain keys only from the current
+directory, never from an incoming envelope. A consent category in metadata is
+necessary for server routing; after decryption, the receiver must check that
+the payload operation matches that category before applying it.
+
+Serialize authorization checks and queue writes with the existing account
+lock so a committed generation change, suspension, or consent withdrawal
+cannot race a new authorized write. Recheck on fetch; possession of a queue
+cursor or previously valid credential does not confer access. Preserve Phase
+3 signed validity checks when adding refresh for long-lived links.

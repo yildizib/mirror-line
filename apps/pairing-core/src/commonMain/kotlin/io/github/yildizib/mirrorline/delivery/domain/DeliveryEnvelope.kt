@@ -59,6 +59,10 @@ class DeliveryEnvelope(
     val ciphertext: ByteArray,
     val signature: ByteArray,
 ) {
+    companion object {
+        const val MAX_PLAINTEXT_BYTES = MAX_CIPHERTEXT_BYTES - MIN_CIPHERTEXT_BYTES
+    }
+
     fun isValidAt(now: Instant): Boolean =
         header.isValidAt(now) && encapsulatedKey.size == ENCAPSULATED_KEY_BYTES &&
             ciphertext.size in MIN_CIPHERTEXT_BYTES..MAX_CIPHERTEXT_BYTES && signature.size == SIGNATURE_BYTES
