@@ -1,9 +1,12 @@
 package io.github.yildizib.mirrorline
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.Lifecycle
 import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.MirrorLineApp
 import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
@@ -37,7 +40,11 @@ class MainActivity : ComponentActivity() {
         val smsOutbox = AndroidSmsOutbox(context)
         val fixture = localDeliveryFixture()
         val callStore = AndroidCallStore(context)
-        val calls = AndroidCallDelivery(context, callStore, crypto, keys, fixture.queue)
+        val callNotifications =
+            AndroidCallNotifications(context) {
+                lifecycle.currentStateFlow.value.isAtLeast(Lifecycle.State.RESUMED)
+            }
+        val calls = AndroidCallDelivery(context, callStore, crypto, keys, fixture.queue, callNotifications)
         val api = LocalPairingApi(keys)
         val authority = AndroidPairingAuthorityStore(context, keys, recipientKeys, deliveryStore, smsOutbox)
         val directory = LocalDeliveryKeys(recipientKeys)
@@ -70,8 +77,14 @@ class MainActivity : ComponentActivity() {
             smsDrafts = AndroidSmsDraftStore(context),
             primarySmsTransport = { link, expiry -> liveCrypto.primaryTransport(link, expiry, context) },
             smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },
-            smsNotificationAccess = { AndroidSmsNotificationAccess(context) },
+            smsNotificationAccess = { AndroidNotificationAccess(context, "Allow SMS notifications") },
             smsPendingOperations = AndroidSmsPendingOperations(context),
+            callNotificationAccess = { AndroidNotificationAccess(context, "Allow call notifications") },
+            copyCallNumber = { number ->
+                context
+                    .getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("Call number", number))
+            },
         )
     }
 

@@ -153,12 +153,14 @@ private fun PermissionOptions(
 ) {
     Text(title, style = MaterialTheme.typography.titleSmall)
     options.forEach { (permission, label) ->
+        val checked = permission in state.draft
+        val canChange = permission != SharingPermission.DeclineCalls || checked
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label)
             Checkbox(
-                checked = permission in state.draft,
+                checked = checked,
                 onCheckedChange = { onToggle(permission) },
-                enabled = !state.saving && !state.retryRequired,
+                enabled = canChange && !state.saving && !state.retryRequired,
             )
         }
     }
@@ -176,6 +178,6 @@ private val actionPermissions =
     mapOf(
         SharingPermission.ReplyToSms to "Reply to SMS",
         SharingPermission.SendSms to "Send new SMS",
-        SharingPermission.DeclineCalls to "Decline calls",
+        SharingPermission.DeclineCalls to "Decline calls (unavailable)",
         SharingPermission.ReplyToNotifications to "Reply to opted-in app notifications",
     )

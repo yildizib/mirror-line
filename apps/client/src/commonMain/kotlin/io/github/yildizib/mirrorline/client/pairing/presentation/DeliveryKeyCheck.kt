@@ -210,11 +210,11 @@ internal class DeliveryKeySetup(
 
     private suspend fun receiveEvents(
         link: VerifiedDeliveryLink,
-        smsAllowed: Boolean,
+        historyAllowed: Boolean,
     ): String =
         when (val result = connections.deliveryEvents.receiveEvents(link)) {
             is PairingResult.Success -> {
-                if (smsAllowed) {
+                if (historyAllowed) {
                     if (result.value == 0) "No pending events." else "Encrypted events committed and acknowledged."
                 } else {
                     if (result.value == 0) "No pending device status." else "Device status committed and acknowledged."

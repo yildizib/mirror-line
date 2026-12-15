@@ -28,15 +28,17 @@ import io.github.yildizib.mirrorline.sms.domain.SmsSim
 internal fun NewSmsControl(
     challenge: String,
     operations: SmsPendingOperations,
+    target: NewSmsTarget? = null,
     resolve: suspend () -> VerifiedPrimarySmsTransport?,
 ) {
     var open by remember(challenge) { mutableStateOf(false) }
     val outgoing = viewModel(key = "new-sms-$challenge") { SmsComposeViewModel(SmsPendingKey(challenge), operations) }
     TextButton(onClick = { open = true }) {
-        Text(if (outgoing.awaitingStatus) "Check new SMS status" else "New SMS")
+        val title = if (target == null) "New SMS" else "Send SMS on this line"
+        Text(if (outgoing.awaitingStatus) "Check new SMS status" else title)
     }
     if (open) {
-        NewSmsDialog(outgoing, resolve) {
+        NewSmsDialog(outgoing, resolve, target) {
             outgoing.resetCompletion()
             open = false
         }
@@ -47,9 +49,10 @@ internal fun NewSmsControl(
 private fun NewSmsDialog(
     outgoing: SmsComposeViewModel,
     resolve: suspend () -> VerifiedPrimarySmsTransport?,
+    target: NewSmsTarget?,
     close: () -> Unit,
 ) {
-    val editor = remember { NewSmsEditor() }
+    val editor = remember(target) { NewSmsEditor(target) }
     val showFields = !outgoing.awaitingStatus && !outgoing.sent
     if (showFields) editor.loadSendSlots(resolve)
     AlertDialog(
@@ -77,7 +80,7 @@ private fun NewSmsFields(
     OutlinedTextField(
         value = editor.number,
         onValueChange = { editor.number = it },
-        enabled = !busy,
+        enabled = !busy && editor.target == null,
         singleLine = true,
         label = { Text("Recipient phone number") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, autoCorrectEnabled = false),
@@ -122,8 +125,15 @@ private fun SendNewSms(
     }
 }
 
-private class NewSmsEditor {
-    var number by mutableStateOf("")
+internal data class NewSmsTarget(
+    val number: String,
+    val sim: SmsSim,
+)
+
+private class NewSmsEditor(
+    val target: NewSmsTarget?,
+) {
+    var number by mutableStateOf(target?.number.orEmpty())
     var body by mutableStateOf("")
     var sim by mutableStateOf<SmsSim?>(null)
     var sims by mutableStateOf<List<SmsSim>>(emptyList())
@@ -143,15 +153,33 @@ private fun NewSmsEditor.loadSendSlots(resolve: suspend () -> VerifiedPrimarySms
         checking = true
         val transport = resolve()
         val result = transport?.actions?.sendSlots(transport.operation(SmsPermission.Send))
-        val current = (result as? SmsSendSlotsResult.Available)?.sims.orEmpty()
+        val available = (result as? SmsSendSlotsResult.Available)?.sims.orEmpty()
+        val current = target?.let { pinned -> available.filter { it == pinned.sim } } ?: available
         sims = current
         sim = sim?.takeIf { it in current } ?: current.singleOrNull()
         slotMessage =
             when (result) {
-                null -> "Send access could not be verified."
-                SmsSendSlotsResult.Offline -> "Source is offline."
-                SmsSendSlotsResult.Unavailable -> "Sending SIMs could not be verified."
-                is SmsSendSlotsResult.Available -> "Source has no SIM enabled for new SMS.".takeIf { current.isEmpty() }
+                null -> {
+                    "Send access could not be verified."
+                }
+
+                SmsSendSlotsResult.Offline -> {
+                    "Source is offline."
+                }
+
+                SmsSendSlotsResult.Unavailable -> {
+                    "Sending SIMs could not be verified."
+                }
+
+                is SmsSendSlotsResult.Available -> {
+                    val message =
+                        if (target == null) {
+                            "Source has no SIM enabled for new SMS."
+                        } else {
+                            "This SIM is unavailable."
+                        }
+                    message.takeIf { current.isEmpty() }
+                }
             }
         checking = false
     }

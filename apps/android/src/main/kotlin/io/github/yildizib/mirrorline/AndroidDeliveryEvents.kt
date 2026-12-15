@@ -1,6 +1,8 @@
 package io.github.yildizib.mirrorline
 
 import android.database.sqlite.SQLiteException
+import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryEntry
+import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.DeliveryEventGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
@@ -17,6 +19,8 @@ import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -68,6 +72,11 @@ internal class AndroidDeliveryEvents(
 
     override suspend fun sendCalls(link: VerifiedDeliveryLink): PairingResult<Int> =
         onDeliveryStorage { calls?.send(link) ?: PairingResult.Rejected }
+
+    override suspend fun callHistory(scopes: List<CallHistoryScope>): List<CallHistoryEntry> =
+        onDeliveryStorage { calls?.history(scopes).orEmpty() }
+
+    override val callUpdates: Flow<Unit> get() = calls?.updates ?: emptyFlow()
 
     override suspend fun setSmsHistoryRetention(retention: SmsHistoryRetention) =
         onDeliveryStorage {

@@ -1,5 +1,7 @@
 package io.github.yildizib.mirrorline
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.telephony.TelephonyManager
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.yildizib.mirrorline.calls.domain.CallSim
@@ -12,13 +14,16 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -27,6 +32,7 @@ import java.net.URL
 import java.util.UUID
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 class AndroidCallDeliveryTest {
@@ -36,6 +42,60 @@ class AndroidCallDeliveryTest {
     private val recipients = AndroidRecipientKeys(context, keys, crypto)
     private val database = "calls-fixture-${id()}.db"
     private val protection = AndroidKeystoreBox(database)
+
+    @Test
+    fun backgroundCallNotificationHidesNumberAndIsCanceledOnEnd() =
+        runBlocking {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            assumeTrue("Grant notification permission on the isolated emulator.", manager.areNotificationsEnabled())
+            val (ring, end) = observe(id())
+            val notifications = AndroidCallNotifications(context) { false }
+            val scope = id()
+            try {
+                notifications.observe(scope, ring.copy(caller = "+12025550199"))
+                val posted =
+                    withTimeout(NOTIFICATION_TIMEOUT_MS) {
+                        var result = manager.callNotification()
+                        while (result == null) {
+                            delay(NOTIFICATION_POLL_MS)
+                            result = manager.callNotification()
+                        }
+                        result
+                    }
+                assertEquals(Notification.VISIBILITY_SECRET, posted.visibility)
+                assertEquals("Incoming call on a linked device", posted.extras.getString(Notification.EXTRA_TITLE))
+                assertNull(posted.extras.getString(Notification.EXTRA_TEXT))
+                notifications.observe(scope, end)
+                withTimeout(NOTIFICATION_TIMEOUT_MS) {
+                    while (manager.callNotification() != null) {
+                        delay(NOTIFICATION_POLL_MS)
+                    }
+                }
+            } finally {
+                notifications.observe(scope, end)
+            }
+        }
+
+    @Test
+    fun defaultRetentionRemovesHistoryWithoutAllowingReplayToRestoreIt() =
+        runBlocking {
+            val link = link()
+            val (_, end) = observe(link.peer.device.deviceId)
+            val scope = link.storageScope
+            val receipt = id()
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, receipt, "fixture-digest", end))
+                    assertEquals(listOf(end), store.history(scope, end.observedAt + 90.days))
+                    assertTrue(store.history(scope, end.observedAt + 91.days).isEmpty())
+                    assertEquals(CallReceipt.Known, store.commit(scope, receipt, "fixture-digest", end))
+                    assertTrue(store.history(scope).isEmpty())
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
 
     @Test
     fun sourceReusesSealedEnvelopeAfterUploadFailureAndRevocationDropsPendingCalls() =
@@ -202,6 +262,12 @@ private class FixtureCallResponse(
 }
 
 private fun id(): String = UUID.randomUUID().toString()
+
+private fun NotificationManager.callNotification(): Notification? =
+    activeNotifications.singleOrNull { it.notification.channelId == "mirrorline-mirrored-calls" }?.notification
+
+private const val NOTIFICATION_TIMEOUT_MS = 3_000L
+private const val NOTIFICATION_POLL_MS = 40L
 
 private const val HTTP_OK = 200
 private const val HTTP_EMPTY = 204

@@ -16,7 +16,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable
 @Suppress("FunctionNaming", "ktlint:standard:function-naming")
-internal fun AndroidSmsNotificationAccess(context: Context) {
+internal fun AndroidNotificationAccess(
+    context: Context,
+    label: String,
+) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     var allowed by remember { mutableStateOf(context.smsNotificationsAllowed()) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
@@ -26,7 +29,7 @@ internal fun AndroidSmsNotificationAccess(context: Context) {
     }
     if (!allowed) {
         TextButton(onClick = { request.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-            Text("Allow SMS notifications")
+            Text(label)
         }
     }
 }

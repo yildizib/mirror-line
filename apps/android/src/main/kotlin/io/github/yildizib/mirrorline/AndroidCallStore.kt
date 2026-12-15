@@ -9,6 +9,9 @@ import io.github.yildizib.mirrorline.calls.domain.CallSim
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
 import org.json.JSONArray
 import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
 internal data class CallCaptureScope(
     val challenge: String,
@@ -24,6 +27,8 @@ internal data class PendingCall(
     val expires: Long,
     val envelope: String?,
 )
+
+internal enum class CallReceipt { Advanced, Known, Conflict }
 
 @Suppress("TooManyFunctions") // The grant, outbox, and history each have one transaction owner.
 internal class AndroidCallStore(
@@ -132,31 +137,44 @@ internal class AndroidCallStore(
         receipt: String,
         fingerprint: String,
         event: IncomingCallEvent,
-    ): Boolean =
+    ): CallReceipt =
         writableDatabase.transaction {
             val known = lookup("SELECT fingerprint FROM call_receipt WHERE scope = ? AND id = ?", scope, receipt)
-            if (known != null) return@transaction known == fingerprint
+            if (known != null) return@transaction known.replay(fingerprint)
             val callId = event.historyId()
             val previous =
                 lookup("SELECT payload FROM call_history WHERE scope = ? AND id = ?", scope, callId)
                     ?.let { open("history", scope, callId, it) }
-            if (previous?.revision == event.revision && previous != event) return@transaction false
-            if (previous == null || event.advances(previous)) {
+            if (previous?.revision == event.revision && previous != event) return@transaction CallReceipt.Conflict
+            val advances = event.canStoreAfter(previous)
+            if (advances) {
                 val protected = seal("history", scope, callId, event)
                 execSQL("INSERT OR REPLACE INTO call_history VALUES (?, ?, ?)", arrayOf(scope, callId, protected))
             }
             execSQL("INSERT INTO call_receipt VALUES (?, ?, ?)", arrayOf(scope, receipt, fingerprint))
-            true
+            if (advances) CallReceipt.Advanced else CallReceipt.Known
         }
 
-    fun history(scope: String): List<IncomingCallEvent> =
-        readableDatabase
-            .rawQuery("SELECT id, payload FROM call_history WHERE scope = ?", arrayOf(scope))
-            .use { rows ->
-                buildList {
-                    while (rows.moveToNext()) add(open("history", scope, rows.getString(0), rows.getString(1)))
+    fun history(
+        scope: String,
+        now: Instant = Clock.System.now(),
+    ): List<IncomingCallEvent> =
+        writableDatabase.transaction {
+            val cutoff = now - callHistoryRetention
+            val expired = mutableListOf<String>()
+            val retained =
+                rawQuery("SELECT id, payload FROM call_history WHERE scope = ?", arrayOf(scope)).use { rows ->
+                    buildList {
+                        while (rows.moveToNext()) {
+                            val id = rows.getString(0)
+                            val event = open("history", scope, id, rows.getString(1))
+                            if (event.observedAt < cutoff) expired.add(id) else add(event)
+                        }
+                    }
                 }
-            }
+            expired.forEach { id -> delete("call_history", "scope = ? AND id = ?", arrayOf(scope, id)) }
+            retained
+        }
 
     fun clearSource() {
         writableDatabase.transaction {
@@ -190,6 +208,12 @@ private fun SQLiteDatabase.hasGrant(
 
 private const val CALL_BATCH_SIZE = 32
 private const val ENVELOPE_COLUMN = 3
+private val callHistoryRetention = 90.days
+
+private fun String.replay(digest: String) = if (this == digest) CallReceipt.Known else CallReceipt.Conflict
+
+private fun IncomingCallEvent.canStoreAfter(previous: IncomingCallEvent?): Boolean =
+    observedAt >= Clock.System.now() - callHistoryRetention && (previous == null || advances(previous))
 
 private fun SQLiteDatabase.lookup(
     sql: String,

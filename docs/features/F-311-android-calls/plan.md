@@ -124,4 +124,42 @@ including the existing opt-in fixture assumptions. ktlint, Detekt,
 pairing-core JVM tests and Kover, and both Android APK builds passed.
 Logs: `c3-gate.log`, `c3-call-instrumentation.log`, and
 `c3-standard-instrumentation.log` in `.git/qa-evidence/311-call-probe/`.
-The paired native-call walkthrough remains a separate acceptance check.
+The paired API 37 walkthrough used two isolated emulators and a local
+PostgreSQL backend. With signed `ViewCalls` consent and the Source's
+SIM slot 1 grant, native GSM call injection and cancellation produced
+two protected Source events. Normal Source sync uploaded exactly two
+ciphertext envelopes with no caller or observation payload fields in
+PostgreSQL. Forcing the server ACK update to fail left one committed
+Primary receipt and zero server ACKs. After restarting Primary and
+retrying normal sync, the database had one protected call history
+record, two event receipts, and two server ACKs. Evidence: `c3-paired.log`.
+
+## C4 Primary call experience checkpoint
+
+Primary reads protected call history only for verified active links with
+`ViewCalls`. It groups calls by Source and SIM slot, shows recent ringing
+separately, and reports `Unknown` when the source cannot classify an end.
+On history reads it prunes events older than 90 days and preserves their
+replay receipts. Android's background notification is generic, hidden on
+the lock screen, time-limited, and canceled by a terminal event.
+
+Copy is offered only for a valid number. Same-line SMS uses the Phase 5
+transport, separately verifies Send SMS permission, and restricts sending
+to the original SIM activation. The role-free subscription callback did
+not provide a reliable number; the paired native record had no copy or SMS
+action. The named-number action has not been verified through a native
+call in this setup.
+
+The paired API 37 Primary displayed exactly one `Unknown` history item
+grouped by Source and SIM slot. All four targeted Android tests passed,
+including notification privacy/cancellation and the retention boundary
+with replay. ktlint, Detekt, and both Android test/debug APK builds passed.
+Evidence: `c4-history.log`, `c4-call-instrumentation.log`, and `c4-gate.log`.
+
+## C5 supported-action disposition
+
+Live Decline is unavailable with the current default-dialer constraint.
+The Source cannot grant new Decline access in this candidate; an existing
+grant can still be unchecked and removed. Primary has no Decline
+dispatch or delayed action. The C2 evidence documents why a late
+screening response and untargeted `endCall()` do not meet C5.

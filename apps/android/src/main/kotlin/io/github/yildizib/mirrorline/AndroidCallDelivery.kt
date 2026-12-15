@@ -2,12 +2,17 @@ package io.github.yildizib.mirrorline
 
 import android.content.Context
 import io.github.yildizib.mirrorline.calls.domain.CallSim
+import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryEntry
+import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
+import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -18,8 +23,12 @@ internal class AndroidCallDelivery(
     private val crypto: AndroidDeliveryCrypto,
     private val keys: AndroidPairingKeys,
     private val queue: LocalDeliveryQueue,
+    private val notifications: AndroidCallNotifications? = null,
     private val activeSim: (Int) -> CallSim? = context::activeCallSim,
 ) {
+    private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val updates = changes.asSharedFlow()
+
     suspend fun send(link: VerifiedDeliveryLink): PairingResult<Int> =
         if (SharingPermission.ViewCalls in link.consent.permissions) sendPending(link) else PairingResult.Rejected
 
@@ -96,8 +105,19 @@ internal class AndroidCallDelivery(
     ): Boolean {
         val event = CallEventJson.decode(payload)?.takeIf { it.matches(envelope.header) } ?: return false
         val fingerprint = keys.digest(envelope.signedBytes()).toHexString()
-        return store.commit(link.storageScope, envelope.header.messageId, fingerprint, event)
+        val result = store.commit(link.storageScope, envelope.header.messageId, fingerprint, event)
+        if (result == CallReceipt.Advanced) {
+            changes.tryEmit(Unit)
+            notifications?.observe(link.storageScope, event)
+        }
+        return result != CallReceipt.Conflict
     }
+
+    fun history(scopes: List<CallHistoryScope>): List<CallHistoryEntry> =
+        scopes.flatMap { scope ->
+            val key = SmsHistoryScope(scope.local, scope.challengeId, scope.sourceId).storageKey
+            store.history(key).map { event -> CallHistoryEntry(scope, event) }
+        }
 }
 
 internal fun Context.callSim(line: AndroidSmsLine): CallSim =
