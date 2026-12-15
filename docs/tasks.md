@@ -45,7 +45,9 @@
 
 ## Phase 6
 
-Calls — waiting for Phase 5.
+| Work | Priority | Mandatory | Status | Records |
+| --- | --- | --- | --- | --- |
+| V1-311 · [#311](https://github.com/yildizib/mirror-line/issues/311) | P0 | Yes | In progress | [Plan and tasks](features/F-311-android-calls/plan.md) |
 
 ## Phase 7
 
