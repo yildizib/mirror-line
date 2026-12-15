@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import subprocess
 import time
 import urllib.error
@@ -27,22 +28,31 @@ def sql(container, statement):
                   input_bytes=("SET TIME ZONE 'UTC';\n" + statement).encode()).decode().strip()
 
 
+def wait_for_database(container):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        probe = subprocess.run(["docker", "exec", container, "pg_isready", "-h", "127.0.0.1",
+                                "-U", "mirrorline", "-d", "mirrorline"], capture_output=True)
+        if probe.returncode == 0:
+            return
+        time.sleep(0.3)
+    raise RuntimeError("PostgreSQL did not start")
+
+
 @contextmanager
-def database(label, password):
+def database(label, password, stable_port=False):
     name = f"mirrorline-local-recovery-{label}-{uuid4().hex[:8]}"
+    port = ""
+    if stable_port:
+        # Docker can reassign an automatically published port on restart.
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
     docker("run", "-d", "--label", "mirrorline.qa=local-recovery", "--name", name,
            "-e", "POSTGRES_USER=mirrorline", "-e", "POSTGRES_DB=mirrorline",
-           "-e", f"POSTGRES_PASSWORD={password}", "-p", "127.0.0.1::5432", "postgres:16-alpine")
+           "-e", f"POSTGRES_PASSWORD={password}", "-p", f"127.0.0.1:{port}:5432", "postgres:16-alpine")
     try:
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            probe = subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1",
-                                    "-U", "mirrorline", "-d", "mirrorline"], capture_output=True)
-            if probe.returncode == 0:
-                break
-            time.sleep(0.3)
-        else:
-            raise RuntimeError("PostgreSQL did not start")
+        wait_for_database(name)
         address = docker("port", name, "5432").decode().strip()
         if not address.startswith("127.0.0.1:"):
             raise RuntimeError("PostgreSQL fixture must be bound to loopback")
@@ -88,7 +98,7 @@ def server(jar, address, password, evidence, label):
                     raise
             else:
                 raise AssertionError("Unauthenticated session check unexpectedly succeeded")
-            yield
+            yield url
         finally:
             if service.poll() is None:
                 service.terminate()
@@ -139,19 +149,58 @@ def snapshot(container):
     """)
 
 
+def session_probe(url):
+    # A well-formed unknown token reaches the database-backed session lookup.
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {secrets.token_urlsafe(32)}"})
+    try:
+        with urllib.request.urlopen(request, timeout=4) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+    except (TimeoutError, socket.timeout, urllib.error.URLError):
+        return None
+
+
+def crash_and_recover(container, url, expected):
+    database_address = docker("port", container, "5432")
+    if session_probe(url) != 401:
+        raise AssertionError("Healthy server did not reject the unknown session")
+    docker("kill", "--signal", "KILL", container)
+    if docker("inspect", "--format", "{{.State.ExitCode}}", container).strip() != b"137":
+        raise AssertionError("The disposable database did not stop abruptly")
+    if session_probe(url) not in (None, 500, 503):
+        raise AssertionError("Database-backed session lookup did not reflect the interruption")
+    start = time.monotonic()
+    docker("start", container)
+    wait_for_database(container)
+    if docker("port", container, "5432") != database_address:
+        raise RuntimeError("The restarted database did not keep its published local address")
+    while time.monotonic() - start < 45:
+        if session_probe(url) == 401:
+            elapsed = round(time.monotonic() - start, 2)
+            if snapshot(container) != expected:
+                raise AssertionError("Crash recovery changed the stored migrations, linkage or queue")
+            print(f"database-crash: live server resumed database-backed checks in {elapsed}s; state matches", flush=True)
+            return elapsed
+        time.sleep(1)
+    raise RuntimeError("The running server did not reconnect to the restarted database")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--rollback", required=True, type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
+    parser.add_argument("--database-crash", action="store_true", help="Also crash and restart the restored test database")
     args = parser.parse_args()
     candidate, rollback = args.candidate.resolve(strict=True), args.rollback.resolve(strict=True)
     evidence = args.evidence.resolve()
     evidence.mkdir(parents=True, exist_ok=False)
     password = secrets.token_hex(24)
+    database_recovery_seconds = None
     with ExitStack() as fixtures:
         origin, origin_address = fixtures.enter_context(database("origin", password))
-        restored, restored_address = fixtures.enter_context(database("restored", password))
+        restored, restored_address = fixtures.enter_context(database("restored", password, args.database_crash))
         with server(rollback, origin_address, password, evidence, "baseline"):
             seed(origin)
             expected = snapshot(origin)
@@ -159,10 +208,12 @@ def main():
         docker("exec", "-i", restored, "pg_restore", "-U", "mirrorline", "-d", "mirrorline",
                "--exit-on-error", input_bytes=backup)
         for label, artifact in [("candidate", candidate), ("restart", candidate), ("rollback", rollback)]:
-            with server(artifact, restored_address, password, evidence, label):
+            with server(artifact, restored_address, password, evidence, label) as url:
                 if snapshot(restored) != expected:
                     raise AssertionError(f"Recovery state changed during {label}")
                 print(f"{label}: HTTP authorization, Liquibase state, linkage and queue match", flush=True)
+                if args.database_crash and label == "candidate":
+                    database_recovery_seconds = crash_and_recover(restored, url, expected)
     state = json.loads(expected)
     acknowledged = sum(row["acknowledged_at"] is not None for row in state["queue"])
     if not state["migration_unlocked"] or (len(state["links"]), len(state["queue"]), acknowledged) != (1, 40, 20):
@@ -178,6 +229,8 @@ def main():
         "migrations": len(state["schema"]),
         "status": "PASS",
     }
+    if args.database_crash:
+        report["database_recovery_seconds"] = database_recovery_seconds
     (evidence / "recovery.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

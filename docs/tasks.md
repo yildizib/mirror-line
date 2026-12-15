@@ -125,11 +125,14 @@ Beads milestone: `mirror-line-ogz`.
 
 [Authenticated queue load #328](https://github.com/yildizib/mirror-line/issues/328).
 See the [local workload](features/F-328-local-queue-load/plan.md).
+Locally accepted in [PR #337](https://github.com/yildizib/mirror-line/pull/337).
 Beads milestone: `mirror-line-my3`.
 
 ## Phase 18
 
-Extend Phase 11 recovery coverage to interrupted operations. Beads milestone: `mirror-line-65k`.
+[Interrupted database recovery #329](https://github.com/yildizib/mirror-line/issues/329).
+See the [local crash rehearsal](features/F-329-database-crash-recovery/plan.md).
+Beads milestone: `mirror-line-65k`.
 
 ## Phase 19
 
