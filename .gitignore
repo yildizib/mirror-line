@@ -66,3 +66,12 @@ app.*.map.json
 /.opencode/
 /.claude/
 /.engineering-skills-lab.json
+/.rtk/
+/.engineering-skills-lab/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
