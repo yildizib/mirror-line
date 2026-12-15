@@ -5,10 +5,10 @@ Source: V1 decision record 001–201, in particular decisions 190–199.
 | Check | Requirement | Status |
 | --- | --- | --- |
 | Kotlin lint and analysis | Gradle ktlint and Detekt | `./gradlew ktlintCheck detekt` |
-| Architecture | Server ArchUnit and KMP static boundary checks; violations fail the build | Server rule runs with `:apps:server:test`; shared KMP code compiles for desktop, Android, and iOS. Add dependency rules with the first core feature modules |
+| Architecture | Server ArchUnit and KMP static boundary checks; violations fail the build | Server rule runs with `:apps:server:test`; shared KMP code compiles through the Android build. Add dependency rules with the first core feature modules |
 | Tests | Unit, integration, architecture, selected Cucumber-JVM BDD, critical E2E, and physical-device tests where applicable | `:apps:server:test` runs the bootstrap smoke and architecture checks; product scenarios are pending the relevant features |
 | Coverage | JVM Kover: domain 95%, application 90%, security/crypto integration 95%, infrastructure 80%, presentation 70%, overall 80%; exclude generated code | Server bootstrap overall gate: `:apps:server:koverVerify :apps:server:koverXmlReport`. Add per-layer measurement as the layers land; the server report does not measure UI or native targets |
-| Builds | Build the affected targets and record toolchain and artifact evidence | `:apps:android:assembleDebug :apps:client:compileKotlinDesktop :apps:client:compileKotlinIosSimulatorArm64 :apps:server:bootJar` |
+| Builds | Build the active Android client and server and record toolchain and artifact evidence | `:apps:android:assembleDebug :apps:server:bootJar` |
 
 Gherkin and step definitions use English; steps delegate to actual behavior.
 Critical behavior needs tests regardless of percentage. JVM, simulator, and
@@ -37,3 +37,7 @@ The gate records commands and exit codes for the bootstrap checks. Record any
 unmeasured changed executable lines and their reason separately. A feature
 with additional applicable checks requires corresponding evidence before
 acceptance.
+
+The current Android-first scope defers iPhone, iPad, iOS simulator, and
+macOS/Desktop build and device verification. Existing targets remain dormant
+while the Android and server slices advance.

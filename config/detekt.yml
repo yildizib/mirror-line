@@ -14,5 +14,17 @@ complexity:
   NestedBlockDepth:
     allowedDepth: 3
 style:
+  ForbiddenImport:
+    active: true
+    includes: ['**/domain/**', '**/application/**']
+    forbiddenImports:
+      - 'android.**'
+      - 'androidx.**'
+      - 'io.ktor.**'
+      - 'org.springframework.**'
+      - 'org.hibernate.**'
+      - 'jakarta.persistence.**'
+      - 'io.github.yildizib.mirrorline.**.infrastructure.**'
+      - 'io.github.yildizib.mirrorline.**.presentation.**'
   MaxLineLength:
     maxLineLength: 120

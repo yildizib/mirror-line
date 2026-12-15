@@ -6,11 +6,13 @@
 
 | Work | Priority | Mandatory | Status | Records |
 | --- | --- | --- | --- | --- |
-| V1-296 · [#296](https://github.com/yildizib/mirror-line/issues/296) | P0 | Yes | In progress | [Plan](chore/296-v1-baseline/plan.md) · [Tasks](chore/296-v1-baseline/tasks.md) · [Delivery](chore/296-v1-baseline/delivery-record.md) |
+| V1-296 · [#296](https://github.com/yildizib/mirror-line/issues/296) | P0 | Yes | Completed | [Plan](chore/296-v1-baseline/plan.md) · [Tasks](chore/296-v1-baseline/tasks.md) · [Delivery](chore/296-v1-baseline/delivery-record.md) |
 
 ## Phase 1
 
-Architecture, security, early platform feasibility — waiting for Phase 0.
+| Work | Priority | Mandatory | Status | Records |
+| --- | --- | --- | --- | --- |
+| V1-298 · [#298](https://github.com/yildizib/mirror-line/issues/298) | P0 | Yes | In progress | [Plan](features/F-298-v1-architecture-feasibility/plan.md) · [Tasks](features/F-298-v1-architecture-feasibility/tasks.md) · [Delivery](features/F-298-v1-architecture-feasibility/delivery-record.md) |
 
 ## Phase 2
 
@@ -42,15 +44,17 @@ Battery and connectivity — waiting for Phase 7.
 
 ## Phase 9
 
-iOS Primary — waiting for Phase 8.
+iOS Primary — deferred while Android-first work is active.
 
 ## Phase 10
 
-Desktop Companion — waiting for Phase 9.
+Desktop Companion — deferred while Android-first work is active.
 
 ## Phase 11
 
-Security, performance, and physical verification — waiting for Phase 10.
+Security, performance, and physical verification — waiting for mature
+feature flows. Execute the [Android lifecycle protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md)
+on working feature candidates and consolidate the evidence here.
 
 ## Phase 12
 

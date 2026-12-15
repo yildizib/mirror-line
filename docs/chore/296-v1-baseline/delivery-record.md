@@ -2,10 +2,8 @@
 
 ## Current handoff note
 
-2026-12-15 — 3/5 leaf tasks complete. The empty `develop` base is `d45974a`;
-`47c37fe` contains the legacy reference. The work branch is
-`chore/296-v1-baseline`. Next: rerun the local gate on the delivery-record
-commit and attach the fixed candidate evidence to the PR.
+2026-12-15 — 5/5 leaf tasks complete. [PR #297](https://github.com/yildizib/mirror-line/pull/297)
+merged into `develop`. Continue with [V1-298](../../features/F-298-v1-architecture-feasibility/plan.md).
 
 ## Baseline evidence
 
@@ -28,9 +26,21 @@ commit and attach the fixed candidate evidence to the PR.
 
 ## Final acceptance
 
-The final candidate, gate result, merge, and cleanup disposition are recorded
-in [issue #296](https://github.com/yildizib/mirror-line/issues/296) and its
-linked PR. No physical-device or production acceptance is in scope.
+K1–K3 passed on `a8a41339464e5ba15d5fdca770374f2b69868ff6`.
+[PR #297](https://github.com/yildizib/mirror-line/pull/297) records the
+review, test, build, and quality evidence for that exact candidate. The
+entry points keep platform and Spring dependencies out of shared business
+logic; the bootstrap adds no domain or application feature. The accepted
+tree is identical to merge `edeb4a2df3dd3b0985cae1f49ba62c0db9c091a1`.
+No physical-device or production acceptance is in scope.
+
+## Operational closure
+
+[Issue #296](https://github.com/yildizib/mirror-line/issues/296) is closed.
+The local and remote task branches and both detached verification worktrees
+were removed. Task-owned Gradle caches and build, test, and QA outputs were
+removed after the acceptance summary and checksums were recorded in the PR.
+No Docker resources were created. The main checkout remains.
 
 ## Integrated evidence
 

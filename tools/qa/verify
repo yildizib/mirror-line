@@ -94,8 +94,6 @@ def main():
             "build-and-test",
             gradle + [
                 ":apps:android:assembleDebug",
-                ":apps:client:compileKotlinDesktop",
-                ":apps:client:compileKotlinIosSimulatorArm64",
                 ":apps:server:test",
                 ":apps:server:bootJar",
             ],
