@@ -2,11 +2,12 @@
 
 ## Current handoff note
 
-2026-12-15 — 5/8 tasks complete. The work branch is
+2026-12-15 — 6/8 tasks complete. The work branch is
 `feature/300-primary-account-sessions`, based on Phase 1 merge `7756eda`.
 The Pure Kotlin policies and debug-only Android account walkthrough are in
 place. Android registration, email verification and first login against the
-local server passed. Next: T4a session lifecycle. No PR is open.
+local server passed. T4a session lifecycle passed. Next: T5 account
+security and recovery. No PR is open.
 
 ## Targeted evidence
 
@@ -77,6 +78,19 @@ local server passed. Next: T4a session lifecycle. No PR is open.
   two distinct hashes with the expected access and refresh lifetimes.
   Android keeps this session only in memory at this checkpoint. Restoration,
   refresh, logout and immediate server-side revocation remain in T4a.
+
+## 2C session evidence
+
+- Solo verification passed: ktlint, Detekt, server archive, API 37
+  instrumentation, nine server tests and sixteen account-core tests.
+  Kover measured 346/356 server lines and 142/142 account-core lines.
+- In PostgreSQL integration, two concurrent refresh requests for the same
+  expired-access session returned one success and one unauthorized response.
+  Logout revoked the new pair and the API rejected its subsequent use.
+- On the API 37 emulator against the local server, a verified synthetic user
+  signed in and reached the unpaired home. After stopping and restarting the
+  app, the encrypted session restored successfully. Signing out returned
+  to welcome; a second restart remained signed out.
 
 ## Final acceptance
 

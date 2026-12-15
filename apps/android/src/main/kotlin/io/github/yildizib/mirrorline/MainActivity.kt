@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.MirrorLineApp
+import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -15,7 +16,7 @@ class MainActivity : ComponentActivity() {
         val accounts =
             if (demoEnabled && intent.getBooleanExtra("local_registration", false)) {
                 val api = LocalAccountApi(installationId())
-                LocalAccountConnections(api, api)
+                LocalAccountConnections(api, api, SessionLifecycle(api, AndroidSessionStore(applicationContext)))
             } else {
                 null
             }

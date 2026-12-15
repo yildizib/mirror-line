@@ -2,13 +2,17 @@
 
 package io.github.yildizib.mirrorline.client.account.presentation
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
 import io.github.yildizib.mirrorline.client.account.presentation.login.SignInRoute
@@ -18,13 +22,37 @@ private enum class LocalAccountScreen { Welcome, Registration, SignIn }
 
 @Composable
 internal fun LiveAccount(accounts: LocalAccountConnections) {
-    var screen by rememberSaveable { mutableStateOf(LocalAccountScreen.Welcome) }
-    var session by remember { mutableStateOf<PrimarySession?>(null) }
+    val sessions = viewModel { SessionViewModel(accounts.session) }
+    val state by sessions.state.collectAsStateWithLifecycle()
     Text("Local account test")
-    if (session != null) {
-        Heading("Your devices", "No devices paired yet.")
-        return
+    when (val session = state) {
+        SessionScreen.Checking -> {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+
+        SessionScreen.SignedOut -> {
+            SignedOutAccount(accounts, sessions::use)
+        }
+
+        SessionScreen.RestoreFailed -> {
+            Heading("Session check unavailable", "Connect to the local server and try again.")
+            PrimaryAction("Retry session check", onClick = sessions::restore)
+        }
+
+        is SessionScreen.Active -> {
+            Heading("Your devices", "No devices paired yet.")
+            if (session.signOutFailed) Text("Could not finish signing out. Try again.")
+            PrimaryAction("Sign out", onClick = sessions::signOut)
+        }
     }
+}
+
+@Composable
+private fun SignedOutAccount(
+    accounts: LocalAccountConnections,
+    onSession: (PrimarySession) -> Unit,
+) {
+    var screen by rememberSaveable { mutableStateOf(LocalAccountScreen.Welcome) }
     when (screen) {
         LocalAccountScreen.Welcome -> {
             Heading("Welcome", "Create a test account to verify the connection to the local server.")
@@ -45,7 +73,7 @@ internal fun LiveAccount(accounts: LocalAccountConnections) {
         LocalAccountScreen.SignIn -> {
             SignInRoute(
                 signIn = accounts.signIn,
-                onSession = { session = it },
+                onSession = onSession,
                 onBack = { screen = LocalAccountScreen.Welcome },
             )
         }

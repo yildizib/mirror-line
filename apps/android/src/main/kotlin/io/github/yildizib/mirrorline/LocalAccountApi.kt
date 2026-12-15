@@ -3,6 +3,9 @@ package io.github.yildizib.mirrorline
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
 import io.github.yildizib.mirrorline.client.account.application.Registration
 import io.github.yildizib.mirrorline.client.account.application.RegistrationOutcome
+import io.github.yildizib.mirrorline.client.account.application.RestoreSession
+import io.github.yildizib.mirrorline.client.account.application.SessionGateway
+import io.github.yildizib.mirrorline.client.account.application.SessionStatus
 import io.github.yildizib.mirrorline.client.account.application.SignIn
 import io.github.yildizib.mirrorline.client.account.application.SignInOutcome
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +23,8 @@ private const val HTTP_TOO_MANY_REQUESTS = 429
 internal class LocalAccountApi(
     private val installationId: String,
 ) : Registration,
-    SignIn {
+    SignIn,
+    SessionGateway {
     override suspend fun register(
         email: String,
         password: String,
@@ -47,29 +51,74 @@ internal class LocalAccountApi(
         password: String,
     ): SignInOutcome {
         val body = JSONObject().put("email", email).put("password", password).put("installationId", installationId)
-        return send("/sign-in", body, SignInOutcome.Unavailable) { connection ->
+        return send("/sign-in", SignInOutcome.Unavailable, ApiRequest(body = body)) { connection ->
             when (connection.responseCode) {
-                HttpURLConnection.HTTP_OK -> parseSession(connection)
-                HttpURLConnection.HTTP_UNAUTHORIZED -> SignInOutcome.Rejected
-                HttpURLConnection.HTTP_CONFLICT -> SignInOutcome.ApprovalRequired
-                HTTP_TOO_MANY_REQUESTS -> SignInOutcome.RateLimited(connection.getHeaderFieldLong("Retry-After", 1))
-                else -> SignInOutcome.Unavailable
+                HttpURLConnection.HTTP_OK -> {
+                    parseSession(connection)?.let(SignInOutcome::Accepted) ?: SignInOutcome.Unavailable
+                }
+
+                HttpURLConnection.HTTP_UNAUTHORIZED -> {
+                    SignInOutcome.Rejected
+                }
+
+                HttpURLConnection.HTTP_CONFLICT -> {
+                    SignInOutcome.ApprovalRequired
+                }
+
+                HTTP_TOO_MANY_REQUESTS -> {
+                    SignInOutcome.RateLimited(connection.getHeaderFieldLong("Retry-After", 1))
+                }
+
+                else -> {
+                    SignInOutcome.Unavailable
+                }
             }
         }
     }
 
-    private fun parseSession(connection: HttpURLConnection): SignInOutcome =
+    override suspend fun check(accessToken: String): SessionStatus =
+        send("/session", SessionStatus.Unavailable, ApiRequest("GET", accessToken), ::status)
+
+    override suspend fun refresh(refreshToken: String): RestoreSession =
+        send("/session/refresh", RestoreSession.Unavailable, ApiRequest(token = refreshToken)) { connection ->
+            when (connection.responseCode) {
+                HttpURLConnection.HTTP_OK -> {
+                    val session = parseSession(connection)
+                    if (session == null) RestoreSession.Unavailable else RestoreSession.Active(session)
+                }
+
+                HttpURLConnection.HTTP_UNAUTHORIZED -> {
+                    RestoreSession.SignedOut
+                }
+
+                else -> {
+                    RestoreSession.Unavailable
+                }
+            }
+        }
+
+    override suspend fun revoke(refreshToken: String): SessionStatus =
+        send("/session", SessionStatus.Unavailable, ApiRequest("DELETE", refreshToken), ::status)
+
+    private fun status(connection: HttpURLConnection): SessionStatus =
+        when (connection.responseCode) {
+            HttpURLConnection.HTTP_NO_CONTENT -> SessionStatus.Accepted
+            HttpURLConnection.HTTP_UNAUTHORIZED -> SessionStatus.Rejected
+            else -> SessionStatus.Unavailable
+        }
+
+    private fun parseSession(connection: HttpURLConnection): PrimarySession? =
         try {
             val json = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
             val access = json.getString("accessToken")
             val refresh = json.getString("refreshToken")
             if (access.isBlank() || refresh.isBlank()) {
-                SignInOutcome.Unavailable
+                null
             } else {
-                SignInOutcome.Accepted(PrimarySession(access, refresh))
+                PrimarySession(access, refresh)
             }
         } catch (_: JSONException) {
-            SignInOutcome.Unavailable
+            null
         }
 
     private suspend fun submit(
@@ -77,7 +126,7 @@ internal class LocalAccountApi(
         body: JSONObject,
         rejected: RegistrationOutcome,
     ): RegistrationOutcome =
-        send(path, body, RegistrationOutcome.Unavailable) { connection ->
+        send(path, RegistrationOutcome.Unavailable, ApiRequest(body = body)) { connection ->
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_ACCEPTED, HttpURLConnection.HTTP_NO_CONTENT -> RegistrationOutcome.Accepted
                 HttpURLConnection.HTTP_BAD_REQUEST -> rejected
@@ -88,20 +137,23 @@ internal class LocalAccountApi(
 
     private suspend fun <T> send(
         path: String,
-        body: JSONObject,
         unavailable: T,
+        request: ApiRequest,
         respond: (HttpURLConnection) -> T,
     ): T =
         withContext(Dispatchers.IO) {
             val connection = URI.create("$LOCAL_ACCOUNTS_URL$path").toURL().openConnection() as HttpURLConnection
             try {
-                connection.requestMethod = "POST"
+                connection.requestMethod = request.method
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = REQUEST_TIMEOUT_MILLIS
                 connection.readTimeout = REQUEST_TIMEOUT_MILLIS
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().encodeToByteArray()) }
+                request.token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+                request.body?.let { body ->
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    connection.outputStream.use { it.write(body.toString().encodeToByteArray()) }
+                }
                 respond(connection)
             } catch (_: IOException) {
                 unavailable
@@ -109,4 +161,10 @@ internal class LocalAccountApi(
                 connection.disconnect()
             }
         }
+
+    private class ApiRequest(
+        val method: String = "POST",
+        val token: String? = null,
+        val body: JSONObject? = null,
+    )
 }

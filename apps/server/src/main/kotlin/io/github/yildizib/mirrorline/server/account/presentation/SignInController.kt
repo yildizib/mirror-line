@@ -3,7 +3,6 @@ package io.github.yildizib.mirrorline.server.account.presentation
 import io.github.yildizib.mirrorline.account.application.SignInResult
 import io.github.yildizib.mirrorline.server.account.infrastructure.SignInTransactions
 import jakarta.servlet.http.HttpServletRequest
-import org.springframework.http.CacheControl
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
@@ -51,15 +50,7 @@ internal class SignInController(
     private fun response(result: SignInResult): ResponseEntity<*> =
         when (result) {
             is SignInResult.SignedIn -> {
-                val session = result.credentials
-                val body =
-                    SignInResponse(
-                        session.accessToken,
-                        session.refreshToken,
-                        session.accessExpiresAt.toString(),
-                        session.refreshExpiresAt.toString(),
-                    )
-                ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body)
+                sessionResponse(result.credentials)
             }
 
             SignInResult.Rejected -> {
@@ -83,11 +74,4 @@ internal class SignInRequest(
     val email: String?,
     val password: String?,
     val installationId: UUID?,
-)
-
-internal class SignInResponse(
-    val accessToken: String,
-    val refreshToken: String,
-    val accessExpiresAt: String,
-    val refreshExpiresAt: String,
 )

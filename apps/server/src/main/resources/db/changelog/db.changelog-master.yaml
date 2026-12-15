@@ -13,3 +13,13 @@ databaseChangeLog:
         - sqlFile:
             path: 002-primary-session.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 003-session-revocation
+      author: mirrorline
+      changes:
+        - addColumn:
+            tableName: device_session
+            columns:
+              - column:
+                  name: revoked_at
+                  type: TIMESTAMPTZ

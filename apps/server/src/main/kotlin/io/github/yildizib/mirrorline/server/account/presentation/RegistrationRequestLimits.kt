@@ -7,7 +7,7 @@ import java.time.Clock
 private const val SECONDS_PER_WINDOW = 60L
 private const val MAX_BUCKETS = 10_000
 
-internal enum class RegistrationOperation { Register, Verify, Resend }
+internal enum class RegistrationOperation { Register, Verify, Resend, CheckSession, RefreshSession, RevokeSession }
 
 @Component
 internal class RegistrationRequestLimits(

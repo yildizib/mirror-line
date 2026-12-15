@@ -29,16 +29,13 @@ class PrimarySignIn(
         accountId: Long,
         installationId: String,
     ): SignInResult {
-        val createdAt = now()
-        val access = tokens.issue()
-        val refresh = tokens.issue()
-        val credentials = SessionCredentials(access.value, refresh.value, createdAt + 1.hours, createdAt + 90.days)
+        val issued = tokens.startAt(now())
         sessions.replace(
             accountId,
             installationId,
-            SessionHashes(access.hash, refresh.hash, credentials.accessExpiresAt, credentials.refreshExpiresAt),
+            issued.hashes,
         )
-        return SignInResult.SignedIn(credentials)
+        return SignInResult.SignedIn(issued.credentials)
     }
 }
 
@@ -61,6 +58,21 @@ fun interface PrimaryPasswordCheck {
 
 fun interface SessionTokens {
     fun issue(): IssuedSessionToken
+}
+
+internal class SessionIssuance(
+    val credentials: SessionCredentials,
+    val hashes: SessionHashes,
+)
+
+internal fun SessionTokens.startAt(now: Instant): SessionIssuance {
+    val access = issue()
+    val refresh = issue()
+    val credentials = SessionCredentials(access.value, refresh.value, now + 1.hours, now + 90.days)
+    return SessionIssuance(
+        credentials,
+        SessionHashes(access.hash, refresh.hash, credentials.accessExpiresAt, credentials.refreshExpiresAt),
+    )
 }
 
 class IssuedSessionToken(

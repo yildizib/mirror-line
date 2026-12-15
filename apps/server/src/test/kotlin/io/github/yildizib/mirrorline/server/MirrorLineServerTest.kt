@@ -35,6 +35,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
 
 @SpringBootTest(
@@ -167,10 +168,57 @@ class MirrorLineServerTest {
         assertThat(sessionHash()).isNotEqualTo(original)
     }
 
-    private fun signIn(installation: UUID): HttpResponse<String> =
+    @Test
+    fun `concurrent refresh rotates once and logout revokes the rotated pair`() {
+        register("renewal")
+        outbox.dispatch()
+        assertThat(verify("renewal", mailCode("renewal")).statusCode()).isEqualTo(204)
+        val original = sessionTokens(signIn(UUID.randomUUID(), "renewal"))
+        val refresh = sessionRequest("POST", "/refresh", original.second)
+        assertThat(sessionStatus("GET", "", original.first)).isEqualTo(204)
+        clock.advance(Duration.ofHours(1))
+        assertThat(sessionStatus("GET", "", original.first)).isEqualTo(401)
+        val attempts = List(2) { client.sendAsync(refresh, HttpResponse.BodyHandlers.ofString()) }
+        CompletableFuture.allOf(*attempts.toTypedArray()).join()
+        val responses = attempts.map { it.join() }
+        assertThat(responses.map { it.statusCode() }).containsExactlyInAnyOrder(200, 401)
+        val renewed = sessionTokens(responses.single { it.statusCode() == 200 })
+        assertThat(sessionStatus("GET", "", renewed.first)).isEqualTo(204)
+        assertThat(sessionStatus("DELETE", "", renewed.second)).isEqualTo(204)
+        assertThat(sessionStatus("GET", "", renewed.first)).isEqualTo(401)
+        assertThat(sessionStatus("POST", "/refresh", renewed.second)).isEqualTo(401)
+    }
+
+    private fun sessionTokens(response: HttpResponse<String>): Pair<String, String> {
+        assertThat(response.statusCode()).isEqualTo(200)
+        val json = JsonMapper.shared().readTree(response.body())
+        return json.path("accessToken").asString() to json.path("refreshToken").asString()
+    }
+
+    private fun sessionRequest(
+        method: String,
+        path: String,
+        token: String,
+    ): HttpRequest =
+        HttpRequest
+            .newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts/session$path"))
+            .header("Authorization", "Bearer $token")
+            .method(method, HttpRequest.BodyPublishers.noBody())
+            .build()
+
+    private fun sessionStatus(
+        method: String,
+        path: String,
+        token: String,
+    ): Int = client.send(sessionRequest(method, path, token), HttpResponse.BodyHandlers.discarding()).statusCode()
+
+    private fun signIn(
+        installation: UUID,
+        alias: String = "primary",
+    ): HttpResponse<String> =
         post(
             "/sign-in",
-            """{"email":"primary@example.test","password":"Good-123","installationId":"$installation"}""",
+            """{"email":"$alias@example.test","password":"Good-123","installationId":"$installation"}""",
         )
 
     private fun sessionHash(): String? =
