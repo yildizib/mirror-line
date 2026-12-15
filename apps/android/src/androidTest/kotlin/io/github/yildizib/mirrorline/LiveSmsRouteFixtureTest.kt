@@ -3,6 +3,10 @@ package io.github.yildizib.mirrorline
 import android.content.Context
 import android.os.Bundle
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.yildizib.mirrorline.calls.domain.CallSim
+import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
+import io.github.yildizib.mirrorline.calls.domain.IncomingCallId
+import io.github.yildizib.mirrorline.calls.domain.IncomingCallState
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
@@ -34,7 +38,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.util.UUID
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 
 private const val LIVE_FIXTURE = "phase5-live-sms.json"
 private const val LIVE_FIXTURE_DATABASE = "sms-live-route-fixture.db"
@@ -55,6 +61,10 @@ class LiveSmsRouteFixtureTest {
 
                 "grantForeground", "revokeForeground" -> {
                     fixture.foregroundGrant(enable = stage == "grantForeground")
+                }
+
+                "callRing", "callEnd", "callStaleSim" -> {
+                    fixture.sendCall(stage)
                 }
 
                 "idle", "serve" -> {
@@ -94,6 +104,37 @@ private class LiveSmsRouteFixture(
     private val directory = LocalDeliveryKeys(recipients)
     private val file get() = File(context.filesDir, LIVE_FIXTURE)
     private val permission = SmsPermission.Send.sharingPermission
+
+    suspend fun sendCall(stage: String) {
+        val link = sourceLink().delivery
+        val scope = CallCaptureScope(link.challengeId, link.consent.revision, link.lifecycleRevision)
+        val active = currentSim()
+        val current = CallSim(active.slot, active.activationId)
+        val stale = stage == "callStaleSim"
+        val sim = if (stale) current.copy(activationId = UUID.randomUUID().toString()) else current
+        val callId = if (stale) UUID.randomUUID().toString() else CALL_FIXTURE_ID
+        val ended = stage == "callEnd" || stale
+        val now = Clock.System.now()
+        val event =
+            IncomingCallEvent(
+                IncomingCallId(link.local.deviceId, callId, sim),
+                if (ended) 1 else 0,
+                now,
+                if (ended) IncomingCallState.Unknown else IncomingCallState.Ringing,
+                if (stale) "+12025550198" else "+12025550199",
+            )
+        AndroidCallStore(context).use { store ->
+            // The mismatched activation represents an old signed record retained by Primary.
+            store.grant(scope, sim, true)
+            try {
+                store.capture(scope, event, (now + 2.minutes).toEpochMilliseconds())
+                val delivery = AndroidCallDelivery(context, store, deliveryCrypto, keys, LocalDeliveryQueue()) { sim }
+                assertEquals(1, delivery.send(link).value())
+            } finally {
+                store.grant(scope, sim, false)
+            }
+        }
+    }
 
     suspend fun configure(enable: Boolean) {
         val snapshot = sourceSnapshot()
@@ -370,6 +411,8 @@ private class LiveSmsRouteFixture(
 }
 
 private fun <T> PairingResult<T>.value(): T = (this as PairingResult.Success).value
+
+private const val CALL_FIXTURE_ID = "31100000-0000-4000-8000-000000000001"
 
 private fun emit(
     field: String,
