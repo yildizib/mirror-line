@@ -40,6 +40,27 @@ PostgreSQL-backed server tests and Android debug assembly passed. Coverage
 includes format and ambiguous characters, account attempt exhaustion and
 reset, a manual/QR claim race with one winner, and expiry at three minutes.
 
+## T4 — Source consent and role quotas
+
+2026-12-15 — Local, single-agent verification on two API 37 emulators.
+A newly linked Source showed all eight Data and Actions controls off.
+Enabling View SMS submitted signed consent revision 1. PostgreSQL stored
+only `view-sms` and its signature. After a force-stop, the Source reopened
+sharing settings and recovered the verified consent; all actions were off.
+Disabling View SMS stored an empty grant set at revision 2.
+
+The local Gradle quality gates passed. PostgreSQL-backed tests reject a
+wrong credential, tampered permission set and delayed signed change; retrying
+the same signed change is idempotent. Pure Kotlin Companion fixtures test
+the Source ceiling and denial for stale, expired, suspended and wrong-role
+authority. Source and Companion quotas are independently configurable, with
+default limits of five per role. The Source cap is evaluated inside approval;
+lowering it does not remove existing links.
+
+These controls establish category consent. Collection, actual actions,
+per-SIM selection and per-app notification opt-in are exercised in their
+respective event phases.
+
 ## Final acceptance
 
 Pending K1–K5. Record the candidate and base SHAs, repository quality gate,

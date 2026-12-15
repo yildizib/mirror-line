@@ -54,6 +54,26 @@ object PairingEncoding {
         return "${digits.take(COMPARISON_BYTES)}-${digits.drop(COMPARISON_BYTES)}"
     }
 
+    fun sourceConsent(
+        transcript: PairingTranscript,
+        linkRevision: Long,
+        consent: SourceConsent,
+    ): ByteArray =
+        encode(
+            listOf(
+                VERSION,
+                "source-consent",
+                transcript.accountId,
+                transcript.offer.challengeId,
+                transcript.source.deviceId,
+                transcript.source.keyId,
+                transcript.primary.deviceId,
+                transcript.primary.keyId,
+                linkRevision.toString(),
+                consent.revision.toString(),
+            ) + consent.permissions.map(SharingPermission::id).sorted(),
+        )
+
     private fun encode(fields: List<String>): ByteArray {
         val utf8 = fields.map(String::encodeToByteArray)
         val result = ByteArray(utf8.sumOf { LENGTH_BYTES + it.size })

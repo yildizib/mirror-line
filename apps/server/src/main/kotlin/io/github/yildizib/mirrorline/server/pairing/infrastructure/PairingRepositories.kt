@@ -24,5 +24,11 @@ internal interface PairingChallengeRows : JpaRepository<PairingChallengeRow, Lon
 internal interface PairedSourceRows : JpaRepository<PairedSourceRow, Long> {
     fun findByChallengeId(challengeId: UUID): PairedSourceRow?
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from PairedSourceRow s where s.challengeId = :challengeId")
+    fun lockByChallengeId(challengeId: UUID): PairedSourceRow?
+
     fun findByPrimaryIdOrderByRevision(primaryId: Long): List<PairedSourceRow>
+
+    fun countByPrimaryId(primaryId: Long): Long
 }

@@ -5,11 +5,15 @@ import com.icegreen.greenmail.util.ServerSetup
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
+import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceConsentTransactions
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
@@ -81,6 +85,9 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var pairingProgress: PairingProgress
+
+    @Autowired
+    private lateinit var sourceConsent: SourceConsentTransactions
 
     @MockitoSpyBean
     private lateinit var sender: JavaMailSender
@@ -323,6 +330,8 @@ class MirrorLineServerTest {
         assertThat(pairing.claim(accessToken, issued.offer, primaryKey)).isNull()
         val linked = checkNotNull(pairingProgress.forPrimary(id, accessToken)?.linked)
         assertThat(linked.authorizationSignature).isEqualTo(approval.authorizationSignature)
+        assertThat(linked.consentPermissions).isEmpty()
+        assertSignedSourceConsent(issued.credential, source, won.transcript, approval.revision)
         assertThat(sessionStatus("GET", "", accessToken)).isEqualTo(204)
         val insertCount = "select count(*) from paired_source where challenge_id = ?"
         val stored = database.queryForObject(insertCount, Int::class.java, id)
@@ -333,6 +342,29 @@ class MirrorLineServerTest {
         assertThat(pairingProgress.forSource(id, issued.credential)?.linked?.revision).isEqualTo(approval.revision)
         clock.advance(Duration.ofMinutes(27))
         assertThat(pairingProgress.forSource(id, issued.credential)).isNull()
+    }
+
+    private fun assertSignedSourceConsent(
+        credential: String,
+        source: KeyPair,
+        transcript: PairingTranscript,
+        linkRevision: Long,
+    ) {
+        val id = UUID.fromString(transcript.offer.challengeId)
+        val view = SourceConsent(1, setOf(SharingPermission.ViewSms))
+        val permissionProof = sign(source, PairingEncoding.sourceConsent(transcript, linkRevision, view))
+        assertThat(sourceConsent.update(id, "wrong-credential", view, permissionProof)).isFalse()
+        assertThat(sourceConsent.update(id, credential, view.copy(permissions = emptySet()), permissionProof)).isFalse()
+        assertThat(sourceConsent.update(id, credential, view, permissionProof)).isTrue()
+        assertThat(sourceConsent.update(id, credential, view, permissionProof)).isTrue()
+
+        val remove = SourceConsent(2)
+        val removalProof = sign(source, PairingEncoding.sourceConsent(transcript, linkRevision, remove))
+        assertThat(sourceConsent.update(id, credential, remove, removalProof)).isTrue()
+        assertThat(sourceConsent.update(id, credential, view, permissionProof)).isFalse()
+        val status = pairingProgress.forSource(id, credential)?.linked
+        assertThat(status?.consentRevision).isEqualTo(2)
+        assertThat(status?.consentPermissions).isEmpty()
     }
 
     @Test

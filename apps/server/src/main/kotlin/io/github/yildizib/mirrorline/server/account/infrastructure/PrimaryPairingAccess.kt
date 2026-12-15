@@ -31,6 +31,14 @@ internal class PrimaryPairingAccess(
             .findById(accountId)
             .orElse(null)
             ?.let { it.verifiedAt != null && it.deletedAt == null && it.authorityGeneration == generation } == true
+
+    fun lockCurrentGeneration(
+        accountId: Long,
+        generation: Long,
+    ): Boolean {
+        val account = accounts.lockById(accountId) ?: return false
+        return account.verifiedAt != null && account.deletedAt == null && account.authorityGeneration == generation
+    }
 }
 
 internal class PairingOwner(

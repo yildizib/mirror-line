@@ -5,9 +5,11 @@ import io.github.yildizib.mirrorline.pairing.application.ClaimedPairing
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.application.PairingConfirmation
 import io.github.yildizib.mirrorline.pairing.application.PendingPairing
+import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.ManualPairingCode
 import io.github.yildizib.mirrorline.pairing.domain.PairingClaimPolicy
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.PairingQuota
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.server.account.infrastructure.OpaqueSessionTokens
 import io.github.yildizib.mirrorline.server.account.infrastructure.PairingOwner
@@ -33,6 +35,7 @@ internal class PairingTransactions(
     private val tokens: OpaqueSessionTokens,
     private val clock: Clock,
     private val manualAttempts: ManualPairingAttempts,
+    private val quota: PairingQuota,
 ) {
     private val random = SecureRandom()
 
@@ -146,7 +149,11 @@ internal class PairingTransactions(
     ): Boolean {
         val now = clock.instant()
         val expectedRevision = primary.revision + 1
-        if (!challenge.isApprovable(expectedRevision, approval, now)) return false
+        if (!challenge.isApprovable(expectedRevision, approval, now) ||
+            !quota.allowsNewLink(DeviceRole.Source, sources.countByPrimaryId(primary.id))
+        ) {
+            return false
+        }
         val exchange = buildExchange(challenge, primary)
         val confirmed =
             exchange?.let {

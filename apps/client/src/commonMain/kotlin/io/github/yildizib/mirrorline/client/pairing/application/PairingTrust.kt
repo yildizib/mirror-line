@@ -4,6 +4,7 @@ import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
@@ -60,5 +61,14 @@ class PairingTrust(
         val source = exchange.sourceProof ?: return false
         val proof = PairingEncoding.transcript(exchange.transcript, PairingPurpose.SourceConfirmation)
         return keys.verify(exchange.sourcePublicKey, proof, source)
+    }
+
+    fun verifiedConsent(
+        exchange: PairingExchange,
+        signed: SignedSourceConsent?,
+    ): SourceConsent? {
+        if (signed == null) return SourceConsent()
+        val bytes = PairingEncoding.sourceConsent(exchange.transcript, exchange.revision, signed.consent)
+        return signed.consent.takeIf { keys.verify(exchange.sourcePublicKey, bytes, signed.signature) }
     }
 }

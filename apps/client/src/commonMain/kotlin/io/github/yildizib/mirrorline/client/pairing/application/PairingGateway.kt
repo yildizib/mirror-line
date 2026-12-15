@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.client.pairing.application
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 
 interface PairingGateway {
     suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer>
@@ -36,6 +37,12 @@ interface PairingGateway {
         offer: PairingOffer,
         approval: PairingApproval,
     ): PairingResult<Unit>
+
+    suspend fun updateSourceConsent(
+        offer: SourcePairingOffer,
+        consent: SourceConsent,
+        signature: String,
+    ): PairingResult<Unit>
 }
 
 interface PairingDeviceKeys {
@@ -58,12 +65,17 @@ class PairingStorageException(
     cause: Throwable,
 ) : Exception("Device pairing storage failed.", cause)
 
-fun interface PairingAuthorityStore {
-    suspend fun save(
-        exchange: PairingExchange,
-        approval: PairingApproval,
-    )
+interface PairingAuthorityStore {
+    suspend fun save(link: LinkedSource)
+
+    suspend fun load(): LinkedSource?
 }
+
+class LinkedSource(
+    val offer: SourcePairingOffer,
+    val exchange: PairingExchange,
+    val approval: PairingApproval,
+)
 
 class SourcePairingOffer(
     val offer: PairingOffer,
@@ -82,6 +94,12 @@ class PairingExchange(
 class PairingProgress(
     val exchange: PairingExchange?,
     val approval: PairingApproval?,
+    val consent: SignedSourceConsent?,
+)
+
+class SignedSourceConsent(
+    val consent: SourceConsent,
+    val signature: String,
 )
 
 sealed interface PairingResult<out T> {

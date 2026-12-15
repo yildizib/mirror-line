@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.server.pairing.presentation
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.ClaimedExchange
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgressView
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.currentConsent
 
 internal class SourceOfferResponse(
     val offer: PairingOfferResponse,
@@ -40,6 +41,13 @@ internal class PairingLinkedResponse(
 internal class PairingProgressResponse(
     val exchange: PairingExchangeResponse?,
     val linked: PairingLinkedResponse?,
+    val consent: SourceConsentResponse?,
+)
+
+internal class SourceConsentResponse(
+    val revision: Long,
+    val permissions: Set<String>,
+    val signature: String,
 )
 
 internal fun PairingOffer.publicView(): PairingOfferResponse =
@@ -69,5 +77,11 @@ internal fun PairingProgressView.publicView(): PairingProgressResponse =
                 it.authorizationSignature,
                 it.approvalSignature,
             )
+        },
+        linked?.let { source ->
+            source.consentSignature?.let { signature ->
+                val consent = source.currentConsent()
+                SourceConsentResponse(consent.revision, consent.permissions.map { it.id }.toSet(), signature)
+            }
         },
     )

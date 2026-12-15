@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
                 PairingConnections(
                     LocalPairingApi(keys),
                     keys,
-                    AndroidPairingAuthorityStore(applicationContext),
+                    AndroidPairingAuthorityStore(applicationContext, keys),
                     AndroidPairingQrControls,
                 )
             }

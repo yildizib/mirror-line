@@ -95,7 +95,7 @@ class ConfirmedPairing internal constructor(
     val sourceSignature: String,
 )
 
-class PairingApproval(
+data class PairingApproval(
     val revision: Long,
     val validUntil: Instant,
     val confirmationSignature: String,

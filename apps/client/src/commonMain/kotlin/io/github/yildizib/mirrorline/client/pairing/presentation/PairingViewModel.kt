@@ -2,14 +2,17 @@ package io.github.yildizib.mirrorline.client.pairing.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.yildizib.mirrorline.client.pairing.application.LinkedSource
 import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
+import io.github.yildizib.mirrorline.client.pairing.application.SignedSourceConsent
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.ManualPairingCode
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,18 +32,45 @@ internal data class PairingUiState(
 
 internal class PairingViewModel(
     private val connections: PairingConnections,
-    private val accessToken: () -> String?,
+    private val accessToken: (() -> String?)?,
 ) : ViewModel() {
     private val trust = PairingTrust(connections.keys, Clock.System::now)
     private val gateway = connections.gateway
     private val currentAccessToken: String
-        get() = accessToken() ?: throw PairingRejected()
+        get() = accessToken?.invoke() ?: throw PairingRejected()
     private val mutableState = MutableStateFlow(PairingUiState())
     val state = mutableState.asStateFlow()
     private var sourceOffer: SourcePairingOffer? = null
     private var exchange: PairingExchange? = null
+    private var restoredConsent = SourceConsent()
+    val consentSession: SourceConsentSession?
+        get() {
+            val offer = sourceOffer
+            val confirmed = exchange
+            return if (state.value.linked && offer != null && confirmed != null) {
+                SourceConsentSession(offer, confirmed, restoredConsent)
+            } else {
+                null
+            }
+        }
     private var sourceConfirmation: String? = null
     private var request: Job? = null
+
+    init {
+        if (accessToken == null) {
+            launch {
+                val saved = connections.authority.load()
+                if (saved == null) {
+                    PairingUiState()
+                } else {
+                    restoredConsent = restoreSource(saved, connections, trust)
+                    sourceOffer = saved.offer
+                    exchange = saved.exchange
+                    PairingUiState(offer = saved.offer.offer, linked = true)
+                }
+            }
+        }
+    }
 
     fun startSource() {
         launch {
@@ -109,6 +139,7 @@ internal class PairingViewModel(
         sourceOffer = null
         exchange = null
         sourceConfirmation = null
+        restoredConsent = SourceConsent()
         mutableState.value = PairingUiState()
     }
 
@@ -118,7 +149,7 @@ internal class PairingViewModel(
         val approval = progress.approval
         val sourceConfirmed = sourceConfirmation?.let { it == snapshot.sourceProof } == true
         return if (approval != null) {
-            saveLinkedSource(snapshot, approval, sourceConfirmed)
+            saveLinkedSource(offer, snapshot, approval, sourceConfirmed, progress.consent)
         } else {
             val comparison = trust.checkOffer(snapshot, offer.offer, onPrimary = false) ?: throw PairingRejected()
             exchange = snapshot.matching(exchange)
@@ -127,13 +158,18 @@ internal class PairingViewModel(
     }
 
     private suspend fun saveLinkedSource(
+        offer: SourcePairingOffer,
         snapshot: PairingExchange,
         approval: PairingApproval,
         sourceConfirmed: Boolean,
+        consent: SignedSourceConsent?,
     ): PairingUiState {
-        val confirmed = exchange?.takeIf { it.transcript == snapshot.transcript } ?: throw PairingRejected()
-        if (!sourceConfirmed || !trust.verifyLinked(confirmed, approval)) throw PairingRejected()
-        connections.authority.save(confirmed, approval)
+        val confirmed =
+            exchange?.takeIf {
+                sourceConfirmed && it.transcript == snapshot.transcript && trust.verifyLinked(it, approval)
+            } ?: throw PairingRejected()
+        restoredConsent = trust.verifiedConsent(confirmed, consent) ?: throw PairingRejected()
+        connections.authority.save(LinkedSource(offer, confirmed, approval))
         return state.value.copy(linked = true)
     }
 
@@ -164,6 +200,24 @@ internal class PairingViewModel(
                 mutableState.value = next.copy(pending = false)
             }
     }
+}
+
+private suspend fun restoreSource(
+    saved: LinkedSource,
+    connections: PairingConnections,
+    trust: PairingTrust,
+): SourceConsent {
+    val exchange = saved.exchange
+    if (connections.keys.publicKey() != exchange.sourcePublicKey || !trust.verifyLinked(exchange, saved.approval)) {
+        throw PairingRejected()
+    }
+    val progress = connections.gateway.sourceProgress(saved.offer).requireSuccess()
+    val live = progress.approval
+    val consent = trust.verifiedConsent(exchange, progress.consent)
+    if (progress.exchange?.transcript != exchange.transcript || live != saved.approval || consent == null) {
+        throw PairingRejected()
+    }
+    return consent
 }
 
 private fun PairingExchange.matching(original: PairingExchange?): PairingExchange {

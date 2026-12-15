@@ -1,6 +1,9 @@
 package io.github.yildizib.mirrorline.server.pairing.infrastructure
 
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
@@ -53,6 +56,7 @@ internal class PairingChallengeRow(
 @Entity
 @Table(name = "paired_source")
 @DynamicInsert
+@DynamicUpdate
 internal class PairedSourceRow(
     var primaryId: Long,
     var challengeId: UUID,
@@ -66,4 +70,10 @@ internal class PairedSourceRow(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     var id: Long = 0
+
+    @Enumerated(EnumType.STRING)
+    var linkStatus: LinkStatus = LinkStatus.Active
+    var consentRevision: Long = 0
+    var consentPermissions: String = ""
+    var consentSignature: String? = null
 }

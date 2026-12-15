@@ -5,11 +5,15 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PairingProgress
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
+import io.github.yildizib.mirrorline.client.pairing.application.SignedSourceConsent
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -83,6 +87,19 @@ internal class LocalPairingApi(
         return submit("/${offer.challengeId}/approve", ApiRequest(token = accessToken, body = body))
     }
 
+    override suspend fun updateSourceConsent(
+        offer: SourcePairingOffer,
+        consent: SourceConsent,
+        signature: String,
+    ): PairingResult<Unit> {
+        val body =
+            JSONObject()
+                .put("revision", consent.revision)
+                .put("permissions", JSONArray(consent.permissions.map { it.id }))
+                .put("signature", signature)
+        return submit("/${offer.offer.challengeId}/source-consent", ApiRequest(token = offer.credential, body = body))
+    }
+
     private fun progress(json: JSONObject): PairingProgress =
         PairingProgress(
             json.optJSONObject("exchange")?.let(::exchange),
@@ -94,6 +111,7 @@ internal class LocalPairingApi(
                     it.getString("authorizationSignature"),
                 )
             },
+            json.optJSONObject("consent")?.let(::consent),
         )
 
     private fun exchange(json: JSONObject): PairingExchange {
@@ -111,6 +129,14 @@ internal class LocalPairingApi(
         val proof = json.optString("sourceProof").takeUnless { it.isBlank() || it == "null" }
         return PairingExchange(transcript, sourceKey, primaryKey, json.getLong("revision"), proof)
     }
+}
+
+private fun consent(json: JSONObject): SignedSourceConsent {
+    val permissions = json.getJSONArray("permissions")
+    val ids = (0 until permissions.length()).map(permissions::getString).toSet()
+    val recognized = SharingPermission.entries.filterTo(mutableSetOf()) { it.id in ids }
+    require(recognized.size == ids.size)
+    return SignedSourceConsent(SourceConsent(json.getLong("revision"), recognized), json.getString("signature"))
 }
 
 private fun JSONObject.offer(): PairingOffer =

@@ -2,6 +2,8 @@ package io.github.yildizib.mirrorline.server.pairing.presentation
 
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.server.account.presentation.RegistrationOperation
 import io.github.yildizib.mirrorline.server.account.presentation.RegistrationRequestLimits
 import io.github.yildizib.mirrorline.server.account.presentation.accountProblem
@@ -9,6 +11,7 @@ import io.github.yildizib.mirrorline.server.account.presentation.accountRetryAft
 import io.github.yildizib.mirrorline.server.account.presentation.bearerToken
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceConsentTransactions
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.CacheControl
 import org.springframework.http.HttpHeaders
@@ -30,6 +33,7 @@ internal class PairingController(
     private val pairing: PairingTransactions,
     private val progress: PairingProgress,
     private val limits: RegistrationRequestLimits,
+    private val sourceConsent: SourceConsentTransactions,
 ) {
     @PostMapping
     fun offer(
@@ -129,6 +133,22 @@ internal class PairingController(
             }
         }
 
+    @PostMapping("/{id}/source-consent")
+    fun updateSourceConsent(
+        @PathVariable id: UUID,
+        @RequestBody request: SourceConsentRequest,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { credential ->
+            val consent = request.consent()
+            if (consent != null && sourceConsent.update(id, credential, consent, request.signature)) {
+                ResponseEntity.noContent().build<Void>()
+            } else {
+                rejected()
+            }
+        }
+
     private fun withPairingToken(
         id: UUID,
         authorization: String?,
@@ -170,6 +190,17 @@ internal class ManualPairingClaimRequest(
 internal class SourceProofRequest(
     val signature: String,
 )
+
+internal class SourceConsentRequest(
+    val revision: Long,
+    val permissions: Set<String>,
+    val signature: String,
+) {
+    fun consent(): SourceConsent? {
+        val selected = SharingPermission.entries.filterTo(mutableSetOf()) { it.id in permissions }
+        return SourceConsent(revision, selected).takeIf { revision > 0 && selected.size == permissions.size }
+    }
+}
 
 internal class PrimaryApprovalRequest(
     val revision: Long,

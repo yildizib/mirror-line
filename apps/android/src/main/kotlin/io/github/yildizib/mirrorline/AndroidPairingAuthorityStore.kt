@@ -1,33 +1,43 @@
 package io.github.yildizib.mirrorline
 
 import android.content.Context
+import io.github.yildizib.mirrorline.client.pairing.application.LinkedSource
 import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthorityStore
 import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
+import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.PairingParty
+import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.security.GeneralSecurityException
+import kotlin.time.Instant
+
+private const val AUTHORITY_RECORD = "source_authority"
 
 internal class AndroidPairingAuthorityStore(
     context: Context,
+    private val keys: AndroidPairingKeys,
 ) : PairingAuthorityStore {
     private val preferences = context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
     private val encryption = AndroidKeystoreBox("mirrorline-pairing-authority")
 
-    override suspend fun save(
-        exchange: PairingExchange,
-        approval: PairingApproval,
-    ) {
+    override suspend fun save(link: LinkedSource) {
         withContext(Dispatchers.IO) {
+            val exchange = link.exchange
+            val approval = link.approval
             val transcript = exchange.transcript
             val record =
                 JSONObject()
                     .put("accountId", transcript.accountId)
                     .put("challengeId", transcript.offer.challengeId)
                     .put("expiresAt", transcript.offer.expiresAt.toString())
+                    .put("credential", link.offer.credential)
                     .put("sourceId", transcript.source.deviceId)
                     .put("sourcePublicKey", exchange.sourcePublicKey)
                     .put("primaryId", transcript.primary.deviceId)
@@ -37,10 +47,52 @@ internal class AndroidPairingAuthorityStore(
                     .put("confirmationSignature", approval.confirmationSignature)
                     .put("authorizationSignature", approval.authorizationSignature)
             val encrypted = encrypt(record)
-            if (!preferences.edit().putString("source_authority", encrypted).commit()) {
+            if (!preferences.edit().putString(AUTHORITY_RECORD, encrypted).commit()) {
                 throw PairingStorageException(IOException("Could not save Source authority."))
             }
         }
+    }
+
+    override suspend fun load(): LinkedSource? =
+        withContext(Dispatchers.IO) {
+            val encrypted = preferences.getString(AUTHORITY_RECORD, null) ?: return@withContext null
+            try {
+                parse(JSONObject(decrypt(encrypted)))
+            } catch (cause: JSONException) {
+                throw PairingStorageException(cause)
+            } catch (cause: IllegalArgumentException) {
+                throw PairingStorageException(cause)
+            }
+        }
+
+    private fun decrypt(encrypted: String): String =
+        try {
+            encryption.decrypt(encrypted).decodeToString()
+        } catch (cause: IOException) {
+            throw PairingStorageException(cause)
+        } catch (cause: GeneralSecurityException) {
+            throw PairingStorageException(cause)
+        }
+
+    private fun parse(record: JSONObject): LinkedSource? {
+        val credential = record.optString("credential").takeIf(String::isNotEmpty) ?: return null
+        val sourceKey = record.getString("sourcePublicKey")
+        val primaryKey = record.getString("primaryPublicKey")
+        val source = PairingParty(record.getString("sourceId"), requireNotNull(keys.fingerprint(sourceKey)))
+        val primary = PairingParty(record.getString("primaryId"), requireNotNull(keys.fingerprint(primaryKey)))
+        val expiresAt = Instant.parse(record.getString("expiresAt"))
+        val offer = PairingOffer(record.getString("challengeId"), source.keyId, expiresAt)
+        val transcript = PairingTranscript(offer, record.getString("accountId"), source, primary)
+        val revision = record.getLong("revision")
+        val approval =
+            PairingApproval(
+                revision,
+                Instant.parse(record.getString("validUntil")),
+                record.getString("confirmationSignature"),
+                record.getString("authorizationSignature"),
+            )
+        val exchange = PairingExchange(transcript, sourceKey, primaryKey, revision, null)
+        return LinkedSource(SourcePairingOffer(offer, credential, null), exchange, approval)
     }
 
     private fun encrypt(record: JSONObject): String =

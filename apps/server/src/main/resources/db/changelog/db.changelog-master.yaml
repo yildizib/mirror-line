@@ -44,3 +44,10 @@ databaseChangeLog:
         - sqlFile:
             path: 006-manual-pairing.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 007-source-consent
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 007-source-consent.sql
+            relativeToChangelogFile: true
