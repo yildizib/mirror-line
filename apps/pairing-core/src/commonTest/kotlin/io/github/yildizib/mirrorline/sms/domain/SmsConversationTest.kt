@@ -6,6 +6,29 @@ import kotlin.time.Instant
 
 class SmsConversationTest {
     @Test
+    fun matchesSenderAndOlderMessageWithoutShrinkingTheConversation() {
+        val sim = SmsSim(0, "00000000-0000-0000-0000-000000000001")
+        val older =
+            SmsEvent(
+                SmsEvent.VERSION,
+                sim,
+                "+12025550123",
+                SmsDirection.Incoming,
+                Instant.fromEpochSeconds(5),
+                "Earlier body",
+            )
+        val newer = older.copy(occurredAt = Instant.fromEpochSeconds(6), body = "Newer")
+        val history = listOf(SmsHistoryEntry("source", "1", older), SmsHistoryEntry("source", "2", newer))
+        val full = smsConversations(history)
+        assertEquals(full, smsConversations(history, "  eARLIER Body "))
+        assertEquals(full, smsConversations(history, "5550123"))
+        assertEquals(full, smsConversations(history, "  "))
+        assertEquals(emptyList(), smsConversations(history, "wrong term"))
+        val hidden = SmsHistoryEntry("source", "3", older.copy(peerAddress = null, body = "Hidden sender match"))
+        assertEquals(listOf(null), smsConversations(history + hidden, "hidden sender").map { it.peerAddress })
+    }
+
+    @Test
     fun groupsBothDirectionsWithoutMergingSourcesSimActivationsOrUnknownSenders() {
         val original = SmsSim(0, "00000000-0000-0000-0000-000000000001")
         val replacement = SmsSim(0, "00000000-0000-0000-0000-000000000002")

@@ -16,13 +16,18 @@ data class SmsConversation(
     val messageCount: Int,
 )
 
-fun smsConversations(history: List<SmsHistoryEntry>): List<SmsConversation> =
-    history
+fun smsConversations(
+    history: List<SmsHistoryEntry>,
+    query: String = "",
+): List<SmsConversation> {
+    val term = query.trim()
+    return history
         .groupBy { entry ->
             val event = entry.event
             val key = SmsConversationKey(entry.sourceId, event.sim, event.peerAddress.orEmpty())
             key to entry.messageId.takeIf { event.peerAddress == null }
         }.values
+        .filter { messages -> term.isEmpty() || messages.any { it.event.matchesSearch(term) } }
         .map { messages ->
             val latest = messages.maxBy { it.event.occurredAt }
             SmsConversation(
@@ -33,3 +38,7 @@ fun smsConversations(history: List<SmsHistoryEntry>): List<SmsConversation> =
                 messages.size,
             )
         }.sortedByDescending { it.latestAt }
+}
+
+private fun SmsEvent.matchesSearch(term: String): Boolean =
+    peerAddress?.contains(term, ignoreCase = true) == true || body.contains(term, ignoreCase = true)

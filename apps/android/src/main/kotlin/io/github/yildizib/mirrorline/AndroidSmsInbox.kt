@@ -6,8 +6,10 @@ import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
+import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryEntry
+import io.github.yildizib.mirrorline.sms.domain.smsConversations
 import org.json.JSONArray
 
 private const val RECEIPT_CONTEXT = "mirrorline/sms/receipt/1"
@@ -59,7 +61,12 @@ internal class AndroidSmsInbox(
         ) == 1L
     }
 
-    fun history(scope: SmsHistoryScope): List<SmsHistoryEntry> {
+    fun conversations(
+        scopes: List<SmsHistoryScope>,
+        query: String = "",
+    ): List<SmsConversation> = smsConversations(scopes.distinct().flatMap(::history), query)
+
+    private fun history(scope: SmsHistoryScope): List<SmsHistoryEntry> {
         val storage = scope.storageKey
         return readableDatabase
             .rawQuery(

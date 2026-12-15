@@ -185,5 +185,30 @@ external fixtures. The conversation grouping file covered 26/26 JVM
 lines and 6/6 branches; JVM Kover does not measure the Android UI.
 
 The list currently needs a reachable server to authorize reads.
-Search, retention, read state, draft handling, and additional privacy
-options remain open under S4.
+
+## S4 Local SMS search
+
+After live authorization when opening the history, Primary searches only
+the same scoped, authenticated local receipts. The query and decrypted
+text stay in memory; there is no plaintext search index or server search
+request. Search matches stored sender addresses and message bodies
+case-insensitively, including older messages in a conversation. Results
+keep their conversation identity and the sender-only view. Source and SIM
+filters intersect with the matches and remain selected while typing.
+
+On the paired API 37 Primary, the normal history screen found the real
+S3 receipt by a body term with both filters selected, kept the body
+hidden, and showed an empty result for a missing term. The walkthrough
+and output are retained in the local S1 evidence archive.
+
+Android instrumentation searched protected SQLite fixtures across two
+Sources and two SIMs. It verified the filter intersection, number
+matching, and the absence of results for a body term present only in a
+different account. The default run passed 11 tests and skipped two
+external fixtures. Self-verification also passed lint, Detekt, 32
+pairing-core and 26 server JVM tests, both Kover gates, and both Android
+debug APK builds. The grouping/search file covered 30/30 JVM lines and
+14/14 branches.
+
+Contact-name lookup, retention, read state, draft handling, and additional
+privacy options remain open under S4.

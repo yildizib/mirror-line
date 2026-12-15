@@ -12,7 +12,10 @@ interface DeliveryEventGateway {
 
     suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int>
 
-    suspend fun smsConversations(scopes: List<SmsHistoryScope>): List<SmsConversation>
+    suspend fun smsConversations(
+        scopes: List<SmsHistoryScope>,
+        query: String = "",
+    ): List<SmsConversation>
 }
 
 data class SmsHistoryScope(

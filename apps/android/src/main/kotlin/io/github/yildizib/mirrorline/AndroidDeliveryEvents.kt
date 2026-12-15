@@ -12,7 +12,6 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.delivery.domain.StatusDeliveryEvent
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
-import io.github.yildizib.mirrorline.sms.domain.smsConversations
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,8 +50,10 @@ internal class AndroidDeliveryEvents(
             smsUpload.sync(link)
         }
 
-    override suspend fun smsConversations(scopes: List<SmsHistoryScope>): List<SmsConversation> =
-        onDeliveryStorage { smsConversations(scopes.distinct().flatMap(smsInbox::history)) }
+    override suspend fun smsConversations(
+        scopes: List<SmsHistoryScope>,
+        query: String,
+    ): List<SmsConversation> = onDeliveryStorage { smsInbox.conversations(scopes, query) }
 
     override suspend fun receiveEvents(link: VerifiedDeliveryLink): PairingResult<Int> =
         onDeliveryStorage {
