@@ -91,6 +91,7 @@ private fun HistoryContent(
 ) {
     val delivery = connections.deliveryEvents
     RetentionOptions(connections, loaded.page.retention, onRetentionSaved)
+    connections.smsContactAccess?.invoke(onRetentionSaved)
     SmsConversationList(
         loaded.page.conversations,
         onMarkRead = { conversation -> onUpdated(delivery.markSmsRead(loaded.scopes, conversation)) },

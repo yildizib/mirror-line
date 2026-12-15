@@ -210,7 +210,7 @@ pairing-core and 26 server JVM tests, both Kover gates, and both Android
 debug APK builds. The grouping/search file covered 30/30 JVM lines and
 14/14 branches.
 
-Contact-name lookup and additional privacy options remain open under S4.
+Additional privacy options remain open under S4.
 
 ## S4 Local SMS retention
 
@@ -299,3 +299,37 @@ conversation. The default run passed 15 tests and skipped three opt-in
 fixtures. Lint, Detekt, 33 pairing-core and 26 server JVM tests, both
 Kover gates, both Android APK builds and server `bootJar` passed. JVM
 Kover does not measure the Android draft store or Compose editor.
+
+## S4 Primary SMS contact-name search
+
+Primary can match the device address book's display names in local SMS
+search (decision 064). **Allow contact-name search** requests Android's
+read-only contacts permission from the history screen. Without access,
+sender-address and message-body search still work. The Android adapter
+only looks up known phone numbers from retained receipts in the verified
+account and Source scopes. Names are matched case-insensitively on the
+device and are not written to the history store or sent to the server.
+Source and SIM filters intersect with the name matches. The conversation
+list keeps its sender-only projection.
+
+This covers lookup in Primary's own address book. Including names from
+the Source address book in the encrypted SMS event (decision 053) and
+remote contact lookup (decisions 055–056) are separate.
+
+The paired API 37 Primary produced no name match before contacts access.
+After the OS permission grant, the normal history UI found the real S3
+SMS by a synthetic device contact name with Source and SIM both selected
+and kept its body hidden. The walkthrough restored the original contacts
+permission and removed the synthetic contact.
+
+Lint, Detekt, 33 pairing-core and 26 server JVM tests, both Kover gates,
+both Android debug APK builds and server `bootJar` passed. The default
+Android run passed 15 tests and skipped four opt-in fixtures. The
+conversation projection covered 36/36 JVM lines and 20/20 branches.
+
+The opt-in Android regression passed separately with real Contacts
+Provider entries and protected receipts spanning two Sources, two SIMs,
+and another account. A shared contact-name query respected the Source/SIM
+intersection, and a name belonging only to the other account returned
+no result. The test and paired walkthrough logs are retained in the local
+S1 evidence archive.

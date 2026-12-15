@@ -20,6 +20,8 @@ class SmsConversationTest {
         val newer = older.copy(occurredAt = Instant.fromEpochSeconds(6), body = "Newer")
         val history = listOf(SmsHistoryEntry("source", "1", older), SmsHistoryEntry("source", "2", newer))
         val full = smsConversations(history)
+        assertEquals(full, smsConversations(history, "contact name", setOf("+12025550123")))
+        assertEquals(emptyList(), smsConversations(history, "contact name", setOf("+12025550000")))
         assertEquals(full, smsConversations(history, "  eARLIER Body "))
         assertEquals(full, smsConversations(history, "5550123"))
         assertEquals(full, smsConversations(history, "  "))

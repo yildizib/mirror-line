@@ -28,6 +28,7 @@ internal class AndroidSmsInbox(
     private val now: () -> Instant = Clock.System::now,
 ) : SQLiteOpenHelper(context, databaseName, null, 2) {
     private val preferences = context.getSharedPreferences("$databaseName-settings", Context.MODE_PRIVATE)
+    private val contacts = AndroidSmsContactNames(context)
 
     fun retention(): SmsHistoryRetention =
         SmsHistoryRetention.entries.firstOrNull { it.name == preferences.getString(RETENTION_KEY, null) }
@@ -91,7 +92,10 @@ internal class AndroidSmsInbox(
     ): List<SmsConversation> {
         val policy = retention()
         val checkedAt = now()
-        return smsConversations(scopes.distinct().flatMap { history(it, policy, checkedAt) }, query)
+        val history = scopes.distinct().flatMap { history(it, policy, checkedAt) }
+        val addresses = history.asSequence().mapNotNull { it.event.peerAddress }
+        val matches = contacts.matchingAddresses(addresses, query.trim())
+        return smsConversations(history, query, matches)
     }
 
     fun markRead(

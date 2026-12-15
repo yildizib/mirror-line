@@ -24,6 +24,7 @@ class PairingConnections(
     val deliveryWake: Flow<Unit>,
     val sourceSmsControls: (@Composable (SourceSmsAccess) -> Unit)? = null,
     val smsDrafts: SmsDraftStore? = null,
+    val smsContactAccess: (@Composable (() -> Unit) -> Unit)? = null,
 )
 
 data class SourceSmsAccess(

@@ -21,6 +21,7 @@ data class SmsConversation(
 fun smsConversations(
     history: List<SmsHistoryEntry>,
     query: String = "",
+    matchingContactAddresses: Set<String> = emptySet(),
 ): List<SmsConversation> {
     val term = query.trim()
     return history
@@ -29,8 +30,10 @@ fun smsConversations(
             val key = SmsConversationKey(entry.sourceId, event.sim, event.peerAddress.orEmpty())
             key to entry.messageId.takeIf { event.peerAddress == null }
         }.values
-        .filter { messages -> term.isEmpty() || messages.any { it.event.matchesSearch(term) } }
-        .map { messages ->
+        .filter { messages ->
+            val peer = messages.first().event.peerAddress
+            term.isEmpty() || peer in matchingContactAddresses || messages.any { it.event.matchesSearch(term) }
+        }.map { messages ->
             val latest = messages.maxBy { it.event.occurredAt }
             SmsConversation(
                 latest.sourceId,

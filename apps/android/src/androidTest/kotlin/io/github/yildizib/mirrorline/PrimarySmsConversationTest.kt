@@ -1,5 +1,12 @@
 package io.github.yildizib.mirrorline
 
+import android.Manifest
+import android.content.ContentProviderOperation
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.ContactsContract.CommonDataKinds.StructuredName
+import android.provider.ContactsContract.RawContacts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +30,7 @@ import io.github.yildizib.mirrorline.sms.domain.SmsSim
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.After
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import java.util.UUID
@@ -85,6 +93,76 @@ class PrimarySmsConversationTest {
         search("5550103", "+12025550103")
         compose.onAllNodesWithTag("sms-sender").assertCountEquals(1)
     }
+
+    @Test
+    fun matchesDeviceContactNamesWithinAccountSourceAndSim() {
+        assumeTrue(
+            "Requires the isolated Android contacts fixture.",
+            InstrumentationRegistry
+                .getArguments()
+                .getString("smsContactFixture") == "true",
+        )
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val contacts = mutableListOf<Uri>()
+        automation.adoptShellPermissionIdentity(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+        try {
+            contacts += addContact("MirrorLine Test Meridian Alpha", "+12025550102")
+            contacts += addContact("MirrorLine Test Meridian Beta", "+12025550103")
+            contacts += addContact("MirrorLine Test Unlisted Account", OTHER_ACCOUNT_SENDER)
+            mountHistory()
+            assertContactFilters()
+        } finally {
+            try {
+                contacts.forEach { context.contentResolver.delete(it, null, null) }
+            } finally {
+                automation.dropShellPermissionIdentity()
+            }
+        }
+    }
+
+    private fun assertContactFilters() {
+        select("Source filter: All", "source-a")
+        select("SIM filter: All", "SIM slot 2 · 00000002")
+        search("merIDian", "+12025550102")
+        compose.onAllNodesWithTag("sms-sender").assertCountEquals(1)
+        select("Source filter: source-a", "source-b")
+        compose.onAllNodesWithTag("sms-sender").assertCountEquals(0)
+        select("SIM filter: SIM slot 2 · 00000002", "All")
+        compose.onNodeWithText("+12025550103").assertExists()
+        compose.onAllNodesWithTag("sms-sender").assertCountEquals(1)
+        select("Source filter: source-b", "All")
+        search("Unlisted Account", "No SMS conversations match.")
+        compose.onAllNodesWithTag("sms-sender").assertCountEquals(0)
+    }
+
+    private fun addContact(
+        displayName: String,
+        number: String,
+    ): Uri {
+        val operations =
+            arrayListOf(
+                ContentProviderOperation
+                    .newInsert(RawContacts.CONTENT_URI)
+                    .withValue(RawContacts.SOURCE_ID, UUID.randomUUID().toString())
+                    .build(),
+                contactData(StructuredName.CONTENT_ITEM_TYPE, StructuredName.DISPLAY_NAME, displayName),
+                contactData(Phone.CONTENT_ITEM_TYPE, Phone.NUMBER, number),
+            )
+        val inserted = context.contentResolver.applyBatch(ContactsContract.AUTHORITY, operations)
+        return checkNotNull(inserted.first().uri)
+    }
+
+    private fun contactData(
+        type: String,
+        column: String,
+        value: String,
+    ): ContentProviderOperation =
+        ContentProviderOperation
+            .newInsert(ContactsContract.Data.CONTENT_URI)
+            .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+            .withValue(ContactsContract.Data.MIMETYPE, type)
+            .withValue(column, value)
+            .build()
 
     private fun search(
         query: String,
