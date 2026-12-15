@@ -33,4 +33,10 @@ object EmailVerificationPolicy {
         return recentIssuanceTimes.none { it > resendCutoff } &&
             recentIssuanceTimes.count { it > windowStart } < MAX_CODES_PER_WINDOW
     }
+
+    fun canReplace(
+        failedAttempts: Int,
+        recentIssuanceTimes: List<Instant>,
+        now: Instant,
+    ): Boolean = failedAttempts in 0 until MAX_FAILED_ATTEMPTS && canIssue(recentIssuanceTimes, now)
 }
