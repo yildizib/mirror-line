@@ -570,6 +570,21 @@ Local evidence: `s5-foreground-walkthrough-budget.log`,
 `s5-foreground-instrumentation.log` under
 `.git/qa-evidence/309-s1-android-sms/`.
 
-The Source reply-origin store, Primary send/reply screens and draft
-cleanup remain open. Notification reply and final Phase 5 acceptance
-remain S6 and S7.
+### S5 protected Source reply origins
+
+Before uploading an eligible incoming SMS, Source saves only its
+original address, bound to the link, message ID, and SIM activation
+under Android Keystore protection. Upload completion clears the pending
+body without removing the reply origin. An activation replacement or
+unlink removes the corresponding origin records. Viewing an older
+receipt whose payload was already cleared before this migration still
+works; replying to it fails closed because Source cannot prove its
+recipient. Pending version 1/2 records obtain an origin on upload.
+
+`AndroidSmsOutboxTest` passed two API 37 instrumentation cases, including
+upload and database reopen, a link mismatch, an unknown message, and
+SIM replacement. Evidence: `s5-origin-instrumentation.log` and
+`s5-origin-gate.log` under `.git/qa-evidence/309-s1-android-sms/`.
+
+Primary send/reply walkthroughs, notification reply, and exact-candidate
+acceptance remain open.

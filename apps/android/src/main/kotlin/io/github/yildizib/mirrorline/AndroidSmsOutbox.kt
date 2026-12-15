@@ -6,6 +6,9 @@ import android.database.Cursor
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.yildizib.mirrorline.sms.domain.SmsActionScope
+import io.github.yildizib.mirrorline.sms.domain.SmsConversationKey
+import io.github.yildizib.mirrorline.sms.domain.SmsDirection
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsSim
@@ -34,9 +37,10 @@ internal class AndroidSmsOutbox(
     context: Context,
     private val protection: AndroidKeystoreBox = AndroidKeystoreBox("mirrorline-sms-outbox"),
     databaseName: String = "sms-outbox.db",
-) : SQLiteOpenHelper(context, databaseName, null, 2) {
+) : SQLiteOpenHelper(context, databaseName, null, SMS_OUTBOX_VERSION) {
     override fun onCreate(database: SQLiteDatabase) {
         database.createSmsActionGrants()
+        database.createSmsReplyOrigins()
         database.execSQL(
             """
             CREATE TABLE sms_slot (
@@ -68,8 +72,11 @@ internal class AndroidSmsOutbox(
         oldVersion: Int,
         newVersion: Int,
     ) {
-        check(oldVersion == 1 && newVersion == 2) { "Missing SMS outbox migration from $oldVersion to $newVersion." }
-        database.createSmsActionGrants()
+        check(oldVersion in 1 until SMS_OUTBOX_VERSION && newVersion == SMS_OUTBOX_VERSION) {
+            "Missing SMS outbox migration from $oldVersion to $newVersion."
+        }
+        if (oldVersion == 1) database.createSmsActionGrants()
+        database.createSmsReplyOrigins()
     }
 
     fun activate(line: AndroidSmsLine): SmsSim =
@@ -94,6 +101,7 @@ internal class AndroidSmsOutbox(
                             put("activation", it)
                         }
                     replaceOrThrow("sms_slot", null, values)
+                    delete("sms_reply_origin", "slot = ?", arrayOf(line.slot.toString()))
                 }
             SmsSim(line.slot, activation)
         }
@@ -184,6 +192,7 @@ internal class AndroidSmsOutbox(
             delete("sms_grant", null, null)
             delete("sms_action_grant", null, null)
             delete("sms_pending", null, null)
+            delete("sms_reply_origin", null, null)
             delete("sms_slot", null, null)
             protection.clear()
         }
@@ -246,6 +255,45 @@ internal class AndroidSmsOutbox(
         item: PendingSms,
     ): ByteArray = protection.decrypt(item.protectedEvent, captureContext(challenge, item.id))
 
+    fun rememberReplyOrigin(
+        scope: SmsGrantScope,
+        id: String,
+        event: SmsEvent,
+    ) {
+        val address = event.peerAddress?.takeIf { event.direction == SmsDirection.Incoming } ?: return
+        writableDatabase.transaction {
+            val sim = event.sim
+            val granted = grantRevision(scope.challenge, sim.slot, scope.lifecycleRevision) == scope.consentRevision
+            if (!granted || !isActive(sim)) return@transaction
+            val context = originContext(scope.challenge, id, sim)
+            val protectedAddress = protection.encrypt(address.encodeToByteArray(), context)
+            val values =
+                ContentValues().apply {
+                    put("challenge", scope.challenge)
+                    put("message_id", id)
+                    put("slot", sim.slot)
+                    put("activation", sim.activationId)
+                    put("address", protectedAddress)
+                }
+            insertWithOnConflict("sms_reply_origin", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+    }
+
+    fun replyOrigin(
+        scope: SmsActionScope,
+        id: String,
+    ): SmsConversationKey? =
+        readableDatabase
+            .rawQuery(
+                "SELECT slot, activation, address FROM sms_reply_origin WHERE challenge = ? AND message_id = ?",
+                arrayOf(scope.challengeId, id),
+            ).use { row ->
+                if (!row.moveToFirst()) return@use null
+                val sim = SmsSim(row.getInt(0), row.getString(1))
+                val address = protection.decrypt(row.getString(2), originContext(scope.challengeId, id, sim))
+                SmsConversationKey(scope.sourceId, sim, address.decodeToString())
+            }
+
     fun seal(
         challenge: String,
         item: PendingSms,
@@ -290,6 +338,8 @@ internal class AndroidSmsOutbox(
         }
 }
 
+private const val SMS_OUTBOX_VERSION = 3
+
 private fun SQLiteDatabase.grantRevision(
     challenge: String,
     slot: Int,
@@ -316,6 +366,26 @@ private fun captureContext(
     challenge: String,
     id: String,
 ): ByteArray = JSONArray(listOf("mirrorline/sms/capture/1", challenge, id)).toString().encodeToByteArray()
+
+private fun originContext(
+    challenge: String,
+    id: String,
+    sim: SmsSim,
+): ByteArray =
+    JSONArray(listOf("mirrorline/sms/reply-origin/1", challenge, id, sim.slot, sim.activationId))
+        .toString()
+        .encodeToByteArray()
+
+private fun SQLiteDatabase.createSmsReplyOrigins() {
+    execSQL(
+        """
+        CREATE TABLE sms_reply_origin (
+            challenge TEXT NOT NULL, message_id TEXT NOT NULL, slot INTEGER NOT NULL,
+            activation TEXT NOT NULL, address TEXT NOT NULL, PRIMARY KEY (challenge, message_id)
+        )
+        """.trimIndent(),
+    )
+}
 
 private fun SQLiteDatabase.createSmsActionGrants() {
     execSQL(

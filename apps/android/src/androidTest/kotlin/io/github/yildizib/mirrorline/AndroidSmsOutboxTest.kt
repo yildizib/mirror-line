@@ -1,17 +1,60 @@
 package io.github.yildizib.mirrorline
 
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.yildizib.mirrorline.sms.domain.SmsActionScope
+import io.github.yildizib.mirrorline.sms.domain.SmsConversationKey
 import io.github.yildizib.mirrorline.sms.domain.SmsDirection
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 import kotlin.time.Clock
 
 class AndroidSmsOutboxTest {
+    @Test
+    fun replyOriginSurvivesUploadAndReopenButIsScopedToLinkAndSimActivation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "mirrorline-sms-origin-test-${UUID.randomUUID()}"
+        val protector = AndroidKeystoreBox(name)
+        val grant = SmsGrantScope(UUID.randomUUID().toString(), consentRevision = 2, lifecycleRevision = 1)
+        val scope = SmsActionScope(grant.challenge, UUID.randomUUID().toString(), UUID.randomUUID().toString(), 1)
+        val line = AndroidSmsLine(slot = 0, subscriptionId = 1, cardId = 2)
+        val now = Clock.System.now()
+        val id = UUID.randomUUID().toString()
+        try {
+            val expected =
+                AndroidSmsOutbox(context, protector, "$name.db").use { outbox ->
+                    val sim = outbox.activate(line)
+                    val address = "+12025550143"
+                    val event = SmsEvent(SmsEvent.VERSION, sim, address, SmsDirection.Incoming, now, FIXTURE_BODY)
+                    outbox.rememberReplyOrigin(grant, id, event)
+                    assertNull(outbox.replyOrigin(scope, id))
+                    outbox.grant(grant, line.slot)
+                    outbox.rememberReplyOrigin(grant, id, event.copy(direction = SmsDirection.Outgoing))
+                    assertNull(outbox.replyOrigin(scope, id))
+                    assertTrue(outbox.capture(grant.challenge, grant.lifecycleRevision, id, event, Long.MAX_VALUE))
+                    outbox.rememberReplyOrigin(grant, id, event)
+                    outbox.uploaded(grant.challenge, id)
+                    SmsConversationKey(scope.sourceId, sim, address)
+                }
+            AndroidSmsOutbox(context, protector, "$name.db").use { outbox ->
+                assertTrue(outbox.pending(grant, now.toEpochMilliseconds()).isEmpty())
+                assertEquals(expected, outbox.replyOrigin(scope, id))
+                assertNull(outbox.replyOrigin(scope.copy(challengeId = UUID.randomUUID().toString()), id))
+                assertNull(outbox.replyOrigin(scope, UUID.randomUUID().toString()))
+                outbox.activate(line.copy(cardId = 3))
+                assertNull(outbox.replyOrigin(scope, id))
+            }
+        } finally {
+            context.deleteDatabase("$name.db")
+            protector.clear()
+        }
+    }
+
     @Test
     fun encryptedCaptureSurvivesReopenButCannotUploadAfterSimReplacementOrRevocation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

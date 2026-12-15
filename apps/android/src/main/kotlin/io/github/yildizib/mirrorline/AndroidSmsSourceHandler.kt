@@ -42,7 +42,7 @@ internal class AndroidSmsSourceHandler(
             SmsSourceActions(
                 operations,
                 { _, requested -> current.actionAccess(requested?.slot, outbox, sender) },
-                { _, _ -> null },
+                outbox::replyOrigin,
                 sender::send,
                 Clock.System::now,
             )

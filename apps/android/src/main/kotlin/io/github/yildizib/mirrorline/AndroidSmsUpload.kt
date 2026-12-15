@@ -47,7 +47,7 @@ internal class AndroidSmsUpload(
         scope: SmsGrantScope,
         item: PendingSms,
     ): PairingResult<Int> {
-        val envelope = if (eligible(scope, item)) persistedEnvelope(link, item) else null
+        val envelope = if (eligible(scope, item)) persistedEnvelope(link, scope, item) else null
         return if (envelope != null && eligible(scope, item)) {
             when (queue.enqueue(link, envelope)) {
                 is PairingResult.Success -> {
@@ -70,11 +70,14 @@ internal class AndroidSmsUpload(
 
     private suspend fun persistedEnvelope(
         link: VerifiedDeliveryLink,
+        scope: SmsGrantScope,
         item: PendingSms,
     ): JSONObject? {
-        item.envelope?.let { return JSONObject(it) }
-        val envelope = seal(link, item)
-        return envelope.takeIf { outbox.seal(link.challengeId, item, it.toString()) }
+        val payload = outbox.payload(scope.challenge, item)
+        val event = SmsEventJson.decodeStored(payload) ?: return null
+        outbox.rememberReplyOrigin(scope, item.id, event)
+        return item.envelope?.let(::JSONObject)
+            ?: seal(link, item, payload).takeIf { outbox.seal(link.challengeId, item, it.toString()) }
     }
 
     private fun eligible(
@@ -91,6 +94,7 @@ internal class AndroidSmsUpload(
     private suspend fun seal(
         link: VerifiedDeliveryLink,
         item: PendingSms,
+        payload: ByteArray,
     ): JSONObject {
         val publicKey = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(link.peer.publicKey)
         val header =
@@ -105,7 +109,6 @@ internal class AndroidSmsUpload(
                 DeliveryPurpose.Event,
                 SmsPermission.View.sharingPermission,
             )
-        val payload = outbox.payload(link.challengeId, item)
         return crypto.seal(header, publicKey, payload, Clock.System.now()).toDeliveryJson()
     }
 }
