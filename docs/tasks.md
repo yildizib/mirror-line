@@ -78,3 +78,9 @@ on the completed Android flows and consolidate device evidence here.
 ## Phase 12
 
 Release readiness — waiting for Phase 11.
+
+## Deferred research
+
+- Android call-ring silencing: investigate per-call behavior with the
+  existing default dialer, DND, and multiple calls. Outside Phase 6
+  acceptance.

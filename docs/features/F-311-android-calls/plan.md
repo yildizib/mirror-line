@@ -6,9 +6,10 @@
 [Quality profile](../../quality-profile.md)
 
 Implement incoming cellular call visibility, protected history, and supported
-live controls on the Android Source and Primary. Decisions 038, 044, 047,
+live decline on the Android Source and Primary. Decisions 038, 044, 047,
 and 071–079 define the product scope. Answering, audio relay, outgoing
-history, callback, and reject-with-SMS are out of scope.
+history, callback, and reject-with-SMS are out of scope. Keep the existing
+default dialer. Ring silencing is deferred to the research backlog.
 
 | Task | Depends on | Acceptance |
 | --- | --- | --- |
@@ -16,7 +17,7 @@ history, callback, and reject-with-SMS are out of scope.
 | C2 Call and action contracts | C1 | Version incoming events and live actions; bind them to the Source, original call ID, and SIM activation. Keep View and Decline separate, and verify live authorization at dispatch. A valid action on the original ringing call can affect it once; the same action after hang-up or SIM replacement has no effect. |
 | C3 Encrypted event delivery | C2 | Reuse signed HPKE delivery. Commit protected local history before ACK. Reordered or duplicate events, lost ACK, and restart preserve a single record and cannot move a terminal call back to ringing. PostgreSQL retains ciphertext only. |
 | C4 Primary call experience | C3 | Foreground incoming screen, privacy-aware background notifications, grouped encrypted history, and 90-day default retention. Keep unknown outcomes distinct from missed calls. Provide details, copy number, and authorized same-line SMS via Phase 5. |
-| C5 Live mute and decline | C1, C2 | Expose only proven capabilities. Mute affects the current ring without rejecting or changing global volume. Offline actions are not queued, and an uncertain result is queried by the same operation ID. |
+| C5 Live decline | C1, C2 | Expose Decline only when the Source can safely target the original ringing call without being the default dialer. Offline actions are not queued, and an uncertain result is queried by the same operation ID. |
 | C6 Exact-candidate acceptance | C4, C5 | Pass detached quality, build, JVM and emulator checks; retain evidence before scoped cleanup. Physical device, carrier, and OEM checks remain in Phase 11. |
 
 Use the Phase 4 local wake fixture for isolated acceptance. Live FCM
@@ -53,11 +54,32 @@ The raw fixture output and probe source are retained under
 SIMs, answered outcomes, lock-screen behavior, remote live delivery,
 or physical OEM/carrier behavior.
 
-The observed default-dialer path provides the strongest basis for the
-full call lifecycle and live controls, but replaces the user's dialer
-and needs a complete local phone experience. The less intrusive path
-keeps the current dialer and must hide actions or omit history fields
-it cannot verify with supported APIs. Do not infer SIM slots from a
-missing phone account or mark a call missed solely because ringing ended.
-The product choice must be recorded before adopting a default-dialer
-architecture or narrowing the full Phase 6 acceptance criteria.
+### Scope decision
+
+Keep the existing default dialer. Decline is the only live call action in
+Phase 6. An adapter that cannot verify a specific call or SIM activation
+must not expose Decline. In particular, `TelecomManager.endCall()` is not
+a substitute for targeted decline: it selects the foreground call rather
+than accepting the original call ID. Do not infer SIM slots from a missing
+phone account or mark a call missed solely because ringing ended.
+
+The initial screening probe did not prove a post-ringing decline path.
+Verify whether the screening role can do more than make a local pre-ring
+decision without holding the platform response for a network round trip.
+If it cannot, keep unavailable decline explicit and proceed with call
+visibility and history only where capture can meet the consent rules.
+
+### C2 shared contract checkpoint
+
+The Pure Kotlin incoming event contract binds verified View envelopes to
+the original Source, call ID, and SIM activation. A terminal state cannot
+be overwritten by a delayed ring. The decline authorization check
+requires a current signed Primary route, separate Decline consent, a
+matching slot grant, and the original call still ringing. A missing
+target, changed activation, expired request, or answered call is denied.
+This is an authorization boundary; it does not provide Android with
+a call-specific platform handle or claim to send an action.
+
+Local self-verification passed ktlint, Detekt, 49 pairing-core JVM tests,
+and the pairing-core Kover gate. Evidence:
+`.git/qa-evidence/311-call-probe/call-contract-gate-final.log`.
