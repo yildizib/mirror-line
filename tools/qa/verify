@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Run V1 local checks and bind their evidence to an exact clean candidate."""
+
+import argparse
+import hashlib
+import json
+import platform
+import shutil
+import subprocess
+from pathlib import Path
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def clean_inputs():
+    return not git("status", "--porcelain", "--untracked-files=all", "--ignored=matching")
+
+
+def run_check(name, command, evidence):
+    log = evidence / f"{name}.log"
+    with log.open("w", encoding="utf-8") as output:
+        try:
+            exit_code = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT).returncode
+        except OSError as error:
+            print(error, file=output)
+            exit_code = 1
+    status = "PASS" if exit_code == 0 else "FAIL"
+    print(f"{name}: {status} ({log})", flush=True)
+    return {"command": command, "exit_code": exit_code, "log": log.name}
+
+
+def capture_outputs(root, evidence):
+    outputs = {}
+    for name, pattern in (
+        ("android_debug_apk", "apps/android/build/outputs/apk/debug/*.apk"),
+        ("server_boot_jar", "apps/server/build/libs/server.jar"),
+    ):
+        paths = sorted(root.glob(pattern))
+        if len(paths) != 1:
+            outputs[name] = {"error": f"Expected one artifact, found {len(paths)}"}
+            continue
+        path = paths[0]
+        with path.open("rb") as artifact:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: artifact.read(1024 * 1024), b""):
+                digest.update(chunk)
+        outputs[name] = {"path": str(path.relative_to(root)), "sha256": digest.hexdigest()}
+
+    report = root / "apps/server/build/reports/kover/report.xml"
+    if report.is_file():
+        shutil.copyfile(report, evidence / "server-coverage.xml")
+        outputs["server_coverage"] = {"report": "server-coverage.xml"}
+    else:
+        outputs["server_coverage"] = {"error": "Kover XML report is missing"}
+    return outputs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--evidence", required=True, type=Path)
+    args = parser.parse_args()
+    root = Path(git("rev-parse", "--show-toplevel"))
+    if Path.cwd() != root:
+        parser.error("run from the checkout root")
+    candidate = git("rev-parse", "HEAD")
+    if args.candidate != candidate or git("branch", "--show-current") or not clean_inputs():
+        parser.error("an exact, clean, detached candidate checkout is required")
+    if args.base != git("rev-parse", "--verify", f"{args.base}^{{commit}}"):
+        parser.error("base must be a full commit ID")
+    evidence = args.evidence.resolve()
+    if evidence == root or root in evidence.parents:
+        parser.error("use an evidence directory outside the candidate checkout")
+    evidence.mkdir(parents=True, exist_ok=False)
+
+    gradle = ["./gradlew", "--no-daemon", "--console=plain"]
+    checks = [
+        ("whitespace", ["git", "diff", "--check", f"{args.base}...{candidate}"]),
+        ("java", ["java", "-version"]),
+        ("gradle", gradle + ["--version"]),
+        (
+            "quality",
+            gradle + [
+                "ktlintCheck",
+                "detekt",
+                ":apps:server:koverVerify",
+                ":apps:server:koverXmlReport",
+            ],
+        ),
+        (
+            "build-and-test",
+            gradle + [
+                ":apps:android:assembleDebug",
+                ":apps:client:compileKotlinDesktop",
+                ":apps:client:compileKotlinIosSimulatorArm64",
+                ":apps:server:test",
+                ":apps:server:bootJar",
+            ],
+        ),
+    ]
+    manifest = {
+        "candidate": candidate,
+        "base": args.base,
+        "merge_base": git("merge-base", args.base, candidate),
+        "platform": platform.platform(),
+        "results": {},
+    }
+    for name, command in checks:
+        manifest["results"][name] = run_check(name, command, evidence)
+    outputs = capture_outputs(root, evidence)
+    manifest["outputs"] = outputs
+    source_unchanged = git("rev-parse", "HEAD") == candidate and not git(
+        "status", "--porcelain", "--untracked-files=all"
+    )
+    manifest["source_unchanged"] = source_unchanged
+    passed = (
+        source_unchanged
+        and all(result["exit_code"] == 0 for result in manifest["results"].values())
+        and all("error" not in output for output in outputs.values())
+    )
+    manifest["status"] = "PASS" if passed else "FAIL"
+    (evidence / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"{manifest['status']}: {evidence / 'manifest.json'}", flush=True)
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

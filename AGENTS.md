@@ -13,5 +13,6 @@
   Use constructor injection and organize code by feature.
 - Write code and project records in English. Use clear names, keep changes
   focused, and document justified exceptions to the quality profile.
-- Preserve user data and unrelated work. After merge, remove only the task's
-  unnecessary branches and clean worktrees after checking their disposition.
+- Preserve user data and unrelated work. After merge, retain durable acceptance
+  evidence, then remove verified task-owned branches, worktrees, test and build
+  outputs, and Docker resources. Verify the cleanup and record any retentions.

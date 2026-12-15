@@ -4,11 +4,11 @@ Source: V1 decision record 001–201, in particular decisions 190–199.
 
 | Check | Requirement | Status |
 | --- | --- | --- |
-| Kotlin lint and analysis | Gradle ktlint and Detekt | Gradle wiring pending in #296 |
-| Architecture | Server ArchUnit and KMP static boundary checks; violations fail the build | Wiring pending |
-| Tests | Unit, integration, architecture, selected Cucumber-JVM BDD, critical E2E, and physical-device tests where applicable | Commands pending the relevant modules |
-| Coverage | JVM Kover: domain 95%, application 90%, security/crypto integration 95%, infrastructure 80%, presentation 70%, overall 80%; exclude generated code | Measurement wiring pending |
-| Builds | Build the affected targets and record toolchain and artifact evidence | Commands pending bootstrap |
+| Kotlin lint and analysis | Gradle ktlint and Detekt | `./gradlew ktlintCheck detekt` |
+| Architecture | Server ArchUnit and KMP static boundary checks; violations fail the build | Server rule runs with `:apps:server:test`; shared KMP code compiles for desktop, Android, and iOS. Add dependency rules with the first core feature modules |
+| Tests | Unit, integration, architecture, selected Cucumber-JVM BDD, critical E2E, and physical-device tests where applicable | `:apps:server:test` runs the bootstrap smoke and architecture checks; product scenarios are pending the relevant features |
+| Coverage | JVM Kover: domain 95%, application 90%, security/crypto integration 95%, infrastructure 80%, presentation 70%, overall 80%; exclude generated code | Server bootstrap overall gate: `:apps:server:koverVerify :apps:server:koverXmlReport`. Add per-layer measurement as the layers land; the server report does not measure UI or native targets |
+| Builds | Build the affected targets and record toolchain and artifact evidence | `:apps:android:assembleDebug :apps:client:compileKotlinDesktop :apps:client:compileKotlinIosSimulatorArm64 :apps:server:bootJar` |
 
 Gherkin and step definitions use English; steps delegate to actual behavior.
 Critical behavior needs tests regardless of percentage. JVM, simulator, and
@@ -27,7 +27,13 @@ candidate before push or PR. With one agent, report review and verification
 as self-performed. Revalidate if the candidate or target base changes.
 Do not add GitHub Actions or bypass missing mandatory checks.
 
-For the documentation-only baseline, check relative Markdown links, phase and
-task IDs, `git diff --check`, and the exact candidate tree. Executable coverage
-and application builds are inapplicable to this baseline. This does not
-validate a future KMP or server application candidate.
+Run from a clean detached checkout of the candidate:
+
+```sh
+tools/qa/verify --candidate <full-sha> --base <full-sha> --evidence <new-directory-outside-checkout>
+```
+
+The gate records commands and exit codes for the bootstrap checks. Record any
+unmeasured changed executable lines and their reason separately. A feature
+with additional applicable checks requires corresponding evidence before
+acceptance.
