@@ -97,47 +97,54 @@ authorization. Beads milestone: `mirror-line-prg`.
 
 [Local QA environment #322](https://github.com/yildizib/mirror-line/issues/322).
 See the [stack and smoke procedure](features/F-322-local-qa-environment/plan.md).
+Locally accepted in [PR #324](https://github.com/yildizib/mirror-line/pull/324).
 Beads milestone: `mirror-line-uxw`.
 
 ## Phase 14
 
-Automate paired emulator journeys with synthetic data.
+[Paired emulator automation #323](https://github.com/yildizib/mirror-line/issues/323).
+See the [Android pairing and status smoke](features/F-323-paired-emulator-smoke/plan.md).
+Beads milestone: `mirror-line-p8e`.
 
 ## Phase 15
 
-Verify network interruptions, offline sync and recovery.
+[Offline sync and recovery #325](https://github.com/yildizib/mirror-line/issues/325).
+Verify network interruptions, offline sync and recovery. Beads milestone:
+`mirror-line-x9i`.
 
 ## Phase 16
 
-Extend authorization and privacy regression coverage.
+Extend authorization and privacy regression coverage. Beads milestone: `mirror-line-ogz`.
 
 ## Phase 17
 
-Measure local backend load and queue behavior.
+Measure local backend load and queue behavior. Beads milestone: `mirror-line-my3`.
 
 ## Phase 18
 
-Extend Phase 11 recovery coverage to interrupted operations.
+Extend Phase 11 recovery coverage to interrupted operations. Beads milestone: `mirror-line-65k`.
 
 ## Phase 19
 
-Verify emulator lifecycle and background behavior.
+Verify emulator lifecycle and background behavior. Beads milestone: `mirror-line-xms`.
 
 ## Phase 20
 
-Verify Android UX, accessibility and failure feedback.
+Verify Android UX, accessibility and failure feedback. Beads milestone: `mirror-line-0ju`.
 
 ## Phase 21
 
-Verify local diagnostics and operational readiness.
+Verify local diagnostics and operational readiness. Beads milestone: `mirror-line-17c`.
 
 ## Phase 22
 
-Run sustained and supported-version regression checks.
+Run sustained and supported-version regression checks. Beads milestone: `mirror-line-y43`.
 
 ## Phase 23
 
-Freeze and verify the final local candidate before external validation.
+Freeze and verify the final local candidate before external validation. Beads milestone: `mirror-line-rh6`.
+
+## Phase 24
 
 ### Final external validation
 
