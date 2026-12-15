@@ -30,3 +30,38 @@ databaseChangeLog:
         - sqlFile:
             path: 004-account-security.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 005-android-pairing
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 005-android-pairing.sql
+            relativeToChangelogFile: true
+  - changeSet:
+      id: 006-manual-pairing
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 006-manual-pairing.sql
+            relativeToChangelogFile: true
+  - changeSet:
+      id: 007-source-consent
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 007-source-consent.sql
+            relativeToChangelogFile: true
+  - changeSet:
+      id: 008-source-link-lifecycle
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 008-source-link-lifecycle.sql
+            relativeToChangelogFile: true
+  - changeSet:
+      id: 009-primary-transfer
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 009-primary-transfer.sql
+            relativeToChangelogFile: true

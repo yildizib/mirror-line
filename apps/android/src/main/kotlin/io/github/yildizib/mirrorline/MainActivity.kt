@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.MirrorLineApp
 import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
+import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -21,7 +22,20 @@ class MainActivity : ComponentActivity() {
             } else {
                 null
             }
-        setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts) }
+        val pairing =
+            accounts?.let {
+                val keys = AndroidPairingKeys(applicationContext)
+                PairingConnections(
+                    LocalPairingApi(keys),
+                    keys,
+                    AndroidPairingAuthorityStore(applicationContext, keys),
+                    AndroidPairingQrControls,
+                    LocalLinkLifecycleApi(),
+                    AndroidDeviceConfirmation,
+                    LocalPrimaryTransferApi(installationId()),
+                )
+            }
+        setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts, pairing = pairing) }
     }
 
     private fun installationId(): String {

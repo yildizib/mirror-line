@@ -48,7 +48,12 @@ def capture_outputs(root, evidence):
                 digest.update(chunk)
         outputs[name] = {"path": str(path.relative_to(root)), "sha256": digest.hexdigest()}
 
-    for module, subdirectory in (("server", "apps/server"), ("account-core", "apps/server/account-core")):
+    modules = (
+        ("server", "apps/server"),
+        ("account-core", "apps/server/account-core"),
+        ("pairing-core", "apps/pairing-core"),
+    )
+    for module, subdirectory in modules:
         report = root / subdirectory / "build/reports/kover/report.xml"
         key = f"{module}_coverage"
         filename = f"{module}-coverage.xml"
@@ -93,6 +98,8 @@ def main():
                 ":apps:server:koverXmlReport",
                 ":apps:server:account-core:koverVerify",
                 ":apps:server:account-core:koverXmlReport",
+                ":apps:pairing-core:koverVerify",
+                ":apps:pairing-core:koverXmlReport",
             ],
         ),
         (

@@ -17,12 +17,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.yildizib.mirrorline.client.account.AccountDemo
 import io.github.yildizib.mirrorline.client.account.presentation.LiveAccount
+import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
+import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
 
 private val mirrorLineColors =
     lightColorScheme(
@@ -39,7 +45,9 @@ private val mirrorLineColors =
 fun MirrorLineApp(
     demoEnabled: Boolean = false,
     localAccounts: LocalAccountConnections? = null,
+    pairing: PairingConnections? = null,
 ) {
+    var source by rememberSaveable { mutableStateOf(false) }
     MaterialTheme(colorScheme = mirrorLineColors) {
         Surface(color = MaterialTheme.colorScheme.background) {
             Column(
@@ -62,7 +70,8 @@ fun MirrorLineApp(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     when {
-                        localAccounts != null -> LiveAccount(localAccounts)
+                        source && pairing != null -> PairingRoute(pairing, onBack = { source = false })
+                        localAccounts != null -> LiveAccount(localAccounts, pairing, onSource = { source = true })
                         demoEnabled -> AccountDemo()
                         else -> Text("Account sign-in is not available in this build.")
                     }

@@ -1,0 +1,24 @@
+package io.github.yildizib.mirrorline.client.pairing.presentation
+
+import androidx.compose.runtime.Composable
+import io.github.yildizib.mirrorline.client.pairing.application.LinkLifecycleGateway
+import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthorityStore
+import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
+import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
+import io.github.yildizib.mirrorline.client.pairing.application.PrimaryTransferGateway
+
+class PairingConnections(
+    val gateway: PairingGateway,
+    val keys: PairingDeviceKeys,
+    val authority: PairingAuthorityStore,
+    val qr: PairingQrControls,
+    val links: LinkLifecycleGateway,
+    val deviceConfirmation: DeviceConfirmation,
+    val transfer: PrimaryTransferGateway,
+)
+
+interface DeviceConfirmation {
+    @Composable
+    @Suppress("FunctionNaming", "ktlint:standard:function-naming")
+    fun Request(onResult: (Boolean) -> Unit)
+}

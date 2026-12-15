@@ -6,9 +6,17 @@ import com.tngtech.archunit.junit.ArchTest
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import io.github.yildizib.mirrorline.account.application.RegistrationService
 import io.github.yildizib.mirrorline.account.domain.AccountSecurityPolicy
+import io.github.yildizib.mirrorline.pairing.application.PairingConfirmation
+import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 
 @AnalyzeClasses(
-    packagesOf = [MirrorLineServer::class, RegistrationService::class, AccountSecurityPolicy::class],
+    packagesOf = [
+        MirrorLineServer::class,
+        RegistrationService::class,
+        AccountSecurityPolicy::class,
+        PairingConfirmation::class,
+        PairingTranscript::class,
+    ],
     importOptions = [ImportOption.DoNotIncludeTests::class],
 )
 class ServerArchitectureTest {

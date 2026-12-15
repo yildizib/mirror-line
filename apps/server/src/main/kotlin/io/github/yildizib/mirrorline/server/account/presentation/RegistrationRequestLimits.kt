@@ -16,6 +16,9 @@ internal enum class RegistrationOperation {
     RevokeSession,
     IssueSecurityCode,
     ConfirmSecurity,
+    OfferPairing,
+    TouchPairing,
+    ClaimManualPairing,
 }
 
 @Component

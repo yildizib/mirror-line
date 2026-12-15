@@ -2,9 +2,27 @@ package io.github.yildizib.mirrorline.server
 
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetup
+import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
+import io.github.yildizib.mirrorline.pairing.domain.IncomingPrimary
+import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
+import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
+import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
+import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.PrimaryTransfer
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
 import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMaintenance
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.LinkLifecycleTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PrimaryTransferTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceConsentTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceOffer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
@@ -30,6 +48,9 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -39,6 +60,7 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.toKotlinInstant
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -66,6 +88,21 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var securityMaintenance: AccountSecurityMaintenance
+
+    @Autowired
+    private lateinit var pairing: PairingTransactions
+
+    @Autowired
+    private lateinit var pairingProgress: PairingProgress
+
+    @Autowired
+    private lateinit var sourceConsent: SourceConsentTransactions
+
+    @Autowired
+    private lateinit var links: LinkLifecycleTransactions
+
+    @Autowired
+    private lateinit var transfers: PrimaryTransferTransactions
 
     @MockitoSpyBean
     private lateinit var sender: JavaMailSender
@@ -279,6 +316,369 @@ class MirrorLineServerTest {
         assertThat(register(alias).statusCode()).isEqualTo(202)
         assertThat(accountId(email)).isNotNull().isNotEqualTo(original)
     }
+
+    @Test
+    fun `one QR claim wins and the signed approval is consumed atomically`() {
+        val accessToken = verifiedSession("pairing-qr").first
+        val keyGenerator = KeyPairGenerator.getInstance("Ed25519")
+        val source = keyGenerator.generateKeyPair()
+        val primary = keyGenerator.generateKeyPair()
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val issued = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        val primaryKey = encoder.encodeToString(primary.public.encoded)
+        val id = UUID.fromString(issued.offer.challengeId)
+        assertThat(pairingProgress.forSource(id, "wrong-credential")).isNull()
+        assertThat(checkNotNull(pairingProgress.forSource(id, issued.credential)).exchange).isNull()
+        assertThat(pairing.claim(accessToken, issued.offer.copy(sourceKeyId = "tampered"), primaryKey)).isNull()
+        val claims = List(2) { CompletableFuture.supplyAsync { pairing.claim(accessToken, issued.offer, primaryKey) } }
+        val won = claims.mapNotNull { it.join() }.single()
+        val sourceProof = sign(source, PairingEncoding.transcript(won.transcript, PairingPurpose.SourceConfirmation))
+        val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
+        val primaryProof = sign(primary, PairingEncoding.transcript(won.transcript, PairingPurpose.PrimaryApproval))
+        val authorization = PairingEncoding.emptySourceAuthorization(won.transcript, won.nextRevision, validUntil)
+        val approval = PairingApproval(won.nextRevision, validUntil, primaryProof, sign(primary, authorization))
+        assertThat(pairing.approve(accessToken, id, approval)).isFalse()
+        assertThat(pairing.confirmSource(id, "wrong-credential", sourceProof)).isFalse()
+        assertThat(pairing.confirmSource(id, issued.credential, sourceProof)).isTrue()
+        assertThat(pairing.approve(accessToken, id, approval)).isTrue()
+        assertThat(pairing.approve(accessToken, id, approval)).isFalse()
+        assertThat(pairing.claim(accessToken, issued.offer, primaryKey)).isNull()
+        val linked = checkNotNull(pairingProgress.forPrimary(id, accessToken)?.linked)
+        assertThat(linked.authorizationSignature).isEqualTo(approval.authorizationSignature)
+        assertThat(linked.consentPermissions).isEmpty()
+        assertSignedSourceConsent(issued.credential, source, won.transcript, approval.revision)
+        assertThat(sessionStatus("GET", "", accessToken)).isEqualTo(204)
+        val insertCount = "select count(*) from paired_source where challenge_id = ?"
+        val stored = database.queryForObject(insertCount, Int::class.java, id)
+        assertThat(stored).isEqualTo(1)
+        val unclaimed = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        clock.advance(Duration.ofMinutes(3))
+        assertThat(pairing.claim(accessToken, unclaimed.offer, primaryKey)).isNull()
+        assertThat(pairingProgress.forSource(id, issued.credential)?.linked?.revision).isEqualTo(approval.revision)
+        clock.advance(Duration.ofMinutes(27))
+        assertThat(pairingProgress.forSource(id, issued.credential)).isNull()
+    }
+
+    private fun assertSignedSourceConsent(
+        credential: String,
+        source: KeyPair,
+        transcript: PairingTranscript,
+        linkRevision: Long,
+    ) {
+        val id = UUID.fromString(transcript.offer.challengeId)
+        val view = SourceConsent(1, setOf(SharingPermission.ViewSms))
+        val permissionProof = sign(source, PairingEncoding.sourceConsent(transcript, linkRevision, view))
+        assertThat(sourceConsent.update(id, "wrong-credential", view, permissionProof)).isFalse()
+        assertThat(sourceConsent.update(id, credential, view.copy(permissions = emptySet()), permissionProof)).isFalse()
+        val consentBody = """{"revision":1,"permissions":["view-sms"],"signature":"$permissionProof"}"""
+        assertThat(apiRequest("/pairing/$id/source-consent", consentBody, credential).statusCode()).isEqualTo(204)
+        val sourceStatus = apiRequest("/pairing/$id/source", token = credential)
+        val accepted = JsonMapper.shared().readTree(sourceStatus.body()).path("consent")
+        assertThat(accepted.path("signature").asString()).isEqualTo(permissionProof)
+        assertThat(sourceConsent.update(id, credential, view, permissionProof)).isTrue()
+
+        val remove = SourceConsent(2)
+        val removalProof = sign(source, PairingEncoding.sourceConsent(transcript, linkRevision, remove))
+        assertThat(sourceConsent.update(id, credential, remove, removalProof)).isTrue()
+        assertThat(sourceConsent.update(id, credential, view, permissionProof)).isFalse()
+        val status = pairingProgress.forSource(id, credential)?.linked
+        assertThat(status?.consentRevision).isEqualTo(2)
+        assertThat(status?.consentPermissions).isEmpty()
+    }
+
+    @Test
+    fun `manual and QR claims share one winner and one expiry`() {
+        val token = verifiedSession("pairing-manual").first
+        val source = checkNotNull(pairing.offer(pairingPublicKey()))
+        val primaryKey = pairingPublicKey()
+        val manual =
+            CompletableFuture.supplyAsync {
+                pairing.claimManual(token, source.manualCode.lowercase(), primaryKey)
+            }
+        val qr = CompletableFuture.supplyAsync { pairing.claim(token, source.offer, primaryKey) }
+        assertThat(listOf(manual.join(), qr.join()).filterNotNull()).hasSize(1)
+        assertThat(pairing.claimManual(token, source.manualCode, primaryKey)).isNull()
+        val expired = checkNotNull(pairing.offer(pairingPublicKey()))
+        clock.advance(Duration.ofMinutes(3))
+        assertThat(pairing.claimManual(token, expired.manualCode, primaryKey)).isNull()
+    }
+
+    @Test
+    fun `incorrect manual codes exhaust a shared account attempt limit`() {
+        val token = verifiedSession("pairing-manual-limit").first
+        val key = pairingPublicKey()
+        val offer = checkNotNull(pairing.offer(pairingPublicKey()))
+        val wrongPrefix = if (offer.manualCode.startsWith("A")) "B" else "A"
+        val wrongCode = wrongPrefix + offer.manualCode.drop(1)
+        repeat(5) { assertThat(pairing.claimManual(token, wrongCode, key)).isNull() }
+        assertThat(pairing.claimManual(token, offer.manualCode, key)).isNull()
+        val status = pairingProgress.forSource(UUID.fromString(offer.offer.challengeId), offer.credential)
+        assertThat(status?.exchange).isNull()
+        clock.advance(Duration.ofMinutes(3))
+        val fresh = checkNotNull(pairing.offer(pairingPublicKey()))
+        val claimed = pairing.claimManual(token, fresh.manualCode.lowercase(), key)
+        assertThat(claimed?.transcript?.offer).isEqualTo(fresh.offer)
+    }
+
+    private fun pairingPublicKey(): String {
+        val key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(key.public.encoded)
+    }
+
+    @Test
+    fun `suspension stops updates and removal cannot be reversed`() {
+        val token = verifiedSession("lifecycle-primary").first
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val source = keys.generateKeyPair()
+        val primary = keys.generateKeyPair()
+        val offer = enrollSource(token, source, primary)
+        val id = UUID.fromString(offer.offer.challengeId)
+        val linked = checkNotNull(links.listPrimaryLinks(token)?.single())
+        val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
+        val proof = signedTransition(primary, linked.sourceDeviceId, id, suspend)
+        val wrongKey = signedTransition(source, linked.sourceDeviceId, id, suspend)
+        assertThat(links.changeAsPrimary(token, id, suspend, wrongKey)).isFalse()
+        assertThat(links.changeAsPrimary(token, id, suspend, proof)).isTrue()
+        assertThat(pairingProgress.forSource(id, offer.credential)?.linked?.linkStatus).isEqualTo(LinkStatus.Suspended)
+        assertThat(sourceConsent.update(id, offer.credential, SourceConsent(1), proof)).isFalse()
+        val resume = LinkTransition(LinkStatus.Active, 2, DeviceRole.Primary)
+        val resumeProof = signedTransition(primary, linked.sourceDeviceId, id, resume)
+        assertThat(links.changeAsPrimary(token, id, resume, resumeProof)).isTrue()
+        assertThat(links.changeAsPrimary(token, id, suspend, proof)).isFalse()
+        val remove = LinkTransition(LinkStatus.Removed, 3, DeviceRole.Source)
+        val removal = signedTransition(source, linked.sourceDeviceId, id, remove)
+        assertThat(links.removeAsSource(offer.credential, id, remove.revision, removal)).isTrue()
+        assertThat(links.removeAsSource(offer.credential, id, remove.revision, removal)).isTrue()
+        assertThat(links.listPrimaryLinks(token)).isEmpty()
+        clock.advance(Duration.ofMinutes(31))
+        assertThat(pairingProgress.forSource(id, offer.credential)?.linked?.linkStatus).isEqualTo(LinkStatus.Removed)
+    }
+
+    private fun enrollSource(
+        token: String,
+        source: KeyPair,
+        primary: KeyPair,
+    ): SourceOffer {
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val offer = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        val id = UUID.fromString(offer.offer.challengeId)
+        val claim =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "sourceKeyId" to offer.offer.sourceKeyId,
+                    "expiresAt" to offer.offer.expiresAt.toString(),
+                    "primaryPublicKey" to encoder.encodeToString(primary.public.encoded),
+                ),
+            )
+        assertThat(apiRequest("/pairing/$id/claim", claim, token).statusCode()).isEqualTo(200)
+        val exchange = checkNotNull(pairingProgress.forSource(id, offer.credential)?.exchange)
+        val transcript = exchange.transcript
+        val sourceProof = sign(source, PairingEncoding.transcript(transcript, PairingPurpose.SourceConfirmation))
+        val confirmation = """{"signature":"$sourceProof"}"""
+        assertThat(apiRequest("/pairing/$id/source-confirmation", confirmation, offer.credential).statusCode())
+            .isEqualTo(204)
+        val primaryStatus = apiRequest("/pairing/$id/primary", token = token)
+        val proof =
+            JsonMapper
+                .shared()
+                .readTree(primaryStatus.body())
+                .at("/exchange/sourceProof")
+                .asString()
+        assertThat(proof).isEqualTo(sourceProof)
+        approveSourceHttp(token, transcript, exchange.nextRevision, primary)
+        return offer
+    }
+
+    private fun approveSourceHttp(
+        token: String,
+        transcript: PairingTranscript,
+        revision: Long,
+        primary: KeyPair,
+    ) {
+        val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
+        val approved = sign(primary, PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval))
+        val authorization = PairingEncoding.emptySourceAuthorization(transcript, revision, validUntil)
+        val approval =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "revision" to revision,
+                    "validUntil" to validUntil.toString(),
+                    "confirmationSignature" to approved,
+                    "authorizationSignature" to sign(primary, authorization),
+                ),
+            )
+        val path = "/pairing/${transcript.offer.challengeId}/approve"
+        assertThat(apiRequest(path, approval, token).statusCode()).isEqualTo(204)
+    }
+
+    private fun signedTransition(
+        actor: KeyPair,
+        sourceId: UUID,
+        challenge: UUID,
+        change: LinkTransition,
+    ): String = sign(actor, PairingEncoding.linkTransition(challenge.toString(), sourceId.toString(), 1, change))
+
+    @Test
+    fun `verified Primary transfer rotates its key and keeps existing Source links`() {
+        val alias = "transfer-primary"
+        val (token, refresh) = verifiedSession(alias)
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val old = keys.generateKeyPair()
+        val replacement = keys.generateKeyPair()
+        val offer = enrollSource(token, keys.generateKeyPair(), old)
+        val installation = UUID.randomUUID()
+        assertThat(signIn(installation, alias).statusCode()).isEqualTo(409)
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val context = checkNotNull(transfers.context(token, encoder.encodeToString(old.public.encoded)))
+        val incoming =
+            IncomingPrimary(
+                UUID.randomUUID().toString(),
+                installation.toString(),
+                encoder.encodeToString(replacement.public.encoded),
+                clock.instant().plusSeconds(120).toKotlinInstant(),
+            )
+        val transfer = PrimaryTransfer(incoming, context)
+        val proof = SignedPrimaryTransfer(transfer, sign(old, PairingEncoding.primaryTransfer(transfer)))
+        val possession = sign(replacement, PairingEncoding.incomingPrimary(incoming))
+        assertThat(transfers.approve(token, proof, "wrong-possession")).isFalse()
+        val contextRequest = """{"publicKey":"${context.previousKey}"}"""
+        val contextResponse = apiRequest("/primary-transfer/context", contextRequest, token)
+        assertThat(contextResponse.statusCode()).isEqualTo(200)
+        val sequence =
+            JsonMapper
+                .shared()
+                .readTree(contextResponse.body())
+                .path("sequence")
+                .asLong()
+        assertThat(sequence).isEqualTo(1)
+        assertThat(approveTransferHttp(proof, possession, token)).isEqualTo(204)
+        assertThat(transfers.approve(token, proof, possession)).isFalse()
+        assertThat(sessionStatus("GET", "", token)).isEqualTo(401)
+        assertThat(sessionStatus("POST", "/refresh", refresh)).isEqualTo(401)
+        val (next, _) = sessionTokens(signIn(installation, alias))
+        assertTransferredSource(next, offer, transfer, old, replacement)
+    }
+
+    private fun assertTransferredSource(
+        next: String,
+        offer: SourceOffer,
+        transfer: PrimaryTransfer,
+        old: KeyPair,
+        replacement: KeyPair,
+    ) {
+        val link = checkNotNull(links.listPrimaryLinks(next)?.single())
+        val progress = checkNotNull(pairingProgress.forSource(link.challengeId, offer.credential))
+        assertThat(progress.transfers.single().transfer).isEqualTo(transfer)
+        val sources = apiRequest("/device-links", token = next)
+        assertThat(sources.statusCode()).isEqualTo(200)
+        val listedId =
+            JsonMapper
+                .shared()
+                .readTree(sources.body())
+                .at("/0/challengeId")
+                .asString()
+        assertThat(listedId).isEqualTo(link.challengeId.toString())
+        val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
+        val oldProof = signedTransition(old, link.sourceDeviceId, link.challengeId, suspend)
+        val newProof = signedTransition(replacement, link.sourceDeviceId, link.challengeId, suspend)
+        assertThat(links.changeAsPrimary(next, link.challengeId, suspend, oldProof)).isFalse()
+        val body = """{"status":"Suspended","revision":1,"signature":"$newProof"}"""
+        assertThat(apiRequest("/device-links/${link.challengeId}/primary", body, next).statusCode()).isEqualTo(204)
+        val source = apiRequest("/pairing/${link.challengeId}/source", token = offer.credential)
+        val state = JsonMapper.shared().readTree(source.body())
+        assertThat(state.path("transition").path("status").asString()).isEqualTo("Suspended")
+        assertThat(state.at("/transfers/0/publicKey").asString()).isEqualTo(transfer.incoming.publicKey)
+    }
+
+    private fun approveTransferHttp(
+        proof: SignedPrimaryTransfer,
+        possession: String,
+        token: String,
+    ): Int {
+        val incoming = proof.transfer.incoming
+        val body =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "requestId" to incoming.requestId,
+                    "installationId" to incoming.installationId,
+                    "publicKey" to incoming.publicKey,
+                    "expiresAt" to incoming.expiresAt.toString(),
+                    "context" to proof.transfer.context,
+                    "possession" to possession,
+                    "approval" to proof.approval,
+                ),
+            )
+        return apiRequest("/primary-transfer/approve", body, token).statusCode()
+    }
+
+    @Test
+    fun `OTP recovery invalidates old Source and requires a new QR enrollment`() {
+        val alias = "pairing-otp-reset"
+        val email = "$alias@example.test"
+        val (token, _) = verifiedSession(alias)
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val source = keys.generateKeyPair()
+        val old = enrollSource(token, source, keys.generateKeyPair())
+        val id = UUID.fromString(old.offer.challengeId)
+        assertThat(security("reset-password/code", """{"email":"$email"}""")).isEqualTo(202)
+        securityOutbox.dispatch()
+        val otp = securityCode(alias)
+        val reset = """{"email":"$email","newPassword":"New-1234","currentAddressCode":"$otp"}"""
+        assertThat(security("reset-password/confirm", reset)).isEqualTo(204)
+        assertThat(pairingProgress.forSource(id, old.credential)).isNull()
+        assertThat(sessionStatus("GET", "", token)).isEqualTo(401)
+        val destination = UUID.randomUUID()
+        val credentials = """{"email":"$email","password":"New-1234","installationId":"$destination"}"""
+        val (next, _) = sessionTokens(post("/sign-in", credentials))
+        assertThat(links.listPrimaryLinks(next)).isEmpty()
+        val fresh = enrollSource(next, source, keys.generateKeyPair())
+        assertThat(fresh.offer.challengeId).isNotEqualTo(old.offer.challengeId)
+        assertThat(links.listPrimaryLinks(next)).hasSize(1)
+        assertThat(pairingProgress.forSource(id, old.credential)).isNull()
+    }
+
+    @Test
+    fun `pairing offer exposes a credential only in its uncached creation response`() {
+        val publicKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().public
+        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey.encoded)
+        val created = apiRequest("/pairing", """{"publicKey":"$encoded"}""")
+        assertThat(created.statusCode()).isEqualTo(200)
+        assertThat(created.headers().firstValue("Cache-Control")).hasValue("no-store")
+        val data = JsonMapper.shared().readTree(created.body())
+        val id = data.path("offer").path("id").asString()
+        assertThat(data.path("credential").asString()).hasSize(43)
+        val claim = """{"sourceKeyId":"unused","expiresAt":"invalid","primaryPublicKey":"x"}"""
+        val rejected = apiRequest("/pairing/$id/claim", claim)
+        assertThat(rejected.statusCode()).isEqualTo(400)
+        assertThat(rejected.body()).doesNotContain(data.path("credential").asString())
+    }
+
+    private fun apiRequest(
+        path: String,
+        body: String? = null,
+        token: String? = null,
+    ): HttpResponse<String> {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/api/v1$path"))
+        token?.let { request.header("Authorization", "Bearer $it") }
+        if (body == null) {
+            request.GET()
+        } else {
+            request.header("Content-Type", "application/json").POST(
+                HttpRequest.BodyPublishers.ofString(body),
+            )
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString())
+    }
+
+    private fun sign(
+        keys: KeyPair,
+        bytes: ByteArray,
+    ): String =
+        Signature.getInstance("Ed25519").run {
+            initSign(keys.private)
+            update(bytes)
+            Base64.getUrlEncoder().withoutPadding().encodeToString(sign())
+        }
 
     private fun accountId(email: String): Long? =
         database.queryForList("select id from account where email = ?", Long::class.java, email).singleOrNull()

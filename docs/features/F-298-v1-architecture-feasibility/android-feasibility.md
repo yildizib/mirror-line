@@ -1,7 +1,9 @@
 # Android lifecycle feasibility
 
-This is the K3 protocol for [V1-298](plan.md). Use two physical Android
-devices as Source and Primary. Use synthetic payloads, isolated test
+This is the K3 protocol for [V1-298](plan.md). Execution is scheduled for
+[Phase 11](../../tasks.md#phase-11) after all in-scope Android V1 screens
+are complete. Use two physical Android devices as Source and Primary.
+Use synthetic payloads, isolated test
 accounts where needed, and independent networks for network-change cases.
 Record OS and vendor, app candidate, power/permission settings, timestamps,
 observed transitions, and limitations. Do not store message content or

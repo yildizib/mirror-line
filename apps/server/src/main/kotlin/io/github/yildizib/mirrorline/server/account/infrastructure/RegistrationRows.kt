@@ -24,6 +24,7 @@ internal class AccountRow {
     var failedAttempts: Int = 0
     var verifiedAt: Instant? = null
     var deletedAt: Instant? = null
+    var authorityGeneration: Long = 0
     var createdAt: Instant = Instant.EPOCH
     var updatedAt: Instant = Instant.EPOCH
 

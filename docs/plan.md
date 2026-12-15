@@ -17,20 +17,21 @@ Android screens to each live slice.
 | [5](tasks.md#phase-5) | Android Source → Primary SMS | Supported SMS flows verified on Android |
 | [6](tasks.md#phase-6) | Calls | Supported call flows verified on Android |
 | [7](tasks.md#phase-7) | App notifications | Consent and notification privacy verified |
-| [8](tasks.md#phase-8) | Battery and connectivity | Background, reconnect, and battery behavior measured on devices |
+| [8](tasks.md#phase-8) | Battery and connectivity | Background, reconnect and battery flows verified with emulators and fixtures; physical measurements deferred to Phase 11 |
 | [9](tasks.md#phase-9) | iOS Primary | Supported Primary flows verified on iOS |
 | [10](tasks.md#phase-10) | Desktop Companion | Authorized flows verified on supported desktop targets |
-| [11](tasks.md#phase-11) | Android security, performance, infrastructure hardening and physical verification | Device checks and release-candidate evidence reviewed after Phase 8 |
+| [11](tasks.md#phase-11) | Android security, performance, infrastructure hardening and physical verification | Begin hardware verification only after Phase 8 and completion of all in-scope Android V1 screens |
 | [12](tasks.md#phase-12) | Release readiness | Release rehearsal and readiness evidence accepted |
 
 Current execution is Android-first. iPhone, iPad, iOS simulator, and
 macOS/Desktop work are deferred; phases 9 and 10 are retained as future plans.
 The Android path goes directly from 8 to 11, then 12.
 
-Build infrastructure only as a working feature needs it. Start with the
-emulator and local fixtures. Add push when sync needs it and test Doze and
-OEM behavior on mature Android flows. Reserve broad load tests for Phase 11
-and production mail and deployment preparation for Phase 12. Keep the
+Build infrastructure only as a working feature needs it. Use emulators and
+local fixtures until all in-scope Android V1 screens and their flows are
+complete. Verify physical devices, including hardware-specific Doze and OEM
+behavior, in Phase 11. Add push when sync needs it. Reserve broad load tests
+for Phase 11 and production mail and deployment preparation for Phase 12. Keep the
 existing quality checks and test each slice as it lands.
 
 V1 uses KMP and Compose Multiplatform with Android first, and a Kotlin Spring
