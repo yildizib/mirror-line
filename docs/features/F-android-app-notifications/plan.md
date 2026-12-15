@@ -120,3 +120,21 @@ dismissal, and device retention across reopen.
 Local evidence under `.git/qa-evidence/phase7-n1/`: `n4-gate.log`
 (ktlint, Detekt, 56 pairing-core JVM tests, Kover and both APK builds),
 `n4-instrumentation.log` (`OK (3 tests)`), and `n4-walkthrough.log`.
+
+## N5 supported notification reply
+
+The Primary sends a signed, short-lived encrypted action addressed to an
+exact Source, app, notification instance and revision. The separate live
+route has no offline buffer. The Source rechecks active ownership, both
+grants, listener access, device lock and the current matching RemoteInput
+before dispatch. The reply journal claims operation IDs before dispatch:
+reopening a claim without a result reports uncertainty rather than
+dispatching again. Source reports distinguish app handoff from provider
+or app-level delivery.
+
+An isolated API 37 publisher received the exact synthetic reply once
+through the paired apps. The journal instrumentation passed restart,
+duplicate and conflicting-operation checks. Logs:
+`n5-instrumentation.log`, `n5-walkthrough.log`, and
+`n5-n6-final-gate.log`. N7 repeats the local positive and negative
+walkthrough against the integrated candidate.

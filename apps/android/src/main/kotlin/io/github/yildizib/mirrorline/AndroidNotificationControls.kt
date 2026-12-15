@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.yildizib.mirrorline.client.pairing.presentation.SourceNotificationAccess
 import io.github.yildizib.mirrorline.notifications.domain.NotificationApp
 import io.github.yildizib.mirrorline.notifications.domain.NotificationAppGrant
@@ -30,6 +31,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
+
+@Composable
+internal fun SourceLiveNotificationReplies(
+    access: SourceNotificationAccess,
+    transport: AndroidNotificationReplyTransport,
+) {
+    if (SharingPermission.ReplyToNotifications !in access.consent.permissions) return
+    val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(access, transport) {
+        val job = scope.launch { transport.listen(access.challenge) }
+        onPauseOrDispose { job.cancel() }
+    }
+}
 
 @Composable
 internal fun SourceNotificationControls(

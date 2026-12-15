@@ -18,8 +18,10 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkVerification
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
+import io.github.yildizib.mirrorline.client.pairing.application.VerifiedLiveActionLink
 import io.github.yildizib.mirrorline.client.pairing.presentation.SourceSmsAccess
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -90,13 +92,19 @@ internal class AndroidSourceSmsLinks(
 ) {
     private val verification = SourceLinkVerification(pairing, keys, authority, PairingTrust(keys, Clock.System::now))
 
-    suspend fun resolve(challenge: String): LiveSmsLink? {
+    suspend fun resolve(challenge: String): LiveSmsLink? =
+        resolveLive(challenge, LiveDeliveryChannel.Sms)?.let { LiveSmsLink(it.delivery, it.validUntil) }
+
+    suspend fun resolveLive(
+        challenge: String,
+        channel: LiveDeliveryChannel,
+    ): VerifiedLiveActionLink? {
         val saved = authority.load()?.takeIf { it.offer.offer.challengeId == challenge } ?: return null
         val observed = (verification.read(saved) as? PairingResult.Success)?.value
-        return observed?.takeIf { it.transition.status == LinkStatus.Active && it.allowsLiveSms() }?.delivery(challenge)
+        return observed?.takeIf { it.transition.status == LinkStatus.Active && it.allows(channel) }?.delivery(challenge)
     }
 
-    private suspend fun SourceLinkSnapshot.delivery(challenge: String): LiveSmsLink? {
+    private suspend fun SourceLinkSnapshot.delivery(challenge: String): VerifiedLiveActionLink? {
         val credential = link.offer.credential
         val transcript = link.exchange.transcript
         val local =
@@ -123,10 +131,15 @@ internal class AndroidSourceSmsLinks(
                         consent,
                         transition.revision,
                     )
-                LiveSmsLink(delivery, link.approval.validUntil)
+                VerifiedLiveActionLink(delivery, link.approval.validUntil)
             }
     }
 }
 
-private fun SourceLinkSnapshot.allowsLiveSms(): Boolean =
-    listOf(SmsPermission.Send, SmsPermission.Reply).any { it.sharingPermission in consent.permissions }
+private fun SourceLinkSnapshot.allows(channel: LiveDeliveryChannel): Boolean =
+    when (channel) {
+        LiveDeliveryChannel.Sms -> smsLivePermissions.any { it in consent.permissions }
+        LiveDeliveryChannel.Notifications -> SharingPermission.ReplyToNotifications in consent.permissions
+    }
+
+private val smsLivePermissions = setOf(SmsPermission.Send.sharingPermission, SmsPermission.Reply.sharingPermission)

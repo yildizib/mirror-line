@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         val liveCrypto = AndroidLiveSmsCrypto(keys, crypto, recipientKeys)
         val sourceLinks = AndroidSourceSmsLinks(authority, api, keys, directory)
         val live = AndroidForegroundSmsSource(sourceLinks, AndroidSmsSourceHandler(context, liveCrypto))
+        val notificationReplies = AndroidNotificationReplyTransport(context, keys, crypto, recipientKeys, sourceLinks)
         return PairingConnections(
             api,
             keys,
@@ -78,7 +79,11 @@ class MainActivity : ComponentActivity() {
             fixture.wake,
             sourceSmsControls = { ForegroundSourceSmsControls(context, smsOutbox, it, live) },
             sourceCallControls = { SourceCallControls(context, callStore, it) },
-            sourceNotificationControls = { SourceNotificationControls(context, it) },
+            sourceNotificationControls = {
+                SourceNotificationControls(context, it)
+                SourceLiveNotificationReplies(it, notificationReplies)
+            },
+            notificationReply = notificationReplies::send,
             smsDrafts = AndroidSmsDraftStore(context),
             primarySmsTransport = { link, expiry -> liveCrypto.primaryTransport(link, expiry, context) },
             smsContactAccess = { onChanged -> AndroidSmsContactAccess(context, onChanged) },

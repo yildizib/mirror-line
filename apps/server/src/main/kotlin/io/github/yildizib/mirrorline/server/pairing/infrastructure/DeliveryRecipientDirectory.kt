@@ -75,17 +75,18 @@ internal class DeliveryRecipientDirectory(
     }
 
     @Transactional
-    fun liveSmsAuthority(
+    fun liveActionAuthority(
         credential: String,
         challengeId: UUID,
         asSource: Boolean,
+        channel: LiveDeliveryChannel,
     ): LiveSmsAuthority? {
         val owner = (if (asSource) sourceOwner(credential, challengeId) else primary(credential)) ?: return null
         val primaryKey = primaries.currentSigningKey(owner.id)
         val primary = primaryKey?.let { enrolled(owner, owner.devicePublicId, it) }?.livePeer(::registered)
         return activeSource(owner, challengeId)?.let { link ->
             val source = link.enrolledSource(owner)?.livePeer(::registered)
-            if (source != null && primary != null) LiveSmsAuthority(primary, source, link) else null
+            if (source != null && primary != null) LiveSmsAuthority(primary, source, link, channel) else null
         }
     }
 

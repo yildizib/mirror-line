@@ -23,6 +23,8 @@ import io.github.yildizib.mirrorline.client.pairing.application.PrimaryDeliveryV
 import io.github.yildizib.mirrorline.client.pairing.application.matchesLocal
 import io.github.yildizib.mirrorline.notifications.domain.NotificationHistoryItem
 import io.github.yildizib.mirrorline.notifications.domain.NotificationPrivacy
+import io.github.yildizib.mirrorline.notifications.domain.NotificationReply
+import io.github.yildizib.mirrorline.notifications.domain.NotificationReplyResult
 import io.github.yildizib.mirrorline.notifications.domain.NotificationRetention
 import io.github.yildizib.mirrorline.notifications.domain.threadsFor
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
@@ -85,7 +87,13 @@ private fun NotificationHistoryBody(
         change.run { session.save(next) }
     }
     OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search notifications") })
-    NotificationHistoryResults(page, query, enabled = !change.busy) { item -> change.run { session.dismiss(item) } }
+    NotificationHistoryResults(
+        page,
+        query,
+        enabled = !change.busy,
+        dismiss = { item -> change.run { session.dismiss(item) } },
+        reply = session::reply,
+    )
 }
 
 private class NotificationHistoryChange(
@@ -142,6 +150,7 @@ private fun NotificationHistoryResults(
     query: String,
     enabled: Boolean,
     dismiss: (NotificationHistoryItem) -> Unit,
+    reply: suspend (NotificationHistoryItem, String) -> NotificationReplyResult,
 ) {
     val threads = remember(page.items, query) { page.items.threadsFor(query) }
     if (threads.isEmpty()) Text("No matching mirrored notifications.")
@@ -150,9 +159,58 @@ private fun NotificationHistoryResults(
         thread.conversation?.let { Text(it) }
         for (item in items) {
             NotificationHistoryEntry(item, enabled, dismiss)
+            if (item.active && item.content.canReply) {
+                NotificationReplyControls(item, reply)
+            }
         }
     }
 }
+
+@Composable
+private fun NotificationReplyControls(
+    item: NotificationHistoryItem,
+    send: suspend (NotificationHistoryItem, String) -> NotificationReplyResult,
+) {
+    var expanded by remember(item.event) { mutableStateOf(false) }
+    var text by remember(item.event) { mutableStateOf("") }
+    var sending by remember(item.event) { mutableStateOf(false) }
+    var outcome by remember(item.event) { mutableStateOf<NotificationReplyResult?>(null) }
+    val coroutine = rememberCoroutineScope()
+    if (expanded) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(NotificationReply.MAX_REPLY_LENGTH) },
+            enabled = !sending,
+            label = { Text("Notification reply") },
+        )
+        TextButton(onClick = {
+            sending = true
+            coroutine.launch {
+                try {
+                    outcome = send(item, text)
+                    expanded = false
+                    if (outcome != NotificationReplyResult.Offline) text = ""
+                } finally {
+                    sending = false
+                }
+            }
+        }, enabled = !sending && text.isNotBlank()) { Text("Send notification reply") }
+    } else {
+        TextButton(onClick = { expanded = true }, enabled = outcome != NotificationReplyResult.Uncertain) {
+            Text("Reply to notification")
+        }
+    }
+    outcome?.let { Text(it.replyStatus) }
+}
+
+private val NotificationReplyResult.replyStatus: String
+    get() =
+        when (this) {
+            NotificationReplyResult.Dispatched -> "Reply handed to the Source app."
+            NotificationReplyResult.Rejected -> "Reply was not sent. The notification or permission may have changed."
+            NotificationReplyResult.Offline -> "Reply was not sent. Source is offline."
+            NotificationReplyResult.Uncertain -> "Reply status is unknown. Check the Source app before sending again."
+        }
 
 @Composable
 private fun NotificationHistoryEntry(
@@ -207,6 +265,31 @@ private class NotificationHistorySession(
         } catch (_: PairingStorageException) {
             false
         }
+
+    suspend fun reply(
+        item: NotificationHistoryItem,
+        text: String,
+    ): NotificationReplyResult {
+        val token = accessToken()
+        val id = item.event.notification
+        val send = connections.notificationReply
+        val scope = scopes()?.singleOrNull { it.sourceId == id.sourceId }
+        val eligible = item.active && item.content.canReply
+        val authorized = token != null && scope != null && send != null
+        if (!authorized || !eligible) return NotificationReplyResult.Rejected
+        return try {
+            val primary = PrimaryDeliveryVerification(connections.gateway, connections.keys, connections.deliveryKeys)
+            val link = primary.actionLink(token, scope.challengeId, SharingPermission.ReplyToNotifications)
+            val command = NotificationReply(id, item.event.revision, text)
+            if (link == null || link.delivery.peer.device.deviceId != id.sourceId) {
+                NotificationReplyResult.Rejected
+            } else {
+                send(link, command)
+            }
+        } catch (_: PairingStorageException) {
+            NotificationReplyResult.Uncertain
+        }
+    }
 
     private suspend fun scopes(): List<NotificationHistoryScope>? {
         val token = accessToken() ?: return null

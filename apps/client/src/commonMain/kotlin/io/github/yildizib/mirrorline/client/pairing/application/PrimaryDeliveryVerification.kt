@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.client.pairing.application
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.SignedRecipientKey
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlin.time.Clock
@@ -19,8 +20,14 @@ class PrimaryDeliveryVerification(
         token: String,
         challenge: String,
         category: SmsPermission,
-    ): VerifiedPrimarySmsLink? {
-        val proof = proof(token, challenge)?.takeIf { category.sharingPermission in it.consent.permissions }
+    ): VerifiedLiveActionLink? = actionLink(token, challenge, category.sharingPermission)
+
+    suspend fun actionLink(
+        token: String,
+        challenge: String,
+        permission: SharingPermission,
+    ): VerifiedLiveActionLink? {
+        val proof = proof(token, challenge)?.takeIf { permission in it.consent.permissions }
         val device =
             proof?.let {
                 val local = (directory.register(token, null) as? PairingResult.Success)?.value
@@ -41,7 +48,7 @@ class PrimaryDeliveryVerification(
                         proof.consent,
                         proof.lifecycleRevision,
                     )
-                VerifiedPrimarySmsLink(link, proof.validUntil)
+                VerifiedLiveActionLink(link, proof.validUntil)
             }
     }
 
@@ -73,7 +80,7 @@ class PrimaryDeliveryVerification(
     }
 }
 
-class VerifiedPrimarySmsLink(
+data class VerifiedLiveActionLink(
     val delivery: VerifiedDeliveryLink,
     val validUntil: Instant,
 )

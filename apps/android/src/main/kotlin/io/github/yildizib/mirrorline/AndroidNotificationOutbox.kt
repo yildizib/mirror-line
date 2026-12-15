@@ -73,7 +73,7 @@ internal class AndroidNotificationOutbox(
             if (!authorized()) return@transaction
             val now = Clock.System.now()
             pruneNotifications(now)
-            val previous = active(capture.key)
+            val previous = active(capture.key, protection)
             val id = previous?.notification ?: NotificationId(capture.sourceId, capture.app, newNotificationId())
             val snapshot = content(id)
             if (previous?.content != snapshot) {
@@ -96,7 +96,7 @@ internal class AndroidNotificationOutbox(
             if (!authorized()) return@transaction
             val now = Clock.System.now()
             pruneNotifications(now)
-            val previous = active(capture.key) ?: return@transaction
+            val previous = active(capture.key, protection) ?: return@transaction
             val removed = previous.copy(revision = previous.revision + 1, content = null, observedAt = now)
             queue(capture, removed)
             delete("active_notification", "key = ?", arrayOf(capture.key))
@@ -155,10 +155,11 @@ internal class AndroidNotificationOutbox(
         }
     }
 
-    private fun SQLiteDatabase.active(key: String): MirroredNotification? =
-        rawQuery("SELECT payload FROM active_notification WHERE key = ?", arrayOf(key)).use { rows ->
-            if (rows.moveToFirst()) protection.openNotification("active", key, rows.getString(0)) else null
-        }
+    fun activeReplySnapshot(
+        scope: NotificationGrantScope,
+        activation: String,
+        platformKeyHash: String,
+    ): MirroredNotification? = readableDatabase.active("${scope.key}:$activation:$platformKeyHash", protection)
 
     private fun SQLiteDatabase.queue(
         capture: NotificationCapture,
@@ -172,6 +173,14 @@ internal class AndroidNotificationOutbox(
         trimNotificationRows("pending_notification", "id", PENDING_LIMIT)
     }
 }
+
+private fun SQLiteDatabase.active(
+    key: String,
+    protection: AndroidKeystoreBox,
+): MirroredNotification? =
+    rawQuery("SELECT payload FROM active_notification WHERE key = ?", arrayOf(key)).use { rows ->
+        if (rows.moveToFirst()) protection.openNotification("active", key, rows.getString(0)) else null
+    }
 
 private fun SQLiteDatabase.pruneNotifications(now: Instant) {
     val expires = arrayOf(now.toEpochMilliseconds().toString())

@@ -11,6 +11,15 @@ import java.util.Base64
 import kotlin.time.toKotlinInstant
 
 private val smsPermissions = setOf(SharingPermission.ReplyToSms, SharingPermission.SendSms)
+private val notificationPermissions = setOf(SharingPermission.ReplyToNotifications)
+
+internal enum class LiveDeliveryChannel(
+    val permissions: Set<SharingPermission>,
+) {
+    Sms(smsPermissions),
+    Notifications(notificationPermissions),
+}
+
 private const val MAX_LIVE_ENVELOPE_SECONDS = 30L
 
 internal data class LiveSmsStamp(
@@ -39,9 +48,10 @@ internal class LiveSmsAuthority(
     private val primary: LiveSmsPeer,
     private val source: LiveSmsPeer,
     link: PairedSourceRow,
+    channel: LiveDeliveryChannel,
 ) {
     private val validUntil = link.validUntil
-    private val granted = link.currentConsent().permissions.intersect(smsPermissions)
+    private val granted = channel.grantedBy(link.currentConsent().permissions)
     val canReceive: Boolean get() = granted.isNotEmpty()
     val stamp = LiveSmsStamp(primary.binding, source.binding, link.consentRevision, link.lifecycleRevision)
 
@@ -61,3 +71,10 @@ internal class LiveSmsAuthority(
             sender.signingKey.verifies(envelope.signedBytes(), wire.signature)
     }
 }
+
+private fun LiveDeliveryChannel.grantedBy(grants: Set<SharingPermission>): Set<SharingPermission> =
+    if (this == LiveDeliveryChannel.Notifications && SharingPermission.ViewNotifications !in grants) {
+        emptySet()
+    } else {
+        grants.intersect(permissions)
+    }
