@@ -31,9 +31,9 @@ Android screens to each live slice.
 | [19](tasks.md#phase-19) | Android lifecycle resilience | Emulator process death, restart and background behavior are verified |
 | [20](tasks.md#phase-20) | UX and accessibility | Critical interactions, errors and accessibility pass on emulator targets |
 | [21](tasks.md#phase-21) | Local operations | Health and diagnostic signals are useful and exclude secrets and content |
-| [22](tasks.md#phase-22) | Soak and compatibility | Sustained runs report delivery integrity, failures and resource behavior |
+| [22](tasks.md#phase-22) | Local soak and compatibility | Five-minute Compose sampling and teardown pass, along with paired API 35/37 checks |
 | [23](tasks.md#phase-23) | Final local Android candidate | Exact candidate gate and accumulated applicable local evidence pass |
-| [24](tasks.md#final-external-validation) | Grouped external validation | Physical Android, carriers, live providers and the authorized host supply target evidence |
+| [24](tasks.md#final-external-validation) | Grouped external validation | Physical Android, carriers, live providers and the authorized host supply target evidence, including a 24-hour backend soak |
 
 Current execution is Android-first. iPhone, iPad, iOS simulator, and
 macOS/Desktop work are deferred; phases 9 and 10 are retained as future plans.

@@ -150,6 +150,8 @@ def main():
     parser.add_argument("--keep-open", action="store_true", help="Keep the verified stack running until interrupted")
     parser.add_argument("--paired-apk", type=Path, help="Also run pairing and delivery on two clean Android emulators")
     parser.add_argument("--health-probes", action="store_true", help="Verify liveness and readiness across a database outage")
+    parser.add_argument("--soak-seconds", type=int, help="Sample the local stack for this duration")
+    parser.add_argument("--soak-evidence", type=Path, help="New JSONL file for soak observations")
     parser.add_argument("--delivery-outage", action="store_true", help="Interrupt TLS before the paired Primary fetch")
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--status-privacy", action="store_true", help="Revoke the status grant and check pending delivery")
@@ -157,6 +159,10 @@ def main():
     parser.add_argument("--source", nargs=2, metavar=("SERIAL", "AVD"), default=["emulator-5564", "MirrorLineQaSource"])
     parser.add_argument("--primary", nargs=2, metavar=("SERIAL", "AVD"), default=["emulator-5566", "MirrorLineQaPrimary"])
     args = parser.parse_args()
+    if args.soak_seconds is not None and (args.soak_seconds < 1 or args.soak_evidence is None):
+        parser.error("--soak-seconds requires a positive duration and --soak-evidence")
+    if args.soak_evidence is not None and args.soak_seconds is None:
+        parser.error("--soak-evidence requires --soak-seconds")
     if args.delivery_outage and not args.paired_apk:
         parser.error("--delivery-outage requires --paired-apk")
     if args.status_privacy and not args.paired_apk:
@@ -217,6 +223,9 @@ def main():
                 accounts = f"https://127.0.0.1:{https_port}/api/v1/accounts"
                 credentials = verified_account(accounts, mail_address, ssl.create_default_context(cafile=str(certificate)))
                 paired_smoke(stack, definition, certificate, args, credentials)
+            if args.soak_seconds is not None:
+                soak = runpy.run_path(str(definition.with_name("soak.py")))["verify_soak"]
+                soak(stack, request, https_port, certificate, args.soak_seconds, args.soak_evidence.resolve())
             if args.keep_open:
                 print(f"HTTP 127.0.0.1:{http_port} | HTTPS 127.0.0.1:{https_port} | Mailpit {mail_address}", flush=True)
                 print(f"Fixture certificate: {certificate}. Press Ctrl-C to clean up.", flush=True)
