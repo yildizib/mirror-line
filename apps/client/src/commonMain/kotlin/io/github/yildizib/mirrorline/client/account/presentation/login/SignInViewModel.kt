@@ -5,14 +5,31 @@ import androidx.lifecycle.viewModelScope
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
 import io.github.yildizib.mirrorline.client.account.application.SignIn
 import io.github.yildizib.mirrorline.client.account.application.SignInOutcome
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.account_missing_credentials
+import io.github.yildizib.mirrorline.client.resources.account_service_unavailable
+import io.github.yildizib.mirrorline.client.resources.sign_in_approval_required
+import io.github.yildizib.mirrorline.client.resources.sign_in_rejected
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+
+/** A sign-in error as a resource and its arguments. The screen turns it into text in the current language. */
+internal sealed interface SignInError {
+    data class Message(
+        val text: StringResource,
+    ) : SignInError
+
+    data class RetryAfterSeconds(
+        val seconds: Long,
+    ) : SignInError
+}
 
 internal data class SignInUiState(
     val loading: Boolean = false,
-    val error: String? = null,
+    val error: SignInError? = null,
     val complete: Boolean = false,
 )
 
@@ -30,7 +47,7 @@ internal class SignInViewModel(
     ) {
         if (state.value.loading || state.value.complete) return
         if (email.isBlank() || password.isBlank()) {
-            mutableState.value = SignInUiState(error = "Enter an email address and a password.")
+            mutableState.value = SignInUiState(error = SignInError.Message(Res.string.account_missing_credentials))
             return
         }
         mutableState.value = SignInUiState(loading = true)
@@ -61,19 +78,19 @@ internal class SignInViewModel(
             }
 
             SignInOutcome.Rejected -> {
-                SignInUiState(error = "Could not sign in. Check your verified email and password.")
+                SignInUiState(error = SignInError.Message(Res.string.sign_in_rejected))
             }
 
             SignInOutcome.ApprovalRequired -> {
-                SignInUiState(error = "Another device is already Primary. Approval is required to switch.")
+                SignInUiState(error = SignInError.Message(Res.string.sign_in_approval_required))
             }
 
             is SignInOutcome.RateLimited -> {
-                SignInUiState(error = "Please wait ${result.retryAfterSeconds} seconds before trying again.")
+                SignInUiState(error = SignInError.RetryAfterSeconds(result.retryAfterSeconds))
             }
 
             SignInOutcome.Unavailable -> {
-                SignInUiState(error = "The service is unavailable. Please try again.")
+                SignInUiState(error = SignInError.Message(Res.string.account_service_unavailable))
             }
         }
 }

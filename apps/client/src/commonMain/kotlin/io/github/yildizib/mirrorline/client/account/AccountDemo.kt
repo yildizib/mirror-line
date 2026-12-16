@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -30,6 +31,7 @@ import io.github.yildizib.mirrorline.client.account.presentation.AccountField
 import io.github.yildizib.mirrorline.client.account.presentation.Heading
 import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
 import io.github.yildizib.mirrorline.client.account.presentation.registration.RegistrationRoute
+import io.github.yildizib.mirrorline.client.designsystem.TextFieldOptions
 import io.github.yildizib.mirrorline.client.resources.Res
 import io.github.yildizib.mirrorline.client.resources.account_create
 import io.github.yildizib.mirrorline.client.resources.account_demo_details
@@ -117,8 +119,18 @@ private fun DemoSignIn(
 
     Heading("Sign in", "Try $DEMO_EMAIL with password $DEMO_PASSWORD.")
     DemoSubmission("Sign in", onSuccess, onBack, validate = { credentialsError(email, password) }) { enabled, invalid ->
-        AccountField("Email", email, { email = it }, KeyboardType.Email, enabled, invalid)
-        AccountField("Password", password, { password = it }, KeyboardType.Password, enabled, invalid)
+        AccountField(
+            "Email",
+            email,
+            { email = it },
+            TextFieldOptions(KeyboardType.Email, ImeAction.Next, enabled, invalid),
+        )
+        AccountField(
+            "Password",
+            password,
+            { password = it },
+            TextFieldOptions(KeyboardType.Password, ImeAction.Done, enabled, invalid),
+        )
     }
 }
 
