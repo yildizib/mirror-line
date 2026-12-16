@@ -457,7 +457,10 @@ class MirrorLineServerTest {
         assertThat(links.changeAsPrimary(token, id, suspend, wrongKey)).isFalse()
         assertThat(links.changeAsPrimary(token, id, suspend, proof)).isTrue()
         assertThat(pairingProgress.forSource(id, offer.credential)?.linked?.linkStatus).isEqualTo(LinkStatus.Suspended)
-        assertThat(sourceConsent.update(id, offer.credential, SourceConsent(1), proof)).isFalse()
+        val transcript = checkNotNull(pairingProgress.forSource(id, offer.credential)?.exchange).transcript
+        val suspendedConsent = SourceConsent(1, setOf(SharingPermission.ViewSms))
+        val consentProof = sign(source, PairingEncoding.sourceConsent(transcript, linked.revision, suspendedConsent))
+        assertThat(sourceConsent.update(id, offer.credential, suspendedConsent, consentProof)).isFalse()
         val resume = LinkTransition(LinkStatus.Active, 2, DeviceRole.Primary)
         val resumeProof = signedTransition(primary, linked.sourceDeviceId, id, resume)
         assertThat(links.changeAsPrimary(token, id, resume, resumeProof)).isTrue()
