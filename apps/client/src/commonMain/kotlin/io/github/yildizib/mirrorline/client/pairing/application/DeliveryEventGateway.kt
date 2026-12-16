@@ -9,10 +9,13 @@ import io.github.yildizib.mirrorline.notifications.domain.NotificationPrivacy
 import io.github.yildizib.mirrorline.notifications.domain.NotificationRetention
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
+import io.github.yildizib.mirrorline.sms.domain.SmsDirection
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryRetention
 import io.github.yildizib.mirrorline.sms.domain.SmsPrivacy
+import io.github.yildizib.mirrorline.sms.domain.SmsSim
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlin.time.Instant
 
 interface DeliveryEventGateway : NotificationHistoryGateway {
     suspend fun sendStatus(link: VerifiedDeliveryLink): PairingResult<Unit>
@@ -42,6 +45,8 @@ interface DeliveryEventGateway : NotificationHistoryGateway {
         scopes: List<SmsHistoryScope>,
         query: String = "",
     ): SmsHistoryPage
+
+    suspend fun smsRecords(scopes: List<SmsHistoryScope>): SmsRecordPage
 }
 
 interface NotificationHistoryGateway {
@@ -83,6 +88,43 @@ data class SmsHistoryScope(
     val local: DeliveryDevice,
     val challengeId: String,
     val sourceId: String,
+)
+
+/**
+ * Individual retained SMS records. Privacy is applied by the reader: [CountOnly] carries no records,
+ * and [Records] carries [SmsRecord.body] only when the privacy mode includes content.
+ */
+sealed interface SmsRecordPage {
+    val retention: SmsHistoryRetention
+    val newSmsCount: Int
+
+    data class CountOnly(
+        override val retention: SmsHistoryRetention,
+        override val newSmsCount: Int,
+    ) : SmsRecordPage
+
+    data class Records(
+        override val retention: SmsHistoryRetention,
+        override val newSmsCount: Int,
+        val privacy: SmsPrivacy,
+        val records: List<SmsRecord>,
+    ) : SmsRecordPage {
+        init {
+            require(privacy != SmsPrivacy.NewSmsOnly) { "NewSmsOnly carries no records." }
+        }
+    }
+}
+
+data class SmsRecord(
+    val scope: SmsHistoryScope,
+    val messageId: String,
+    val sim: SmsSim,
+    val direction: SmsDirection,
+    val peerAddress: String?,
+    val occurredAt: Instant,
+    val isUnread: Boolean,
+    /** Null when the privacy mode withholds message content; never an empty stand-in. */
+    val body: String?,
 )
 
 data class CallHistoryScope(
