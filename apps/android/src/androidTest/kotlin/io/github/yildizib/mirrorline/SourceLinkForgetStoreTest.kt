@@ -7,6 +7,8 @@ import io.github.yildizib.mirrorline.client.pairing.application.LinkedSource
 import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
+import io.github.yildizib.mirrorline.notifications.domain.NotificationApp
+import io.github.yildizib.mirrorline.notifications.domain.NotificationAppGrant
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
@@ -15,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import kotlin.time.Instant
@@ -113,6 +116,29 @@ class SourceLinkForgetStoreTest {
         }
 
     @Test
+    fun removalClearsTheLinkGrantsAndItsOutbox() =
+        runBlocking {
+            val fixture = ForgetFixture(context)
+            try {
+                fixture.authority.save(fixture.linkedSource(CHALLENGE_OLD))
+                val scope = NotificationGrantScope(CHALLENGE_OLD, 1, 1)
+                val app = NotificationApp("example.messages")
+                val grants = AndroidNotificationGrants(context)
+                assertTrue(grants.save(scope, app, NotificationAppGrant(view = true, reply = true)))
+                fixture.deliveryStore.queue(CHALLENGE_OLD, "envelope-fixture")
+                assertNotNull(fixture.deliveryStore.pending(CHALLENGE_OLD))
+
+                fixture.authority.clear()
+
+                assertFalse("a granted app is no longer granted", grants.read(scope, app).view)
+                assertNull("the grant activation is gone", grants.activation(scope, app))
+                assertNull("no queued item for this link remains", fixture.deliveryStore.pending(CHALLENGE_OLD))
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
     fun interruptedRemovalFailsClosedAndCompletesOnTheNextLoad() =
         runBlocking {
             val fixture = ForgetFixture(context)
@@ -144,7 +170,8 @@ private class ForgetFixture(
     val keys = AndroidPairingKeys(context)
     private val crypto = AndroidDeliveryCrypto(keys)
     private val recipients = AndroidRecipientKeys(context, keys, crypto)
-    val authority = AndroidPairingAuthorityStore(context, keys, AndroidDeliveryStore(context))
+    val deliveryStore = AndroidDeliveryStore(context)
+    val authority = AndroidPairingAuthorityStore(context, keys, deliveryStore)
     val session = AndroidSessionStore(context)
     private val device = DeliveryDevice("account-forget", "primary-forget", 1, "signing-forget")
 

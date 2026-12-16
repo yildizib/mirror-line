@@ -15,10 +15,28 @@ class SourceConsentForgetTest {
     @Test
     fun forgetIsNotOfferedBeforeTheServerRefusesTheLink() {
         val gateway = SourceLinkScriptedGateway()
-        val model = consentModel(gateway)
+        val authority = SourceLinkRecordingAuthority()
+        val model = consentModel(gateway, authority)
 
         assertFalse(model.state.value.refusedByServer)
+        model.forget()
+        assertEquals(0, authority.clearCalls.get(), "forget without a refusal does nothing")
         assertEquals(0, gateway.removalCalls.get())
+    }
+
+    @Test
+    fun offlineOrServerErrorNeverOffersForget() {
+        // The transport maps every answer other than a 400 refusal (offline, 429, 5xx) to Unavailable.
+        val authority = SourceLinkRecordingAuthority()
+        val progress = SourceLinkProgressGateway().apply { progressReply = { PairingResult.Unavailable } }
+        val model = consentModel(SourceLinkScriptedGateway(), authority, progress, accepts = true)
+
+        model.refresh()
+        awaitSourceValue({ model.state.value }) { !it.saving }
+
+        assertFalse(model.state.value.refusedByServer)
+        model.forget()
+        assertEquals(0, authority.clearCalls.get())
     }
 
     @Test
