@@ -9,8 +9,8 @@ and across features:
 
 | Layer | Owns | May depend on |
 | --- | --- | --- |
-| Domain | Business invariants and domain types | Pure Kotlin and explicit domain contracts |
-| Application | Use cases, orchestration, and ports for needed effects | Domain and explicit application contracts |
+| Domain | Business invariants and domain types | Kotlin standard library and explicit domain contracts |
+| Application | Use cases, orchestration, and ports for needed effects | Domain, explicit application contracts, and `kotlinx.coroutines` |
 | Infrastructure | Persistence, transport, crypto library adapters, native integration | Domain, application ports, and external libraries |
 | Presentation | UI state, rendering, and API request/response mapping | Application entry points and presentation-level libraries |
 | Composition root | Configuration and wiring | The pieces it assembles |
