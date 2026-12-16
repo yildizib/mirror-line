@@ -470,6 +470,9 @@ class ApprovedLinkExpiryEvidenceTest {
         lifetime: Duration = Duration.ofHours(2),
     ): DeliveryHeader = eventHeader(link, recipients, clock.instant().plus(lifetime))
 
+    private fun refreshStatus(main: Main): Int =
+        client.send(sessionRequest("/refresh", main.refresh), HttpResponse.BodyHandlers.discarding()).statusCode()
+
     private fun sessionStatus(main: Main): Int {
         val request =
             HttpRequest
@@ -588,7 +591,7 @@ class ApprovedLinkExpiryEvidenceTest {
     }
 
     @Test
-    fun `password change keeps the link and the Main session working on this build`() {
+    fun `password change confirmation revokes the Main session and keeps the link working for the Source`() {
         val passwordAlias = "revoke-password-change"
         val passwordMain = signedInMain(passwordAlias)
         val passwordLink = approvedLink(passwordMain)
@@ -609,9 +612,10 @@ class ApprovedLinkExpiryEvidenceTest {
                     "currentAddressCode" to passwordCode,
                 ),
             )
-        // Observed: the code intends to revoke the Main session here, but the session still works after the change.
-        assertThat(sessionStatus(passwordMain)).isEqualTo(204)
-        assertThat(queueFetchStatus(passwordQueue, passwordMain)).isEqualTo(200)
+        assertThat(securityAs("change-password/confirm", change, passwordMain.access)).isEqualTo(204)
+        assertThat(sessionStatus(passwordMain)).isEqualTo(401)
+        assertThat(refreshStatus(passwordMain)).isEqualTo(401)
+        assertThat(queueFetchStatus(passwordQueue, passwordMain)).isEqualTo(403)
         assertThat(sendEvent(passwordLink, freshEvent(passwordLink, passwordRecipients))).isEqualTo(202)
         assertThat(registerSourceRecipient(passwordLink, passwordRecipients.source)).isEqualTo(204)
         assertThat(saveConsent(passwordLink, SENDING_AND_STATUS, revision = 2))
@@ -619,7 +623,7 @@ class ApprovedLinkExpiryEvidenceTest {
     }
 
     @Test
-    fun `email change keeps the link working for the Source`() {
+    fun `email change confirmation revokes the Main session and keeps the link working for the Source`() {
         val emailAlias = "revoke-email-change"
         val emailMain = signedInMain(emailAlias)
         val emailLink = approvedLink(emailMain)
@@ -643,6 +647,7 @@ class ApprovedLinkExpiryEvidenceTest {
                 ),
             )
         assertThat(securityAs("change-email/confirm", confirmation, emailMain.access)).isEqualTo(204)
+        assertThat(sessionStatus(emailMain)).isEqualTo(401)
         assertThat(sendEvent(emailLink, freshEvent(emailLink, emailRecipients))).isEqualTo(202)
         assertThat(registerSourceRecipient(emailLink, emailRecipients.source)).isEqualTo(204)
         assertThat(saveConsent(emailLink, SENDING_AND_STATUS, revision = 2))
