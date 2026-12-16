@@ -27,6 +27,23 @@ parameters, seven constructor parameters, nesting depth three, cyclomatic
 complexity ten, cognitive complexity fifteen, and 120 characters per line.
 Document justified DTO, data class, Compose, and test exceptions.
 
+## Client coverage exception (UI-RESTORE)
+This is a temporary exception for UI-RESTORE. No existing threshold changes.
+- Scope: client coverage is reported only. `tools/qa/verify` writes
+  `client-coverage.xml` for `apps/client` and sets no minimum for it.
+- Measured baseline, on the commit that adds this section: lines 80 of 1225
+  (6.5%), branches 45 of 757 (5.9%), methods 32 of 305, classes 22 of 167.
+- Measured code: the JVM desktop target only, with the 35 desktop tests as the
+  only execution source. Android and iOS targets are not measured, and neither
+  are Android instrumented tests or Compose rendering.
+- Exclusions beyond generated code: `io.github.yildizib.mirrorline.client.designsystem.*`
+  (visual components and theme, which have no business rules), `@Composable`
+  functions (screen rendering, which only UI tests exercise), and
+  `*ComposableSingletons*` (compiler-generated wrappers). The generated Compose
+  resource accessors under `io.github.yildizib.mirrorline.client.resources.*`
+  are excluded as generated code.
+- Thresholds start with UI-07 at the latest, once the wave 1 logic has tests.
+
 ## Local acceptance
 
 Record the candidate SHA, base SHA, applicable checks, environment, commands,
