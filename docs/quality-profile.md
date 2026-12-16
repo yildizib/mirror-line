@@ -27,6 +27,20 @@ parameters, seven constructor parameters, nesting depth three, cyclomatic
 complexity ten, cognitive complexity fifteen, and 120 characters per line.
 Document justified DTO, data class, Compose, and test exceptions.
 
+## Minimum coverage
+
+User decision, 2026-12-16: where no coverage threshold exists, the minimum is
+80% of lines. This covers the server, the shared modules, the mobile client and
+the Android host. Higher existing thresholds stay.
+
+- New and changed code: at least 80% of executable production lines from now
+  on. Where no tool measures a target, list the lines with the test that runs
+  each one, and state that the figure is a hand count.
+- Whole module: the client and the Android host reach 80% before UI-07
+  acceptance. Until then the measured share must not fall.
+- A percentage does not replace tests of security, failure paths and data
+  preservation. Do not add trivial tests or exclude code to reach the number.
+
 ## Client coverage exception (UI-RESTORE)
 This is a temporary exception for UI-RESTORE. No existing threshold changes.
 - Scope: client coverage is reported only. `tools/qa/verify` writes
@@ -42,7 +56,9 @@ This is a temporary exception for UI-RESTORE. No existing threshold changes.
   `*ComposableSingletons*` (compiler-generated wrappers). The generated Compose
   resource accessors under `io.github.yildizib.mirrorline.client.resources.*`
   are excluded as generated code.
-- Thresholds start with UI-07 at the latest, once the wave 1 logic has tests.
+- The 80% minimum for the whole client applies from UI-07 at the latest. The
+  exception then ends. Measurement of Android and Compose code is still to be
+  set up.
 
 ## Local acceptance
 
