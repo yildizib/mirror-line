@@ -10,6 +10,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -101,14 +102,16 @@ private val mirrorTypography =
     )
 
 @Composable
-internal fun MirrorLineTheme(
+fun MirrorLineTheme(
     dark: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (dark) darkColors else lightColors,
-        typography = mirrorTypography,
-        shapes = mirrorShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalStatusPalette provides if (dark) darkStatusPalette else lightStatusPalette) {
+        MaterialTheme(
+            colorScheme = if (dark) darkColors else lightColors,
+            typography = mirrorTypography,
+            shapes = mirrorShapes,
+            content = content,
+        )
+    }
 }

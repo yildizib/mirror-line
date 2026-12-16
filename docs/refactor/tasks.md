@@ -2,14 +2,14 @@
 
 [Plan and K criteria](plan.md) · [Main row](../tasks.md#phase-23a) · [Decisions](decisions.md) · [State ledger](states.md) · [Delivery](delivery-record.md)
 
-**Progress: 10/76 leaf tasks completed.** [Detailed subtasks, dependencies and evidence](subtasks.md) form the leaf section of this register. UI-01 through UI-07 are main tasks; the 23 work packages below group the 76 leaves. Count leaves only. This register is authoritative. The user authorized solo continuation, so local verification is self-performed. The user owns the visual decision. Execution: [#344](https://github.com/yildizib/mirror-line/issues/344), `feature/344-ui-restore`, main repository checkout, base `73d5120964f4eb79c0f7ef8eb694925b8d473db8`, target `develop`.
+**Progress: 14/76 leaf tasks completed.** [Detailed subtasks, dependencies and evidence](subtasks.md) form the leaf section of this register. UI-01 through UI-07 are main tasks; the 23 work packages below group the 76 leaves. Count leaves only. This register is authoritative. The user authorized solo continuation, so local verification is self-performed. The user owns the visual decision. Execution: [#344](https://github.com/yildizib/mirror-line/issues/344), one `feature/<issue>-…` branch per stage in the main repository checkout, target `develop`. Stage branches start from `develop`.
 
 ## Main tasks
 
 | ID | Purpose | Packages | Leaves done | Predecessor | Owner | Status |
 |---|---|---|---|---|---|---|
 | [UI-01](subtasks.md#ui-011) | Map references and confirm live capabilities | UI-01.1–2 | 9/9 | Planning baseline | Product Owner | Completed |
-| [#346](https://github.com/yildizib/mirror-line/issues/346) [UI-02](subtasks.md#ui-021) | Native design system, pilot and user decision | UI-02.1–3 | 1/11 | UI-01 | Solo agent | Waiting |
+| [#346](https://github.com/yildizib/mirror-line/issues/346) [UI-02](subtasks.md#ui-021) | Native design system, pilot and user decision | UI-02.1–3 | 5/11 | UI-01 | Solo agent | In progress |
 | [#347](https://github.com/yildizib/mirror-line/issues/347) [UI-03](subtasks.md#ui-031) | Real launch, authentication and roles | UI-03.1–3 | 0/11 | UI-02 | Working agent | Waiting |
 | [#348](https://github.com/yildizib/mirror-line/issues/348) [UI-04](subtasks.md#ui-041) | Pairing, consent and platform permissions | UI-04.1–2 | 0/9 | UI-03 | Working agent | Waiting |
 | [#349](https://github.com/yildizib/mirror-line/issues/349) [UI-05](subtasks.md#ui-051) | Main Inbox, device and account management | UI-05.1–3 | 0/12 | UI-04 | Working agent | Waiting |
@@ -24,7 +24,7 @@ Beads mirrors the milestone `mirror-line-ui` and seven main tasks (`mirror-line-
 |---|---|---|---|---|---|
 | UI-01.1 | Planner | K1 | Historical and Kotlin baselines | [Inventory evidence](delivery-record.md#planning-evidence): 96 unique IDs, 252 entries, registry differences and anchor map | Completed |
 | UI-01.2 | Product Owner | K1 | UI-01.1, execution authorization | [Initial audit](capability-audit.md) done; [Preparation evidence](shared-tools-preparation.md), [Architect opinion](architect-opinion.md) and [PO scope decision](decisions.md) recorded. | Completed |
-| UI-02.1 | Solo agent | K2 | UI-01.2 | Shared palette and type specimen complete. UI-02.1b is partially implemented and paused at the user's request. Resume locale work in `feature/344-ui-restore` from the [handoff](delivery-record.md#current-handoff-note). | Waiting |
+| UI-02.1 | Solo agent | K2 | UI-01.2 | Theme, localization, controls and feedback states; [component evidence](verification.md#ui-021-shared-controls-and-locale). | Completed |
 | UI-02.2 | Implementer | K2 | UI-02.1 | Four [pilot comparisons](verification.md#visual-pilot), both role shells and explicit D1 alternatives; record deviations | Waiting |
 | UI-02.3 | User | K2 | UI-02.2 | Approve or revise visuals, navigation and copy in the delivery record before rollout; rejected states return to UI-02.2 | Waiting |
 | UI-03.1 | Implementer | K3 | UI-02.3 | Real app launch, restore and role routing A01–A02; no default demo, ADB dependency or false logout | Waiting |

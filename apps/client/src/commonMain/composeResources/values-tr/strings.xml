@@ -29,4 +29,12 @@
     <string name="action_retry">Tekrar dene</string>
     <string name="language_description">Dil: %1$s</string>
     <string name="language_system">Sistem dili</string>
+    <string name="state_loading">Yükleniyor</string>
+    <string name="password_show">Göster</string>
+    <string name="password_hide">Gizle</string>
+    <string name="nav_inbox">Gelen kutusu</string>
+    <string name="nav_devices">Cihazlar</string>
+    <string name="nav_status">Durum</string>
+    <string name="nav_privacy">Gizlilik</string>
+    <string name="nav_settings">Ayarlar</string>
 </resources>

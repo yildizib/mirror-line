@@ -29,4 +29,12 @@
     <string name="action_retry">Try again</string>
     <string name="language_description">Language: %1$s</string>
     <string name="language_system">System language</string>
+    <string name="state_loading">Loading</string>
+    <string name="password_show">Show</string>
+    <string name="password_hide">Hide</string>
+    <string name="nav_inbox">Inbox</string>
+    <string name="nav_devices">Devices</string>
+    <string name="nav_status">Status</string>
+    <string name="nav_privacy">Privacy</string>
+    <string name="nav_settings">Settings</string>
 </resources>

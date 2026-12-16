@@ -34,6 +34,18 @@ The shared Compose theme retains the reference's Forest Signal action color in l
 
 Ratios use sRGB relative luminance on opaque color pairs. The API 35 specimen checks default light and dark at 200% font scale using synthetic account content. This is targeted local evidence; UI-02.2 still owns the four-screen comparison and UI-02.3 the user's visual decision.
 
+### UI-02.1 shared controls and locale
+
+Self-performed on 2026-12-16 with disposable API 30 and API 35 emulators and synthetic content. `AppLanguageTest`, `DesignSystemTest` and `AccountDemoTest` passed, 13 tests on each. `ktlintCheck` and `detekt` passed.
+
+| Behavior | Evidence |
+|---|---|
+| Language override | System, English and Turkish; survives activity recreation on both and process restart on API 30 (manual); the stored session is unchanged |
+| Controls | Loading button disabled and announced at 200% text; password reveal; IME Next moves focus and Done submits; switch row respects disabled; role tabs labeled and selected |
+| Feedback | Retry keeps content with one live region; skeleton is one loading item; snackbar action; cancelling a confirmation has no effect |
+
+The unsupported-locale fallback was checked with French on API 35 (see the delivery record). Physical devices, TalkBack speech and real account traffic were not exercised.
+
 ## Evidence per slice
 
 | Area | Positive and adverse inputs | Observable result |
