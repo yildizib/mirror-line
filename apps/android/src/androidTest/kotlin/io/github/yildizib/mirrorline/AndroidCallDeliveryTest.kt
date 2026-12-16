@@ -242,7 +242,7 @@ class AndroidCallDeliveryTest {
     }
 }
 
-private class FixtureCallResponse(
+internal class FixtureCallResponse(
     private val status: Int,
     private val response: String = "",
 ) : HttpURLConnection(URL("http://localhost")) {

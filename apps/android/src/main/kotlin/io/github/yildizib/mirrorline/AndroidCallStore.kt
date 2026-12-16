@@ -116,7 +116,7 @@ internal class AndroidCallStore(
                     while (rows.moveToNext()) {
                         val id = rows.getString(0)
                         val event = open("pending", scope.key, id, rows.requireText(1, "pending payload"))
-                        val expires = rows.requireLong(2, "pending expiry")
+                        val expires = if (rows.isNull(2)) EXPIRED_WITHOUT_EXPIRY else rows.getLong(2)
                         add(PendingCall(id, event, expires, rows.getString(ENVELOPE_COLUMN)))
                     }
                 }
@@ -233,6 +233,13 @@ private fun SQLiteDatabase.hasGrant(
 }
 
 private const val CALL_BATCH_SIZE = 32
+
+/**
+ * Expiry given to a pending row whose stored expiry is NULL. Zero is already expired, so upload skips the row
+ * and never sends it. The expiry sweep (`expires <= ?`) does not match NULL, so the row is left unchanged,
+ * as it was on develop, and it does not stop later calls in the same scope.
+ */
+private const val EXPIRED_WITHOUT_EXPIRY = 0L
 private const val ENVELOPE_COLUMN = 3
 private val callHistoryRetention = 90.days
 
@@ -262,14 +269,6 @@ private fun Cursor.requireText(
     index: Int,
     what: String,
 ): String = getString(index) ?: throw PairingStorageException(IllegalStateException("Stored call $what is missing."))
-
-private fun Cursor.requireLong(
-    index: Int,
-    what: String,
-): Long {
-    if (isNull(index)) throw PairingStorageException(IllegalStateException("Stored call $what is missing."))
-    return getLong(index)
-}
 
 private fun callContext(
     kind: String,
