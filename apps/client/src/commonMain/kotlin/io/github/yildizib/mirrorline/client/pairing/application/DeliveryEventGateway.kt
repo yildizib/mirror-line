@@ -108,7 +108,11 @@ sealed interface SmsRecordPage {
         override val newSmsCount: Int,
         val privacy: SmsPrivacy,
         val records: List<SmsRecord>,
-    ) : SmsRecordPage
+    ) : SmsRecordPage {
+        init {
+            require(privacy != SmsPrivacy.NewSmsOnly) { "NewSmsOnly carries no records." }
+        }
+    }
 }
 
 data class SmsRecord(

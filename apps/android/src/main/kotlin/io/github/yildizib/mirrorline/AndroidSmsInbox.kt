@@ -219,7 +219,8 @@ internal class AndroidSmsInbox(
         }
     }
 
-    // A row that cannot be authenticated or decoded is storage corruption, not an application crash.
+    // Malformed ciphertext and undecodable plaintext fail here as PairingStorageException. Authentication
+    // failures (GeneralSecurityException) are not converted here; AndroidDeliveryEvents.onDeliveryStorage wraps them.
     private fun decodeProtectedEvent(
         storage: String,
         messageId: String,
