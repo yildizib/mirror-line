@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline.client.pairing.application
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
+import kotlin.time.Instant
 
 interface LinkLifecycleGateway {
     suspend fun list(accessToken: String): PairingResult<List<SourceLink>>
@@ -25,6 +26,8 @@ data class SourceLink(
     val linkRevision: Long,
     val status: LinkStatus,
     val lifecycleRevision: Long,
+    /** End of the link's approval validity. Null when the server sent none, which means the end is unknown. */
+    val validUntil: Instant? = null,
 ) {
     fun signedBytes(change: LinkTransition): ByteArray =
         PairingEncoding.linkTransition(

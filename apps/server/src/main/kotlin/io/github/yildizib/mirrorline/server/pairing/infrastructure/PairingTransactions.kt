@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.pairing.application.PendingPairing
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.ManualPairingCode
 import io.github.yildizib.mirrorline.pairing.domain.PairingClaimPolicy
+import io.github.yildizib.mirrorline.pairing.domain.PairingLinkPolicy
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingQuota
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
@@ -18,7 +19,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.SecureRandom
 import java.time.Clock
-import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -263,7 +263,7 @@ private fun PairingChallengeRow.isApprovable(
     now: Instant,
 ): Boolean =
     consumedAt == null && sourceProof != null && expectedRevision == revision &&
-        approval.revision == revision && approval.validUntil.toJavaInstant() <= now.plus(Duration.ofDays(1))
+        approval.revision == revision && PairingLinkPolicy.acceptsApproval(now.toKotlinInstant(), approval.validUntil)
 
 private class PairingExchange(
     val claimed: ClaimedPairing,
