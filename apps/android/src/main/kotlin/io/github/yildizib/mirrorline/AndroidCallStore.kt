@@ -2,6 +2,7 @@ package io.github.yildizib.mirrorline
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
@@ -114,8 +115,9 @@ internal class AndroidCallStore(
                 buildList {
                     while (rows.moveToNext()) {
                         val id = rows.getString(0)
-                        val event = open("pending", scope.key, id, rows.getString(1))
-                        add(PendingCall(id, event, rows.getLong(2), rows.getString(ENVELOPE_COLUMN)))
+                        val event = open("pending", scope.key, id, rows.requireText(1, "pending payload"))
+                        val expires = rows.requireLong(2, "pending expiry")
+                        add(PendingCall(id, event, expires, rows.getString(ENVELOPE_COLUMN)))
                     }
                 }
             }
@@ -140,12 +142,23 @@ internal class AndroidCallStore(
         event: IncomingCallEvent,
     ): CallReceipt =
         writableDatabase.transaction {
-            val known = lookup("SELECT fingerprint FROM call_receipt WHERE scope = ? AND id = ?", scope, receipt)
+            val known =
+                storedValue(
+                    "SELECT fingerprint FROM call_receipt WHERE scope = ? AND id = ?",
+                    scope,
+                    receipt,
+                    "receipt fingerprint",
+                )
             if (known != null) return@transaction known.replay(fingerprint)
             val callId = event.historyId()
-            val previous =
-                lookup("SELECT payload FROM call_history WHERE scope = ? AND id = ?", scope, callId)
-                    ?.let { open("history", scope, callId, it) }
+            val storedPayload =
+                storedValue(
+                    "SELECT payload FROM call_history WHERE scope = ? AND id = ?",
+                    scope,
+                    callId,
+                    "history payload",
+                )
+            val previous = storedPayload?.let { open("history", scope, callId, it) }
             if (previous?.revision == event.revision && previous != event) return@transaction CallReceipt.Conflict
             val advances = event.canStoreAfter(previous)
             if (advances) {
@@ -164,11 +177,14 @@ internal class AndroidCallStore(
             val cutoff = now - callHistoryRetention
             val expired = mutableListOf<String>()
             val retained =
-                rawQuery("SELECT id, payload FROM call_history WHERE scope = ?", arrayOf(scope)).use { rows ->
+                rawQuery(
+                    "SELECT id, payload FROM call_history WHERE scope = ?",
+                    arrayOf(scope),
+                ).use { rows ->
                     buildList {
                         while (rows.moveToNext()) {
                             val id = rows.getString(0)
-                            val event = open("history", scope, id, rows.getString(1))
+                            val event = open("history", scope, id, rows.requireText(1, "history payload"))
                             if (event.observedAt < cutoff) expired.add(id) else add(event)
                         }
                     }
@@ -230,6 +246,30 @@ private fun SQLiteDatabase.lookup(
     first: String,
     second: String,
 ): String? = rawQuery(sql, arrayOf(first, second)).use { if (it.moveToFirst()) it.getString(0) else null }
+
+/** Null only when no row matches; a matching row whose value is NULL is corrupt, not absent. */
+private fun SQLiteDatabase.storedValue(
+    sql: String,
+    first: String,
+    second: String,
+    what: String,
+): String? =
+    rawQuery(sql, arrayOf(first, second)).use { rows ->
+        if (rows.moveToFirst()) rows.requireText(0, what) else null
+    }
+
+private fun Cursor.requireText(
+    index: Int,
+    what: String,
+): String = getString(index) ?: throw PairingStorageException(IllegalStateException("Stored call $what is missing."))
+
+private fun Cursor.requireLong(
+    index: Int,
+    what: String,
+): Long {
+    if (isNull(index)) throw PairingStorageException(IllegalStateException("Stored call $what is missing."))
+    return getLong(index)
+}
 
 private fun callContext(
     kind: String,

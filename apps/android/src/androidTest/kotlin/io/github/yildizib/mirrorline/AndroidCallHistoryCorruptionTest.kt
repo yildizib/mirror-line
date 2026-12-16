@@ -91,6 +91,138 @@ class AndroidCallHistoryCorruptionTest {
             }
         }
 
+    @Test
+    fun nullCallHistoryPayloadFailsAsStorageFailureThroughStoreAndAdapterAndIsKept() =
+        runBlocking {
+            val link = link()
+            val (_, valid) = observe(link.peer.device.deviceId)
+            val (_, nulled) = observe(link.peer.device.deviceId)
+            val scope = link.storageScope
+            val historyScope =
+                CallHistoryScope(link.local, link.challengeId, link.peer.device.deviceId, canSendSms = false)
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", valid))
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", nulled))
+                    store.writableDatabase.execSQL(
+                        "UPDATE call_history SET payload = NULL WHERE scope = ? AND id = ?",
+                        arrayOf(scope, historyRowId(nulled)),
+                    )
+                    val rows = store.readableDatabase.rowSnapshot("call_history")
+                    assertStorageFailure(runCatching { store.history(scope) }.exceptionOrNull())
+                    val adapter = runCatching { delivery(store).callHistory(listOf(historyScope)) }
+                    assertStorageFailure(adapter.exceptionOrNull())
+                    assertEquals(rows, store.readableDatabase.rowSnapshot("call_history"))
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
+
+    @Test
+    fun nullCallPendingPayloadFailsAsStorageFailureAndIsKept() =
+        runBlocking {
+            val link = link()
+            val (ring, _) = observe(link.peer.device.deviceId)
+            val scope = CallCaptureScope(id(), 1, 1)
+            val expiry = (Clock.System.now() + 1.minutes).toEpochMilliseconds()
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    store.grant(scope, ring.call.sim, true)
+                    store.capture(scope, ring, expiry)
+                    store.capture(scope, ring, expiry)
+                    store.writableDatabase.execSQL(
+                        "UPDATE call_pending SET payload = NULL WHERE id = " +
+                            "(SELECT id FROM call_pending WHERE scope = ? ORDER BY rowid DESC LIMIT 1)",
+                        arrayOf(scope.key),
+                    )
+                    val rows = store.readableDatabase.rowSnapshot("call_pending")
+                    assertStorageFailure(runCatching { store.pending(scope, 0) }.exceptionOrNull())
+                    assertEquals(rows, store.readableDatabase.rowSnapshot("call_pending"))
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
+
+    @Test
+    fun nullCallPendingExpiryFailsAsStorageFailureAndIsKept() =
+        runBlocking {
+            val link = link()
+            val (ring, _) = observe(link.peer.device.deviceId)
+            val scope = CallCaptureScope(id(), 1, 1)
+            val expiry = (Clock.System.now() + 1.minutes).toEpochMilliseconds()
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    store.grant(scope, ring.call.sim, true)
+                    store.capture(scope, ring, expiry)
+                    store.writableDatabase.execSQL("UPDATE call_pending SET expires = NULL")
+                    val rows = store.readableDatabase.rowSnapshot("call_pending")
+                    assertStorageFailure(runCatching { store.pending(scope, 0) }.exceptionOrNull())
+                    assertEquals(rows, store.readableDatabase.rowSnapshot("call_pending"))
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
+
+    @Test
+    fun nullCallReceiptFingerprintFailsCommitWithoutReplacingAnything() =
+        runBlocking {
+            val link = link()
+            val (_, valid) = observe(link.peer.device.deviceId)
+            val scope = link.storageScope
+            val receipt = id()
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, receipt, "fixture-digest", valid))
+                    store.writableDatabase.execSQL(
+                        "UPDATE call_receipt SET fingerprint = NULL WHERE scope = ? AND id = ?",
+                        arrayOf(scope, receipt),
+                    )
+                    val history = store.readableDatabase.rowSnapshot("call_history")
+                    val receipts = store.readableDatabase.rowSnapshot("call_receipt")
+                    val failure = runCatching { store.commit(scope, receipt, "fixture-digest", valid) }
+                    assertStorageFailure(failure.exceptionOrNull())
+                    assertEquals(history, store.readableDatabase.rowSnapshot("call_history"))
+                    assertEquals(receipts, store.readableDatabase.rowSnapshot("call_receipt"))
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
+
+    @Test
+    fun nullCallHistoryPayloadBlocksLaterCommitWithoutOverwritingIt() =
+        runBlocking {
+            val link = link()
+            val (_, corrupt) = observe(link.peer.device.deviceId)
+            val scope = link.storageScope
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", corrupt))
+                    store.writableDatabase.execSQL(
+                        "UPDATE call_history SET payload = NULL WHERE scope = ? AND id = ?",
+                        arrayOf(scope, historyRowId(corrupt)),
+                    )
+                    val history = store.readableDatabase.rowSnapshot("call_history")
+                    val receipts = store.readableDatabase.rowSnapshot("call_receipt")
+                    val later = corrupt.copy(revision = corrupt.revision + 1)
+                    val failure = runCatching { store.commit(scope, id(), "later-digest", later) }
+                    assertStorageFailure(failure.exceptionOrNull())
+                    assertEquals(history, store.readableDatabase.rowSnapshot("call_history"))
+                    assertEquals(receipts, store.readableDatabase.rowSnapshot("call_receipt"))
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
+
     private fun assertCorruptCallHistoryFailsAsStorage(replacement: HistoryRowReplacement) =
         runBlocking {
             val link = link()

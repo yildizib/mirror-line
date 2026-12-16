@@ -230,6 +230,31 @@ class AndroidNotificationHistoryTest {
             }
         }
 
+    @Test
+    fun nullNotificationReceiptFingerprintFailsApplyWithoutChangingRows() {
+        val file = "notification-history-fixture-${notificationTestId()}.db"
+        val protection = AndroidKeystoreBox(file)
+        val scope = notificationTestId()
+        val receipt = notificationTestId()
+        try {
+            AndroidNotificationHistory(context, file, protection).use { store ->
+                assertTrue(store.commit(scope, receipt, "posted", posted))
+                store.writableDatabase.execSQL(
+                    "UPDATE notification_receipt SET fingerprint = NULL WHERE scope = ? AND id = ?",
+                    arrayOf(scope, receipt),
+                )
+                val events = store.readableDatabase.rowSnapshot("notification_event")
+                val receipts = store.readableDatabase.rowSnapshot("notification_receipt")
+                assertStorageFailure(runCatching { store.commit(scope, receipt, "posted", posted) }.exceptionOrNull())
+                assertEquals(events, store.readableDatabase.rowSnapshot("notification_event"))
+                assertEquals(receipts, store.readableDatabase.rowSnapshot("notification_receipt"))
+            }
+        } finally {
+            context.deleteDatabase(file)
+            protection.clear()
+        }
+    }
+
     private fun assertCorruptNotificationFailsAsStorage(replacement: HistoryRowReplacement) {
         val file = "notification-history-fixture-${notificationTestId()}.db"
         val protection = AndroidKeystoreBox(file)
