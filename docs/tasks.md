@@ -153,11 +153,14 @@ Beads milestone: `mirror-line-0ju`.
 
 [Local backend health #333](https://github.com/yildizib/mirror-line/issues/333).
 See the [health and logging checks](features/F-333-local-health-probes/plan.md).
+Locally accepted in [PR #341](https://github.com/yildizib/mirror-line/pull/341).
 Beads milestone: `mirror-line-17c`.
 
 ## Phase 22
 
-Run sustained and supported-version regression checks. Beads milestone: `mirror-line-y43`.
+[Local soak and Android compatibility #334](https://github.com/yildizib/mirror-line/issues/334).
+See the [soak and compatibility checks](features/F-334-local-soak-compatibility/plan.md).
+Beads milestone: `mirror-line-y43`.
 
 ## Phase 23
 
