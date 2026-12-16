@@ -146,11 +146,14 @@ Beads milestone: `mirror-line-xms`.
 
 [Android UX and accessibility #332](https://github.com/yildizib/mirror-line/issues/332).
 See the [local accessibility checks](features/F-332-android-accessibility/plan.md).
+Locally accepted in [PR #340](https://github.com/yildizib/mirror-line/pull/340).
 Beads milestone: `mirror-line-0ju`.
 
 ## Phase 21
 
-Verify local diagnostics and operational readiness. Beads milestone: `mirror-line-17c`.
+[Local backend health #333](https://github.com/yildizib/mirror-line/issues/333).
+See the [health and logging checks](features/F-333-local-health-probes/plan.md).
+Beads milestone: `mirror-line-17c`.
 
 ## Phase 22
 

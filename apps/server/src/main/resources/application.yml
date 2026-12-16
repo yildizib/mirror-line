@@ -14,3 +14,17 @@ spring:
       mail.smtp.writetimeout: 3000
       mail.smtp.starttls.enable: ${MIRRORLINE_SMTP_STARTTLS:true}
       mail.smtp.starttls.required: ${MIRRORLINE_SMTP_STARTTLS:true}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
