@@ -45,6 +45,13 @@ public final class FakeFcm {
     private static final int TOKEN_HASH_CHARS = 12;
     private static final int MAX_JSON_DEPTH = 16;
     private static final long TIMEOUT_MILLIS = 5_000;
+    private static final String SEND_TEMPLATE = "/v1/projects/{project}/messages:send";
+    private static final int MAX_RECORDED_EXTRA_FIELDS = 8;
+    private static final Set<String> RECORDED_METHODS = Set.of("GET", "POST", "PUT", "DELETE", "HEAD");
+    /** Key names recorded in clear; any other key is recorded as a hash, because it may carry a token. */
+    private static final Set<String> KNOWN_KEYS = Set.of(
+        "message", "token", "data", "wake", "notification", "android", "apns", "webpush", "fcm_options",
+        "topic", "condition", "title", "body", "category", "priority", "collapse_key", "ttl");
     private static final Pattern SEND_PATH =
         Pattern.compile("/v1/projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/messages:send");
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,4096}");
@@ -310,9 +317,14 @@ public final class FakeFcm {
         private static void collectExtra(Map<?, ?> fields, Set<String> allowed, String prefix, List<String> out) {
             for (Object key : fields.keySet()) {
                 if (!allowed.contains(key)) {
-                    out.add(prefix + key);
+                    out.add(prefix + displayKey(String.valueOf(key)));
                 }
             }
+        }
+
+        /** Known FCM field names stay readable; any other name is hashed, since a token may be used as a key. */
+        private static String displayKey(String key) {
+            return KNOWN_KEYS.contains(key) ? key : "unknown#" + hashToken(key).substring(0, TOKEN_HASH_CHARS);
         }
 
         /** A rejected body: the verdict for the record, and the unexpected key paths (never their values). */
@@ -401,15 +413,28 @@ public final class FakeFcm {
             this.bearerValid = bearerValid;
         }
 
+        /** Only labels from fixed sets are kept for method and path; at most eight extra keys are listed. */
         String render(long seq, Integer status) {
             String shortHash = tokenHash == null
                 ? "null"
                 : Json.escape("sha256:" + tokenHash.substring(0, TOKEN_HASH_CHARS));
-            return "{\"seq\":" + seq + ",\"at\":\"" + Instant.now() + "\",\"method\":" + Json.escape(method)
-                + ",\"path\":" + Json.escape(path) + ",\"bearerOk\":" + bearerValid + ",\"tokenHash\":" + shortHash
+            List<String> listed = extraFields.subList(0, Math.min(extraFields.size(), MAX_RECORDED_EXTRA_FIELDS));
+            return "{\"seq\":" + seq + ",\"at\":\"" + Instant.now()
+                + "\",\"method\":" + Json.escape(methodLabel(method))
+                + ",\"path\":" + Json.escape(pathLabel(path)) + ",\"bearerOk\":" + bearerValid
+                + ",\"tokenHash\":" + shortHash
                 + ",\"bytes\":" + bytes + ",\"verdict\":" + Json.escape(verdict)
-                + ",\"extraFields\":" + Json.stringArray(extraFields)
+                + ",\"extraFieldCount\":" + extraFields.size()
+                + ",\"extraFields\":" + Json.stringArray(listed)
                 + ",\"status\":" + (status == null ? "null" : status) + "}";
+        }
+
+        private static String methodLabel(String method) {
+            return RECORDED_METHODS.contains(method) ? method : "other";
+        }
+
+        private static String pathLabel(String path) {
+            return SEND_PATH.matcher(path).matches() ? SEND_TEMPLATE : "other";
         }
     }
 

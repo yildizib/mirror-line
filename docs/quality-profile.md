@@ -103,3 +103,7 @@ and the offline ccusage command were verified by the Developer. See the
 [dated report and fallbacks](refactor/shared-tools-preparation.md). This is
 root/session preparation evidence, not a candidate test. Recheck changed
 session or worktree paths before use.
+
+## Accepted exception: fake FCM source
+
+`tools/qa/fake-fcm/FakeFcm.java` is one test-only file of about 745 lines in one class with nested types, above the 300-line class limit. The method `simulated` takes seven parameters, above the five-parameter limit. The JDK source launcher runs one file, and the fake's design requires that single file. Reconsider this exception if the file grows further or a second file becomes necessary.

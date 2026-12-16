@@ -14,6 +14,12 @@ from uuid import uuid4
 PROJECT = "demo-mirrorline-qa"
 SEND_PATH = f"/v1/projects/{PROJECT}/messages:send"
 BEARER = f"qa-bearer-{uuid4().hex}"
+ISSUED_SECRETS = [BEARER]  # every token and the bearer used here; the log check must not find any of them
+SEND_TEMPLATE = "/v1/projects/{project}/messages:send"
+KNOWN_KEY_NAMES = {
+    "message", "token", "data", "wake", "notification", "android", "apns", "webpush", "fcm_options",
+    "topic", "condition", "title", "body", "category", "priority", "collapse_key", "ttl",
+}
 FCM_ERROR = "type.googleapis.com/google.firebase.fcm.v1.FcmError"
 FIXTURE = Path(__file__).resolve().parents[1] / "fake-fcm" / "wake-request.json"
 MAX_BODY_BYTES = 8 * 1024
@@ -42,7 +48,14 @@ def require(condition, message):
 
 
 def synthetic_token():
-    return f"qa-{uuid4().hex}"
+    token = f"qa-{uuid4().hex}"
+    ISSUED_SECRETS.append(token)
+    return token
+
+
+def key_label(key):
+    """The name the fake records for an extra key: known FCM names as-is, anything else only as a hash."""
+    return key if key in KNOWN_KEY_NAMES else "unknown#" + hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
 def short_hash(token):
@@ -50,6 +63,7 @@ def short_hash(token):
 
 
 def wake_body(token, edit=None):
+    ISSUED_SECRETS.append(token)
     body = json.loads(FIXTURE.read_text())
     body["message"]["token"] = token
     if edit is not None:
@@ -144,7 +158,7 @@ def check_accepted_wake(send, control):
         and record["tokenHash"] == short_hash(token)
         and record["extraFields"] == []
         and record["method"] == "POST"
-        and record["path"] == SEND_PATH,
+        and record["path"] == SEND_TEMPLATE,
         f"accepted record mismatch: {record}",
     )
     raw = call(f"http://{control}/_requests").body.decode()
@@ -326,6 +340,36 @@ def check_stalled_body_is_closed(send):
     print(f"PASS: a stalled request body is closed within {STALLED_BODY_LIMIT_SECONDS}s", flush=True)
 
 
+def check_recorded_fields_hide_secrets(send, control):
+    token, path_token, method_token, key_token = (synthetic_token() for _ in range(4))
+    expect_rejection(send, control, "token in path", 404, "rejected-path",
+                     path=f"{SEND_PATH}/{path_token}", body=wake_body(token))
+    require(last_record(control)["path"] == "other", "a token in the path was recorded")
+    expect_rejection(send, control, "token as method", 405, "rejected-method",
+                     method=method_token, body=wake_body(token))
+    require(last_record(control)["method"] == "other", "a token used as the method was recorded")
+    expect_rejection(send, control, "token as key name", 400, "rejected-extra-field", [key_label(key_token)],
+                     body=wake_body(token, lambda body: body.update({key_token: {}})))
+    many_keys = {f"unused-{index}": 1 for index in range(10)}
+    reply = post_send(send, wake_body(token, lambda body: body.update(many_keys)))
+    record = last_record(control)
+    require(reply.status == 400 and record["extraFieldCount"] == 10 and len(record["extraFields"]) == 8,
+            f"extra keys were not capped: {record}")
+    raw = call(f"http://{control}/_requests").body.decode()
+    for secret in (path_token, method_token, key_token):
+        require(secret not in raw, "a token placed in the path, method or key name appeared in the records")
+    print("PASS: tokens in the path, method or key names are not recorded, and extra keys are capped at 8", flush=True)
+
+
+def check_logs_hold_no_secret(read_logs):
+    logs = read_logs()
+    for secret in ISSUED_SECRETS:
+        require(len(secret) < 8 or secret not in logs, "fake FCM container logs contain a token or the bearer value")
+    require("Authorization" not in logs and "Bearer " not in logs,
+            "fake FCM container logs contain an Authorization header")
+    print("PASS: fake FCM container logs hold no token, bearer value or Authorization header", flush=True)
+
+
 def check_record_limit(send, control):
     reset_records(control)
     token = synthetic_token()
@@ -349,12 +393,14 @@ def check_reset(send, control):
     print("PASS: DELETE /_requests and DELETE /_control reset records and simulated behavior", flush=True)
 
 
-def verify_fake_fcm(send, control):
+def verify_fake_fcm(send, control, read_logs):
+    """read_logs returns the fake's container output, which must not contain any secret used above."""
     wait_for_health(control)
     reset_records(control)
     reset_rules(control)
     check_accepted_wake(send, control)
     check_malformed_requests(send, control)
+    check_recorded_fields_hide_secrets(send, control)
     check_rejections_spare_simulated_failures(send, control)
     check_simulated_responses(send, control)
     check_timeout_is_bounded(send, control)
@@ -364,3 +410,4 @@ def verify_fake_fcm(send, control):
     check_record_limit(send, control)
     check_reset(send, control)
     reset_rules(control)
+    check_logs_hold_no_secret(read_logs)
