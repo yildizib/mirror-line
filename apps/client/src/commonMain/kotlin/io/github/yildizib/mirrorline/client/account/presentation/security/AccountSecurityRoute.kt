@@ -84,7 +84,7 @@ private fun SecurityAddressForm(
     val canSubmit = enabled && email.isNotBlank() && (!changeEmail || target.isNotBlank())
     val submit = { onSubmit(SecurityAddress(email.trim(), target.trim().takeIf { changeEmail })) }
     val focus = LocalFocusManager.current
-    val done = keyboardDone(focus, canSubmit && operation.keyboardSubmits, submit)
+    val done = keyboardDone(focus, canSubmit && !operation.revokesAuthority, submit)
     // Done goes on the last field: the only field, or the new email when two are shown.
     AccountField(
         "Account email",
@@ -135,7 +135,7 @@ private fun SecurityProofForm(
     }
     Text("If this operation is available, a code will arrive by email.")
     val focus = LocalFocusManager.current
-    ProofFields(operation, draft, enabled, keyboardDone(focus, canSubmit && operation.keyboardSubmits, submit))
+    ProofFields(operation, draft, enabled, keyboardDone(focus, canSubmit && !operation.revokesAuthority, submit))
     PrimaryAction("Confirm", canSubmit, submit)
     TextButton(onClick = onResend, enabled = enabled) { Text("Request a new code") }
 }
@@ -200,11 +200,11 @@ private fun keyboardDone(
     }
 
 /**
- * Deleting an account is irreversible for the user, so it never runs from the keyboard: Done only closes the
- * keyboard and the explicit button sends the request. No other operation is destructive.
+ * Deleting an account ends it, and a password reset revokes the account's authority, so linked Sources then need a
+ * new pairing. Done on the keyboard only closes the keyboard for these; the explicit button sends the request.
  */
-private val SecurityOperation.keyboardSubmits: Boolean
-    get() = this != SecurityOperation.DeleteAccount
+private val SecurityOperation.revokesAuthority: Boolean
+    get() = this == SecurityOperation.DeleteAccount || this == SecurityOperation.ResetPassword
 
 internal val SecurityOperation.title: String
     get() =

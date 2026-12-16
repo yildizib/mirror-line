@@ -31,9 +31,9 @@ import io.github.yildizib.mirrorline.client.resources.password_show_for
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * A single-line input with Material's floating label. The label is shown visually. Compose 1.12 does not expose the
- * label to the platform as the field's name on Android (verified on API 30: no hint, no content description), so
- * the name is an open gap. Password fields keep their password semantics; a hidden value is never exposed.
+ * A single-line input with Material's floating label. The label is a non-focusable child text node of the edit box,
+ * so the field is one screen-reader stop with its label (FieldAccessibilityTest checks this on API 30 and 35).
+ * Password fields keep their password semantics; a hidden value is never exposed.
  */
 @Composable
 fun MirrorTextField(

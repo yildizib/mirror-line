@@ -15,6 +15,7 @@ import io.github.yildizib.mirrorline.client.designsystem.MirrorTextField
 import io.github.yildizib.mirrorline.client.designsystem.TextFieldOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -38,6 +39,7 @@ class FieldAccessibilityTest {
 
         assertEquals("", field.text?.toString().orEmpty())
         assertFalse(field.isPassword)
+        assertLabelIsNotASecondStop(field, "Email")
     }
 
     @Test
@@ -51,6 +53,7 @@ class FieldAccessibilityTest {
         assertEquals("ana@example.test", field.text?.toString())
         assertFalse(field.isPassword)
         assertNull(field.error)
+        assertLabelIsNotASecondStop(field, "Email")
     }
 
     @Test
@@ -66,6 +69,7 @@ class FieldAccessibilityTest {
             "the raw password reached the accessibility node",
             field.text?.toString()?.contains("Secret") == true,
         )
+        assertLabelIsNotASecondStop(field, "Password")
     }
 
     @Test
@@ -95,7 +99,24 @@ class FieldAccessibilityTest {
         dump("email-error", field)
 
         assertEquals("Invalid input", field.error?.toString())
+        assertLabelIsNotASecondStop(field, "Email")
         compose.onNode(hasText("Enter a valid email.")).assertIsDisplayed()
+    }
+
+    /**
+     * Material draws the label as a child text node of the edit box. It must carry the label text but must not be a
+     * screen-reader stop of its own, so the field is announced once.
+     */
+    private fun assertLabelIsNotASecondStop(
+        field: AccessibilityNodeInfo,
+        label: String,
+    ) {
+        val children = (0 until field.childCount).mapNotNull { field.getChild(it) }
+        val labelNode = children.firstOrNull { it.text?.toString() == label }
+        assertNotNull("the edit box has no child node with the label text '$label'", labelNode)
+        assertFalse("the label '$label' is focusable on its own", labelNode!!.isFocusable)
+        assertFalse("the label '$label' is a second screen-reader stop", labelNode.isScreenReaderFocusable)
+        assertTrue("the label '$label' is not visible", labelNode.isVisibleToUser)
     }
 
     /** The editable node of the active window, once the accessibility tree has been built. */
