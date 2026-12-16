@@ -24,13 +24,12 @@ class InboxOrderingTest {
     fun equalTimesOrderBySmsCallNotificationThenSourceChallengeAndLocalId() {
         val sources =
             listOf(
+                source("a", sms = loaded(item(InboxKind.Sms, "a", "s2", at = 100, challenge = "z")))
+                    .copy(challengeId = "z"),
+                source("a", sms = loaded(item(InboxKind.Sms, "a", "s1", at = 100, challenge = "y")))
+                    .copy(challengeId = "y"),
                 source(
                     "a",
-                    sms =
-                        loaded(
-                            item(InboxKind.Sms, "a", "s2", at = 100, challenge = "z"),
-                            item(InboxKind.Sms, "a", "s1", at = 100, challenge = "y"),
-                        ),
                     calls = loaded(item(InboxKind.Call, "a", "c1", at = 100)),
                     notifications = loaded(item(InboxKind.Notification, "a", "n1", at = 100)),
                 ),
@@ -65,5 +64,15 @@ class InboxOrderingTest {
 
         assertEquals(listOf("new"), forward.items.map { it.title })
         assertEquals(forward, reverse)
+    }
+
+    @Test
+    fun identicalDuplicatesAreAcceptedAsOneRow() {
+        val row = item(InboxKind.Sms, "a", "m1", at = 100)
+
+        val page = firstPage(listOf(source("a", sms = loaded(row, row))))
+
+        assertEquals(listOf("m1"), page.localIds())
+        assertTrue(page.isEnd)
     }
 }

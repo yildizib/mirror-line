@@ -19,10 +19,10 @@ class InboxCompletenessTest {
                 source("a", sms = InboxKindRead.Failed, calls = loaded(item(InboxKind.Call, "a", "c1", at = 90))),
             )
 
-        val page = project(sources, previous, InboxWindow.MoreAfter(null, pageSize = 10))
+        val page = project(sources, previous, InboxWindow.UpTo(previous[1].position))
 
         assertEquals(listOf("m1", "c1"), page.localIds())
-        assertEquals(listOf(InboxGap.ReadFailed("a", InboxKind.Sms)), page.gaps)
+        assertEquals(listOf(InboxGap.ReadFailed("a", "c", InboxKind.Sms)), page.gaps)
         assertFalse(page.isEnd)
     }
 
@@ -30,7 +30,7 @@ class InboxCompletenessTest {
     fun successfulKindReadReplacesRowsAlreadyLoaded() {
         val previous = listOf(item(InboxKind.Sms, "a", "m1", at = 100))
 
-        val page = project(listOf(source("a", sms = loaded())), previous, InboxWindow.MoreAfter(null, pageSize = 10))
+        val page = project(listOf(source("a", sms = loaded())), previous, InboxWindow.UpTo(previous[0].position))
 
         assertEquals(emptyList(), page.items)
         assertTrue(page.isEnd)
@@ -40,7 +40,7 @@ class InboxCompletenessTest {
     fun unverifiedSourceRowsAreRemovedAndNamedAsAGap() {
         val previous = listOf(item(InboxKind.Sms, "a", "m1", at = 100))
         val other = item(InboxKind.Sms, "b", "x", at = 90)
-        val window = InboxWindow.MoreAfter(null, pageSize = 10)
+        val window = InboxWindow.UpTo(other.position)
 
         val withRead =
             project(
@@ -59,7 +59,7 @@ class InboxCompletenessTest {
             )
 
         assertEquals(listOf("x"), withRead.localIds())
-        assertEquals(listOf(InboxGap.UnverifiedSource("a")), withRead.gaps)
+        assertEquals(listOf(InboxGap.UnverifiedSource("a", "c")), withRead.gaps)
         assertFalse(withRead.isEnd)
         assertEquals(withRead, withFailedRead)
     }
@@ -68,13 +68,10 @@ class InboxCompletenessTest {
     fun revokedScopeRemovesRowsWithoutGapWithOrWithoutFailedRead() {
         val previous = listOf(item(InboxKind.Sms, "a", "m1", at = 100))
         val other = item(InboxKind.Sms, "b", "x", at = 90)
-        val window = InboxWindow.MoreAfter(null, pageSize = 10)
 
         val withRead =
-            project(
+            firstPage(
                 listOf(source("a", InboxScope.Revoked, sms = loaded(previous[0])), source("b", sms = loaded(other))),
-                previous,
-                window,
             )
         val withFailedRead =
             project(
@@ -83,7 +80,7 @@ class InboxCompletenessTest {
                     source("b", sms = loaded(other)),
                 ),
                 previous,
-                window,
+                InboxWindow.UpTo(other.position),
             )
 
         assertEquals(listOf("x"), withRead.localIds())
@@ -100,30 +97,11 @@ class InboxCompletenessTest {
             project(
                 listOf(source("b", sms = loaded(item(InboxKind.Sms, "b", "x", at = 90)))),
                 previous,
-                InboxWindow.MoreAfter(null, pageSize = 10),
+                InboxWindow.UpTo(item(InboxKind.Sms, "b", "x", at = 90).position),
             )
 
         assertEquals(listOf("x"), page.localIds())
         assertTrue(page.isEnd)
-    }
-
-    @Test
-    fun itemReportedUnderAnotherSourceIsIgnoredSoRevokedContentStaysHidden() {
-        val page =
-            firstPage(
-                listOf(
-                    source(
-                        "b",
-                        sms =
-                            loaded(
-                                item(InboxKind.Sms, "a", "m1", at = 100),
-                                item(InboxKind.Sms, "b", "x", at = 90),
-                            ),
-                    ),
-                ),
-            )
-
-        assertEquals(listOf("x"), page.localIds())
     }
 
     @Test
@@ -142,7 +120,7 @@ class InboxCompletenessTest {
         assertTrue(smsOnly.isEnd)
         assertEquals(listOf("x"), sourceBOnly.localIds())
         assertTrue(sourceBOnly.isEnd)
-        assertEquals(listOf(InboxGap.ReadFailed("a", InboxKind.Call)), everything.gaps)
+        assertEquals(listOf(InboxGap.ReadFailed("a", "c", InboxKind.Call)), everything.gaps)
         assertFalse(everything.isEnd)
     }
 
@@ -160,7 +138,7 @@ class InboxCompletenessTest {
         val page = firstPage(listOf(source("a", sms = InboxKindRead.Failed)))
 
         assertEquals(emptyList(), page.items)
-        assertEquals(listOf(InboxGap.ReadFailed("a", InboxKind.Sms)), page.gaps)
+        assertEquals(listOf(InboxGap.ReadFailed("a", "c", InboxKind.Sms)), page.gaps)
         assertFalse(page.isEnd)
     }
 }

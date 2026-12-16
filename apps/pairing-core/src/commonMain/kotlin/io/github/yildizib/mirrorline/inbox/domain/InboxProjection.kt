@@ -1,5 +1,7 @@
 package io.github.yildizib.mirrorline.inbox.domain
 
+private const val DUPLICATE_LINK_MESSAGE = "Inbox source reads must be unique per link"
+
 /** Newest Source-reported time first, then kind (SMS, call, notification), Source, challenge and local ID. */
 private val inboxOrder: Comparator<InboxCursor> =
     compareByDescending<InboxCursor> { it.reportedAt }
@@ -10,16 +12,18 @@ private val inboxOrder: Comparator<InboxCursor> =
 
 private val inboxItemOrder = Comparator<InboxItem> { a, b -> inboxOrder.compare(a.position, b.position) }
 
-/** The highest revision wins. Later fields only make the choice total when a reader repeats a revision. */
-private val versionOrder: Comparator<InboxItem> =
-    compareBy<InboxItem>({ it.revision }, { it.reportedAt }, { it.title }, { it.preview }, { it.openRef.token })
-
 /**
  * Projects one immutable load into a page of the Inbox.
  *
- * [sources] holds one entry per enabled Source, with the reader results of that load. [previous] holds the rows
- * already loaded, and is used only for kinds that were not read in this load. Filtering happens before sorting
- * and slicing, and completeness counts only the Sources and kinds the filter selects.
+ * [sources] holds one entry per enabled link, with the reader results of that load. A link may appear only once.
+ *
+ * [previous] holds the rows the caller shows. Discard it when a privacy setting, the role or the account changes:
+ * those rows may no longer be shown, so the next load must start from an empty list.
+ *
+ * Refresh ([InboxWindow.UpTo]) replaces the list with everything up to its cursor. Load more ([InboxWindow.MoreAfter])
+ * returns the next rows only if the rows at or above its cursor are exactly the rows the caller shows, with the
+ * same revisions. Otherwise it returns no rows, sets refreshRequired, and never reports End. Filtering happens
+ * before sorting and slicing, and completeness counts only the links and kinds the filter selects.
  */
 fun projectInbox(
     sources: List<InboxSourceRead>,
@@ -27,20 +31,23 @@ fun projectInbox(
     filter: InboxFilter,
     window: InboxWindow,
 ): InboxPage {
+    require(sources.distinctBy { it.sourceId to it.challengeId }.size == sources.size) { DUPLICATE_LINK_MESSAGE }
     val visible =
         sources
             .flatMap { it.rows(previous) }
             .newestVersionPerKey()
             .filter { filter.allows(it.key) }
             .sortedWith(inboxItemOrder)
-    val items = pageItems(visible, window)
+    val shown = previous.filter { filter.allows(it.key) }
+    val stale = window is InboxWindow.MoreAfter && isStale(visible, window.cursor, shown)
+    val items = if (stale) emptyList() else pageItems(visible, window)
     val cursor = items.lastOrNull()?.position ?: window.cursor
     val boundary = if (window is InboxWindow.UpTo) window.cursor else cursor
     return InboxPage(
         items = items,
         cursor = cursor,
         moreAvailable = visible.any { it.position.isAfter(boundary) },
-        refreshRequired = window is InboxWindow.MoreAfter && hasUnseenAtOrBefore(visible, window.cursor, previous),
+        refreshRequired = stale,
         gaps = gapsFor(sources, filter),
     )
 }
@@ -57,26 +64,26 @@ private fun pageItems(
 private fun InboxCursor.isAfter(other: InboxCursor?): Boolean = other == null || inboxOrder.compare(this, other) > 0
 
 /**
- * A row above the cursor that the caller has not shown was inserted or moved up since the last page. Appending
- * the next page would place it out of order, so the caller must refresh instead.
+ * Appending is unsafe when the keys at or above the cursor differ from the shown keys, which covers inserted,
+ * moved, removed and revoked rows, or when a shown row has a different revision.
  */
-private fun hasUnseenAtOrBefore(
+private fun isStale(
     visible: List<InboxItem>,
     cursor: InboxCursor?,
-    previous: List<InboxItem>,
+    shown: List<InboxItem>,
 ): Boolean {
-    if (cursor == null) return false
-    val shownKeys = previous.mapTo(HashSet()) { it.key }
-    return visible.any { !it.position.isAfter(cursor) && it.key !in shownKeys }
+    val current = visible.associateBy { it.key }
+    val keysAtOrAbove = visible.filterNot { it.position.isAfter(cursor) }.mapTo(HashSet()) { it.key }
+    val shownKeys = shown.mapTo(HashSet()) { it.key }
+    return keysAtOrAbove != shownKeys || shown.any { current[it.key]?.revision != it.revision }
 }
 
 private fun List<InboxItem>.newestVersionPerKey(): List<InboxItem> =
-    groupBy { it.key }.values.map { versions -> versions.maxWith(versionOrder) }
+    groupBy { it.key }.values.map { versions -> versions.maxBy { it.revision } }
 
 /**
- * Rows this load contributes for one Source. Only a verified Source contributes rows. A kind that was not read
- * keeps the rows already loaded for it. Items that name another Source or kind are ignored, so a reader cannot
- * place content under a Source whose scope it does not carry.
+ * Rows one link contributes. Only a verified link contributes rows. A kind whose read is unusable keeps the rows
+ * already shown for that link and kind. The rows of a revoked or unverified link are removed.
  */
 private fun InboxSourceRead.rows(previous: List<InboxItem>): List<InboxItem> {
     if (scope != InboxScope.Verified) return emptyList()
@@ -86,42 +93,4 @@ private fun InboxSourceRead.rows(previous: List<InboxItem>): List<InboxItem> {
 private fun InboxSourceRead.rowsOf(
     kind: InboxKind,
     previous: List<InboxItem>,
-): List<InboxItem> =
-    when (val read = kinds[kind]) {
-        is InboxKindRead.Loaded -> read.items.filter { it.key.sourceId == sourceId && it.key.kind == kind }
-        else -> previous.filter { it.key.sourceId == sourceId && it.key.kind == kind }
-    }
-
-/**
- * Gaps block End. An unverified Source is a gap only when the filter selects some kind, so a filter that selects
- * nothing has nothing unverified. A revoked Source is removed from the Inbox and is not a gap, even if its read
- * failed.
- */
-private fun gapsFor(
-    sources: List<InboxSourceRead>,
-    filter: InboxFilter,
-): List<InboxGap> =
-    sources
-        .filter { filter.allowsSource(it.sourceId) }
-        .flatMap { gapsOf(it, filter.kinds) }
-        .sortedBy { it.sourceId }
-
-private fun gapsOf(
-    source: InboxSourceRead,
-    kinds: Set<InboxKind>,
-): List<InboxGap> =
-    when (source.scope) {
-        InboxScope.Verified -> {
-            InboxKind.entries
-                .filter { it in kinds && source.kinds[it] !is InboxKindRead.Loaded }
-                .map { InboxGap.ReadFailed(source.sourceId, it) }
-        }
-
-        InboxScope.Unverified -> {
-            if (kinds.isEmpty()) emptyList() else listOf(InboxGap.UnverifiedSource(source.sourceId))
-        }
-
-        InboxScope.Revoked -> {
-            emptyList()
-        }
-    }
+): List<InboxItem> = readItems(kind) ?: previous.filter { it.belongsTo(this, kind) }

@@ -1,6 +1,7 @@
 package io.github.yildizib.mirrorline.inbox.domain
 
 import kotlin.random.Random
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 internal fun item(
@@ -21,6 +22,7 @@ internal fun item(
 
 internal fun loaded(vararg items: InboxItem): InboxKindRead = InboxKindRead.Loaded(items.toList())
 
+/** A link with challenge "c" unless the test copies it with another challenge. */
 internal fun source(
     id: String,
     scope: InboxScope = InboxScope.Verified,
@@ -30,6 +32,7 @@ internal fun source(
 ): InboxSourceRead =
     InboxSourceRead(
         sourceId = id,
+        challengeId = "c",
         scope = scope,
         kinds = mapOf(InboxKind.Sms to sms, InboxKind.Call to calls, InboxKind.Notification to notifications),
     )
@@ -47,28 +50,33 @@ internal fun firstPage(
     filter: InboxFilter = InboxFilter(),
 ): InboxPage = projectInbox(sources, emptyList(), filter, InboxWindow.MoreAfter(null, pageSize))
 
+/**
+ * Deterministic keys with a seeded time: equal local IDs repeat across Sources, links and kinds, but no two rows
+ * share a full key (kind, Source, link and local ID repeat only after 360 rows).
+ */
 internal fun randomRows(
     random: Random,
     count: Int,
 ): List<InboxItem> =
     (0 until count).map { index ->
         item(
-            kind = InboxKind.entries.random(random),
-            sourceId = listOf("a", "b", "c").random(random),
-            localId = "m$index",
+            kind = InboxKind.entries[index % 3],
+            sourceId = listOf("a", "b", "c")[(index / 3) % 3],
+            localId = "m${index % 40}",
             at = random.nextLong(0, 25),
-            challenge = "c${random.nextInt(2)}",
+            challenge = "c${(index / 9) % 2}",
         )
     }
 
 internal fun sourcesOf(rows: List<InboxItem>): List<InboxSourceRead> =
-    rows.groupBy { it.key.sourceId }.map { (sourceId, sourceRows) ->
+    rows.groupBy { it.key.sourceId to it.key.challengeId }.map { (link, linkRows) ->
         InboxSourceRead(
-            sourceId = sourceId,
+            sourceId = link.first,
+            challengeId = link.second,
             scope = InboxScope.Verified,
             kinds =
                 InboxKind.entries.associateWith { kind ->
-                    InboxKindRead.Loaded(sourceRows.filter { it.key.kind == kind })
+                    InboxKindRead.Loaded(linkRows.filter { it.key.kind == kind })
                 },
         )
     }
@@ -90,6 +98,30 @@ private fun shuffledRead(
     read: InboxKindRead,
     random: Random,
 ): InboxKindRead = if (read is InboxKindRead.Loaded) InboxKindRead.Loaded(read.items.shuffled(random)) else read
+
+/** Load more from [cursor] with the same sources until End. Fails if a refresh is requested or paging stalls. */
+internal fun loadUntilEnd(
+    sources: List<InboxSourceRead>,
+    shown: List<InboxItem>,
+    cursor: InboxCursor?,
+    pageSize: Int,
+): List<InboxItem> {
+    var rows = shown
+    var position = cursor
+    var page: InboxPage
+    var rounds = 0
+    do {
+        page = projectInbox(sources, rows, InboxFilter(), InboxWindow.MoreAfter(position, pageSize))
+        assertTrue(!page.refreshRequired, "load more asked for a refresh on unchanged data")
+        assertTrue(page.items.isNotEmpty() || !page.moreAvailable, "a page with more rows must progress")
+        rows = rows + page.items
+        position = page.cursor
+        rounds++
+        assertTrue(rounds <= 1000, "paging did not finish")
+    } while (page.moreAvailable)
+    assertTrue(page.isEnd, "the last page must report End")
+    return rows
+}
 
 internal fun InboxPage.localIds(): List<String> = items.map { it.key.localId }
 
