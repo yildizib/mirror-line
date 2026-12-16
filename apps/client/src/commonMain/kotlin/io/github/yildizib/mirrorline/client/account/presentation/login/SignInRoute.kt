@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +27,16 @@ import io.github.yildizib.mirrorline.client.account.presentation.AccountError
 import io.github.yildizib.mirrorline.client.account.presentation.AccountField
 import io.github.yildizib.mirrorline.client.account.presentation.Heading
 import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
+import io.github.yildizib.mirrorline.client.designsystem.TextFieldOptions
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.account_email
+import io.github.yildizib.mirrorline.client.resources.account_password
+import io.github.yildizib.mirrorline.client.resources.account_sign_in
+import io.github.yildizib.mirrorline.client.resources.action_back
+import io.github.yildizib.mirrorline.client.resources.sign_in_description
+import io.github.yildizib.mirrorline.client.resources.sign_in_rate_limited
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun SignInRoute(
@@ -55,14 +66,40 @@ private fun SignInScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
-    Heading("Sign in", "Use your verified account to continue.")
-    AccountField("Email", email, { email = it }, KeyboardType.Email, !state.loading, state.error != null)
-    AccountField("Password", password, { password = it }, KeyboardType.Password, !state.loading, state.error != null)
-    AccountError(state.error)
-    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    PrimaryAction("Sign in", enabled = !state.loading) {
+    val submit = {
         focus.clearFocus()
         onSubmit(email, password)
     }
-    TextButton(onClick = onBack) { Text("Back") }
+    val invalid = state.error != null
+    Heading(stringResource(Res.string.account_sign_in), stringResource(Res.string.sign_in_description))
+    AccountField(
+        stringResource(Res.string.account_email),
+        email,
+        { email = it },
+        TextFieldOptions(KeyboardType.Email, ImeAction.Next, enabled = !state.loading, invalid = invalid),
+    )
+    AccountField(
+        stringResource(Res.string.account_password),
+        password,
+        { password = it },
+        TextFieldOptions(KeyboardType.Password, ImeAction.Done, enabled = !state.loading, invalid = invalid),
+        onDone = submit,
+    )
+    AccountError(state.error?.let { signInErrorText(it) })
+    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    PrimaryAction(stringResource(Res.string.account_sign_in), enabled = !state.loading, onClick = submit)
+    TextButton(onClick = onBack) { Text(stringResource(Res.string.action_back)) }
 }
+
+@Composable
+private fun signInErrorText(error: SignInError): String =
+    when (error) {
+        is SignInError.Message -> {
+            stringResource(error.text)
+        }
+
+        is SignInError.RetryAfterSeconds -> {
+            val seconds = error.seconds.toInt()
+            pluralStringResource(Res.plurals.sign_in_rate_limited, seconds, error.seconds)
+        }
+    }

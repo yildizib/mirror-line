@@ -29,6 +29,23 @@
     <string name="action_retry">Try again</string>
     <string name="language_description">Language: %1$s</string>
     <string name="language_system">System language</string>
-    <string name="pairing_source_link_expired">Expired</string>
-    <string name="pairing_source_link_expired_next_step">Remove this link, then pair the Source again.</string>
+    <string name="state_loading">Loading</string>
+    <string name="password_show">Show</string>
+    <string name="password_hide">Hide</string>
+    <string name="nav_inbox">Inbox</string>
+    <string name="nav_devices">Devices</string>
+    <string name="nav_status">Status</string>
+    <string name="nav_privacy">Privacy</string>
+    <string name="nav_settings">Settings</string>
+    <string name="action_open_settings">Open settings</string>
+    <string name="password_show_for">Show %1$s</string>
+    <string name="password_hide_for">Hide %1$s</string>
+    <string name="security_change_label">Security change</string>
+    <string name="sign_in_description">Use your verified account to continue.</string>
+    <string name="sign_in_rejected">Could not sign in. Check your verified email and password.</string>
+    <string name="sign_in_approval_required">Another device is already Primary. Approval is required to switch.</string>
+    <plurals name="sign_in_rate_limited">
+        <item quantity="one">Please wait %1$d second before trying again.</item>
+        <item quantity="other">Please wait %1$d seconds before trying again.</item>
+    </plurals>
 </resources>

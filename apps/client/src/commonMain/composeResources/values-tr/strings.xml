@@ -29,6 +29,22 @@
     <string name="action_retry">Tekrar dene</string>
     <string name="language_description">Dil: %1$s</string>
     <string name="language_system">Sistem dili</string>
-    <string name="pairing_source_link_expired">Süresi doldu</string>
-    <string name="pairing_source_link_expired_next_step">Bu bağlantıyı kaldırın, ardından Source cihazını yeniden eşleştirin.</string>
+    <string name="state_loading">Yükleniyor</string>
+    <string name="password_show">Göster</string>
+    <string name="password_hide">Gizle</string>
+    <string name="nav_inbox">Gelen kutusu</string>
+    <string name="nav_devices">Cihazlar</string>
+    <string name="nav_status">Durum</string>
+    <string name="nav_privacy">Gizlilik</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="action_open_settings">Ayarları aç</string>
+    <string name="password_show_for">%1$s göster</string>
+    <string name="password_hide_for">%1$s gizle</string>
+    <string name="security_change_label">Güvenlik değişikliği</string>
+    <string name="sign_in_description">Devam etmek için doğrulanmış hesabınızı kullanın.</string>
+    <string name="sign_in_rejected">Giriş yapılamadı. Doğrulanmış e-posta adresinizi ve şifrenizi kontrol edin.</string>
+    <string name="sign_in_approval_required">Başka bir cihaz zaten Ana cihaz. Değiştirmek için onay gerekiyor.</string>
+    <plurals name="sign_in_rate_limited">
+        <item quantity="other">Tekrar denemeden önce %1$d saniye bekleyin.</item>
+    </plurals>
 </resources>
