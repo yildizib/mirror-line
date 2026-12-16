@@ -28,7 +28,9 @@ for screens that coordinate asynchronous work or own meaningful UI state.
 3. Application calls Domain and declares ports for required effects. Domain
    is Pure Kotlin: it uses the Kotlin standard library only, without
    `kotlinx.coroutines` or a JSON library. Application uses the standard
-   library and may use `kotlinx.coroutines` types such as `Flow`. Android,
+   library and may use `kotlinx.coroutines` types such as `Flow`. It does not
+   choose `Dispatchers` or create a `CoroutineScope`; the outer layer that
+   owns the lifetime starts and cancels the work. Android,
    Compose, lifecycle classes, HTTP/JSON DTOs, JSON libraries and ORM types
    remain outside both layers. Implement ports in
    adapters and wire dependencies by constructor injection at the app entry

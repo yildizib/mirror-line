@@ -54,3 +54,13 @@ PO decision, 2026-12-16, after independent review of `7d9d882`.
 Deviations from the reference design (`reference/00_DESIGN.md`) that the implementation keeps. The user confirms each one at the visual pilot, UI-02.3.
 
 - **Floating input label (reference Inputs: "Persistent label above input; no floating labels").** The implementation uses Material's floating label inside the outlined field. Reason: the label is a non-focusable child text node of the edit box, so the field is one screen-reader stop with its label (`FieldAccessibilityTest`, API 30 and 35); a label above the input would need a separate name. The reference is a draft prototype. Known visual cost: the floating label leaves a page-coloured notch in the white field; it was not fixed in UI-021 and is for the pilot to judge. Status: accepted for the pilot, pending the user's confirmation at UI-02.3.
+
+## User decisions, 2026-12-16
+
+- **Phone types.** Main and Source are separate types. Plans, copy and tests name which one they mean.
+- **Links.** An approved link lasts 90 days. The Main's link list carries the end date. Removing a link removes only that link; device keys stay.
+- **Background sharing.** The Source keeps sharing while the app is closed, through a foreground service with a permanent notification, receivers and WorkManager. Unsent items are kept for up to 72 hours. Sending from the Main while the Source app is closed follows later.
+- **Local records.** Events that cannot be saved are recorded as held, and each history store keeps an encrypted key check value.
+- **Server.** The pairing eligibility API is approved. Push tokens are stored in plaintext with restricted access. The Firebase library and real provider settings come in the final phase.
+- **Layers.** [ADR 0001](../architecture/adr/0001-feature-boundaries.md) and [ADR 0003](../architecture/adr/0003-compose-presentation.md) hold the rules. The automated check covers test code too. The client `pairing` package is split by feature after this work. `DeliveryEnvelopeWire` stays in server Application.
+- **Tests.** `kotlinx-coroutines-test` is allowed as a test-only library.
