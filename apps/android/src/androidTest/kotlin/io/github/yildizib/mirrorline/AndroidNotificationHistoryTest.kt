@@ -10,6 +10,8 @@ import io.github.yildizib.mirrorline.notifications.domain.NotificationContent
 import io.github.yildizib.mirrorline.notifications.domain.NotificationId
 import io.github.yildizib.mirrorline.notifications.domain.NotificationMessage
 import io.github.yildizib.mirrorline.notifications.domain.NotificationRetention
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,6 +120,113 @@ class AndroidNotificationHistoryTest {
             protection.clear()
         }
     }
+
+    @Test
+    fun undecodableNotificationRowFailsAsStorageFailureAndIsKept() =
+        assertCorruptNotificationFailsAsStorage { _, seal -> seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray()) }
+
+    @Test
+    fun tamperedNotificationCiphertextFailsAsStorageFailureAndIsKept() =
+        assertCorruptNotificationFailsAsStorage { stored, _ -> tamperCiphertext(stored) }
+
+    @Test
+    fun malformedNotificationEncodingFailsAsStorageFailureAndIsKept() =
+        assertCorruptNotificationFailsAsStorage { _, _ -> "not base64 at all!" }
+
+    @Test
+    fun corruptNotificationRowBlocksLaterApplyAndDismissWithoutReplacingIt() {
+        val file = "notification-history-fixture-${notificationTestId()}.db"
+        val protection = AndroidKeystoreBox(file)
+        val scope = notificationTestId()
+        val corrupt = posted.copy(notification = posted.notification.copy(instance = notificationTestId()))
+        try {
+            AndroidNotificationHistory(context, file, protection).use { store ->
+                assertTrue(store.commit(scope, notificationTestId(), "corrupt", corrupt))
+                store.corruptLatestRow(scope, protection) { _, seal ->
+                    seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
+                }
+                val later = corrupt.copy(revision = 1)
+                val failure = runCatching { store.commit(scope, notificationTestId(), "later", later) }
+                assertStorageFailure(failure.exceptionOrNull())
+                assertStorageFailure(runCatching { store.dismiss(scope, corrupt.notification, 0) }.exceptionOrNull())
+                assertEquals(1, store.eventCount(scope))
+            }
+        } finally {
+            context.deleteDatabase(file)
+            protection.clear()
+        }
+    }
+
+    private fun assertCorruptNotificationFailsAsStorage(replacement: HistoryRowReplacement) {
+        val file = "notification-history-fixture-${notificationTestId()}.db"
+        val protection = AndroidKeystoreBox(file)
+        val device = DeliveryDevice(notificationTestId(), notificationTestId(), 1, notificationTestId())
+        val scope = NotificationHistoryScope(device, notificationTestId(), posted.notification.sourceId)
+        val corrupt = posted.copy(notification = posted.notification.copy(instance = notificationTestId()))
+        try {
+            AndroidNotificationHistory(context, file, protection).use { store ->
+                assertTrue(store.commit(scope.storageKey, notificationTestId(), "valid", posted))
+                assertTrue(store.commit(scope.storageKey, notificationTestId(), "corrupt", corrupt))
+                store.corruptLatestRow(scope.storageKey, protection, replacement)
+                val failure =
+                    runBlocking { runCatching { deliveryWith(store).notificationHistory(listOf(scope)) } }
+                assertStorageFailure(failure.exceptionOrNull())
+                assertEquals(2, store.eventCount(scope.storageKey))
+            }
+        } finally {
+            context.deleteDatabase(file)
+            context.deleteSharedPreferences("$file.settings")
+            protection.clear()
+        }
+    }
+
+    private fun deliveryWith(store: AndroidNotificationHistory): AndroidDeliveryEvents {
+        val keys = AndroidPairingKeys(context)
+        val crypto = AndroidDeliveryCrypto(keys)
+        val queue = LocalDeliveryQueue()
+        return AndroidDeliveryEvents(
+            crypto,
+            keys,
+            AndroidRecipientKeys(context, keys, crypto),
+            AndroidDeliveryStore(context),
+            AndroidSmsInbox(context),
+            queue,
+            AndroidSmsUpload(context, AndroidSmsOutbox(context), crypto, keys, queue),
+            notificationHistory = store,
+        )
+    }
+
+    private fun AndroidNotificationHistory.corruptLatestRow(
+        scope: String,
+        protection: AndroidKeystoreBox,
+        replacement: HistoryRowReplacement,
+    ) {
+        val latest =
+            readableDatabase
+                .rawQuery(
+                    """
+                    SELECT instance, revision, payload FROM notification_event
+                    WHERE scope = ? ORDER BY rowid DESC LIMIT 1
+                    """.trimIndent(),
+                    arrayOf(scope),
+                ).use {
+                    it.moveToFirst()
+                    Triple(it.getString(0), it.getLong(1), it.getString(2))
+                }
+        val (instance, revision, stored) = latest
+        val aad = JSONArray(listOf("mirrorline/notification/1", scope, instance, revision)).toString()
+        val seal: (ByteArray) -> String = { plaintext -> protection.encrypt(plaintext, aad.encodeToByteArray()) }
+        writableDatabase.execSQL(
+            "UPDATE notification_event SET payload = ? WHERE scope = ? AND instance = ? AND revision = ?",
+            arrayOf<Any>(replacement(stored, seal), scope, instance, revision),
+        )
+    }
+
+    private fun AndroidNotificationHistory.eventCount(scope: String): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM notification_event WHERE scope = ?", arrayOf(scope)).use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
 }
 
 private fun notificationTestId(): String = UUID.randomUUID().toString()

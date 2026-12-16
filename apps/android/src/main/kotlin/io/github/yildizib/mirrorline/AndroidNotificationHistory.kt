@@ -186,8 +186,14 @@ private fun AndroidKeystoreBox.openEvent(
     revision: Long,
     payload: String,
 ): MirroredNotification {
-    val plaintext = decrypt(payload, eventContext(scope, key, revision))
-    return checkNotNull(NotificationEventJson.decode(plaintext))
+    val plaintext =
+        try {
+            decrypt(payload, eventContext(scope, key, revision))
+        } catch (cause: IllegalArgumentException) {
+            throw PairingStorageException(cause)
+        }
+    return NotificationEventJson.decode(plaintext)
+        ?: throw PairingStorageException(IllegalStateException("Stored notification row cannot be decoded."))
 }
 
 private inline fun <reified T : Enum<T>> SharedPreferences.enumSetting(

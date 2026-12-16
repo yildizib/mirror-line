@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
 import io.github.yildizib.mirrorline.calls.domain.CallSim
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
+import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import org.json.JSONArray
 import java.util.UUID
 import kotlin.time.Clock
@@ -195,7 +196,16 @@ internal class AndroidCallStore(
         scope: String,
         id: String,
         payload: String,
-    ): IncomingCallEvent = checkNotNull(CallEventJson.decode(protection.decrypt(payload, callContext(kind, scope, id))))
+    ): IncomingCallEvent {
+        val plaintext =
+            try {
+                protection.decrypt(payload, callContext(kind, scope, id))
+            } catch (cause: IllegalArgumentException) {
+                throw PairingStorageException(cause)
+            }
+        return CallEventJson.decode(plaintext)
+            ?: throw PairingStorageException(IllegalStateException("Stored call $kind row cannot be decoded."))
+    }
 }
 
 private fun SQLiteDatabase.hasGrant(
