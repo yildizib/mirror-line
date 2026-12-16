@@ -199,8 +199,11 @@ class PairingEligibilityServerTest {
         ).isPositive()
     }
 
+    // Both approvals are submitted from separate threads. The test shows that exactly one is accepted,
+    // the other is refused, and the next read reports the full limit. It does not force the two requests
+    // to overlap in the database, so it does not prove a specific interleaving.
     @Test
-    fun `two approvals for the last slot leave one winner and the next read agrees`() {
+    fun `concurrent approvals for the last slot admit exactly one link and the next read agrees`() {
         val (token, _) = fixture.mainSession("eligibility-race")
         val primary = fixture.newPrimaryKey()
         fixture.link(token, primary)

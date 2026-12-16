@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 @Service
-@Transactional(readOnly = true)
 internal class PairingEligibilityReads(
     private val access: PrimaryPairingAccess,
     private val primaries: PairingPrimaryRows,
@@ -16,7 +15,9 @@ internal class PairingEligibilityReads(
     private val quota: PairingQuota,
 ) {
     // The account lock is taken as in approval, so a read cannot overtake an approval that commits first.
-    // The read provisions nothing and is advisory: approval checks the quota again.
+    // That lock is a pessimistic write lock, which PostgreSQL rejects in a read-only transaction,
+    // so this transaction is read-write. The read provisions nothing and is advisory:
+    // approval checks the quota again.
     @Transactional
     fun forMain(accessToken: String): SourceEligibility? {
         val owner = access.lock(accessToken) ?: return null
