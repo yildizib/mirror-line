@@ -48,3 +48,31 @@ services:
       - "${QA_TLS_DIR:?Use run-local-stack}:/fixture:ro"
     ports:
       - "127.0.0.1:${QA_HTTPS_PORT:-18443}:18443"
+
+  # Test-only FCM send stand-in. No credential, no Google address; the server
+  # reaches it on the Compose network as http://fake-fcm:8080. Host ports are
+  # loopback-only and random, so this stack never claims a fixed port.
+  fake-fcm:
+    image: eclipse-temurin:21-jdk-alpine
+    command:
+      - "java"
+      - "-Dsun.net.httpserver.maxReqTime=10"
+      - "-Dsun.net.httpserver.maxRspTime=10"
+      - "/fake-fcm/FakeFcm.java"
+    init: true
+    user: "65534:65534"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - "/tmp:size=64m"
+    volumes:
+      - "../fake-fcm:/fake-fcm:ro"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/_health"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    ports:
+      - "127.0.0.1::8080"
+      - "127.0.0.1::8081"
