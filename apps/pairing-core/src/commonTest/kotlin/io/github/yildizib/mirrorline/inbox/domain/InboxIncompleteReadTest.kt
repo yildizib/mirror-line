@@ -65,4 +65,30 @@ class InboxIncompleteReadTest {
 
         assertTrue(callsOnly.isEnd)
     }
+
+    @Test
+    fun incompleteReadWithFewerRowsReplacesPreviousRowsRefreshesOnceAndReturnsAllRowsWhenComplete() {
+        val all = listOf(m5, m4, m3, m2, m1)
+        val shown = firstPage(listOf(source("a", sms = loaded(*all.toTypedArray()))), pageSize = 5)
+        val truncated = listOf(source("a", sms = InboxKindRead.Loaded(listOf(m5, m4), complete = false)))
+
+        val stale = project(truncated, shown.items, InboxWindow.MoreAfter(shown.cursor, pageSize = 2))
+        val refreshed = project(truncated, shown.items, InboxWindow.UpTo(checkNotNull(shown.cursor)))
+        val onUnchangedData = project(truncated, refreshed.items, InboxWindow.MoreAfter(refreshed.cursor, pageSize = 2))
+        val rest =
+            loadUntilEnd(
+                listOf(source("a", sms = loaded(*all.toTypedArray()))),
+                refreshed.items,
+                refreshed.cursor,
+                pageSize = 2,
+            )
+
+        assertTrue(stale.refreshRequired)
+        assertEquals(listOf("m5", "m4"), refreshed.localIds())
+        assertEquals(listOf(InboxGap.ReadIncomplete("a", "c", InboxKind.Sms)), refreshed.gaps)
+        assertFalse(onUnchangedData.refreshRequired)
+        assertEquals(emptyList(), onUnchangedData.items)
+        assertFalse(onUnchangedData.isEnd)
+        assertEquals(listOf("m5", "m4", "m3", "m2", "m1"), rest.map { it.key.localId })
+    }
 }

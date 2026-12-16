@@ -14,7 +14,13 @@ data class InboxKey(
     override fun toString(): String = "InboxKey(kind=$kind, identifiers=redacted)"
 }
 
-/** Opaque handle the presentation layer passes back to open an item. It authorizes nothing and is never printed. */
+/**
+ * Opaque handle the presentation layer passes back to open an item. It authorizes nothing and is never printed.
+ *
+ * A reader must return the same token for the same key and revision, on every read and for every repeated row.
+ * A new token on each read makes every shown row differ from the current one, so each load more asks for a refresh.
+ * Two copies of one row with different tokens are a reader fault, and they fail the whole kind read.
+ */
 data class InboxOpenRef(
     val token: String,
 ) {

@@ -26,6 +26,11 @@ private val inboxItemOrder = Comparator<InboxItem> { a, b -> inboxOrder.compare(
  * caller shows, and every shown row is unchanged in every visible field. Otherwise it returns no rows, sets
  * refreshRequired, and never reports End; see [InboxWindow.MoreAfter] for what the caller must then do.
  * Filtering happens before sorting and slicing, and completeness counts only the links and kinds the filter selects.
+ *
+ * Incomplete reads (see [InboxKindRead.Loaded.complete]): the caller must not publish a page smaller than the rows it
+ * already shows. While any read is incomplete it keeps the deepest cursor it has shown, so that a later refresh
+ * (UpTo that cursor) restores the whole list once the reads complete. The projection returns the readable rows;
+ * whether to publish a smaller set is the caller's decision, and this rule is the one it must follow.
  */
 fun projectInbox(
     authority: InboxAuthority,
@@ -69,8 +74,9 @@ private fun InboxCursor.isAfter(other: InboxCursor?): Boolean = other == null ||
 /**
  * Appending is unsafe when the keys at or above the cursor differ from the shown keys, or when a shown row differs
  * from its current version in any visible field: time, revision, title, preview or open reference. A same-revision
- * edit therefore needs a refresh too. After a refresh the shown rows equal the current rows, so this cannot repeat
- * on unchanged data.
+ * edit therefore needs a refresh too. After a refresh the shown rows equal the current rows, so unchanged data does
+ * not ask again. That holds only when a reader returns the same open reference for the same key and revision (see
+ * InboxOpenRef). Otherwise every load more asks for a refresh.
  */
 private fun isStale(
     visible: List<InboxItem>,

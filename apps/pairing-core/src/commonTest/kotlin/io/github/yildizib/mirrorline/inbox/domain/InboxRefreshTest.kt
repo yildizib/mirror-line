@@ -220,4 +220,45 @@ class InboxRefreshTest {
         assertEquals(emptyList(), more.items)
         assertTrue(more.refreshRequired)
     }
+
+    @Test
+    fun sameRevisionPreviewChangeRequiresRefreshBeforeAppending() {
+        val m3 = item(InboxKind.Sms, "a", "m3", at = 300)
+        val m2 = item(InboxKind.Sms, "a", "m2", at = 200)
+        val shown = firstPage(listOf(source("a", sms = loaded(m3, m2))), pageSize = 2)
+        val edited = listOf(source("a", sms = loaded(m3, m2.copy(preview = "edited preview"))))
+
+        val more = project(edited, shown.items, InboxWindow.MoreAfter(shown.cursor, pageSize = 2))
+
+        assertEquals(emptyList(), more.items)
+        assertTrue(more.refreshRequired)
+    }
+
+    @Test
+    fun sameRevisionReportedTimeChangeAboveCursorRequiresRefreshBeforeAppending() {
+        val m3 = item(InboxKind.Sms, "a", "m3", at = 300)
+        val m2 = item(InboxKind.Sms, "a", "m2", at = 200)
+        val shown = firstPage(listOf(source("a", sms = loaded(m3, m2))), pageSize = 2)
+        val retimed = m3.copy(reportedAt = Instant.fromEpochSeconds(350))
+
+        val snapshot = listOf(source("a", sms = loaded(retimed, m2)))
+        val more = project(snapshot, shown.items, InboxWindow.MoreAfter(shown.cursor, 2))
+
+        assertEquals(emptyList(), more.items)
+        assertTrue(more.refreshRequired)
+    }
+
+    @Test
+    fun sameRevisionOpenReferenceChangeRequiresRefreshBeforeAppending() {
+        val m3 = item(InboxKind.Sms, "a", "m3", at = 300)
+        val m2 = item(InboxKind.Sms, "a", "m2", at = 200)
+        val shown = firstPage(listOf(source("a", sms = loaded(m3, m2))), pageSize = 2)
+        val relinked = m2.copy(openRef = InboxOpenRef("open-a-m2-new"))
+
+        val snapshot = listOf(source("a", sms = loaded(m3, relinked)))
+        val more = project(snapshot, shown.items, InboxWindow.MoreAfter(shown.cursor, 2))
+
+        assertEquals(emptyList(), more.items)
+        assertTrue(more.refreshRequired)
+    }
 }
