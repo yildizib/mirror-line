@@ -16,14 +16,16 @@ private val inboxItemOrder = Comparator<InboxItem> { a, b -> inboxOrder.compare(
  * Projects one immutable load into a page of the Inbox.
  *
  * [authority] holds one entry per enabled link, with the reader results of that load. A link may appear only once.
+ * Call this only after a successful authority pass. After a failed pass do not call it at all.
  *
  * [previous] holds the rows the caller shows. Discard it when a privacy setting, the role or the account changes:
  * those rows may no longer be shown, so the next load must start from an empty list.
  *
- * Refresh ([InboxWindow.UpTo]) replaces the list with everything up to its cursor. Load more ([InboxWindow.MoreAfter])
- * returns the next rows only if the rows at or above its cursor are exactly the rows the caller shows, with the
- * same revisions. Otherwise it returns no rows, sets refreshRequired, and never reports End. Filtering happens
- * before sorting and slicing, and completeness counts only the links and kinds the filter selects.
+ * Refresh ([InboxWindow.UpTo]) replaces the list with everything up to its cursor. Load more
+ * ([InboxWindow.MoreAfter]) returns the next rows only when the rows at or above its cursor are exactly the rows the
+ * caller shows, and every shown row is unchanged in every visible field. Otherwise it returns no rows, sets
+ * refreshRequired, and never reports End; see [InboxWindow.MoreAfter] for what the caller must then do.
+ * Filtering happens before sorting and slicing, and completeness counts only the links and kinds the filter selects.
  */
 fun projectInbox(
     authority: InboxAuthority,
@@ -65,8 +67,10 @@ private fun pageItems(
 private fun InboxCursor.isAfter(other: InboxCursor?): Boolean = other == null || inboxOrder.compare(this, other) > 0
 
 /**
- * Appending is unsafe when the keys at or above the cursor differ from the shown keys, which covers inserted,
- * moved, removed and revoked rows, or when a shown row has a different revision.
+ * Appending is unsafe when the keys at or above the cursor differ from the shown keys, or when a shown row differs
+ * from its current version in any visible field: time, revision, title, preview or open reference. A same-revision
+ * edit therefore needs a refresh too. After a refresh the shown rows equal the current rows, so this cannot repeat
+ * on unchanged data.
  */
 private fun isStale(
     visible: List<InboxItem>,
@@ -76,7 +80,7 @@ private fun isStale(
     val current = visible.associateBy { it.key }
     val keysAtOrAbove = visible.filterNot { it.position.isAfter(cursor) }.mapTo(HashSet()) { it.key }
     val shownKeys = shown.mapTo(HashSet()) { it.key }
-    return keysAtOrAbove != shownKeys || shown.any { current[it.key]?.revision != it.revision }
+    return keysAtOrAbove != shownKeys || shown.any { current[it.key] != it }
 }
 
 private fun List<InboxItem>.newestVersionPerKey(): List<InboxItem> =

@@ -176,4 +176,48 @@ class InboxRefreshTest {
             loadUntilEnd(sources, refreshed.items, refreshed.cursor, 4).map { it.key.localId },
         )
     }
+
+    @Test
+    fun sameRevisionWithChangedTitleRequiresRefreshBeforeAppending() {
+        val m3 = item(InboxKind.Sms, "a", "m3", at = 300)
+        val m2 = item(InboxKind.Sms, "a", "m2", at = 200)
+        val shown = firstPage(listOf(source("a", sms = loaded(m3, m2))), pageSize = 2)
+        val edited = listOf(source("a", sms = loaded(m3, m2.copy(title = "edited"))))
+
+        val more = project(edited, shown.items, InboxWindow.MoreAfter(shown.cursor, pageSize = 2))
+
+        assertEquals(emptyList(), more.items)
+        assertTrue(more.refreshRequired)
+    }
+
+    @Test
+    fun visibleChangeRefreshedOnceThenPagingDoesNotLoop() {
+        val m3 = item(InboxKind.Sms, "a", "m3", at = 300)
+        val m2 = item(InboxKind.Sms, "a", "m2", at = 200)
+        val m1 = item(InboxKind.Sms, "a", "m1", at = 100)
+        val shown = firstPage(listOf(source("a", sms = loaded(m3, m2))), pageSize = 2)
+        val edited = listOf(source("a", sms = loaded(m3, m2.copy(title = "edited"), m1)))
+
+        val refreshed = project(edited, shown.items, InboxWindow.UpTo(checkNotNull(shown.cursor)))
+        val more = project(edited, refreshed.items, InboxWindow.MoreAfter(refreshed.cursor, pageSize = 2))
+
+        assertEquals(listOf("m3", "m2"), refreshed.localIds())
+        assertFalse(more.refreshRequired)
+        assertEquals(listOf("m1"), more.localIds())
+        assertTrue(more.isEnd)
+    }
+
+    @Test
+    fun shownRowMovingBelowCursorWithSameRevisionRequiresRefresh() {
+        val m3 = item(InboxKind.Sms, "a", "m3", at = 300)
+        val m2 = item(InboxKind.Sms, "a", "m2", at = 200)
+        val shown = firstPage(listOf(source("a", sms = loaded(m3, m2))), pageSize = 2)
+        val moved = m3.copy(reportedAt = Instant.fromEpochSeconds(150))
+
+        val snapshot = listOf(source("a", sms = loaded(moved, m2)))
+        val more = project(snapshot, shown.items, InboxWindow.MoreAfter(shown.cursor, 2))
+
+        assertEquals(emptyList(), more.items)
+        assertTrue(more.refreshRequired)
+    }
 }

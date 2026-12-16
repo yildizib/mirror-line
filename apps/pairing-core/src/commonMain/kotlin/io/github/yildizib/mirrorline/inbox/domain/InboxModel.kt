@@ -4,13 +4,15 @@ import kotlin.time.Instant
 
 enum class InboxKind { Sms, Call, Notification }
 
-/** Stable identity of an Inbox item. Reported time and revision are not part of it. */
+/** Stable identity of an Inbox item. Reported time and revision are not part of it. Identifiers are never printed. */
 data class InboxKey(
     val kind: InboxKind,
     val sourceId: String,
     val challengeId: String,
     val localId: String,
-)
+) {
+    override fun toString(): String = "InboxKey(kind=$kind, identifiers=redacted)"
+}
 
 /** Opaque handle the presentation layer passes back to open an item. It authorizes nothing and is never printed. */
 data class InboxOpenRef(
@@ -19,7 +21,10 @@ data class InboxOpenRef(
     override fun toString(): String = "InboxOpenRef(redacted)"
 }
 
-/** One event from a Source reader. Title and preview already have privacy rules applied and are never printed. */
+/**
+ * One event from a Source reader. [title] and [preview] are Source content, not localized UI text. They are shown as
+ * received, after privacy rules have been applied, and they are never printed.
+ */
 data class InboxItem(
     val key: InboxKey,
     val reportedAt: Instant,
@@ -37,22 +42,31 @@ data class InboxItem(
 data class InboxCursor(
     val reportedAt: Instant,
     val key: InboxKey,
-)
+) {
+    override fun toString(): String = "InboxCursor(reportedAt=$reportedAt, key=$key)"
+}
 
 /** Source grant state for one link. Unverified means the grant could not be confirmed now. */
 enum class InboxScope { Verified, Unverified, Revoked }
 
 sealed interface InboxKindRead {
     /**
-     * Readable [items] of one kind. [unreadable] rows could not be opened or verified locally, [unsaved] events were
-     * received but not saved, and [hidden] messages are withheld by a privacy setting. The counts carry no identifiers
-     * or content. A count above zero keeps the page from reporting End.
+     * Readable [items] of one kind, as the reader returned them.
+     *
+     * A reader must never present a truncated or still-loading list as complete. It sets [complete] to false instead.
+     * An incomplete read keeps its readable rows, names a ReadIncomplete gap, and blocks End until a complete read
+     * replaces it.
+     *
+     * [unreadable] rows could not be opened or verified locally, and [unsaved] events were received but not saved.
+     * [hidden] is the total number of messages withheld by a privacy setting. It is not the unread count. All counts
+     * carry no identifiers or content, and a count above zero blocks End.
      */
     data class Loaded(
         val items: List<InboxItem>,
         val unreadable: Int = 0,
         val unsaved: Int = 0,
         val hidden: Int = 0,
+        val complete: Boolean = true,
     ) : InboxKindRead {
         init {
             require(unreadable >= 0 && unsaved >= 0 && hidden >= 0) { "Inbox row counts must not be negative" }
@@ -71,7 +85,9 @@ data class InboxSourceRead(
     val challengeId: String,
     val scope: InboxScope,
     val kinds: Map<InboxKind, InboxKindRead>,
-)
+) {
+    override fun toString(): String = "InboxSourceRead(scope=$scope, kinds=$kinds)"
+}
 
 /**
  * The result of a successful authority pass: the enabled links and their reader results. An empty [sources] here
@@ -90,15 +106,20 @@ data class InboxFilter(
     fun allowsSource(sourceId: String): Boolean = sourceIds == null || sourceId in sourceIds
 
     fun allows(key: InboxKey): Boolean = key.kind in kinds && allowsSource(key.sourceId)
+
+    override fun toString(): String = "InboxFilter(kinds=$kinds, sources=${sourceIds?.size ?: "all"})"
 }
 
 sealed interface InboxWindow {
     val cursor: InboxCursor?
 
     /**
-     * The next [pageSize] items after [cursor]. A null cursor starts the first page and requires that nothing is
-     * shown yet. If the rows at or above [cursor] differ from what the caller shows, the page is empty and
-     * refresh is required.
+     * The next [pageSize] items after [cursor].
+     *
+     * Stale page: when the keys at or above [cursor] differ from the rows the caller shows, or a shown row differs in
+     * any visible field, the page is empty and refreshRequired is set. The caller then never appends. With a non-null
+     * cursor it replaces its list with UpTo(cursor). With a null cursor there is nothing to refresh to, so the caller
+     * clears its shown rows and requests the first page again with an empty previous list.
      */
     data class MoreAfter(
         override val cursor: InboxCursor?,
@@ -115,7 +136,10 @@ sealed interface InboxWindow {
     ) : InboxWindow
 }
 
-/** Why an Inbox load cannot claim completeness, naming the link and, for a failed read, the kind. */
+/**
+ * Why an Inbox load cannot claim completeness, naming the link and, where relevant, the kind. Identifiers are never
+ * printed.
+ */
 sealed interface InboxGap {
     val sourceId: String
     val challengeId: String
@@ -123,13 +147,26 @@ sealed interface InboxGap {
     data class UnverifiedSource(
         override val sourceId: String,
         override val challengeId: String,
-    ) : InboxGap
+    ) : InboxGap {
+        override fun toString(): String = "UnverifiedSource(identifiers=redacted)"
+    }
 
     data class ReadFailed(
         override val sourceId: String,
         override val challengeId: String,
         val kind: InboxKind,
-    ) : InboxGap
+    ) : InboxGap {
+        override fun toString(): String = "ReadFailed(kind=$kind, identifiers=redacted)"
+    }
+
+    /** The read is truncated or still loading. Its readable rows are shown, and End is blocked until it is complete. */
+    data class ReadIncomplete(
+        override val sourceId: String,
+        override val challengeId: String,
+        val kind: InboxKind,
+    ) : InboxGap {
+        override fun toString(): String = "ReadIncomplete(kind=$kind, identifiers=redacted)"
+    }
 
     /** Readable rows are shown, but some rows could not be read or saved. The counts name no content. */
     data class KindIncomplete(
@@ -138,20 +175,27 @@ sealed interface InboxGap {
         val kind: InboxKind,
         val unreadable: Int,
         val unsaved: Int,
-    ) : InboxGap
+    ) : InboxGap {
+        override fun toString(): String = "KindIncomplete(kind=$kind, unreadable=$unreadable, unsaved=$unsaved)"
+    }
 
-    /** Privacy withholds some messages. This is a stated state that prevents End; it is not an error. */
+    /**
+     * Privacy withholds some messages. [hidden] is the total number withheld, not the unread count. This is a stated
+     * state that blocks End; it is not an error.
+     */
     data class SomeHidden(
         override val sourceId: String,
         override val challengeId: String,
         val kind: InboxKind,
         val hidden: Int,
-    ) : InboxGap
+    ) : InboxGap {
+        override fun toString(): String = "SomeHidden(kind=$kind, hidden=$hidden, identifiers=redacted)"
+    }
 }
 
 /**
  * One projected page. When [refreshRequired] is true, [items] is empty, [cursor] is unchanged and [isEnd] is
- * false: the caller must replace what it shows with a refresh (UpTo the cursor) and must not append.
+ * false: the caller must follow the stale-page rule on [InboxWindow.MoreAfter] and must not append.
  */
 data class InboxPage(
     val items: List<InboxItem>,
@@ -160,6 +204,6 @@ data class InboxPage(
     val refreshRequired: Boolean,
     val gaps: List<InboxGap>,
 ) {
-    /** True only when nothing remains, nothing is stale and every relevant link and kind was verified. */
+    /** True only when nothing remains, nothing is stale and every relevant link and kind was verified and complete. */
     val isEnd: Boolean get() = !moreAvailable && !refreshRequired && gaps.isEmpty()
 }
