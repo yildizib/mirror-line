@@ -34,7 +34,22 @@ kotlin {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
             }
         }
+        named("desktopTest") {
+            dependencies {
+                implementation(kotlin("test-junit"))
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+            }
+        }
     }
+}
+
+// Desktop test classpath only: the project's coroutines alignment resolves kotlinx-coroutines-test to 1.11.0,
+// which is not in the offline Gradle cache. 1.9.0 is the cached release used for these evidence tests.
+configurations.matching { it.name.startsWith("desktopTest") }.configureEach {
+    resolutionStrategy.force(
+        "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.9.0",
+    )
 }
 
 compose.resources {
