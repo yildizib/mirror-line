@@ -20,7 +20,7 @@ from pathlib import Path
 from uuid import uuid4
 
 
-def request(url, expected=200, *, payload=None, token=None, context=None):
+def request(url, expected=200, *, payload=None, token=None, context=None, timeout=4):
     headers = {}
     if payload is not None:
         headers["Content-Type"] = "application/json"
@@ -31,12 +31,12 @@ def request(url, expected=200, *, payload=None, token=None, context=None):
         urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
     )
     try:
-        with opener.open(urllib.request.Request(url, body, headers), timeout=4) as response:
+        with opener.open(urllib.request.Request(url, body, headers), timeout=timeout) as response:
             status = response.status
             result = response.read()
     except urllib.error.HTTPError as error:
         status = error.code
-        result = b""
+        result = error.read()
     if status != expected:
         raise RuntimeError(f"{url} returned {status}, expected {expected}")
     return json.loads(result) if result else None
@@ -149,6 +149,7 @@ def main():
     parser.add_argument("--jar", required=True, type=Path)
     parser.add_argument("--keep-open", action="store_true", help="Keep the verified stack running until interrupted")
     parser.add_argument("--paired-apk", type=Path, help="Also run pairing and delivery on two clean Android emulators")
+    parser.add_argument("--health-probes", action="store_true", help="Verify liveness and readiness across a database outage")
     parser.add_argument("--delivery-outage", action="store_true", help="Interrupt TLS before the paired Primary fetch")
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--status-privacy", action="store_true", help="Revoke the status grant and check pending delivery")
@@ -204,6 +205,14 @@ def main():
             stack("up", "--detach")
             mail_address = stack("port", "mail", "8025", capture=True).stdout.strip()
             account_smoke(https_port, mail_address, certificate)
+            if args.health_probes:
+                health_smoke = runpy.run_path(str(definition.with_name("health.py")))["verify_health"]
+                health_smoke(stack, request, retry, https_port, certificate)
+                logs = stack("logs", "--no-color", "--no-log-prefix", "server", capture=True).stdout
+                fixture_keys = ("QA_DB_PASSWORD", "QA_SIGNING_KEY", "QA_MAIL_KEY")
+                if any(env[key] in logs for key in fixture_keys):
+                    raise RuntimeError("Server logs contained a generated fixture secret")
+                print("PASS: operational probe logs excluded fixture secrets", flush=True)
             if args.paired_apk:
                 accounts = f"https://127.0.0.1:{https_port}/api/v1/accounts"
                 credentials = verified_account(accounts, mail_address, ssl.create_default_context(cafile=str(certificate)))
