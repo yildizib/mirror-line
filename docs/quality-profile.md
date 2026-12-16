@@ -31,7 +31,10 @@ Document justified DTO, data class, Compose, and test exceptions.
 
 User decision, 2026-12-16: where no coverage threshold exists, the minimum is
 80% of lines. This covers the server, the shared modules, the mobile client and
-the Android host. Higher existing thresholds stay.
+the Android host. The layer targets in the table above stay and apply to the
+client too: domain 95%, application 90%, security and crypto integration 95%,
+infrastructure 80%. Presentation has an existing target of 70%; whether it
+rises to 80% is an open question for the user.
 
 - New and changed code: at least 80% of executable production lines from now
   on. Where no tool measures a target, list the lines with the test that runs
