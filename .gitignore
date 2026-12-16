@@ -1,6 +1,11 @@
 /.agents/
 /.beads/
-/.beads.gate.lock
+/.beads.gate.lock*
+/.rk/
+/.rtk/
+/.engineering-skills-lab/
+/.codex/
+/.claude/
 /.engineering-skills-lab.json
 /.opencode/
 /.serena/

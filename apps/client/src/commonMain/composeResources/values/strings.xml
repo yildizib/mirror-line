@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unavailable">Account sign-in is not available in this build.</string>
+    <string name="account_welcome">Welcome</string>
+    <string name="account_demo_notice">Demo · Test data only</string>
+    <string name="account_demo_welcome_description">Use your Primary device to view events from paired phones.</string>
+    <string name="account_local_welcome_description">Create a test account to verify the connection to the local server.</string>
+    <string name="account_create">Create account</string>
+    <string name="account_sign_in">Sign in</string>
+    <string name="account_setup_source">Set up as a Source</string>
+    <string name="account_transfer_primary">Transfer from current Primary</string>
+    <string name="account_demo_details">Try %1$s with password %2$s.</string>
+    <string name="account_demo_verification">Use the demo code %1$s. No email is sent.</string>
+    <string name="account_registration_details">Enter the email address for your MirrorLine Primary account.</string>
+    <string name="account_registration_verification">Enter the six-digit code sent to your email address.</string>
+    <string name="account_email">Email</string>
+    <string name="account_password">Password</string>
+    <string name="account_verify_heading">Verify your email</string>
+    <string name="account_verify_code">Verification code</string>
+    <string name="account_verify_action">Verify email</string>
+    <string name="account_resend_action">Request a new code</string>
+    <string name="account_resend_notice">If a new code can be issued, it will be sent shortly.</string>
+    <string name="account_missing_credentials">Enter an email address and a password.</string>
+    <string name="account_invalid_details">Check the email address and password requirements.</string>
+    <string name="account_invalid_code">That code does not match. Try again.</string>
+    <string name="account_rate_limited">Too many attempts. Please wait before trying again.</string>
+    <string name="account_service_unavailable">The service is unavailable. Please try again.</string>
+    <string name="action_back">Back</string>
+    <string name="action_retry">Try again</string>
+    <string name="language_description">Language: %1$s</string>
+    <string name="language_system">System language</string>
+</resources>

@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import io.github.yildizib.mirrorline.client.localization.LocalLocaleFormats
+import io.github.yildizib.mirrorline.client.localization.LocaleFormats
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
 import io.github.yildizib.mirrorline.delivery.domain.ChargingState
@@ -49,7 +51,7 @@ internal fun SourceDeviceStatus(
         }
         status = null
     }
-    status?.let { Text(it.summary()) }
+    status?.let { Text(it.summary(LocalLocaleFormats.current)) }
     if (captureFailed) Text("Could not save device status.")
 }
 
@@ -64,8 +66,8 @@ private suspend fun PairingConnections.captureStatus(
         false
     }
 
-internal fun DeviceStatus.summary(): String {
-    val battery = batteryPercent?.let { "$it%" } ?: "unknown"
+internal fun DeviceStatus.summary(formats: LocaleFormats): String {
+    val battery = batteryPercent?.let(formats::percent) ?: "unknown"
     val charge =
         when (charging) {
             ChargingState.Charging -> "charging"

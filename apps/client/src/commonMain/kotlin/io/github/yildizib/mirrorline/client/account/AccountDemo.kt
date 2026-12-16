@@ -30,7 +30,16 @@ import io.github.yildizib.mirrorline.client.account.presentation.AccountField
 import io.github.yildizib.mirrorline.client.account.presentation.Heading
 import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
 import io.github.yildizib.mirrorline.client.account.presentation.registration.RegistrationRoute
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.account_create
+import io.github.yildizib.mirrorline.client.resources.account_demo_details
+import io.github.yildizib.mirrorline.client.resources.account_demo_notice
+import io.github.yildizib.mirrorline.client.resources.account_demo_verification
+import io.github.yildizib.mirrorline.client.resources.account_demo_welcome_description
+import io.github.yildizib.mirrorline.client.resources.account_sign_in
+import io.github.yildizib.mirrorline.client.resources.account_welcome
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
 
 private const val DEMO_EMAIL = "demo@example.test"
 private const val DEMO_PASSWORD = "Demo-1234"
@@ -52,13 +61,14 @@ internal fun AccountDemo() {
         returnToWelcome()
     }
 
-    Text("Demo · Test data only", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(stringResource(Res.string.account_demo_notice), color = MaterialTheme.colorScheme.onSurfaceVariant)
     key(screen) {
         when (screen) {
             AccountScreen.Welcome -> {
-                Heading("Welcome", "Use your Primary device to view events from paired phones.")
-                PrimaryAction("Create account") { screen = AccountScreen.Register }
-                TextButton(onClick = { screen = AccountScreen.Login }) { Text("Sign in") }
+                DemoWelcome(
+                    onRegister = { screen = AccountScreen.Register },
+                    onSignIn = { screen = AccountScreen.Login },
+                )
             }
 
             AccountScreen.Register -> {
@@ -66,8 +76,8 @@ internal fun AccountDemo() {
                     registration = DemoRegistration,
                     onComplete = { screen = AccountScreen.Login },
                     onBack = returnToWelcome,
-                    details = "Try $DEMO_EMAIL with password $DEMO_PASSWORD.",
-                    verification = "Use the demo code $DEMO_CODE. No email is sent.",
+                    details = stringResource(Res.string.account_demo_details, DEMO_EMAIL, DEMO_PASSWORD),
+                    verification = stringResource(Res.string.account_demo_verification, DEMO_CODE),
                 )
             }
 
@@ -82,6 +92,19 @@ internal fun AccountDemo() {
             }
         }
     }
+}
+
+@Composable
+private fun DemoWelcome(
+    onRegister: () -> Unit,
+    onSignIn: () -> Unit,
+) {
+    Heading(
+        stringResource(Res.string.account_welcome),
+        stringResource(Res.string.account_demo_welcome_description),
+    )
+    PrimaryAction(stringResource(Res.string.account_create), onClick = onRegister)
+    TextButton(onClick = onSignIn) { Text(stringResource(Res.string.account_sign_in)) }
 }
 
 @Composable

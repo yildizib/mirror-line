@@ -3,9 +3,10 @@ package io.github.yildizib.mirrorline.client
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 
-fun main() =
+fun main(args: Array<String>) =
     application {
-        Window(onCloseRequest = ::exitApplication, title = "MirrorLine") {
-            MirrorLineApp()
+        val showPilot = "--design-pilot" in args
+        Window(onCloseRequest = ::exitApplication, title = if (showPilot) "MirrorLine Design Pilot" else "MirrorLine") {
+            if (showPilot) DesignPilot() else MirrorLineApp()
         }
     }
