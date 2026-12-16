@@ -8,10 +8,9 @@
   `develop` for product changes and `main` for release PRs. Do not commit or
   push directly to `develop`, `main`, or `gh-pages`. Do not bypass checks.
   Release, signing, and deployment require separate authorization.
-- Keep Domain in Pure Kotlin: the Kotlin standard library only. Client
-  Application may also use `kotlinx.coroutines`. Dependencies point inward;
-  platform, presentation, ORM, network, JSON, and framework code sit outside
-  both layers.
+- Keep Domain in Pure Kotlin: the Kotlin standard library only. Application may
+  also use `kotlinx.coroutines`. Dependencies point inward; platform,
+  presentation, ORM, network, JSON, and framework code sit outside both layers.
   Use constructor injection and organize code by feature.
 - Follow the [architecture decisions](docs/architecture/README.md). Use
   composition and feature-local unidirectional state on the client. Keep
