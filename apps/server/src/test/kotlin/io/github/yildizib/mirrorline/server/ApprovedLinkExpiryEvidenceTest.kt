@@ -8,17 +8,22 @@ import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
+import io.github.yildizib.mirrorline.pairing.domain.IncomingPrimary
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.PrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.server.account.infrastructure.AccountSecurityMailPoller
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
 import io.github.yildizib.mirrorline.server.pairing.application.DeliveryEnvelopeWire
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PrimaryTransferTransactions
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
@@ -58,7 +63,12 @@ import kotlin.time.toKotlinInstant
     useMainMethod = SpringBootTest.UseMainMethod.ALWAYS,
     classes = [MirrorLineServer::class, MirrorLineServerTest.ClockConfiguration::class],
     // The quota limit is lowered to one link so a single expired link fills it. Production default is five.
-    properties = ["mirrorline.pairing.source-limit=1"],
+    properties = [
+        "mirrorline.pairing.source-limit=1",
+        // Every test calls from 127.0.0.1 on a fake clock, so the default per-window request budget would be shared.
+        "mirrorline.registration.requests-per-ip=100000",
+        "mirrorline.registration.requests-per-account=100000",
+    ],
 )
 @Testcontainers
 @Suppress("LargeClass")
@@ -71,6 +81,12 @@ class ApprovedLinkExpiryEvidenceTest {
 
     @Autowired
     private lateinit var outbox: VerificationMailPoller
+
+    @Autowired
+    private lateinit var securityOutbox: AccountSecurityMailPoller
+
+    @Autowired
+    private lateinit var transfers: PrimaryTransferTransactions
 
     @Autowired
     private lateinit var pairing: PairingTransactions
@@ -207,10 +223,260 @@ class ApprovedLinkExpiryEvidenceTest {
         assertThat(listedStatuses(afterExpiry.main)).isEmpty()
     }
 
+    private fun sendEvent(
+        link: ApprovedLink,
+        header: DeliveryHeader,
+    ): Int =
+        apiRequest(
+            "/delivery/queue/${link.pending.challenge}",
+            header.signedJson(link.pending.source),
+            link.pending.credential,
+        ).statusCode()
+
+    private fun signOut(main: Main): Int {
+        val request =
+            HttpRequest
+                .newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts/session"))
+                .header("Authorization", "Bearer ${main.refresh}")
+                .DELETE()
+                .build()
+        return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
+    private fun transferPrimary(main: Main): Int {
+        val replacement = keyPair()
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val context = checkNotNull(transfers.context(main.access, encoder.encodeToString(main.signing.public.encoded)))
+        val incoming =
+            IncomingPrimary(
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(),
+                encoder.encodeToString(replacement.public.encoded),
+                clock.instant().plusSeconds(120).toKotlinInstant(),
+            )
+        val transfer = PrimaryTransfer(incoming, context)
+        val proof = SignedPrimaryTransfer(transfer, sign(main.signing, PairingEncoding.primaryTransfer(transfer)))
+        val possession = sign(replacement, PairingEncoding.incomingPrimary(incoming))
+        val body =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "requestId" to incoming.requestId,
+                    "installationId" to incoming.installationId,
+                    "publicKey" to incoming.publicKey,
+                    "expiresAt" to incoming.expiresAt.toString(),
+                    "context" to transfer.context,
+                    "possession" to possession,
+                    "approval" to proof.approval,
+                ),
+            )
+        return apiRequest("/primary-transfer/approve", body, main.access).statusCode()
+    }
+
+    private fun resetPassword(alias: String): Int {
+        val email = "$alias@example.test"
+        assertThat(security("reset-password/code", """{"email":"$email"}""")).isEqualTo(202)
+        securityOutbox.dispatch()
+        val otp = securityCode(alias)
+        val reset = """{"email":"$email","newPassword":"New-1234","currentAddressCode":"$otp"}"""
+        return security("reset-password/confirm", reset)
+    }
+
+    private fun security(
+        path: String,
+        body: String,
+    ): Int {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts/security/$path"))
+        request.header("Content-Type", "application/json")
+        request.POST(HttpRequest.BodyPublishers.ofString(body))
+        return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
+    private fun securityCode(alias: String): String {
+        val message =
+            smtp.receivedMessages
+                .filter { m -> m.allRecipients.any { it.toString() == "$alias@example.test" } }
+                .last { it.subject == "MirrorLine account security code" }
+        return checkNotNull(Regex("\\b[0-9]{6}\\b").find(message.content.toString())).value
+    }
+
+    @Test
+    fun `approval validUntil at the 90-day bound plus five minutes is accepted`() {
+        val main = signedInMain("bound-accepted")
+        val pending = claimAndConfirm(main, keyPair())
+        assertThat(approve(main, pending, clock.instant().plus(MAX_APPROVAL_VALIDITY))).isEqualTo(204)
+    }
+
+    @Test
+    fun `approval validUntil one second beyond the 90-day bound plus five minutes is refused`() {
+        val main = signedInMain("bound-refused")
+        val pending = claimAndConfirm(main, keyPair())
+        assertThat(approve(main, pending, clock.instant().plus(MAX_APPROVAL_VALIDITY).plusSeconds(1))).isEqualTo(400)
+        assertThat(approve(main, pending, clock.instant().plus(MAX_APPROVAL_VALIDITY))).isEqualTo(204)
+    }
+
+    @Test
+    fun `approval validUntil that is not after the server clock is refused`() {
+        val main = signedInMain("bound-past")
+        val pending = claimAndConfirm(main, keyPair())
+        assertThat(approve(main, pending, clock.instant())).isEqualTo(400)
+        assertThat(approve(main, pending, clock.instant().minusSeconds(60))).isEqualTo(400)
+        assertThat(approve(main, pending, clock.instant().plusSeconds(1))).isEqualTo(204)
+    }
+
+    @Test
+    fun `one-hour approval from before this change expires after one hour and holds its quota slot until removed`() {
+        val main = signedInMain("old-one-hour")
+        val pending = claimAndConfirm(main, keyPair())
+        val validUntil = clock.instant().plus(Duration.ofHours(1))
+        assertThat(approve(main, pending, validUntil)).isEqualTo(204)
+        val link = ApprovedLink(main, pending, validUntil)
+
+        moveTo(link.validUntil.minusSeconds(1), main)
+        assertThat(listedStatuses(main)).containsExactly("Active")
+        assertThat(sourceStatus(link)).isEqualTo(200)
+
+        moveTo(link.validUntil.plusSeconds(1), main)
+        assertThat(sourceStatus(link)).isEqualTo(400)
+        assertThat(approve(main, claimAndConfirm(main, keyPair()), clock.instant().plus(VALIDITY))).isEqualTo(400)
+        assertThat(changeAsPrimary(link, LinkStatus.Removed, 1)).isEqualTo(204)
+        assertThat(approve(main, claimAndConfirm(main, keyPair()), clock.instant().plus(VALIDITY))).isEqualTo(204)
+    }
+
+    @Test
+    fun `Main suspension cuts a link 89 days in at once and messages queued before it stay hidden after resume`() {
+        val main = signedInMain("long-suspend")
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+        val queue = "/delivery/queue/${link.pending.challenge}"
+
+        moveTo(link.validUntil.minus(Duration.ofDays(1)), main)
+        val queued = eventHeader(link, recipients, clock.instant().plus(Duration.ofHours(2)))
+        assertThat(sendEvent(link, queued)).isEqualTo(202)
+        assertThat(queueItemCount(queue, main)).isEqualTo(1)
+
+        assertThat(changeAsPrimary(link, LinkStatus.Suspended, 1)).isEqualTo(204)
+        assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(403)
+
+        assertThat(changeAsPrimary(link, LinkStatus.Active, 2)).isEqualTo(204)
+        assertThat(queueItemCount(queue, main)).isEqualTo(0)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+        assertThat(queueItemCount(queue, main)).isEqualTo(1)
+    }
+
+    @Test
+    fun `Main removal cuts a link 89 days in at once for sends, reads and live SMS`() {
+        val main = signedInMain("long-removal")
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+        val queue = "/delivery/queue/${link.pending.challenge}"
+
+        moveTo(link.validUntil.minus(Duration.ofDays(1)), main)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+        assertThat(changeAsPrimary(link, LinkStatus.Removed, 1)).isEqualTo(204)
+
+        assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(403)
+        val live = "/delivery/sms-live/${link.pending.challenge}/receive"
+        assertThat(apiRequest(live, token = link.pending.credential).statusCode()).isEqualTo(403)
+        assertThat(listedStatuses(main)).isEmpty()
+    }
+
+    @Test
+    fun `Source disconnect cuts a link 89 days in at once for its sends`() {
+        val main = signedInMain("long-source-disconnect")
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+
+        moveTo(link.validUntil.minus(Duration.ofDays(1)), main)
+        assertThat(changeAsSource(link, LinkStatus.Removed, 1)).isEqualTo(204)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(403)
+        assertThat(listedStatuses(main)).isEmpty()
+    }
+
+    @Test
+    fun `Main sign-out refuses the Main's reads at once, and the linked Source can still queue`() {
+        val main = signedInMain("long-signout")
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+        val queue = "/delivery/queue/${link.pending.challenge}"
+
+        moveTo(link.validUntil.minus(Duration.ofDays(1)), main)
+        assertThat(signOut(main)).isEqualTo(204)
+        assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
+        assertThat(apiRequest("/device-links", token = main.access).statusCode()).isEqualTo(400)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+    }
+
+    @Test
+    fun `Main transfer revokes the old Primary's reads at once on a link 89 days in`() {
+        val main = signedInMain("long-transfer")
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+        val queue = "/delivery/queue/${link.pending.challenge}"
+
+        moveTo(link.validUntil.minus(Duration.ofDays(1)), main)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+        assertThat(queueItemCount(queue, main)).isEqualTo(1)
+
+        assertThat(transferPrimary(main)).isEqualTo(204)
+        assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
+        assertThat(apiRequest("/device-links", token = main.access).statusCode()).isEqualTo(400)
+    }
+
+    @Test
+    fun `password reset cuts a link 89 days in at once for the old Primary's reads and the old Source's progress`() {
+        val alias = "long-reset"
+        val main = signedInMain(alias)
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+        val queue = "/delivery/queue/${link.pending.challenge}"
+
+        moveTo(link.validUntil.minus(Duration.ofDays(1)), main)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+        assertThat(resetPassword(alias)).isEqualTo(204)
+
+        assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
+        assertThat(sourceStatus(link)).isEqualTo(400)
+        assertThat(sessionStatus(main)).isEqualTo(401)
+    }
+
+    @Test
+    fun `message expiry beyond the 72-hour queue retention is refused on a link 89 days in`() {
+        val main = signedInMain("long-replay")
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+
+        moveTo(link.validUntil.minus(Duration.ofDays(1)), main)
+        val beyondRetention = eventHeader(link, recipients, clock.instant().plus(Duration.ofHours(73)))
+        assertThat(sendEvent(link, beyondRetention)).isEqualTo(403)
+        assertThat(sendEvent(link, freshEvent(link, recipients, Duration.ofHours(72)))).isEqualTo(202)
+    }
+
+    private fun freshEvent(
+        link: ApprovedLink,
+        recipients: Recipients,
+        lifetime: Duration = Duration.ofHours(2),
+    ): DeliveryHeader = eventHeader(link, recipients, clock.instant().plus(lifetime))
+
+    private fun sessionStatus(main: Main): Int {
+        val request =
+            HttpRequest
+                .newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts/session"))
+                .header("Authorization", "Bearer ${main.access}")
+                .GET()
+                .build()
+        return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
     private fun moveTo(
         instant: Instant,
         vararg mains: Main,
     ) {
+        while (Duration.between(clock.instant(), instant) > SESSION_RENEWAL_STEP) {
+            clock.advance(SESSION_RENEWAL_STEP)
+            mains.forEach { it.renew() }
+        }
         clock.advance(Duration.between(clock.instant(), instant))
         mains.forEach { it.renew() }
     }
@@ -580,7 +846,12 @@ class ApprovedLinkExpiryEvidenceTest {
     )
 
     companion object {
-        private val VALIDITY: Duration = Duration.ofHours(1)
+        // Approval validity signed by the client: 90 days, approved by the user on 2026-12-16.
+        private val VALIDITY: Duration = Duration.ofDays(90)
+        private val MAX_APPROVAL_VALIDITY: Duration = Duration.ofDays(90).plusMinutes(5)
+
+        // Refresh rotation restarts the 90-day refresh window, so the clock moves in steps.
+        private val SESSION_RENEWAL_STEP: Duration = Duration.ofDays(20)
         private val PRIMARY_RAW_KEY = ByteArray(32) { 7 }
         private val SOURCE_RAW_KEY = ByteArray(32) { 8 }
 
