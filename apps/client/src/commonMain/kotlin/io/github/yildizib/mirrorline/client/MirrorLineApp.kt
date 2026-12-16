@@ -4,6 +4,7 @@ package io.github.yildizib.mirrorline.client
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -27,6 +28,8 @@ import io.github.yildizib.mirrorline.client.account.AccountDemo
 import io.github.yildizib.mirrorline.client.account.presentation.LiveAccount
 import io.github.yildizib.mirrorline.client.designsystem.MirrorLineTheme
 import io.github.yildizib.mirrorline.client.designsystem.ScreenInset
+import io.github.yildizib.mirrorline.client.localization.LanguageMenu
+import io.github.yildizib.mirrorline.client.localization.LanguageSettings
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
 import io.github.yildizib.mirrorline.client.resources.Res
@@ -38,6 +41,7 @@ fun MirrorLineApp(
     demoEnabled: Boolean = false,
     localAccounts: LocalAccountConnections? = null,
     pairing: PairingConnections? = null,
+    language: LanguageSettings? = null,
 ) {
     var source by rememberSaveable { mutableStateOf(false) }
     MirrorLineTheme {
@@ -56,11 +60,7 @@ fun MirrorLineApp(
                     Modifier.widthIn(max = 440.dp).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(
-                        "MirrorLine",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    AppHeader(language)
                     when {
                         source && pairing != null -> PairingRoute(pairing, onBack = { source = false })
                         localAccounts != null -> LiveAccount(localAccounts, pairing, onSource = { source = true })
@@ -70,5 +70,21 @@ fun MirrorLineApp(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppHeader(language: LanguageSettings?) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "MirrorLine",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        language?.let { LanguageMenu(it) }
     }
 }

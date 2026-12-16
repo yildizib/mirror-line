@@ -2,20 +2,27 @@ package io.github.yildizib.mirrorline
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.Lifecycle
 import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.MirrorLineApp
 import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
+import io.github.yildizib.mirrorline.client.localization.LocalLocaleFormats
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AndroidLanguageSettings.localized(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val demoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -28,7 +35,17 @@ class MainActivity : ComponentActivity() {
                 null
             }
         val pairing = accounts?.let { createPairingConnections() }
-        setContent { MirrorLineApp(demoEnabled = demoEnabled, localAccounts = accounts, pairing = pairing) }
+        val language = AndroidLanguageSettings(this)
+        setContent {
+            CompositionLocalProvider(LocalLocaleFormats provides AndroidLocaleFormats()) {
+                MirrorLineApp(
+                    demoEnabled = demoEnabled,
+                    localAccounts = accounts,
+                    pairing = pairing,
+                    language = language,
+                )
+            }
+        }
     }
 
     // Keep platform wiring visible at the Android composition root.

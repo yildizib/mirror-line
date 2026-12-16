@@ -27,4 +27,6 @@
     <string name="account_service_unavailable">The service is unavailable. Please try again.</string>
     <string name="action_back">Back</string>
     <string name="action_retry">Try again</string>
+    <string name="language_description">Language: %1$s</string>
+    <string name="language_system">System language</string>
 </resources>

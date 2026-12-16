@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallState
+import io.github.yildizib.mirrorline.client.localization.LocalLocaleFormats
 import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryEntry
 import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
@@ -135,7 +136,7 @@ private fun CallDetails(
     val event = entry.event
     val caller = event.caller
     Text("${caller ?: "Unknown caller"} · ${state.name}")
-    Text(event.observedAt.toString())
+    Text(LocalLocaleFormats.current.timestamp(event.observedAt))
     if (caller != null && SmsDestination.New.parse(caller) != null && copyNumber != null) {
         TextButton(onClick = { copyNumber(caller) }) { Text("Copy number") }
     }

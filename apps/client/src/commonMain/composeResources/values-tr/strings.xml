@@ -27,4 +27,6 @@
     <string name="account_service_unavailable">Hizmet şu anda kullanılamıyor. Tekrar deneyin.</string>
     <string name="action_back">Geri</string>
     <string name="action_retry">Tekrar dene</string>
+    <string name="language_description">Dil: %1$s</string>
+    <string name="language_system">Sistem dili</string>
 </resources>
