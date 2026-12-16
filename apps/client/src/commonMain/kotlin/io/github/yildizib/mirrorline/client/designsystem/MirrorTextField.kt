@@ -2,8 +2,6 @@
 
 package io.github.yildizib.mirrorline.client.designsystem
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,8 +31,9 @@ import io.github.yildizib.mirrorline.client.resources.password_show_for
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * A single-line input with a persistent label above it and helper or error text below it.
- * The field's accessible name is [label]. A password field keeps its password semantics when revealed.
+ * A single-line input with Material's floating label. The label is shown visually. Compose 1.12 does not expose the
+ * label to the platform as the field's name on Android (verified on API 30: no hint, no content description), so
+ * the name is an open gap. Password fields keep their password semantics; a hidden value is never exposed.
  */
 @Composable
 fun MirrorTextField(
@@ -46,42 +45,36 @@ fun MirrorTextField(
 ) {
     val secret = options.keyboardType == KeyboardType.Password
     var revealed by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(CompactRowSpacing)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier =
-                Modifier.fillMaxWidth().semantics {
-                    contentDescription = label
-                    if (secret) password()
-                },
-            shape = ControlShape,
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    errorContainerColor = MaterialTheme.colorScheme.surface,
-                ),
-            singleLine = true,
-            enabled = options.enabled,
-            isError = options.invalid,
-            keyboardOptions = KeyboardOptions(keyboardType = options.keyboardType, imeAction = options.imeAction),
-            keyboardActions = onDone?.let { done -> KeyboardActions(onDone = { done() }) } ?: KeyboardActions.Default,
-            visualTransformation =
-                if (secret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
-            trailingIcon =
-                if (secret) {
-                    { RevealToggle(label, revealed, options.enabled) { revealed = !revealed } }
-                } else {
-                    null
-                },
-            supportingText =
-                options.supportingText?.let { text ->
-                    { SupportingLine(text, options.invalid) }
-                },
-        )
-    }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth().semantics { if (secret) password() },
+        label = { Text(label) },
+        shape = ControlShape,
+        colors =
+            OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                errorContainerColor = MaterialTheme.colorScheme.surface,
+            ),
+        singleLine = true,
+        enabled = options.enabled,
+        isError = options.invalid,
+        keyboardOptions = KeyboardOptions(keyboardType = options.keyboardType, imeAction = options.imeAction),
+        keyboardActions = onDone?.let { done -> KeyboardActions(onDone = { done() }) } ?: KeyboardActions.Default,
+        visualTransformation =
+            if (secret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
+        trailingIcon =
+            if (secret) {
+                { RevealToggle(label, revealed, options.enabled) { revealed = !revealed } }
+            } else {
+                null
+            },
+        supportingText =
+            options.supportingText?.let { text ->
+                { SupportingLine(text, options.invalid) }
+            },
+    )
 }
 
 /** Names the field it controls, so a screen reader says "Show Password" rather than a bare "Show". */

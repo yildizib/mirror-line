@@ -29,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Text fields: label, helper and error placement, accessible names, reveal and keyboard actions. */
+/** Text fields: the label names the field, helper and error placement, reveal and keyboard actions. */
 class FieldTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
@@ -40,13 +40,10 @@ class FieldTest {
     }
 
     @Test
-    fun labelSitsAboveTheFieldAndTheFieldKeepsItsName() {
+    fun theVisibleLabelNamesTheFieldAndStaysOnScreen() {
         compose.showContent { MirrorTextField("Email", "", {}, TextFieldOptions(KeyboardType.Email)) }
 
-        val label = compose.onNode(hasText("Email") and !hasSetTextAction()).fetchSemanticsNode().boundsInRoot
-        val field = compose.onNode(hasContentDescription("Email") and hasSetTextAction())
-        field.assertIsDisplayed()
-        assertTrue(label.bottom <= field.fetchSemanticsNode().boundsInRoot.top)
+        compose.onNode(hasSetTextAction() and hasText("Email")).assertIsDisplayed()
     }
 
     @Test
@@ -61,8 +58,8 @@ class FieldTest {
         // The supporting line is part of the editable node, so its own bounds need the unmerged tree.
         val helperNode = compose.onNode(hasText("Use your work email."), useUnmergedTree = true)
         val helper = helperNode.fetchSemanticsNode().boundsInRoot
-        val field = compose.onNode(hasContentDescription("Email") and hasSetTextAction()).fetchSemanticsNode()
-        // The editable node includes the supporting line, so the helper must start below the 56 dp outlined box.
+        val field = compose.onNode(hasSetTextAction() and hasText("Email")).fetchSemanticsNode()
+        // The helper must start below the 56 dp outlined box.
         val outlinedBoxPx = with(field.layoutInfo.density) { OUTLINED_BOX_MIN_HEIGHT.toPx() }
         assertTrue(helper.top >= field.boundsInRoot.top + outlinedBoxPx)
         compose.onNode(hasText("Enter six digits.")).assertIsDisplayed()
@@ -81,7 +78,7 @@ class FieldTest {
                 onDone = { submitted++ },
             )
         }
-        val field = compose.onNode(hasSetTextAction() and hasContentDescription("Password"))
+        val field = compose.onNode(hasSetTextAction() and hasText("Password"))
         field.performTextInput("Secret-1")
         field.assert(displays("•".repeat("Secret-1".length))).assert(isPasswordField)
 
@@ -109,7 +106,7 @@ class FieldTest {
             )
         }
 
-        compose.onNode(hasSetTextAction() and hasContentDescription("Password")).performImeAction()
+        compose.onNode(hasSetTextAction() and hasText("Password")).performImeAction()
         assertEquals(1, submitted)
     }
 
@@ -130,12 +127,12 @@ class FieldTest {
                 MirrorTextField("Code", "", {}, TextFieldOptions(KeyboardType.Number, ImeAction.Done))
             }
         }
-        val email = compose.onNode(hasSetTextAction() and hasContentDescription("Email"))
+        val email = compose.onNode(hasSetTextAction() and hasText("Email"))
         email.performClick().assertIsFocused()
 
         email.performImeAction()
 
-        compose.onNode(hasSetTextAction() and hasContentDescription("Code")).assertIsFocused()
+        compose.onNode(hasSetTextAction() and hasText("Code")).assertIsFocused()
     }
 
     private val isPasswordField = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)

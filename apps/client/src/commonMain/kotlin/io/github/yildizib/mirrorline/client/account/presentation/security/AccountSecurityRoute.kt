@@ -13,6 +13,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,7 +83,8 @@ private fun SecurityAddressForm(
     val enabled = !state.pending
     val canSubmit = enabled && email.isNotBlank() && (!changeEmail || target.isNotBlank())
     val submit = { onSubmit(SecurityAddress(email.trim(), target.trim().takeIf { changeEmail })) }
-    val done = { if (canSubmit) submit() }
+    val focus = LocalFocusManager.current
+    val done = keyboardDone(focus, canSubmit && operation.keyboardSubmits, submit)
     // Done goes on the last field: the only field, or the new email when two are shown.
     AccountField(
         "Account email",
@@ -131,7 +134,8 @@ private fun SecurityProofForm(
         )
     }
     Text("If this operation is available, a code will arrive by email.")
-    ProofFields(operation, draft, enabled) { if (canSubmit) submit() }
+    val focus = LocalFocusManager.current
+    ProofFields(operation, draft, enabled, keyboardDone(focus, canSubmit && operation.keyboardSubmits, submit))
     PrimaryAction("Confirm", canSubmit, submit)
     TextButton(onClick = onResend, enabled = enabled) { Text("Request a new code") }
 }
@@ -183,6 +187,24 @@ private fun ProofFields(
 }
 
 private fun nextOrDone(last: Boolean): ImeAction = if (last) ImeAction.Done else ImeAction.Next
+
+/** Done always closes the keyboard. It submits only when the form is complete and the operation allows it. */
+private fun keyboardDone(
+    focus: FocusManager,
+    submits: Boolean,
+    submit: () -> Unit,
+): () -> Unit =
+    {
+        focus.clearFocus()
+        if (submits) submit()
+    }
+
+/**
+ * Deleting an account is irreversible for the user, so it never runs from the keyboard: Done only closes the
+ * keyboard and the explicit button sends the request. No other operation is destructive.
+ */
+private val SecurityOperation.keyboardSubmits: Boolean
+    get() = this != SecurityOperation.DeleteAccount
 
 internal val SecurityOperation.title: String
     get() =

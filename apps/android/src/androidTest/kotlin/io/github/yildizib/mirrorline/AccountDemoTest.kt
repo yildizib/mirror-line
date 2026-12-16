@@ -2,7 +2,6 @@ package io.github.yildizib.mirrorline
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -52,7 +51,7 @@ class AccountDemoTest {
         value: String,
     ) {
         compose
-            .onNode(hasSetTextAction() and hasContentDescription(label))
+            .onNode(hasSetTextAction() and hasText(label))
             .performScrollTo()
             .performTextReplacement(value)
     }

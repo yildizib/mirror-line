@@ -134,6 +134,10 @@ class FeedbackTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasProgress).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Kitchen phone")).assertIsDisplayed()
         compose.onNode(hasText("Try again")).assertIsNotEnabled()
+        // The retry is announced politely, once, as the progress appears.
+        compose
+            .onNode(hasContentDescription("Loading"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
 
         attempt.complete(Unit)
         compose.waitUntil(5_000) { compose.onAllNodes(hasProgress).fetchSemanticsNodes().isEmpty() }
@@ -212,6 +216,25 @@ class FeedbackTest {
         compose.onNode(hasText("Change password") and hasClickAction()).assertTouchTargetAtLeast(48.dp)
         compose.onNode(hasText("Cancel") and hasClickAction()).assertTouchTargetAtLeast(48.dp).performClick()
         assertEquals(1, cancelled)
+    }
+
+    @Test
+    fun dialogTextKeepsItsTextAtTwoHundredPercent() {
+        compose.showContent(fontScale = 2f) {
+            ConfirmationDialog(
+                Confirmation(
+                    "Change password?",
+                    "Other devices will be signed out.",
+                    "Change password",
+                    "Cancel",
+                    ConfirmationKind.SecuritySensitive,
+                ),
+                onConfirm = {},
+                onCancel = {},
+            )
+        }
+
+        compose.assertNoTextOverflow()
     }
 
     private fun assertAnnouncedOnce() {

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.yildizib.mirrorline.client.designsystem.Banner
 import io.github.yildizib.mirrorline.client.designsystem.FeedbackAction
@@ -181,6 +182,9 @@ class DesignSystemTest {
                 Banner("Showing saved data from before the connection was lost.", StatusTone.Warning)
                 ListRow("Kitchen phone", "Missed call", trailing = { StatusBadge("Pixel 7", StatusTone.Neutral) })
                 MirrorTextField("Email", "", {}, TextFieldOptions(supportingText = "Use your verified email."))
+                MirrorTextField("Password", "Secret-1", {}, TextFieldOptions(KeyboardType.Password))
+                SelectionRow("SMS", "Share messages", selected = false, onSelectedChange = {})
+                RoleBottomNavigation(RoleDestination.main, RoleDestination.Inbox) {}
             }
         }
 

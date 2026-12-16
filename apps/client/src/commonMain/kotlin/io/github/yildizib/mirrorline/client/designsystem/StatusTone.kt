@@ -52,7 +52,7 @@ internal val LocalStatusPalette = staticCompositionLocalOf { lightStatusPalette 
 internal fun StatusTone.colors(): ToneColors {
     val scheme = MaterialTheme.colorScheme
     return when (this) {
-        StatusTone.Neutral -> ToneColors(scheme.onSecondaryContainer, scheme.secondaryContainer)
+        StatusTone.Neutral -> ToneColors(scheme.onSurface, scheme.surfaceContainerHighest)
         StatusTone.Success -> LocalStatusPalette.current.success
         StatusTone.Warning -> LocalStatusPalette.current.warning
         StatusTone.Danger -> ToneColors(scheme.onErrorContainer, scheme.errorContainer)

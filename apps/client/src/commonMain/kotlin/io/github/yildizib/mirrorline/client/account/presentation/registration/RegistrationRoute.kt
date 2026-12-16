@@ -81,6 +81,7 @@ private fun RegistrationDetails(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
     val title = stringResource(Res.string.account_create)
     Heading(title, details)
     AccountField(
@@ -99,7 +100,10 @@ private fun RegistrationDetails(
             enabled = !state.loading,
             invalid = state.error != null,
         ),
-        onDone = { onSubmit(email, password) },
+        onDone = {
+            focus.clearFocus()
+            onSubmit(email, password)
+        },
     )
     SubmissionStatus(state, title) { onSubmit(email, password) }
     TextButton(onClick = onBack) { Text(stringResource(Res.string.action_back)) }
@@ -114,13 +118,17 @@ private fun VerificationScreen(
     onBack: () -> Unit,
 ) {
     var code by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
     Heading(stringResource(Res.string.account_verify_heading), details)
     AccountField(
         stringResource(Res.string.account_verify_code),
         code,
         { code = it },
         TextFieldOptions(KeyboardType.Number, ImeAction.Done, enabled = !state.loading, invalid = state.error != null),
-        onDone = { onSubmit(code) },
+        onDone = {
+            focus.clearFocus()
+            onSubmit(code)
+        },
     )
     SubmissionStatus(state, stringResource(Res.string.account_verify_action)) { onSubmit(code) }
     TextButton(onClick = onResend, enabled = !state.loading) { Text(stringResource(Res.string.account_resend_action)) }

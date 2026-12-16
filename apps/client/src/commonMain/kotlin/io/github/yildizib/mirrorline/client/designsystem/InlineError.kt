@@ -18,12 +18,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.yildizib.mirrorline.client.resources.Res
 import io.github.yildizib.mirrorline.client.resources.action_open_settings
 import io.github.yildizib.mirrorline.client.resources.action_retry
+import io.github.yildizib.mirrorline.client.resources.state_loading
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -50,7 +52,7 @@ fun InlineError(
                 Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 RecoveryAction(recovery, loading, colors.content, onRecover)
             }
-            if (loading) CircularProgressIndicator(Modifier.size(20.dp), color = colors.content, strokeWidth = 2.dp)
+            if (loading) LoadingIndicator(colors.content)
         }
     }
 }
@@ -73,4 +75,18 @@ private fun RecoveryAction(
         enabled = !loading,
         colors = ButtonDefaults.textButtonColors(contentColor = color),
     ) { Text(label) }
+}
+
+/** Progress for a retry in progress. It is announced once, politely, and removed when the retry ends. */
+@Composable
+private fun LoadingIndicator(color: Color) {
+    val loading = stringResource(Res.string.state_loading)
+    CircularProgressIndicator(
+        Modifier.size(20.dp).semantics {
+            contentDescription = loading
+            liveRegion = LiveRegionMode.Polite
+        },
+        color = color,
+        strokeWidth = 2.dp,
+    )
 }

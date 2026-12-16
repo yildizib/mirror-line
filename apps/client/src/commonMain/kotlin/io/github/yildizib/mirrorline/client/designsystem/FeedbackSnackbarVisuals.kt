@@ -8,6 +8,9 @@ class FeedbackSnackbarVisuals(
     override val message: String,
     override val actionLabel: String? = null,
     val tone: StatusTone = StatusTone.Neutral,
-    override val withDismissAction: Boolean = false,
     override val duration: SnackbarDuration = SnackbarDuration.Short,
-) : SnackbarVisuals
+) : SnackbarVisuals {
+    /** Feedback snackbars have no dismiss action; the message clears on its own duration. */
+    override val withDismissAction: Boolean
+        get() = false
+}
