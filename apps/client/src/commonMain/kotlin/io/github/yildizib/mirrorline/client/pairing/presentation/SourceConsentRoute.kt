@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReading
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
 import io.github.yildizib.mirrorline.client.resources.Res
@@ -43,10 +44,11 @@ import org.jetbrains.compose.resources.stringResource
 internal fun SourceConsentRoute(
     connections: PairingConnections,
     snapshot: SourceLinkSnapshot,
+    reading: SourceLinkReading? = null,
 ) {
     val model =
         viewModel(key = "source-consent-${snapshot.link.offer.offer.challengeId}") {
-            SourceConsentViewModel(connections, snapshot)
+            SourceConsentViewModel(connections, snapshot, reading)
         }
     val state by model.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(model) {

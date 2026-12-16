@@ -53,7 +53,7 @@ class PairingConnections(
      * True while a Main session on this phone uses the shared device keys.
      * Throws SessionStorageException when the answer is unknown.
      */
-    val mainSessionPresent: suspend () -> Boolean = { false },
+    val mainSessionPresent: suspend () -> Boolean,
 )
 
 data class SourceNotificationAccess(

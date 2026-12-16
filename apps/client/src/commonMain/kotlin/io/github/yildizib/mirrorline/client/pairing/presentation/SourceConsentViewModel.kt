@@ -39,9 +39,14 @@ internal data class SourceConsentState(
     val forgetFailed: Boolean = false,
 )
 
+/**
+ * Opens a saved Source link. [reading] is the check made when the app restarted, if any: a refused or
+ * unverifiable link starts closed, so its state is never shown as verified.
+ */
 internal class SourceConsentViewModel(
     private val connections: PairingConnections,
     initial: SourceLinkSnapshot,
+    reading: SourceLinkReading? = null,
 ) : ViewModel() {
     private var link = initial.link
     private val verification =
@@ -58,7 +63,7 @@ internal class SourceConsentViewModel(
                 lifecycleRevision = initial.transition.revision,
                 draft = initial.consent.permissions,
                 status = initial.transition.status,
-            ),
+            ).withStartReading(reading),
         )
     val state = mutableState.asStateFlow()
 
@@ -83,32 +88,19 @@ internal class SourceConsentViewModel(
             return
         }
         val consent = SourceConsent(current.saved.revision + 1, current.draft)
-        mutableState.value = current.copy(saving = true, error = null)
+        mutableState.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             val result = submit(consent)
-            mutableState.value =
-                when (result) {
-                    is PairingResult.Success -> {
-                        current.copy(saved = consent, retryRequired = false, error = null)
-                    }
-
-                    PairingResult.Rejected -> {
-                        current.copy(retryRequired = false, error = "Could not verify the permission change.")
-                    }
-
-                    PairingResult.Unavailable -> {
-                        current.copy(retryRequired = true, error = "Could not save permissions. Retry this change.")
-                    }
-                }
+            mutableState.update { it.withSaveResult(consent, result) }
         }
     }
 
     fun refresh() {
-        val current = state.value
-        if (!current.isReadable()) return
-        mutableState.value = current.copy(saving = true)
+        if (!state.value.isReadable()) return
+        mutableState.update { it.copy(saving = true) }
         viewModelScope.launch {
-            mutableState.value = settle(current, readOrUnavailable { verification.observe(link) })
+            val reading = readOrUnavailable { verification.observe(link) }
+            applyReading(reading)
         }
     }
 
@@ -116,14 +108,13 @@ internal class SourceConsentViewModel(
     fun disconnect() {
         val current = state.value
         if (!current.isReadable() || current.mainSessionOnDevice) return
-        mutableState.value = current.copy(saving = true)
+        mutableState.update { it.copy(saving = true) }
         viewModelScope.launch {
-            mutableState.value =
-                if (mainSessionOnPhone()) {
-                    current.copy(saving = false, mainSessionOnDevice = true)
-                } else {
-                    settle(current, readOrUnavailable { removeAndObserve() })
-                }
+            if (mainSessionOnPhone()) {
+                mutableState.update { it.copy(saving = false, mainSessionOnDevice = true) }
+            } else {
+                applyReading(readOrUnavailable { removeAndObserve() })
+            }
         }
     }
 
@@ -134,15 +125,10 @@ internal class SourceConsentViewModel(
     fun forget() {
         val current = state.value
         if (current.saving || !current.refusedByServer || current.forgotten) return
-        mutableState.value = current.copy(saving = true, forgetFailed = false)
+        mutableState.update { it.copy(saving = true, forgetFailed = false) }
         viewModelScope.launch {
-            mutableState.value =
-                try {
-                    connections.authority.clear()
-                    current.copy(saving = false, refusedByServer = false, forgotten = true, error = null)
-                } catch (_: PairingStorageException) {
-                    current.copy(saving = false, forgetFailed = true)
-                }
+            val cleared = clearAuthority()
+            mutableState.update { it.withForgetResult(cleared) }
         }
     }
 
@@ -153,6 +139,18 @@ internal class SourceConsentViewModel(
             true
         }
 
+    private suspend fun clearAuthority(): Boolean =
+        try {
+            connections.authority.clear()
+            true
+        } catch (_: PairingStorageException) {
+            false
+        }
+
+    /**
+     * Sends the removal, then decides from a fresh reading. A rejected removal can leave the link
+     * live, so its answer alone never decides what the screen offers.
+     */
     private suspend fun removeAndObserve(): SourceLinkReading {
         val exchange = link.exchange
         val transcript = exchange.transcript
@@ -165,22 +163,14 @@ internal class SourceConsentViewModel(
                 change,
             )
         val proof = SignedLinkTransition(change, connections.keys.sign(bytes))
-        return when (connections.links.removeAsSource(link.offer, proof)) {
-            PairingResult.Rejected -> SourceLinkReading.ServerRefused
-            else -> verification.observe(link)
-        }
+        connections.links.removeAsSource(link.offer, proof)
+        return verification.observe(link)
     }
 
-    private fun settle(
-        current: SourceConsentState,
-        reading: SourceLinkReading,
-    ): SourceConsentState {
+    /** Applies a reading to the latest state, changing only the fields a check owns. */
+    private fun applyReading(reading: SourceLinkReading) {
         if (reading is SourceLinkReading.Observed) link = reading.snapshot.link
-        return when (reading) {
-            is SourceLinkReading.Observed -> observedConsent(reading.snapshot, current)
-            SourceLinkReading.ServerRefused -> unverifiedConsent(current, refused = true)
-            SourceLinkReading.NotVerified, SourceLinkReading.Unavailable -> unverifiedConsent(current, refused = false)
-        }
+        mutableState.update { it.withReading(reading) }
     }
 
     private suspend fun submit(consent: SourceConsent): PairingResult<Unit> {
@@ -206,6 +196,35 @@ private suspend fun readOrUnavailable(read: suspend () -> SourceLinkReading): So
         return SourceLinkReading.Unavailable
     }
 }
+
+private fun SourceConsentState.withStartReading(reading: SourceLinkReading?): SourceConsentState =
+    if (reading == null) this else withReading(reading)
+
+private fun SourceConsentState.withReading(reading: SourceLinkReading): SourceConsentState =
+    when (reading) {
+        is SourceLinkReading.Observed -> observedConsent(reading.snapshot, this)
+        SourceLinkReading.ServerRefused -> unverifiedConsent(this, refused = true)
+        SourceLinkReading.NotVerified, SourceLinkReading.Unavailable -> unverifiedConsent(this, refused = false)
+    }
+
+private fun SourceConsentState.withSaveResult(
+    consent: SourceConsent,
+    result: PairingResult<Unit>,
+): SourceConsentState =
+    when (result) {
+        is PairingResult.Success -> copy(saving = false, saved = consent, retryRequired = false, error = null)
+        PairingResult.Rejected ->
+            copy(saving = false, retryRequired = false, error = "Could not verify the permission change.")
+        PairingResult.Unavailable ->
+            copy(saving = false, retryRequired = true, error = "Could not save permissions. Retry this change.")
+    }
+
+private fun SourceConsentState.withForgetResult(cleared: Boolean): SourceConsentState =
+    if (cleared) {
+        copy(saving = false, refusedByServer = false, forgotten = true, error = null)
+    } else {
+        copy(saving = false, forgetFailed = true)
+    }
 
 private fun observedConsent(
     observed: SourceLinkSnapshot,

@@ -32,7 +32,7 @@ internal fun PairingRoute(
     val sourceLink = model.sourceLink
     Text(if (source) "Set up as a Source" else "Pair a Source", style = MaterialTheme.typography.headlineSmall)
     when {
-        sourceLink != null -> SourceConsentRoute(connections, sourceLink)
+        sourceLink != null -> SourceConsentRoute(connections, sourceLink, model.sourceReading)
         state.linked -> Text("Source linked. No event permissions granted.")
         state.offer == null -> PairingEntry(connections, model, state.pending, source)
         else -> PairingComparison(connections, model, state, source)
