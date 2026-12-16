@@ -12,6 +12,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryPage
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
+import io.github.yildizib.mirrorline.client.pairing.application.SmsRecordPage
 import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryEnvelope
@@ -137,6 +138,11 @@ internal class AndroidDeliveryEvents(
     ): SmsHistoryPage =
         onDeliveryStorage {
             smsInbox.page(scopes, query)
+        }
+
+    override suspend fun smsRecords(scopes: List<SmsHistoryScope>): SmsRecordPage =
+        onDeliveryStorage {
+            smsInbox.records(scopes)
         }
 
     override suspend fun markSmsRead(
