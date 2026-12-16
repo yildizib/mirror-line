@@ -2,6 +2,8 @@ package io.github.yildizib.mirrorline.client.pairing.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.yildizib.mirrorline.client.pairing.application.LinkLifecycleGateway
+import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransition
@@ -15,9 +17,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
+
+internal data class PrimarySourceLinkRow(
+    val link: SourceLink,
+    val display: SourceLinkDisplay,
+)
 
 internal data class PrimaryLinksState(
     val links: List<SourceLink> = emptyList(),
+    val rows: List<PrimarySourceLinkRow> = emptyList(),
     val pending: Boolean = false,
     val error: String? = null,
 )
@@ -28,9 +37,11 @@ internal data class PrimaryLinksState(
  * an ended generation is dropped.
  */
 internal class PrimarySourceLinksViewModel(
-    private val connections: PairingConnections,
+    private val linkGateway: LinkLifecycleGateway,
+    private val deviceKeys: PairingDeviceKeys,
     private val accessToken: () -> String?,
     private val sessionGeneration: StateFlow<Long>,
+    private val clock: Clock = Clock.System,
 ) : ViewModel() {
     private val held = MutableStateFlow(HeldState(sessionGeneration.value, PrimaryLinksState()))
 
@@ -40,7 +51,14 @@ internal class PrimarySourceLinksViewModel(
         }.stateIn(viewModelScope, SharingStarted.Eagerly, PrimaryLinksState())
 
     fun refresh() {
-        submit(clearsRowsOnRefusal = true) { connections.links.list(it) }
+        submit(clearsRowsOnRefusal = true) { linkGateway.list(it) }
+    }
+
+    /** The phone clock moves while the screen is away, so each row's display is derived again. */
+    fun onResume() {
+        val generation = sessionGeneration.value
+        val current = visibleState(generation)
+        store(generation, current.copy(rows = rowsFor(current.links)))
     }
 
     fun change(
@@ -49,9 +67,9 @@ internal class PrimarySourceLinksViewModel(
     ) {
         submit(clearsRowsOnRefusal = false) { token ->
             val change = LinkTransition(status, link.lifecycleRevision + 1, DeviceRole.Primary)
-            val proof = SignedLinkTransition(change, connections.keys.sign(link.signedBytes(change)))
-            when (connections.links.changeAsPrimary(token, link, proof)) {
-                is PairingResult.Success -> connections.links.list(token)
+            val proof = SignedLinkTransition(change, deviceKeys.sign(link.signedBytes(change)))
+            when (linkGateway.changeAsPrimary(token, link, proof)) {
+                is PairingResult.Success -> linkGateway.list(token)
                 PairingResult.Rejected -> PairingResult.Rejected
                 PairingResult.Unavailable -> PairingResult.Unavailable
             }
@@ -87,7 +105,7 @@ internal class PrimarySourceLinksViewModel(
         if (sessionGeneration.value != generation) return
         val next =
             when (result) {
-                is PairingResult.Success -> PrimaryLinksState(result.value)
+                is PairingResult.Success -> stateFor(result.value)
                 PairingResult.Rejected -> refused(before, clearsRowsOnRefusal)
                 PairingResult.Unavailable -> before.copy(pending = false, error = ERROR)
             }
@@ -101,6 +119,13 @@ internal class PrimarySourceLinksViewModel(
     ): PrimaryLinksState {
         if (clearsRows) return PrimaryLinksState(error = ERROR)
         return before.copy(pending = false, error = ERROR)
+    }
+
+    private fun stateFor(loaded: List<SourceLink>): PrimaryLinksState = PrimaryLinksState(loaded, rowsFor(loaded))
+
+    private fun rowsFor(loaded: List<SourceLink>): List<PrimarySourceLinkRow> {
+        val now = clock.now()
+        return loaded.map { PrimarySourceLinkRow(it, sourceLinkDisplay(it, now)) }
     }
 
     private fun visibleState(generation: Long): PrimaryLinksState =

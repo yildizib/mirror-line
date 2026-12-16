@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pairing_source_link_expired">Expired</string>
+    <string name="pairing_source_link_expired_next_step">Check this phone's date and time first. If they are correct, remove this link, then pair the Source again.</string>
     <string name="primary_link_removed_body">The Source removes this link when it reconnects.</string>
 </resources>

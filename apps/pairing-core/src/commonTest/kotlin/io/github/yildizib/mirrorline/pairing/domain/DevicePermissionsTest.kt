@@ -4,6 +4,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class DevicePermissionsTest {
@@ -11,6 +13,15 @@ class DevicePermissionsTest {
     private val until = Instant.parse("2026-12-15T12:05:00Z")
     private val sms = SharingPermission.ViewSms
     private val reply = SharingPermission.ReplyToSms
+
+    @Test
+    fun `permits stays true only before the authority validUntil instant for an Active link with matching consent`() {
+        val consent = SourceConsent(1, setOf(sms))
+        val primary = PermissionAuthority(DeviceRole.Primary, LinkStatus.Active, 1, until)
+        assertTrue(primary.permits(sms, consent, until - 1.milliseconds))
+        assertFalse(primary.permits(sms, consent, until))
+        assertFalse(primary.permits(sms, consent, until + 1.seconds))
+    }
 
     @Test
     fun grantsAreInitiallyOffAndActionsAreIndependent() {
