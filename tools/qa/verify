@@ -52,6 +52,7 @@ def capture_outputs(root, evidence):
         ("server", "apps/server"),
         ("account-core", "apps/server/account-core"),
         ("pairing-core", "apps/pairing-core"),
+        ("client", "apps/client"),
     )
     for module, subdirectory in modules:
         report = root / subdirectory / "build/reports/kover/report.xml"
@@ -100,6 +101,7 @@ def main():
                 ":apps:server:account-core:koverXmlReport",
                 ":apps:pairing-core:koverVerify",
                 ":apps:pairing-core:koverXmlReport",
+                ":apps:client:koverXmlReport",
             ],
         ),
         (
@@ -109,6 +111,10 @@ def main():
                 ":apps:server:test",
                 ":apps:server:bootJar",
             ],
+        ),
+        (
+            "client-test",
+            gradle + [":apps:client:desktopTest"],
         ),
     ]
     manifest = {
