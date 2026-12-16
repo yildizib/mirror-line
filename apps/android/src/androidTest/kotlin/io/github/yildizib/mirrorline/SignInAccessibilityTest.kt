@@ -28,6 +28,7 @@ class SignInAccessibilityTest {
         ActivityScenario.launch<MainActivity>(openLocalSignIn).use {
             val signIn = hasText("Sign in") and hasClickAction()
             compose.onNode(signIn).performClick()
+            // The visible label is the field name, so the field is found by its label text.
             compose.onNode(hasText("Email") and hasSetTextAction()).assertIsDisplayed()
             compose.onNode(hasText("Password") and hasSetTextAction()).assertIsDisplayed()
             compose.onNode(signIn).performClick()

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_source_link_expired">Süresi doldu</string>
+    <string name="pairing_source_link_expired_next_step">Önce bu telefonun tarih ve saatini kontrol edin. Doğruysa bu bağlantıyı kaldırın, ardından Kaynak cihazı yeniden eşleştirin.</string>
+</resources>

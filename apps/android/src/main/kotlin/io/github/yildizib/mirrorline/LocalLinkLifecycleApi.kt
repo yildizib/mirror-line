@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import kotlin.time.Instant
 
 internal class LocalLinkLifecycleApi : LinkLifecycleGateway {
     override suspend fun list(accessToken: String): PairingResult<List<SourceLink>> =
@@ -34,25 +35,32 @@ internal class LocalLinkLifecycleApi : LinkLifecycleGateway {
 }
 
 private fun parseLinks(response: HttpURLConnection): PairingResult<List<SourceLink>> =
+    sourceLinksFrom(response.inputStream.bufferedReader().use { it.readText() })
+
+/** Parses the device-link list. Fields this client does not know about are ignored. */
+internal fun sourceLinksFrom(body: String): PairingResult<List<SourceLink>> =
     try {
-        val links = response.inputStream.bufferedReader().use { JSONArray(it.readText()) }
-        PairingResult.Success(
-            List(links.length()) { index ->
-                val record = links.getJSONObject(index)
-                SourceLink(
-                    record.getString("challengeId"),
-                    record.getString("sourceDeviceId"),
-                    record.getLong("linkRevision"),
-                    LinkStatus.valueOf(record.getString("status")),
-                    record.getLong("lifecycleRevision"),
-                )
-            },
-        )
+        val links = JSONArray(body)
+        PairingResult.Success(List(links.length()) { index -> sourceLinkFrom(links.getJSONObject(index)) })
     } catch (_: JSONException) {
         PairingResult.Rejected
     } catch (_: IllegalArgumentException) {
         PairingResult.Rejected
     }
+
+private fun sourceLinkFrom(record: JSONObject): SourceLink =
+    SourceLink(
+        record.getString("challengeId"),
+        record.getString("sourceDeviceId"),
+        record.getLong("linkRevision"),
+        LinkStatus.valueOf(record.getString("status")),
+        record.getLong("lifecycleRevision"),
+        endOfValidity(record),
+    )
+
+/** A missing or malformed validUntil means the end is unknown. It changes nothing else about the link. */
+private fun endOfValidity(record: JSONObject): Instant? =
+    record.optString("validUntil", "").takeIf { it.isNotEmpty() }?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
 private suspend fun submitChange(
     path: String,
