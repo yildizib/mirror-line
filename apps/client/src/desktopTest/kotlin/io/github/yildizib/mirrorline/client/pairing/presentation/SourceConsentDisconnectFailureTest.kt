@@ -2,6 +2,7 @@ package io.github.yildizib.mirrorline.client.pairing.presentation
 
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -34,6 +35,29 @@ class SourceConsentDisconnectFailureTest {
 
         assertEquals(LinkStatus.Active, model.state.value.status)
         assertTrue(model.state.value.disconnectFailed)
+    }
+
+    @Test
+    fun aRefreshClearsTheDisconnectFailureWhileItRuns() {
+        val gate = CompletableDeferred<Unit>()
+        val gateway = SourceLinkScriptedGateway().apply { removalReply = PairingResult.Unavailable }
+        val progress = SourceLinkProgressGateway().apply { progressReply = { PairingResult.Unavailable } }
+        val model = sourceConsentModel(gateway, progress = progress, accepts = true)
+        model.disconnect()
+        awaitSourceValue({ model.state.value }) { !it.saving && it.disconnectFailed }
+
+        progress.progressReply = {
+            gate.await()
+            PairingResult.Rejected
+        }
+        model.refresh()
+        awaitSourceValue({ model.state.value }) { it.saving }
+        assertFalse(model.state.value.disconnectFailed, "the failure is cleared when the next check starts")
+
+        gate.complete(Unit)
+        val settled = awaitSourceValue({ model.state.value }) { !it.saving }
+        assertTrue(settled.refusedByServer)
+        assertFalse(settled.disconnectFailed, "a refusal message never sits beside the old disconnect failure")
     }
 
     @Test

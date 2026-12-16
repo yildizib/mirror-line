@@ -40,6 +40,7 @@ private const val SOURCE_LINK_FINGERPRINT = "source-link-fingerprint-fixture"
 internal class SourceLinkScriptedGateway : LinkLifecycleGateway {
     var listReply: suspend (String) -> PairingResult<List<SourceLink>> = { PairingResult.Unavailable }
     var changeReply: PairingResult<Unit> = PairingResult.Rejected
+    var changeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var removalReply: PairingResult<Unit> = PairingResult.Rejected
     val changeCalls = AtomicInteger()
     val removalCalls = AtomicInteger()
@@ -52,6 +53,7 @@ internal class SourceLinkScriptedGateway : LinkLifecycleGateway {
         change: SignedLinkTransition,
     ): PairingResult<Unit> {
         changeCalls.incrementAndGet()
+        changeGate?.await()
         return changeReply
     }
 

@@ -92,33 +92,37 @@ internal class PrimarySourceLinksViewModel(
                 } catch (_: PairingStorageException) {
                     PairingResult.Unavailable
                 }
-            finish(generation, before, result, clearsRowsOnRefusal)
+            finish(generation, result, clearsRowsOnRefusal)
         }
     }
 
+    /**
+     * Builds the outcome from the state of this generation at the time the response arrives, not from the
+     * state at request start: an onResume() during the request has recomputed the rows since then.
+     */
     private fun finish(
         generation: Long,
-        before: PrimaryLinksState,
         result: PairingResult<List<SourceLink>>,
         clearsRowsOnRefusal: Boolean,
     ) {
         if (sessionGeneration.value != generation) return
+        val current = visibleState(generation)
         val next =
             when (result) {
                 is PairingResult.Success -> stateFor(result.value)
-                PairingResult.Rejected -> refused(before, clearsRowsOnRefusal)
-                PairingResult.Unavailable -> before.copy(pending = false, error = ERROR)
+                PairingResult.Rejected -> refused(current, clearsRowsOnRefusal)
+                PairingResult.Unavailable -> current.copy(pending = false, error = ERROR)
             }
         store(generation, next)
     }
 
     /** A refused token ends the rows of the session; a refused change keeps them. */
     private fun refused(
-        before: PrimaryLinksState,
+        current: PrimaryLinksState,
         clearsRows: Boolean,
     ): PrimaryLinksState {
         if (clearsRows) return PrimaryLinksState(error = ERROR)
-        return before.copy(pending = false, error = ERROR)
+        return current.copy(pending = false, error = ERROR)
     }
 
     private fun stateFor(loaded: List<SourceLink>): PrimaryLinksState = PrimaryLinksState(loaded, rowsFor(loaded))

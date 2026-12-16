@@ -26,6 +26,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReadin
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
 import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.source_disconnect_body
 import io.github.yildizib.mirrorline.client.resources.source_disconnect_failed
 import io.github.yildizib.mirrorline.client.resources.source_forget_action
 import io.github.yildizib.mirrorline.client.resources.source_forget_body
@@ -204,9 +205,7 @@ private fun SourceDisconnect(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Disconnect this Source?") },
-            text = {
-                Text("MirrorLine removes this Source link from this phone. Original device data stays on this device.")
-            },
+            text = { Text(stringResource(Res.string.source_disconnect_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

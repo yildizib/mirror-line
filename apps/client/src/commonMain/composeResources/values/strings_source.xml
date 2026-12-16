@@ -10,4 +10,5 @@
     <string name="source_link_refused">The server refused this link. The Primary device may have changed or removed it, or the link may have expired.</string>
     <string name="source_disconnect_failed">Could not disconnect. Try again.</string>
     <string name="source_link_removed">Source disconnected. This link was removed from this phone.</string>
+    <string name="source_disconnect_body">MirrorLine removes this Source link from this phone. Original device data stays on this device.</string>
 </resources>

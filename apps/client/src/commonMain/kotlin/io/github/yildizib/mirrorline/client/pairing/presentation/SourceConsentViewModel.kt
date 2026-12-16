@@ -89,7 +89,7 @@ internal class SourceConsentViewModel(
 
     fun refresh() {
         if (!state.value.isReadable()) return
-        mutableState.update { it.copy(saving = true) }
+        mutableState.update { it.copy(saving = true, disconnectFailed = false) }
         viewModelScope.launch {
             applyReading(readOrUnavailable { verification.observe(link) })
         }

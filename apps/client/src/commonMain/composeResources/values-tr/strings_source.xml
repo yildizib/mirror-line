@@ -10,4 +10,5 @@
     <string name="source_link_refused">Sunucu bu bağlantıyı reddetti. Ana cihaz bağlantıyı değiştirmiş veya kaldırmış olabilir ya da bağlantının süresi dolmuş olabilir.</string>
     <string name="source_disconnect_failed">Bağlantı kesilemedi. Tekrar dene.</string>
     <string name="source_link_removed">Kaynak bağlantısı kesildi. Bu bağlantı bu telefondan kaldırıldı.</string>
+    <string name="source_disconnect_body">MirrorLine bu Source bağlantısını bu telefondan kaldırır. Orijinal cihaz verileri bu telefonda kalır.</string>
 </resources>
