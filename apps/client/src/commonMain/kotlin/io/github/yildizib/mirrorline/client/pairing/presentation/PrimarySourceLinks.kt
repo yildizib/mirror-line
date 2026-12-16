@@ -15,9 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.primary_link_removed_body
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.flow.StateFlow
+import org.jetbrains.compose.resources.stringResource
 
 private const val SOURCE_ID_SUFFIX = 8
 
@@ -102,7 +105,7 @@ private fun ConfirmLinkAction(
             text = {
                 Text(
                     when (action.status) {
-                        LinkStatus.Removed -> "Source clears its MirrorLine link and keys when it reconnects."
+                        LinkStatus.Removed -> stringResource(Res.string.primary_link_removed_body)
                         LinkStatus.Suspended -> "Sharing and access stop until you resume this Source."
                         LinkStatus.Active -> "Resume sharing under the Source's saved permissions."
                     },

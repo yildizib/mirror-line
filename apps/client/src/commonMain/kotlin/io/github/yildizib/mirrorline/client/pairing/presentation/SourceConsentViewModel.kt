@@ -32,6 +32,8 @@ internal data class SourceConsentState(
     val error: String? = null,
     /** The server refused this link on its last answer. Only then is "Forget this link" offered. */
     val refusedByServer: Boolean = false,
+    /** A disconnect left a live link connected, or its answer is unknown. Shown as a retry message. */
+    val disconnectFailed: Boolean = false,
     val forgotten: Boolean = false,
     val forgetFailed: Boolean = false,
 )
@@ -96,9 +98,11 @@ internal class SourceConsentViewModel(
     /** Sends the server a removal of this Source link. The device keys are kept. */
     fun disconnect() {
         if (!state.value.isReadable()) return
-        mutableState.update { it.copy(saving = true) }
+        mutableState.update { it.copy(saving = true, disconnectFailed = false) }
         viewModelScope.launch {
-            applyReading(readOrUnavailable { removeAndObserve() })
+            val reading = readOrUnavailable { removeAndObserve() }
+            applyReading(reading)
+            mutableState.update { it.copy(disconnectFailed = reading.leavesLinkConnected()) }
         }
     }
 
@@ -165,6 +169,14 @@ internal class SourceConsentViewModel(
 private const val NOT_VERIFIED = "Could not verify this Source link."
 private const val REJECTED_SAVE_TEXT = "Could not verify the permission change."
 private const val UNAVAILABLE_SAVE_TEXT = "Could not save permissions. Retry this change."
+
+/** True when the last reading does not show the link removed: the disconnect did not take effect. */
+private fun SourceLinkReading.leavesLinkConnected(): Boolean =
+    when (this) {
+        is SourceLinkReading.Observed -> snapshot.transition.status != LinkStatus.Removed
+        SourceLinkReading.ServerRefused -> false
+        SourceLinkReading.NotVerified, SourceLinkReading.Unavailable -> true
+    }
 
 private fun SourceConsentState.isReadable(): Boolean = !saving && status != LinkStatus.Removed && !forgotten
 

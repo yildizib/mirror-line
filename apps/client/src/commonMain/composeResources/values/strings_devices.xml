@@ -1,3 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="primary_link_removed_body">The Source removes this link when it reconnects.</string>
 </resources>

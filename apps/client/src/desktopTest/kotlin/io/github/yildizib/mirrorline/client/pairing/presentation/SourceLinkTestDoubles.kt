@@ -67,6 +67,7 @@ internal class SourceLinkScriptedGateway : LinkLifecycleGateway {
 /** Progress gateway for a saved link. Only sourceProgress is answered; other calls fail the test. */
 internal class SourceLinkProgressGateway : PairingGateway {
     var progressReply: suspend () -> PairingResult<PairingProgress> = { PairingResult.Unavailable }
+    var consentReply: suspend () -> PairingResult<Unit> = { PairingResult.Unavailable }
 
     override suspend fun sourceProgress(offer: SourcePairingOffer) = progressReply()
 
@@ -104,7 +105,7 @@ internal class SourceLinkProgressGateway : PairingGateway {
         offer: SourcePairingOffer,
         consent: SourceConsent,
         signature: String,
-    ): PairingResult<Unit> = unexpectedCall("updateSourceConsent")
+    ): PairingResult<Unit> = consentReply()
 
     private fun unexpectedCall(name: String): Nothing = throw AssertionError("$name was not expected by this test")
 }
@@ -161,7 +162,13 @@ internal fun sourceLinkFixture(): LinkedSource {
         )
     val exchange = PairingExchange(transcript, SOURCE_LINK_KEY, SOURCE_LINK_KEY, 1, null)
     val approval = PairingApproval(1, FIXTURE_EXPIRES, "confirmation-fixture", "authorization-fixture")
-    return LinkedSource(SourcePairingOffer(transcript.offer, "credential-fixture", null), exchange, approval, 1, 0)
+    return LinkedSource(SourcePairingOffer(transcript.offer, "credential-fixture", null), exchange, approval, 0, 0)
+}
+
+/** Progress for the saved fixture link, still live: the server agrees with it and reports no transition. */
+internal fun liveSourceProgress(): PairingProgress {
+    val saved = sourceLinkFixture()
+    return PairingProgress(saved.exchange, saved.approval, null, null, emptyList())
 }
 
 internal fun sourceLinkSnapshot(): SourceLinkSnapshot =
@@ -214,3 +221,32 @@ internal inline fun <reified T : Any> sourceLinkUnused(name: String): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ ->
         throw AssertionError("$name.${method.name} was not expected by this test")
     } as T
+
+internal fun sourceConsentModel(
+    gateway: SourceLinkScriptedGateway,
+    authority: SourceLinkRecordingAuthority = SourceLinkRecordingAuthority(),
+    progress: SourceLinkProgressGateway = SourceLinkProgressGateway(),
+    accepts: Boolean = false,
+) = SourceConsentViewModel(
+    sourceLinkConnections(
+        links = gateway,
+        authority = authority,
+        progress = progress,
+        keys = SourceLinkFixedKeys(accepts),
+    ),
+    sourceLinkSnapshot(),
+)
+
+/** A link the server refuses: approvals verify, progress answers Rejected, and disconnect is refused too. */
+internal fun sourceRefusedConsentModel(
+    gateway: SourceLinkScriptedGateway,
+    authority: SourceLinkRecordingAuthority,
+    progress: SourceLinkProgressGateway =
+        SourceLinkProgressGateway().apply { progressReply = { PairingResult.Rejected } },
+): SourceConsentViewModel {
+    gateway.removalReply = PairingResult.Rejected
+    val model = sourceConsentModel(gateway, authority, progress, accepts = true)
+    model.disconnect()
+    awaitSourceValue({ model.state.value }) { it.refusedByServer && !it.saving }
+    return model
+}

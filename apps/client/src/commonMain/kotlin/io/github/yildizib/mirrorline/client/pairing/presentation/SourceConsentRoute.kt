@@ -26,6 +26,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReadin
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
 import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.source_disconnect_failed
 import io.github.yildizib.mirrorline.client.resources.source_forget_action
 import io.github.yildizib.mirrorline.client.resources.source_forget_body
 import io.github.yildizib.mirrorline.client.resources.source_forget_cancel
@@ -71,6 +72,9 @@ internal fun SourceConsentRoute(
             SourceNotificationOptions(connections, state, snapshot, setup)
         }
         SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
+        if (state.disconnectFailed) {
+            Text(stringResource(Res.string.source_disconnect_failed), color = MaterialTheme.colorScheme.error)
+        }
         SourceForgetControls(state, model)
     }
 }

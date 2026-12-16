@@ -7,6 +7,7 @@
     <string name="source_forget_cancel">Vazgeç</string>
     <string name="source_link_forgotten">Bu bağlantı bu telefonda unutuldu.</string>
     <string name="source_link_forget_failed">Bu bağlantı unutulamadı. Tekrar dene.</string>
-    <string name="source_link_refused">Sunucu bu bağlantıyı reddetti. Ana cihaz bağlantıyı değiştirmiş, kaldırmış ya da süresini doldurmuş olabilir.</string>
+    <string name="source_link_refused">Sunucu bu bağlantıyı reddetti. Ana cihaz bağlantıyı değiştirmiş veya kaldırmış olabilir ya da bağlantının süresi dolmuş olabilir.</string>
+    <string name="source_disconnect_failed">Bağlantı kesilemedi. Tekrar dene.</string>
     <string name="source_link_removed">Kaynak bağlantısı kesildi. Bu bağlantı bu telefondan kaldırıldı.</string>
 </resources>

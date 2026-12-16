@@ -66,8 +66,9 @@ internal class PairingViewModel(
                 } else {
                     val verifier = SourceLinkVerification(gateway, connections.keys, connections.authority, trust)
                     val reading = verifier.observe(saved)
-                    sourceReading = reading
+                    // The link is published before its reading, so a reader that sees the reading also sees the link.
                     sourceLink = (reading as? SourceLinkReading.Observed)?.snapshot ?: unobservedSnapshot(saved)
+                    sourceReading = reading
                     PairingUiState(offer = saved.offer.offer, linked = true)
                 }
             }

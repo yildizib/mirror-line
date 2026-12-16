@@ -82,18 +82,24 @@ internal class AndroidPairingAuthorityStore(
 
     override suspend fun load(): LinkedSource? =
         withContext(Dispatchers.IO) {
-            if (preferences.getBoolean(REMOVAL_PENDING, false)) {
-                clear()
-                return@withContext null
+            // The marker is checked and any pending removal finished in one critical section with save().
+            authorityLock.withLock {
+                if (preferences.getBoolean(REMOVAL_PENDING, false)) {
+                    clearLocked()
+                    null
+                } else {
+                    preferences.getString(AUTHORITY_RECORD, null)?.let(::parseRecord)
+                }
             }
-            val encrypted = preferences.getString(AUTHORITY_RECORD, null) ?: return@withContext null
-            try {
-                parse(JSONObject(decrypt(encrypted)))
-            } catch (cause: JSONException) {
-                throw PairingStorageException(cause)
-            } catch (cause: IllegalArgumentException) {
-                throw PairingStorageException(cause)
-            }
+        }
+
+    private fun parseRecord(encrypted: String): LinkedSource? =
+        try {
+            parse(JSONObject(decrypt(encrypted)))
+        } catch (cause: JSONException) {
+            throw PairingStorageException(cause)
+        } catch (cause: IllegalArgumentException) {
+            throw PairingStorageException(cause)
         }
 
     /** Removes this link's record, grants, outboxes and its record key. Device signing and recipient keys are kept. */

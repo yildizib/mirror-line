@@ -2,17 +2,28 @@ package io.github.yildizib.mirrorline
 
 import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.yildizib.mirrorline.calls.domain.CallSim
+import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
+import io.github.yildizib.mirrorline.calls.domain.IncomingCallId
+import io.github.yildizib.mirrorline.calls.domain.IncomingCallState
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
 import io.github.yildizib.mirrorline.client.pairing.application.LinkedSource
 import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
+import io.github.yildizib.mirrorline.delivery.domain.ChargingState
+import io.github.yildizib.mirrorline.delivery.domain.ConnectivityState
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
+import io.github.yildizib.mirrorline.delivery.domain.DeviceStatus
 import io.github.yildizib.mirrorline.notifications.domain.NotificationApp
 import io.github.yildizib.mirrorline.notifications.domain.NotificationAppGrant
+import io.github.yildizib.mirrorline.notifications.domain.NotificationContent
+import io.github.yildizib.mirrorline.notifications.domain.NotificationMessage
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.sms.domain.SmsDirection
+import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +31,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 /**
@@ -116,27 +130,124 @@ class SourceLinkForgetStoreTest {
         }
 
     @Test
-    fun removalClearsTheLinkGrantsAndItsOutbox() =
+    fun removalClearsEverySourceStoreAndKeepsTheDeviceKeys() =
         runBlocking {
             val fixture = ForgetFixture(context)
             try {
-                fixture.authority.save(fixture.linkedSource(CHALLENGE_OLD))
-                val scope = NotificationGrantScope(CHALLENGE_OLD, 1, 1)
-                val app = NotificationApp("example.messages")
-                val grants = AndroidNotificationGrants(context)
-                assertTrue(grants.save(scope, app, NotificationAppGrant(view = true, reply = true)))
+                val now = Clock.System.now()
+                val nowMillis = now.toEpochMilliseconds()
+                val signingBefore = fixture.keys.publicKey()
+                seedSms(now)
+                seedCalls(nowMillis)
+                seedNotifications(now)
+                seedDeviceStatus(now)
                 fixture.deliveryStore.queue(CHALLENGE_OLD, "envelope-fixture")
-                assertNotNull(fixture.deliveryStore.pending(CHALLENGE_OLD))
+                fixture.authority.save(fixture.linkedSource(CHALLENGE_OLD))
 
                 fixture.authority.clear()
 
-                assertFalse("a granted app is no longer granted", grants.read(scope, app).view)
-                assertNull("the grant activation is gone", grants.activation(scope, app))
-                assertNull("no queued item for this link remains", fixture.deliveryStore.pending(CHALLENGE_OLD))
+                assertNull("authority record", fixture.authority.load())
+                assertSmsCleared(nowMillis)
+                assertCallsCleared(nowMillis)
+                assertNotificationsCleared(now)
+                assertNull("device status pending", AndroidDeviceStatusStore(context).use { it.pending(CHALLENGE_OLD) })
+                assertNull("delivery outbox", fixture.deliveryStore.pending(CHALLENGE_OLD))
+                assertEquals("device signing key is kept", signingBefore, fixture.keys.publicKey())
             } finally {
                 fixture.close()
             }
         }
+
+    private fun seedSms(now: Instant) {
+        AndroidSmsOutbox(context).use { outbox ->
+            val sim = outbox.activate(AndroidSmsLine(slot = 0, subscriptionId = 1, cardId = 2))
+            outbox.grant(SMS_GRANT, slot = 0)
+            val event = SmsEvent(SmsEvent.VERSION, sim, "+12025550143", SmsDirection.Incoming, now, "fixture body")
+            val id = UUID.randomUUID().toString()
+            assertTrue(outbox.capture(CHALLENGE_OLD, SMS_GRANT.lifecycleRevision, id, event, Long.MAX_VALUE))
+            assertTrue("sms grant seeded", outbox.enabled(SMS_GRANT, 0))
+            assertEquals("sms pending seeded", 1, outbox.pending(SMS_GRANT, now.toEpochMilliseconds()).size)
+        }
+    }
+
+    private fun assertSmsCleared(nowMillis: Long) {
+        AndroidSmsOutbox(context).use { outbox ->
+            assertFalse("sms grant", outbox.enabled(SMS_GRANT, 0))
+            assertTrue("sms pending", outbox.pending(SMS_GRANT, nowMillis).isEmpty())
+        }
+    }
+
+    private fun seedCalls(nowMillis: Long) {
+        val sim = CallSim(slot = 0, activationId = UUID.randomUUID().toString())
+        AndroidCallStore(context).use { store ->
+            store.grant(CALL_SCOPE, sim, true)
+            val event =
+                IncomingCallEvent(
+                    IncomingCallId(UUID.randomUUID().toString(), UUID.randomUUID().toString(), sim),
+                    1,
+                    Instant.parse("2026-12-16T10:00:00Z"),
+                    IncomingCallState.Ringing,
+                    null,
+                )
+            store.capture(CALL_SCOPE, event, nowMillis + 60_000)
+            assertTrue("call grant seeded", store.granted(CALL_SCOPE, sim))
+            assertEquals("call pending seeded", 1, store.pending(CALL_SCOPE, nowMillis).size)
+        }
+    }
+
+    private fun assertCallsCleared(nowMillis: Long) {
+        AndroidCallStore(context).use { store ->
+            assertTrue("call pending", store.pending(CALL_SCOPE, nowMillis).isEmpty())
+        }
+    }
+
+    private fun seedNotifications(now: Instant) {
+        val grants = AndroidNotificationGrants(context)
+        grants.save(NOTIFICATION_SCOPE, NOTIFICATION_APP, NotificationAppGrant(view = true, reply = true))
+        val activation = checkNotNull(grants.activation(NOTIFICATION_SCOPE, NOTIFICATION_APP))
+        val capture =
+            NotificationCapture(
+                NOTIFICATION_SCOPE,
+                UUID.randomUUID().toString(),
+                NOTIFICATION_APP,
+                "platform-hash-fixture",
+                activation,
+                now.plus(1.hours),
+                now.plus(1.hours),
+            )
+        AndroidNotificationOutbox(context).use { outbox ->
+            outbox.post(
+                capture,
+                authorized = { true },
+                content = {
+                    NotificationContent(
+                        "Messages",
+                        null,
+                        "Title",
+                        listOf(NotificationMessage(UUID.randomUUID().toString(), null, "Body")),
+                        false,
+                    )
+                },
+            )
+            assertEquals("notification pending seeded", 1, outbox.pending(NOTIFICATION_SCOPE, now).size)
+        }
+    }
+
+    private fun assertNotificationsCleared(now: Instant) {
+        val grants = AndroidNotificationGrants(context)
+        assertFalse("notification grant", grants.read(NOTIFICATION_SCOPE, NOTIFICATION_APP).view)
+        assertNull("notification activation", grants.activation(NOTIFICATION_SCOPE, NOTIFICATION_APP))
+        AndroidNotificationOutbox(context).use { outbox ->
+            assertTrue("notification pending", outbox.pending(NOTIFICATION_SCOPE, now).isEmpty())
+        }
+    }
+
+    private fun seedDeviceStatus(now: Instant) {
+        AndroidDeviceStatusStore(context).use { store ->
+            store.capture(CHALLENGE_OLD, DeviceStatus(50, ChargingState.NotCharging, ConnectivityState.Offline, now))
+            assertNotNull("device status seeded", store.pending(CHALLENGE_OLD))
+        }
+    }
 
     @Test
     fun interruptedRemovalFailsClosedAndCompletesOnTheNextLoad() =
@@ -158,6 +269,10 @@ class SourceLinkForgetStoreTest {
         }
 
     private companion object {
+        val SMS_GRANT = SmsGrantScope(CHALLENGE_OLD, consentRevision = 2, lifecycleRevision = 1)
+        val CALL_SCOPE = CallCaptureScope(CHALLENGE_OLD, 2, 1)
+        val NOTIFICATION_SCOPE = NotificationGrantScope(CHALLENGE_OLD, 1, 1)
+        val NOTIFICATION_APP = NotificationApp("example.messages")
         const val CHALLENGE_OLD = "00000000-0000-0000-0000-000000004501"
         const val CHALLENGE_NEW = "00000000-0000-0000-0000-000000004503"
         const val AUTHORITY_RECORD_KEY = "source_authority"
