@@ -49,3 +49,30 @@ acceptance.
 The current Android-first scope defers iPhone, iPad, iOS simulator, and
 macOS/Desktop build and device verification. Existing targets remain dormant
 while the Android and server slices advance.
+
+## Model decisions
+
+Repository `yildizib/mirror-line`, work `UI-RESTORE`. Basic Memory project
+`main`, folder `Projects/yildizib/mirror-line`, note `model-secimi.md`.
+The user's 2026-12-16 delegation authorizes the proposed Pi execution PO
+profile and no more than two simultaneous specialists. The active Pi model
+and effort were verified before the same PO confirmed execution ownership.
+OpenCode specialist profiles retain the 2026-12-12 approval.
+
+| Stage / role | Client | Model | Effort |
+| --- | --- | --- | --- |
+| Initial planning and execution PO | Pi | `openai-codex/gpt-6.2-sol` | medium |
+| Architect | OpenCode | `openai/gpt-6.2-sol` | medium |
+| Developer, Reviewer, Tester, QA | OpenCode | `openai/gpt-6.1-terra` | low |
+
+No specialist model migration to Pi is assumed. Provider cost is unverified.
+
+## Shared tools
+
+UI-RESTORE/UI-01.2a Developer preparation was reported on 2026-12-16 for
+`/Users/yildizib/Projects/Personal/mirror-line` at `73d5120`. Local data
+exclusions, Serena, Context Mode, RTK measurements, Beads, Basic Memory
+and the offline ccusage command were verified by the Developer. See the
+[dated report and fallbacks](refactor/shared-tools-preparation.md). This is
+root/session preparation evidence, not a candidate test. Recheck changed
+session or worktree paths before use.

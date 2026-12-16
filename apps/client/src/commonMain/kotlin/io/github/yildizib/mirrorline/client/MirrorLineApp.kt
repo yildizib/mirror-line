@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,23 +22,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.yildizib.mirrorline.client.account.AccountDemo
 import io.github.yildizib.mirrorline.client.account.presentation.LiveAccount
+import io.github.yildizib.mirrorline.client.designsystem.MirrorLineTheme
+import io.github.yildizib.mirrorline.client.designsystem.ScreenInset
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
-
-private val mirrorLineColors =
-    lightColorScheme(
-        primary = Color(0xFF27765B),
-        primaryContainer = Color(0xFFE5F2EC),
-        onPrimaryContainer = Color(0xFF123D2E),
-        background = Color(0xFFF8FAF9),
-        surface = Color.White,
-        onSurface = Color(0xFF1C2522),
-        onSurfaceVariant = Color(0xFF4E5D56),
-    )
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.account_unavailable
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun MirrorLineApp(
@@ -48,7 +40,7 @@ fun MirrorLineApp(
     pairing: PairingConnections? = null,
 ) {
     var source by rememberSaveable { mutableStateOf(false) }
-    MaterialTheme(colorScheme = mirrorLineColors) {
+    MirrorLineTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
             Column(
                 modifier =
@@ -57,7 +49,7 @@ fun MirrorLineApp(
                         .safeDrawingPadding()
                         .imePadding()
                         .verticalScroll(rememberScrollState())
-                        .padding(24.dp),
+                        .padding(horizontal = ScreenInset, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(
@@ -73,7 +65,7 @@ fun MirrorLineApp(
                         source && pairing != null -> PairingRoute(pairing, onBack = { source = false })
                         localAccounts != null -> LiveAccount(localAccounts, pairing, onSource = { source = true })
                         demoEnabled -> AccountDemo()
-                        else -> Text("Account sign-in is not available in this build.")
+                        else -> Text(stringResource(Res.string.account_unavailable))
                     }
                 }
             }

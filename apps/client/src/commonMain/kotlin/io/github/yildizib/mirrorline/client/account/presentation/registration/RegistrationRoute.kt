@@ -26,6 +26,18 @@ import io.github.yildizib.mirrorline.client.account.presentation.AccountError
 import io.github.yildizib.mirrorline.client.account.presentation.AccountField
 import io.github.yildizib.mirrorline.client.account.presentation.Heading
 import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.account_create
+import io.github.yildizib.mirrorline.client.resources.account_email
+import io.github.yildizib.mirrorline.client.resources.account_password
+import io.github.yildizib.mirrorline.client.resources.account_resend_action
+import io.github.yildizib.mirrorline.client.resources.account_resend_notice
+import io.github.yildizib.mirrorline.client.resources.account_verify_action
+import io.github.yildizib.mirrorline.client.resources.account_verify_code
+import io.github.yildizib.mirrorline.client.resources.account_verify_heading
+import io.github.yildizib.mirrorline.client.resources.action_back
+import io.github.yildizib.mirrorline.client.resources.action_retry
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun RegistrationRoute(
@@ -67,11 +79,26 @@ private fun RegistrationDetails(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    Heading("Create account", details)
-    AccountField("Email", email, { email = it }, KeyboardType.Email, !state.loading, state.error != null)
-    AccountField("Password", password, { password = it }, KeyboardType.Password, !state.loading, state.error != null)
-    SubmissionStatus(state, "Create account") { onSubmit(email, password) }
-    TextButton(onClick = onBack) { Text("Back") }
+    val title = stringResource(Res.string.account_create)
+    Heading(title, details)
+    AccountField(
+        stringResource(Res.string.account_email),
+        email,
+        { email = it },
+        KeyboardType.Email,
+        !state.loading,
+        state.error != null,
+    )
+    AccountField(
+        stringResource(Res.string.account_password),
+        password,
+        { password = it },
+        KeyboardType.Password,
+        !state.loading,
+        state.error != null,
+    )
+    SubmissionStatus(state, title) { onSubmit(email, password) }
+    TextButton(onClick = onBack) { Text(stringResource(Res.string.action_back)) }
 }
 
 @Composable
@@ -83,11 +110,18 @@ private fun VerificationScreen(
     onBack: () -> Unit,
 ) {
     var code by remember { mutableStateOf("") }
-    Heading("Verify your email", details)
-    AccountField("Verification code", code, { code = it }, KeyboardType.Number, !state.loading, state.error != null)
-    SubmissionStatus(state, "Verify email") { onSubmit(code) }
-    TextButton(onClick = onResend, enabled = !state.loading) { Text("Request a new code") }
-    TextButton(onClick = onBack) { Text("Back") }
+    Heading(stringResource(Res.string.account_verify_heading), details)
+    AccountField(
+        stringResource(Res.string.account_verify_code),
+        code,
+        { code = it },
+        KeyboardType.Number,
+        !state.loading,
+        state.error != null,
+    )
+    SubmissionStatus(state, stringResource(Res.string.account_verify_action)) { onSubmit(code) }
+    TextButton(onClick = onResend, enabled = !state.loading) { Text(stringResource(Res.string.account_resend_action)) }
+    TextButton(onClick = onBack) { Text(stringResource(Res.string.action_back)) }
 }
 
 @Composable
@@ -97,10 +131,11 @@ private fun SubmissionStatus(
     onSubmit: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
-    AccountError(state.error)
-    if (state.resent) Text("If a new code can be issued, it will be sent shortly.")
+    AccountError(state.error?.let { stringResource(it) })
+    if (state.resent) Text(stringResource(Res.string.account_resend_notice))
     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    PrimaryAction(if (state.error == null) action else "Try again", enabled = !state.loading) {
+    val label = if (state.error == null) action else stringResource(Res.string.action_retry)
+    PrimaryAction(label, enabled = !state.loading) {
         focus.clearFocus()
         onSubmit()
     }

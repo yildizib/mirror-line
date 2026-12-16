@@ -4,17 +4,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.yildizib.mirrorline.client.account.application.Registration
 import io.github.yildizib.mirrorline.client.account.application.RegistrationOutcome
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.account_invalid_code
+import io.github.yildizib.mirrorline.client.resources.account_invalid_details
+import io.github.yildizib.mirrorline.client.resources.account_missing_credentials
+import io.github.yildizib.mirrorline.client.resources.account_rate_limited
+import io.github.yildizib.mirrorline.client.resources.account_service_unavailable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 
 internal enum class RegistrationStep { Details, Verification, Complete }
 
 internal data class RegistrationUiState(
     val step: RegistrationStep = RegistrationStep.Details,
     val loading: Boolean = false,
-    val error: String? = null,
+    val error: StringResource? = null,
     val resent: Boolean = false,
 )
 
@@ -32,7 +39,7 @@ internal class RegistrationViewModel(
     ) {
         if (state.value.loading || state.value.step != RegistrationStep.Details) return
         if (address.isBlank() || password.isBlank()) {
-            mutableState.value = RegistrationUiState(error = "Enter an email address and a password.")
+            mutableState.value = RegistrationUiState(error = Res.string.account_missing_credentials)
             return
         }
         email = address.trim()
@@ -74,11 +81,11 @@ internal class RegistrationViewModel(
     }
 }
 
-private fun RegistrationOutcome.errorMessage(): String =
+private fun RegistrationOutcome.errorMessage(): StringResource =
     when (this) {
-        RegistrationOutcome.InvalidDetails -> "Check the email address and password requirements."
-        RegistrationOutcome.InvalidCode -> "That code does not match. Try again."
-        RegistrationOutcome.RateLimited -> "Too many attempts. Please wait before trying again."
-        RegistrationOutcome.Unavailable -> "The service is unavailable. Please try again."
+        RegistrationOutcome.InvalidDetails -> Res.string.account_invalid_details
+        RegistrationOutcome.InvalidCode -> Res.string.account_invalid_code
+        RegistrationOutcome.RateLimited -> Res.string.account_rate_limited
+        RegistrationOutcome.Unavailable -> Res.string.account_service_unavailable
         RegistrationOutcome.Accepted -> error("A successful registration has no error message.")
     }

@@ -2,6 +2,11 @@
 
 [Roadmap](plan.md) · [Quality profile](quality-profile.md)
 
+> Trackers were reset on 2026-12-16 at the user's request. Some closed GitHub issues were
+> deleted before the user asked to keep the rest, so a few older issue links below no longer
+> resolve. Open non-refactor issues and Beads items were removed. Pull requests and repository
+> evidence remain.
+
 ## Phase 0
 
 | Work | Priority | Mandatory | Status | Records |
@@ -56,8 +61,8 @@ App notifications — locally accepted
 [PR #316](https://github.com/yildizib/mirror-line/pull/316)).
 See the [ordered Phase 7 tasks](features/F-android-app-notifications/plan.md).
 Beads milestone: `mirror-line-h7p`.
-Live Android FCM [#307](https://github.com/yildizib/mirror-line/issues/307)
-is in final external validation.
+Live Android FCM wake is in
+[final external validation](#final-external-validation).
 
 ## Phase 8
 
@@ -171,23 +176,33 @@ Beads milestone: `mirror-line-y43`.
 See the [local acceptance checklist](features/F-335-final-local-candidate/plan.md).
 Beads milestone: `mirror-line-rh6`.
 
+## Phase 23A
+
+| Work | Priority | Phase | Mandatory | Status | Records |
+| --- | --- | --- | --- | --- | --- |
+| UI-RESTORE · Android design restoration | P1 | 23A | Yes | In progress | [#344](https://github.com/yildizib/mirror-line/issues/344) · [Plan](refactor/plan.md) · [Main tasks](refactor/tasks.md) · [Leaf tasks](refactor/subtasks.md) · [Delivery](refactor/delivery-record.md) |
+
+Beads milestone: `mirror-line-ui`. Preserve the preliminary solo work.
+Solo execution resumed. Preserve Phase 23 acceptance and requalify the changed UI.
+
 ## Phase 24
 
 ### Final external validation
 
-Run this group as Phase 24, after the final local Android V1 candidate.
+Phase 24 starts after local acceptance of the
+[Phase 23A candidate](refactor/delivery-record.md). It has no GitHub issue or
+Beads item yet; create them when it starts. This table is its record until then.
 The entries remain open until verified in their target environment.
-Beads milestone: `mirror-line-3zd`.
 Earlier feature records that refer physical checks to Phase 11 point to
 this final group under the current schedule.
 
 | Work | Evidence needed |
 | --- | --- |
-| Physical Android lifecycle, security and battery (`mirror-line-3zd.1`) | Run the [device protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md) for locking, Doze, process death, OEM behavior and battery measurements. |
-| Physical telephony (`mirror-line-3zd.2`) | Verify carrier SMS/calls, SIM attribution and changes, and observed outcomes on supported devices. Keep unsupported actions unavailable. |
-| Live push and external providers | Use fake FCM and the debug wake fixture for local acceptance. Verify live Android FCM wake under [#307](https://github.com/yildizib/mirror-line/issues/307) and required real mail/provider behavior under `mirror-line-3zd.3`. |
-| VPS and operations (`mirror-line-3zd.4`) | Verify target TLS/HTTPS/WSS, deployment and rollback, backup/restore and monitoring after separate authorization. |
-| 24-hour target-host soak (`mirror-line-3zd.4`) | Run the deployed backend on the authorized target VPS for at least 86,400 seconds with isolated synthetic data. Retain timestamps, readiness and delivery results, persisted state checks, resource trends, and any failures or restarts. Local Compose evidence cannot satisfy this check. |
+| Physical Android lifecycle, security and battery | Run the [device protocol](features/F-298-v1-architecture-feasibility/android-feasibility.md) for locking, Doze, process death, OEM behavior and battery measurements. |
+| Physical telephony | Verify carrier SMS/calls, SIM attribution and changes, and observed outcomes on supported devices. Keep unsupported actions unavailable. |
+| Live push and external providers | Use fake FCM and the debug wake fixture for local acceptance. For live Android FCM, use an authorized, isolated Firebase project and test app without committed sender credentials; send a data-free HTTP v1 wake, verify the encrypted fetch and acknowledgment over HTTPS, and confirm that a duplicate wake or reconnect leaves one durable receipt. Verify live mail and connectivity separately. Keep private content out of evidence. |
+| VPS and operations | Verify target TLS/HTTPS/WSS, deployment and rollback, backup/restore and monitoring after separate authorization. |
+| 24-hour target-host soak | Run the deployed backend on the authorized target VPS for at least 86,400 seconds with isolated synthetic data. Retain timestamps, readiness and delivery results, persisted state checks, resource trends, and any failures or restarts. Local Compose evidence cannot satisfy this check. |
 
 ## Deferred research
 

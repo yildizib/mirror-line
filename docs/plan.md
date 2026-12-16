@@ -33,12 +33,14 @@ Android screens to each live slice.
 | [21](tasks.md#phase-21) | Local operations | Health and diagnostic signals are useful and exclude secrets and content |
 | [22](tasks.md#phase-22) | Local soak and compatibility | Five-minute Compose sampling and teardown pass, along with paired API 35/37 checks |
 | [23](tasks.md#phase-23) | Final local Android candidate | Exact candidate gate and accumulated applicable local evidence pass |
+| [23A](tasks.md#phase-23a) | [Restore the Android design in Compose](refactor/plan.md) | Approved visual pilot, live Main and Source flows, resolved state inventory and a newly accepted local candidate |
 | [24](tasks.md#final-external-validation) | Grouped external validation | Physical Android, carriers, live providers and the authorized host supply target evidence, including a 24-hour backend soak |
 
 Current execution is Android-first. iPhone, iPad, iOS simulator, and
 macOS/Desktop work are deferred; phases 9 and 10 are retained as future plans.
 The Android path goes directly from 8 to 11, then through phases 12–23
-before grouped external validation.
+and [Phase 23A](refactor/plan.md) before grouped external validation. Keep the
+Phase 23 baseline intact; use the newly accepted candidate for Phase 24.
 
 Build infrastructure only as a working feature needs it. Complete every
 locally reproducible check with JVM tests, isolated emulators, Docker and

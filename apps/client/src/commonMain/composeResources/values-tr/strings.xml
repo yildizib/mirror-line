@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unavailable">Bu sürümde hesaba giriş yapılamıyor.</string>
+    <string name="account_welcome">Hoş geldiniz</string>
+    <string name="account_demo_notice">Demo · Yalnızca test verileri</string>
+    <string name="account_demo_welcome_description">Eşlenen telefonlardaki olayları görmek için Ana cihazınızı kullanın.</string>
+    <string name="account_local_welcome_description">Yerel sunucu bağlantısını doğrulamak için bir test hesabı oluşturun.</string>
+    <string name="account_create">Hesap oluştur</string>
+    <string name="account_sign_in">Giriş yap</string>
+    <string name="account_setup_source">Kaynak olarak kur</string>
+    <string name="account_transfer_primary">Mevcut Ana cihazdan aktar</string>
+    <string name="account_demo_details">%1$s adresini ve %2$s şifresini deneyin.</string>
+    <string name="account_demo_verification">%1$s demo kodunu kullanın. E-posta gönderilmez.</string>
+    <string name="account_registration_details">MirrorLine Ana cihaz hesabınızın e-posta adresini girin.</string>
+    <string name="account_registration_verification">E-posta adresinize gönderilen altı haneli kodu girin.</string>
+    <string name="account_email">E-posta</string>
+    <string name="account_password">Şifre</string>
+    <string name="account_verify_heading">E-posta adresinizi doğrulayın</string>
+    <string name="account_verify_code">Doğrulama kodu</string>
+    <string name="account_verify_action">E-postayı doğrula</string>
+    <string name="account_resend_action">Yeni kod iste</string>
+    <string name="account_resend_notice">Yeni bir kod oluşturulabiliyorsa kısa süre içinde gönderilir.</string>
+    <string name="account_missing_credentials">E-posta adresinizi ve şifrenizi girin.</string>
+    <string name="account_invalid_details">E-posta adresini ve şifre koşullarını kontrol edin.</string>
+    <string name="account_invalid_code">Kod eşleşmedi. Tekrar deneyin.</string>
+    <string name="account_rate_limited">Çok fazla deneme yapıldı. Tekrar denemeden önce bekleyin.</string>
+    <string name="account_service_unavailable">Hizmet şu anda kullanılamıyor. Tekrar deneyin.</string>
+    <string name="action_back">Geri</string>
+    <string name="action_retry">Tekrar dene</string>
+</resources>
