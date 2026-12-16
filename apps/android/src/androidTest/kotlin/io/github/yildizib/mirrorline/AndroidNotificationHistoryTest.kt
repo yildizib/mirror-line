@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.yildizib.mirrorline.client.pairing.application.NotificationHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.NotificationPreferences
@@ -122,6 +123,28 @@ class AndroidNotificationHistoryTest {
     }
 
     @Test
+    fun corruptHistoryRowDuringSwipeDismissalIsContainedByNotificationProtection() {
+        val file = "notification-history-fixture-${notificationTestId()}.db"
+        val protection = AndroidKeystoreBox(file)
+        val scope = notificationTestId()
+        val corrupt = posted.copy(notification = posted.notification.copy(instance = notificationTestId()))
+        try {
+            AndroidNotificationHistory(context, file, protection).use { store ->
+                assertTrue(store.commit(scope, notificationTestId(), "corrupt", corrupt))
+                store.corruptLatestRow(scope, protection) { _, seal ->
+                    seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
+                }
+                // The dismiss receiver runs exactly this call on its background executor.
+                protectNotification { store.dismiss(scope, corrupt.notification, 0) }
+                assertFalse(store.dismissed(scope, corrupt.notification))
+            }
+        } finally {
+            context.deleteDatabase(file)
+            protection.clear()
+        }
+    }
+
+    @Test
     fun undecodableNotificationRowFailsAsStorageFailureAndIsKept() =
         assertCorruptNotificationFailsAsStorage { _, seal -> seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray()) }
 
@@ -142,20 +165,74 @@ class AndroidNotificationHistoryTest {
         try {
             AndroidNotificationHistory(context, file, protection).use { store ->
                 assertTrue(store.commit(scope, notificationTestId(), "corrupt", corrupt))
-                store.corruptLatestRow(scope, protection) { _, seal ->
-                    seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
-                }
+                val replaced =
+                    store.corruptLatestRow(scope, protection) { _, seal ->
+                        seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
+                    }
+                val receipts = store.receiptCount(scope)
                 val later = corrupt.copy(revision = 1)
                 val failure = runCatching { store.commit(scope, notificationTestId(), "later", later) }
                 assertStorageFailure(failure.exceptionOrNull())
                 assertStorageFailure(runCatching { store.dismiss(scope, corrupt.notification, 0) }.exceptionOrNull())
                 assertEquals(1, store.eventCount(scope))
+                assertEquals(replaced, store.latestPayload(scope))
+                assertEquals(receipts, store.receiptCount(scope))
             }
         } finally {
             context.deleteDatabase(file)
             protection.clear()
         }
     }
+
+    @Test
+    fun undecodableVersionOneRowFailsUpgradeAndLeavesVersionSchemaAndRowsUnchanged() {
+        val file = "notification-history-v1-${notificationTestId()}.db"
+        val protection = AndroidKeystoreBox(file)
+        val scope = notificationTestId()
+        val instance = notificationTestId()
+        val path = context.getDatabasePath(file).path
+        try {
+            SQLiteDatabase.openOrCreateDatabase(path, null).use { db ->
+                db.execSQL(
+                    "CREATE TABLE notification_event (scope TEXT NOT NULL, instance TEXT NOT NULL, " +
+                        "revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, instance, revision))",
+                )
+                db.execSQL(
+                    "CREATE TABLE notification_receipt " +
+                        "(scope TEXT, id TEXT, fingerprint TEXT, PRIMARY KEY (scope, id))",
+                )
+                val aad = JSONArray(listOf("mirrorline/notification/1", scope, instance, 0)).toString()
+                val plaintext = UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray()
+                val payload = protection.encrypt(plaintext, aad.encodeToByteArray())
+                db.execSQL("INSERT INTO notification_event VALUES (?, ?, 0, ?)", arrayOf(scope, instance, payload))
+                db.version = 1
+            }
+            val failure =
+                runCatching { AndroidNotificationHistory(context, file, protection).use { it.readableDatabase } }
+            assertStorageFailure(failure.exceptionOrNull())
+            SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                assertEquals(1, db.version)
+                assertEquals(4, db.rawQuery("PRAGMA table_info(notification_event)", null).use { it.count })
+                db.rawQuery("SELECT payload FROM notification_event", null).use {
+                    assertEquals(1, it.count)
+                    it.moveToFirst()
+                    assertEquals(storedPayload(db, scope), it.getString(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(file)
+            protection.clear()
+        }
+    }
+
+    private fun storedPayload(
+        db: SQLiteDatabase,
+        scope: String,
+    ): String =
+        db.rawQuery("SELECT payload FROM notification_event WHERE scope = ?", arrayOf(scope)).use {
+            it.moveToFirst()
+            it.getString(0)
+        }
 
     private fun assertCorruptNotificationFailsAsStorage(replacement: HistoryRowReplacement) {
         val file = "notification-history-fixture-${notificationTestId()}.db"
@@ -200,7 +277,7 @@ class AndroidNotificationHistoryTest {
         scope: String,
         protection: AndroidKeystoreBox,
         replacement: HistoryRowReplacement,
-    ) {
+    ): String {
         val latest =
             readableDatabase
                 .rawQuery(
@@ -216,11 +293,29 @@ class AndroidNotificationHistoryTest {
         val (instance, revision, stored) = latest
         val aad = JSONArray(listOf("mirrorline/notification/1", scope, instance, revision)).toString()
         val seal: (ByteArray) -> String = { plaintext -> protection.encrypt(plaintext, aad.encodeToByteArray()) }
+        val payload = replacement(stored, seal)
         writableDatabase.execSQL(
             "UPDATE notification_event SET payload = ? WHERE scope = ? AND instance = ? AND revision = ?",
-            arrayOf<Any>(replacement(stored, seal), scope, instance, revision),
+            arrayOf<Any>(payload, scope, instance, revision),
         )
+        return payload
     }
+
+    private fun AndroidNotificationHistory.latestPayload(scope: String): String =
+        readableDatabase
+            .rawQuery(
+                "SELECT payload FROM notification_event WHERE scope = ? ORDER BY rowid DESC LIMIT 1",
+                arrayOf(scope),
+            ).use {
+                it.moveToFirst()
+                it.getString(0)
+            }
+
+    private fun AndroidNotificationHistory.receiptCount(scope: String): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM notification_receipt WHERE scope = ?", arrayOf(scope)).use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
 
     private fun AndroidNotificationHistory.eventCount(scope: String): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM notification_event WHERE scope = ?", arrayOf(scope)).use {
