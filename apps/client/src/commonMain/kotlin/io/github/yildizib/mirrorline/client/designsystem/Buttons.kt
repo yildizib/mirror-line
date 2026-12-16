@@ -14,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -36,7 +38,13 @@ fun PrimaryButton(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = ControlHeight)
-                .semantics { if (loading) stateDescription = loadingState },
+                .semantics {
+                    if (loading) {
+                        // One polite announcement; the label is not repeated.
+                        stateDescription = loadingState
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                },
         shape = ControlShape,
         enabled = enabled && !loading,
     ) {

@@ -12,24 +12,21 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import io.github.yildizib.mirrorline.client.designsystem.CompactRowSpacing
 import io.github.yildizib.mirrorline.client.designsystem.MirrorTextField
 import io.github.yildizib.mirrorline.client.designsystem.PrimaryButton
 import io.github.yildizib.mirrorline.client.designsystem.TextFieldOptions
 
+/** The form states the keyboard action: [TextFieldOptions.imeAction] is Next only when another field follows. */
 @Composable
 internal fun AccountField(
     label: String,
     value: String,
     onChange: (String) -> Unit,
-    keyboardType: KeyboardType,
-    enabled: Boolean,
-    invalid: Boolean,
+    options: TextFieldOptions,
+    onDone: (() -> Unit)? = null,
 ) {
-    val imeAction = if (keyboardType == KeyboardType.Email) ImeAction.Next else ImeAction.Done
-    MirrorTextField(label, value, onChange, TextFieldOptions(keyboardType, imeAction, enabled, invalid))
+    MirrorTextField(label, value, onChange, options, onDone)
 }
 
 @Composable

@@ -40,3 +40,11 @@ UI-01.2 owns the audit. For each group, inspect the current gateway, adapter and
 ## Existing behavior not to lose
 
 Keep account recovery and deletion, dual-address email proof, transfer request and approval, suspend/resume, encrypted key checks, device status and alerts, new SMS and drafts, pending results, SIM selection, privacy, supported notification replies, selected-app grants and Source restart/reconnect guidance. Exercise them from real entry points, not just a component preview. Track any additional Kotlin-only path discovered in UI-01.2 against its destination before deleting old UI.
+
+## UI-02.1e disposition
+
+PO decision, 2026-12-16, after independent review of `7d9d882`.
+
+- **X07.01–.03:** adapt. The prototype's password sheet is replaced by the existing Android device confirmation, outside composables. UI-05.3d wires its real callers, shows progress with the loading button and failure with the inline error, and owns the evidence for these three keys.
+- **X09.01–.04:** no component until a verified status input exists (G06). UI-04.1 and UI-06.2 own the keys. Showing nothing is not evidence that a status is healthy.
+- **X06.03:** build the security-sensitive confirmation in UI-02.1e.

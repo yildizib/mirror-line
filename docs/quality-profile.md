@@ -67,6 +67,16 @@ OpenCode specialist profiles retain the 2026-12-12 approval.
 
 No specialist model migration to Pi is assumed. Provider cost is unverified.
 
+### UI-RESTORE delegated execution
+
+User instruction, 2026-12-16; it replaces the table above for this work. The
+main agent is Product Owner, with at most three simultaneous subagents.
+
+| Role | Model | Effort |
+| --- | --- | --- |
+| Architect, Reviewer | `claude-agent/sonnet` | medium |
+| Developer, Tester, QA | `claude-agent/haiku` | medium |
+
 ## Shared tools
 
 UI-RESTORE/UI-01.2a Developer preparation was reported on 2026-12-16 for

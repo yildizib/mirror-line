@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +27,7 @@ import io.github.yildizib.mirrorline.client.account.presentation.AccountError
 import io.github.yildizib.mirrorline.client.account.presentation.AccountField
 import io.github.yildizib.mirrorline.client.account.presentation.Heading
 import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
+import io.github.yildizib.mirrorline.client.designsystem.TextFieldOptions
 
 @Composable
 internal fun AccountSecurityRoute(
@@ -77,11 +79,35 @@ private fun SecurityAddressForm(
     var target by remember { mutableStateOf("") }
     val changeEmail = operation == SecurityOperation.ChangeEmail
     val enabled = !state.pending
-    AccountField("Account email", email, { email = it }, KeyboardType.Email, enabled, false)
-    if (changeEmail) AccountField("New email", target, { target = it }, KeyboardType.Email, enabled, false)
-    PrimaryAction("Send verification code", enabled && email.isNotBlank() && (!changeEmail || target.isNotBlank())) {
-        onSubmit(SecurityAddress(email.trim(), target.trim().takeIf { changeEmail }))
+    val canSubmit = enabled && email.isNotBlank() && (!changeEmail || target.isNotBlank())
+    val submit = { onSubmit(SecurityAddress(email.trim(), target.trim().takeIf { changeEmail })) }
+    val done = { if (canSubmit) submit() }
+    // Done goes on the last field: the only field, or the new email when two are shown.
+    AccountField(
+        "Account email",
+        email,
+        { email = it },
+        TextFieldOptions(KeyboardType.Email, nextOrDone(!changeEmail), enabled),
+        onDone = done.takeIf { !changeEmail },
+    )
+    if (changeEmail) {
+        AccountField(
+            "New email",
+            target,
+            { target = it },
+            TextFieldOptions(KeyboardType.Email, ImeAction.Done, enabled),
+            done,
+        )
     }
+    PrimaryAction("Send verification code", canSubmit, submit)
+}
+
+/** Values typed on the code step. Kept outside the field composables so the form can submit them. */
+private class ProofDraft {
+    var code by mutableStateOf("")
+    var targetCode by mutableStateOf("")
+    var password by mutableStateOf("")
+    var newPassword by mutableStateOf("")
 }
 
 @Composable
@@ -91,34 +117,72 @@ private fun SecurityProofForm(
     onSubmit: (SecurityProofInput) -> Unit,
     onResend: () -> Unit,
 ) {
-    var code by remember { mutableStateOf("") }
-    var targetCode by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
+    val draft = remember { ProofDraft() }
     val enabled = !state.pending
-    Text("If this operation is available, a code will arrive by email.")
-    AccountField("Current email code", code, { code = it }, KeyboardType.Number, enabled, false)
-    if (operation == SecurityOperation.ChangeEmail) {
-        AccountField("New email code", targetCode, { targetCode = it }, KeyboardType.Number, enabled, false)
-    }
-    if (operation != SecurityOperation.ResetPassword) {
-        AccountField("Current password", password, { password = it }, KeyboardType.Password, enabled, false)
-    }
-    if (operation.needsNewPassword) {
-        AccountField("New password", newPassword, { newPassword = it }, KeyboardType.Password, enabled, false)
-    }
-    PrimaryAction("Confirm", enabled && code.isNotBlank()) {
+    val canSubmit = enabled && draft.code.isNotBlank()
+    val submit = {
         onSubmit(
             SecurityProofInput(
-                code,
-                password.ifEmpty { null },
-                newPassword.ifEmpty { null },
-                targetCode.ifEmpty { null },
+                draft.code,
+                draft.password.ifEmpty { null },
+                draft.newPassword.ifEmpty { null },
+                draft.targetCode.ifEmpty { null },
             ),
         )
     }
+    Text("If this operation is available, a code will arrive by email.")
+    ProofFields(operation, draft, enabled) { if (canSubmit) submit() }
+    PrimaryAction("Confirm", canSubmit, submit)
     TextButton(onClick = onResend, enabled = enabled) { Text("Request a new code") }
 }
+
+/** Fields in display order. Done goes on the last one shown; Next moves focus through the others. */
+@Composable
+private fun ProofFields(
+    operation: SecurityOperation,
+    draft: ProofDraft,
+    enabled: Boolean,
+    done: () -> Unit,
+) {
+    val hasTargetCode = operation == SecurityOperation.ChangeEmail
+    val hasPassword = operation != SecurityOperation.ResetPassword
+    val hasNewPassword = operation.needsNewPassword
+    AccountField(
+        "Current email code",
+        draft.code,
+        { draft.code = it },
+        TextFieldOptions(KeyboardType.Number, nextOrDone(!hasTargetCode && !hasPassword && !hasNewPassword), enabled),
+        onDone = done.takeIf { !hasTargetCode && !hasPassword && !hasNewPassword },
+    )
+    if (hasTargetCode) {
+        AccountField(
+            "New email code",
+            draft.targetCode,
+            { draft.targetCode = it },
+            TextFieldOptions(KeyboardType.Number, ImeAction.Next, enabled),
+        )
+    }
+    if (hasPassword) {
+        AccountField(
+            "Current password",
+            draft.password,
+            { draft.password = it },
+            TextFieldOptions(KeyboardType.Password, nextOrDone(!hasNewPassword), enabled),
+            onDone = done.takeIf { !hasNewPassword },
+        )
+    }
+    if (hasNewPassword) {
+        AccountField(
+            "New password",
+            draft.newPassword,
+            { draft.newPassword = it },
+            TextFieldOptions(KeyboardType.Password, ImeAction.Done, enabled),
+            done,
+        )
+    }
+}
+
+private fun nextOrDone(last: Boolean): ImeAction = if (last) ImeAction.Done else ImeAction.Next
 
 internal val SecurityOperation.title: String
     get() =

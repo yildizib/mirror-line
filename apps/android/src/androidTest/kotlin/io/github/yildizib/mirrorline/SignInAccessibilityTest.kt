@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -28,8 +29,9 @@ class SignInAccessibilityTest {
         ActivityScenario.launch<MainActivity>(openLocalSignIn).use {
             val signIn = hasText("Sign in") and hasClickAction()
             compose.onNode(signIn).performClick()
-            compose.onNode(hasText("Email") and hasSetTextAction()).assertIsDisplayed()
-            compose.onNode(hasText("Password") and hasSetTextAction()).assertIsDisplayed()
+            // The label sits above the field, so the field names itself through its content description.
+            compose.onNode(hasContentDescription("Email") and hasSetTextAction()).assertIsDisplayed()
+            compose.onNode(hasContentDescription("Password") and hasSetTextAction()).assertIsDisplayed()
             compose.onNode(signIn).performClick()
             compose
                 .onNodeWithText("Enter an email address and a password.")

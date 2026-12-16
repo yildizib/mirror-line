@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +27,7 @@ import io.github.yildizib.mirrorline.client.account.presentation.AccountError
 import io.github.yildizib.mirrorline.client.account.presentation.AccountField
 import io.github.yildizib.mirrorline.client.account.presentation.Heading
 import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
+import io.github.yildizib.mirrorline.client.designsystem.TextFieldOptions
 import io.github.yildizib.mirrorline.client.resources.Res
 import io.github.yildizib.mirrorline.client.resources.account_create
 import io.github.yildizib.mirrorline.client.resources.account_email
@@ -85,17 +87,19 @@ private fun RegistrationDetails(
         stringResource(Res.string.account_email),
         email,
         { email = it },
-        KeyboardType.Email,
-        !state.loading,
-        state.error != null,
+        TextFieldOptions(KeyboardType.Email, ImeAction.Next, enabled = !state.loading, invalid = state.error != null),
     )
     AccountField(
         stringResource(Res.string.account_password),
         password,
         { password = it },
-        KeyboardType.Password,
-        !state.loading,
-        state.error != null,
+        TextFieldOptions(
+            KeyboardType.Password,
+            ImeAction.Done,
+            enabled = !state.loading,
+            invalid = state.error != null,
+        ),
+        onDone = { onSubmit(email, password) },
     )
     SubmissionStatus(state, title) { onSubmit(email, password) }
     TextButton(onClick = onBack) { Text(stringResource(Res.string.action_back)) }
@@ -115,9 +119,8 @@ private fun VerificationScreen(
         stringResource(Res.string.account_verify_code),
         code,
         { code = it },
-        KeyboardType.Number,
-        !state.loading,
-        state.error != null,
+        TextFieldOptions(KeyboardType.Number, ImeAction.Done, enabled = !state.loading, invalid = state.error != null),
+        onDone = { onSubmit(code) },
     )
     SubmissionStatus(state, stringResource(Res.string.account_verify_action)) { onSubmit(code) }
     TextButton(onClick = onResend, enabled = !state.loading) { Text(stringResource(Res.string.account_resend_action)) }
