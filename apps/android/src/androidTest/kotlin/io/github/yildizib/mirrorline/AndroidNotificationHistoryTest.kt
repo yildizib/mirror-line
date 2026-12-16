@@ -165,18 +165,17 @@ class AndroidNotificationHistoryTest {
         try {
             AndroidNotificationHistory(context, file, protection).use { store ->
                 assertTrue(store.commit(scope, notificationTestId(), "corrupt", corrupt))
-                val replaced =
-                    store.corruptLatestRow(scope, protection) { _, seal ->
-                        seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
-                    }
-                val receipts = store.receiptCount(scope)
+                store.corruptLatestRow(scope, protection) { _, seal ->
+                    seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
+                }
+                val events = store.readableDatabase.rowSnapshot("notification_event")
+                val receipts = store.readableDatabase.rowSnapshot("notification_receipt")
                 val later = corrupt.copy(revision = 1)
                 val failure = runCatching { store.commit(scope, notificationTestId(), "later", later) }
                 assertStorageFailure(failure.exceptionOrNull())
                 assertStorageFailure(runCatching { store.dismiss(scope, corrupt.notification, 0) }.exceptionOrNull())
-                assertEquals(1, store.eventCount(scope))
-                assertEquals(replaced, store.latestPayload(scope))
-                assertEquals(receipts, store.receiptCount(scope))
+                assertEquals(events, store.readableDatabase.rowSnapshot("notification_event"))
+                assertEquals(receipts, store.readableDatabase.rowSnapshot("notification_receipt"))
             }
         } finally {
             context.deleteDatabase(file)
@@ -191,6 +190,7 @@ class AndroidNotificationHistoryTest {
         val scope = notificationTestId()
         val instance = notificationTestId()
         val path = context.getDatabasePath(file).path
+        val seeded: List<List<String?>>
         try {
             SQLiteDatabase.openOrCreateDatabase(path, null).use { db ->
                 db.execSQL(
@@ -206,18 +206,16 @@ class AndroidNotificationHistoryTest {
                 val payload = protection.encrypt(plaintext, aad.encodeToByteArray())
                 db.execSQL("INSERT INTO notification_event VALUES (?, ?, 0, ?)", arrayOf(scope, instance, payload))
                 db.version = 1
+                seeded = listOf(listOf(scope, instance, "0", payload))
             }
             val failure =
                 runCatching { AndroidNotificationHistory(context, file, protection).use { it.readableDatabase } }
             assertStorageFailure(failure.exceptionOrNull())
             SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                 assertEquals(1, db.version)
-                assertEquals(4, db.rawQuery("PRAGMA table_info(notification_event)", null).use { it.count })
-                db.rawQuery("SELECT payload FROM notification_event", null).use {
-                    assertEquals(1, it.count)
-                    it.moveToFirst()
-                    assertEquals(storedPayload(db, scope), it.getString(0))
-                }
+                assertEquals(listOf("scope", "instance", "revision", "payload"), db.columnNames("notification_event"))
+                assertEquals(seeded, db.rowSnapshot("notification_event"))
+                assertEquals(emptyList<List<String?>>(), db.rowSnapshot("notification_receipt"))
             }
         } finally {
             context.deleteDatabase(file)
@@ -225,13 +223,11 @@ class AndroidNotificationHistoryTest {
         }
     }
 
-    private fun storedPayload(
-        db: SQLiteDatabase,
-        scope: String,
-    ): String =
-        db.rawQuery("SELECT payload FROM notification_event WHERE scope = ?", arrayOf(scope)).use {
-            it.moveToFirst()
-            it.getString(0)
+    private fun SQLiteDatabase.columnNames(table: String): List<String> =
+        rawQuery("PRAGMA table_info($table)", null).use { rows ->
+            buildList {
+                while (rows.moveToNext()) add(rows.getString(1))
+            }
         }
 
     private fun assertCorruptNotificationFailsAsStorage(replacement: HistoryRowReplacement) {
@@ -245,10 +241,11 @@ class AndroidNotificationHistoryTest {
                 assertTrue(store.commit(scope.storageKey, notificationTestId(), "valid", posted))
                 assertTrue(store.commit(scope.storageKey, notificationTestId(), "corrupt", corrupt))
                 store.corruptLatestRow(scope.storageKey, protection, replacement)
+                val events = store.readableDatabase.rowSnapshot("notification_event")
                 val failure =
                     runBlocking { runCatching { deliveryWith(store).notificationHistory(listOf(scope)) } }
                 assertStorageFailure(failure.exceptionOrNull())
-                assertEquals(2, store.eventCount(scope.storageKey))
+                assertEquals(events, store.readableDatabase.rowSnapshot("notification_event"))
             }
         } finally {
             context.deleteDatabase(file)
@@ -300,28 +297,6 @@ class AndroidNotificationHistoryTest {
         )
         return payload
     }
-
-    private fun AndroidNotificationHistory.latestPayload(scope: String): String =
-        readableDatabase
-            .rawQuery(
-                "SELECT payload FROM notification_event WHERE scope = ? ORDER BY rowid DESC LIMIT 1",
-                arrayOf(scope),
-            ).use {
-                it.moveToFirst()
-                it.getString(0)
-            }
-
-    private fun AndroidNotificationHistory.receiptCount(scope: String): Int =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM notification_receipt WHERE scope = ?", arrayOf(scope)).use {
-            it.moveToFirst()
-            it.getInt(0)
-        }
-
-    private fun AndroidNotificationHistory.eventCount(scope: String): Int =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM notification_event WHERE scope = ?", arrayOf(scope)).use {
-            it.moveToFirst()
-            it.getInt(0)
-        }
 }
 
 private fun notificationTestId(): String = UUID.randomUUID().toString()

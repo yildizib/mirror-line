@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline
 
+import android.database.sqlite.SQLiteDatabase
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import org.junit.Assert.assertTrue
 
@@ -18,6 +19,17 @@ internal fun tamperCiphertext(encoded: String): String {
     bytes[index] = (bytes[index].toInt() xor 1).toByte()
     return encoder.encodeToString(bytes)
 }
+
+/**
+ * Every row of [table] in rowid order, each column read as text. Take it before a failing operation
+ * and compare it with a later snapshot; it does not depend on the code under test.
+ */
+internal fun SQLiteDatabase.rowSnapshot(table: String): List<List<String?>> =
+    rawQuery("SELECT * FROM $table ORDER BY rowid", null).use { rows ->
+        buildList {
+            while (rows.moveToNext()) add(List(rows.columnCount) { index -> rows.getString(index) })
+        }
+    }
 
 internal fun assertStorageFailure(failure: Throwable?) {
     assertTrue(

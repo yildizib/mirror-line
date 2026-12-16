@@ -49,17 +49,16 @@ class AndroidCallHistoryCorruptionTest {
             try {
                 AndroidCallStore(context, database, protection).use { store ->
                     assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", corrupt))
-                    val replaced =
-                        store.corruptHistoryRow(scope, corrupt) { _, seal ->
-                            seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
-                        }
-                    val receipts = store.receiptCount(scope)
+                    store.corruptHistoryRow(scope, corrupt) { _, seal ->
+                        seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
+                    }
+                    val history = store.readableDatabase.rowSnapshot("call_history")
+                    val receipts = store.readableDatabase.rowSnapshot("call_receipt")
                     val later = corrupt.copy(revision = corrupt.revision + 1)
                     val failure = runCatching { store.commit(scope, id(), "later-digest", later) }
                     assertStorageFailure(failure.exceptionOrNull())
-                    assertEquals(1, store.historyRowCount(scope))
-                    assertEquals(replaced, store.historyPayload(scope, corrupt))
-                    assertEquals(receipts, store.receiptCount(scope))
+                    assertEquals(history, store.readableDatabase.rowSnapshot("call_history"))
+                    assertEquals(receipts, store.readableDatabase.rowSnapshot("call_receipt"))
                 }
             } finally {
                 context.deleteDatabase(database)
@@ -79,13 +78,12 @@ class AndroidCallHistoryCorruptionTest {
                     store.grant(scope, ring.call.sim, true)
                     store.capture(scope, ring, expiry)
                     store.capture(scope, ring, expiry)
-                    val (corruptId, replaced) =
-                        store.corruptLatestPending(scope.key) { _, seal ->
-                            seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
-                        }
+                    store.corruptLatestPending(scope.key) { _, seal ->
+                        seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
+                    }
+                    val pending = store.readableDatabase.rowSnapshot("call_pending")
                     assertStorageFailure(runCatching { store.pending(scope, 0) }.exceptionOrNull())
-                    assertEquals(2, store.pendingRowCount(scope.key))
-                    assertEquals(replaced, store.pendingPayload(corruptId))
+                    assertEquals(pending, store.readableDatabase.rowSnapshot("call_pending"))
                 }
             } finally {
                 context.deleteDatabase(database)
@@ -106,9 +104,10 @@ class AndroidCallHistoryCorruptionTest {
                     assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", valid))
                     assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", corrupt))
                     store.corruptHistoryRow(scope, corrupt, replacement)
+                    val history = store.readableDatabase.rowSnapshot("call_history")
                     val failure = runCatching { delivery(store).callHistory(listOf(historyScope)) }
                     assertStorageFailure(failure.exceptionOrNull())
-                    assertEquals(2, store.historyRowCount(scope))
+                    assertEquals(history, store.readableDatabase.rowSnapshot("call_history"))
                 }
             } finally {
                 context.deleteDatabase(database)
@@ -163,40 +162,6 @@ class AndroidCallHistoryCorruptionTest {
         writableDatabase.execSQL("UPDATE call_pending SET payload = ? WHERE id = ?", arrayOf(payload, id))
         return id to payload
     }
-
-    private fun AndroidCallStore.historyPayload(
-        scope: String,
-        event: IncomingCallEvent,
-    ): String =
-        readableDatabase
-            .rawQuery(
-                "SELECT payload FROM call_history WHERE scope = ? AND id = ?",
-                arrayOf(scope, historyRowId(event)),
-            ).use {
-                it.moveToFirst()
-                it.getString(0)
-            }
-
-    private fun AndroidCallStore.pendingPayload(id: String): String =
-        readableDatabase.rawQuery("SELECT payload FROM call_pending WHERE id = ?", arrayOf(id)).use {
-            it.moveToFirst()
-            it.getString(0)
-        }
-
-    private fun AndroidCallStore.historyRowCount(scope: String): Int = countRows("call_history", scope)
-
-    private fun AndroidCallStore.pendingRowCount(scope: String): Int = countRows("call_pending", scope)
-
-    private fun AndroidCallStore.receiptCount(scope: String): Int = countRows("call_receipt", scope)
-
-    private fun AndroidCallStore.countRows(
-        table: String,
-        scope: String,
-    ): Int =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM $table WHERE scope = ?", arrayOf(scope)).use {
-            it.moveToFirst()
-            it.getInt(0)
-        }
 
     private suspend fun link(): VerifiedDeliveryLink {
         val fingerprint = checkNotNull(keys.fingerprint(keys.publicKey()))
