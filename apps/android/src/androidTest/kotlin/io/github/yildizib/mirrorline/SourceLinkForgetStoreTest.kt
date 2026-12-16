@@ -17,8 +17,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.time.Instant
 
@@ -108,7 +108,7 @@ class SourceLinkForgetStoreTest {
 
                 fixture.authority.save(fixture.linkedSource(CHALLENGE_NEW))
 
-                assertEquals(CHALLENGE_NEW, fixture.authority.load()?.offer?.offer?.challengeId)
+                assertEquals(CHALLENGE_NEW, fixture.authority.load()?.challengeId())
                 assertEquals("a new pairing uses the same signing key", signingBefore, fixture.keys.publicKey())
             } finally {
                 fixture.close()
@@ -208,3 +208,5 @@ private class ForgetFixture(
         val EXPIRES_AT: Instant = Instant.parse("2030-01-01T00:00:00Z")
     }
 }
+
+private fun LinkedSource.challengeId(): String = offer.offer.challengeId

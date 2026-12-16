@@ -68,10 +68,9 @@ internal class SourceLinkScriptedGateway : LinkLifecycleGateway {
 internal class SourceLinkProgressGateway : PairingGateway {
     var progressReply: suspend () -> PairingResult<PairingProgress> = { PairingResult.Unavailable }
 
-    override suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress> = progressReply()
+    override suspend fun sourceProgress(offer: SourcePairingOffer) = progressReply()
 
-    override suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer> =
-        unexpectedCall("createOffer")
+    override suspend fun createOffer(sourcePublicKey: String) = unexpectedCall("createOffer")
 
     override suspend fun claim(
         accessToken: String,

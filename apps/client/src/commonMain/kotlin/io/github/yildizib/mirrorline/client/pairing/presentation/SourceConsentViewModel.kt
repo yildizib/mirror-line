@@ -163,9 +163,10 @@ internal class SourceConsentViewModel(
 }
 
 private const val NOT_VERIFIED = "Could not verify this Source link."
+private const val REJECTED_SAVE_TEXT = "Could not verify the permission change."
+private const val UNAVAILABLE_SAVE_TEXT = "Could not save permissions. Retry this change."
 
-private fun SourceConsentState.isReadable(): Boolean =
-    !saving && status != LinkStatus.Removed && !forgotten
+private fun SourceConsentState.isReadable(): Boolean = !saving && status != LinkStatus.Removed && !forgotten
 
 private suspend fun readOrUnavailable(read: suspend () -> SourceLinkReading): SourceLinkReading {
     try {
@@ -188,14 +189,14 @@ private fun SourceConsentState.withReading(reading: SourceLinkReading): SourceCo
 private fun SourceConsentState.withSaveResult(
     consent: SourceConsent,
     result: PairingResult<Unit>,
-): SourceConsentState =
-    when (result) {
-        is PairingResult.Success -> copy(saving = false, saved = consent, retryRequired = false, error = null)
-        PairingResult.Rejected ->
-            copy(saving = false, retryRequired = false, error = "Could not verify the permission change.")
-        PairingResult.Unavailable ->
-            copy(saving = false, retryRequired = true, error = "Could not save permissions. Retry this change.")
+): SourceConsentState {
+    val settled = copy(saving = false)
+    return when (result) {
+        is PairingResult.Success -> settled.copy(saved = consent, retryRequired = false, error = null)
+        PairingResult.Rejected -> settled.copy(retryRequired = false, error = REJECTED_SAVE_TEXT)
+        PairingResult.Unavailable -> settled.copy(retryRequired = true, error = UNAVAILABLE_SAVE_TEXT)
     }
+}
 
 private fun SourceConsentState.withForgetResult(cleared: Boolean): SourceConsentState =
     if (cleared) {

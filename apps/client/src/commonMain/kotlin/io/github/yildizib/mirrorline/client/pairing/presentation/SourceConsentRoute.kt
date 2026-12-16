@@ -200,7 +200,9 @@ private fun SourceDisconnect(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Disconnect this Source?") },
-            text = { Text("MirrorLine removes this Source link from this phone. Original device data stays on this device.") },
+            text = {
+                Text("MirrorLine removes this Source link from this phone. Original device data stays on this device.")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

@@ -50,6 +50,7 @@ internal class PairingViewModel(
     private var exchange: PairingExchange? = null
     var sourceLink: SourceLinkSnapshot? = null
         private set
+
     /** The check made when a saved link was restored; a refusal still opens its consent screen. */
     var sourceReading: SourceLinkReading? = null
         private set
@@ -63,7 +64,10 @@ internal class PairingViewModel(
                 if (saved == null) {
                     PairingUiState()
                 } else {
-                    restoreSavedLink(saved)
+                    val verifier = SourceLinkVerification(gateway, connections.keys, connections.authority, trust)
+                    val reading = verifier.observe(saved)
+                    sourceReading = reading
+                    sourceLink = (reading as? SourceLinkReading.Observed)?.snapshot ?: unobservedSnapshot(saved)
                     PairingUiState(offer = saved.offer.offer, linked = true)
                 }
             }
@@ -141,21 +145,6 @@ internal class PairingViewModel(
         sourceReading = null
         mutableState.value = PairingUiState()
     }
-
-    private suspend fun restoreSavedLink(saved: LinkedSource) {
-        val verifier = SourceLinkVerification(gateway, connections.keys, connections.authority, trust)
-        val reading = verifier.observe(saved)
-        sourceReading = reading
-        sourceLink = (reading as? SourceLinkReading.Observed)?.snapshot ?: unobservedSnapshot(saved)
-    }
-
-    /** A saved link the server could not confirm still opens, with its consent unknown and unverified. */
-    private fun unobservedSnapshot(saved: LinkedSource): SourceLinkSnapshot =
-        SourceLinkSnapshot(
-            saved,
-            LinkTransition(LinkStatus.Active, saved.lifecycleRevision, DeviceRole.Primary),
-            SourceConsent(),
-        )
 
     private suspend fun refreshSource(offer: SourcePairingOffer): PairingUiState {
         val progress = gateway.sourceProgress(offer).requireSuccess()
@@ -235,3 +224,11 @@ private fun <T> PairingResult<T>.requireSuccess(): T =
         PairingResult.Rejected -> throw PairingRejected()
         PairingResult.Unavailable -> throw PairingUnavailable()
     }
+
+/** A saved link the server could not confirm still opens, with its consent unknown and unverified. */
+private fun unobservedSnapshot(saved: LinkedSource): SourceLinkSnapshot =
+    SourceLinkSnapshot(
+        saved,
+        LinkTransition(LinkStatus.Active, saved.lifecycleRevision, DeviceRole.Primary),
+        SourceConsent(),
+    )

@@ -158,9 +158,8 @@ class SourceConsentForgetTest {
     private fun refusedModel(
         gateway: SourceLinkScriptedGateway,
         authority: SourceLinkRecordingAuthority,
-        progress: SourceLinkProgressGateway = SourceLinkProgressGateway().apply {
-            progressReply = { PairingResult.Rejected }
-        },
+        progress: SourceLinkProgressGateway =
+            SourceLinkProgressGateway().apply { progressReply = { PairingResult.Rejected } },
     ): SourceConsentViewModel {
         gateway.removalReply = PairingResult.Rejected
         val model = consentModel(gateway, authority, progress, accepts = true)

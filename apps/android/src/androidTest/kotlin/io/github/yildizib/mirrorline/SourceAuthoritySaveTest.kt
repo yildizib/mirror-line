@@ -31,7 +31,7 @@ class SourceAuthoritySaveTest {
 
                 fixture.authority.save(fixture.link(CHALLENGE_NEW))
 
-                assertEquals(CHALLENGE_NEW, fixture.authority.load()?.offer?.offer?.challengeId)
+                assertEquals(CHALLENGE_NEW, fixture.authority.load()?.challengeId())
             } finally {
                 fixture.close()
             }
@@ -48,7 +48,7 @@ class SourceAuthoritySaveTest {
 
                 fixture.authority.save(fixture.link(CHALLENGE_NEW))
 
-                assertEquals(CHALLENGE_NEW, fixture.authority.load()?.offer?.offer?.challengeId)
+                assertEquals(CHALLENGE_NEW, fixture.authority.load()?.challengeId())
             } finally {
                 fixture.close()
             }
@@ -78,14 +78,13 @@ private class SaveFixture(
             )
         val exchange = PairingExchange(transcript, publicKey, publicKey, 1, null)
         val approval = PairingApproval(1, EXPIRES_AT, "confirmation-fixture", "authorization-fixture")
-        return LinkedSource(SourcePairingOffer(transcript.offer, "credential-$challenge", null), exchange, approval, 1, 0)
+        val offer = SourcePairingOffer(transcript.offer, "credential-$challenge", null)
+        return LinkedSource(offer, exchange, approval, 1, 0)
     }
 
     fun markRemovalPending() {
-        context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean("source_removal_pending", true)
-            .commit()
+        val preferences = context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
+        preferences.edit().putBoolean("source_removal_pending", true).commit()
     }
 
     suspend fun close() {
@@ -96,3 +95,5 @@ private class SaveFixture(
         val EXPIRES_AT: Instant = Instant.parse("2030-01-01T00:00:00Z")
     }
 }
+
+private fun LinkedSource.challengeId(): String = offer.offer.challengeId
