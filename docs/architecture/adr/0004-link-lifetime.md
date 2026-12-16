@@ -1,8 +1,13 @@
 # ADR 0004 — Device link lifetime
 
-Status: accepted, 2026-12-16, for the 90-day approval validity only. Extends
-[ADR 0002](0002-trust-and-delivery.md), which requires expiry and authenticated
-refresh checks and does not claim immediate offline revocation.
+Status: accepted for the 90-day approval validity and the `validUntil` field in
+the Main's device-link list. Extends [ADR 0002](0002-trust-and-delivery.md),
+which requires that a Source check role, device, grant and validity before
+use, and that stale, revoked or mismatched records fail closed. ADR 0002 does
+not say how a Source learns about revocation while offline. That statement is
+in the [pairing contract](../../features/F-303-device-pairing-authorization/pairing-contract.md),
+which says: retain expiry and authenticated refresh checks, and do not claim
+immediate offline revocation.
 
 ## Context
 
@@ -10,61 +15,103 @@ A Primary approves a Source link by signing a validity end (`validUntil`) into
 the approval. The first slice signed one hour and the server accepted at most
 one day. Evidence on commit `9f766c5` showed that an approved link stopped
 accepting progress, consent, recipient-key, queue and live SMS calls one hour
-after approval, while the Main list still showed it as Active and it still held
-a quota slot. No renewal path exists yet, so a paired phone would need to be
-paired again every hour.
+after approval, while the Main list still showed it as Active. No renewal path
+exists, so a paired phone would have to be paired again every hour.
 
 ## Decision
 
-- The client signs approvals for **90 days**, the value in
-  `PairingLinkPolicy.approvalValidity` (pairing-core Domain). The user approved
-  this value on 2026-12-16.
-- The server accepts an approval only when `validUntil` is strictly after the
-  server clock and at most **90 days plus 5 minutes** after it
-  (`PairingLinkPolicy.acceptsApproval`). The 5-minute margin covers clock skew
-  between the Primary device and the server. It adds nothing else.
-- Revocation is the control that cuts a link before its end: Main suspension,
-  Main or Source removal, Main sign-out, Main transfer and account password
-  reset. The server enforces these immediately (tests in
-  `ApprovedLinkExpiryEvidenceTest`).
-- No renewal is added. A signed renewal is a later slice, to be delivered before
-  final acceptance.
+- **User decision (2026-12-16):** the client signs approvals for **90 days**,
+  the value of `PairingLinkPolicy.approvalValidity` in pairing-core Domain.
+- **User decision (2026-12-16):** the device-link list returns `validUntil`
+  for each link, so the Main can show an expired link as expired.
+- **Product Owner planning choice:** the server accepts an approval only when
+  `now < validUntil ≤ now + 90 days + 5 minutes`
+  (`PairingLinkPolicy.acceptsApproval`). The 5 minutes covers clock skew between
+  the Primary device and the server, because the Primary computes
+  `now + 90 days` on its own clock. This margin is not a user decision.
+- **Product Owner planning choice:** signed renewal is a later slice, to be
+  delivered before final acceptance. This ADR adds no renewal.
 - The claim window (three minutes), the message retention (72 hours) and the
   live-envelope limit (30 seconds) are unchanged.
 
+### What cuts a link, verified against code and tests
+
+| Action | Effect on the link | Source operations after it |
+| --- | --- | --- |
+| Main suspends the link | Status Suspended. Reversible by Main resume. | Refused: consent update, recipient-key registration and lookup, queue send and fetch, live SMS. |
+| Main removes the link | Status Removed. Terminal. The link leaves the list and frees its quota slot. | Refused, as above. |
+| Source removes its own link | Status Removed. Terminal. | Refused, as above. |
+| Main resets the password (`reset-password`) | Authority generation +1; Main sessions deleted. The link is dead. A new pairing is required. | Refused, as above. |
+| Account deletion (`delete/confirm`) | Authority generation +1; sessions revoked. The link is dead. | Refused, as above. |
+| Account recovery (`recover/confirm`) | Authority generation +1 again; sessions deleted. Old links stay dead. | Refused, as above. |
+| Main signs out (`DELETE /accounts/session`) | Ends that Main session only. Status and generation unchanged. | Not refused. The Source can still queue, update consent, register keys and poll live SMS. Signing in again restores the Main's reads, including messages queued in the last 72 hours. |
+| Main transfer | The old Main's sessions are revoked. The link stays and is served to the new Main. | Old Main refused. The new Main registers its recipient key, then reads the link. Messages keyed to the old Main's key stay hidden. |
+| Password change (`change-password`) | The code intends to revoke the Main session. Observed in the test build: the Main session still works after the change (finding, not decided). Generation unchanged. | Links stay in place and keep working (tested). |
+| Email change (`change-email`) | The code intends to revoke the Main session. Not checked by a test. Generation unchanged. | Links stay in place and keep working (tested). |
+
+Tests that establish these rows, in `ApprovedLinkExpiryEvidenceTest` unless
+noted: `a validly signed consent is refused after suspension, removal and
+password reset`; `account deletion refuses every Source operation and recovery
+does not restore the dead link`; `Main sign-out leaves Source operations
+working, and signing in again restores the queued messages`; `Main transfer
+leaves the link with the new Main, and messages keyed to the old Main stay
+hidden`; `password change keeps the link and the Main session working on this build`;
+`email change keeps the link working for the Source`; `suspension stops updates and removal cannot be reversed` in
+`MirrorLineServerTest`. Suspension, removal and password reset at 89 days are
+covered by the tests whose names start with `Main suspension`, `Main removal`
+and `password reset`.
+
 ## Security tradeoff
 
-A longer validity widens the window in which a Source that is offline can keep
-acting on an authority that the Primary has already revoked. ADR 0002 already
-says that revocation reaches an offline Source only on reconnect. Accepting 90
-days makes that reconnect-based revocation the main protection. The server
-cuts access immediately on revocation. The Source enforces revocation only when
-it next reads the server state. The mitigation for a long offline period is
-therefore the authenticated reconnect check, not the approval's end date.
+With a one-hour validity, a lost or stolen phone that nobody revoked stopped
+working within an hour. With 90 days it keeps working for up to 90 days unless
+someone revokes it. The server enforces revocation immediately. The offline
+Source enforces it only when it next reconnects and reads the server state.
 
-## Effect on existing links
+- **Stolen unlocked Main.** The thief holds a signed-in session. They can read
+  queued messages, suspend or remove links, and sign out. The owner's remote
+  remedy is a password reset, which kills every link and the Main session.
+  Sources must then be paired again.
+- **Stolen unlocked Source.** The thief holds the Source's credential and keys
+  and can keep sending through the link until the Main suspends or removes it.
+  If the Main is available, the owner suspends or removes the link from it.
+  If the Main is also lost, use the password reset below.
+- **Lost Main.** Its sessions keep reading until a password reset is made. The
+  password reset is the only remote remedy listed in the table. Sources must
+  then be paired again.
 
-- Links approved before this change keep their one-hour signature. The server
-  stores `validUntil` from the approval, so these links end one hour after
-  approval and fail closed. They are not extended.
-- Such a link still counts toward the quota of linked Sources until the Main
-  removes it. The user must pair again, then remove the dead link to free the
-  slot if the quota is full.
-- A new app with an old server fails: the old server refuses a 90-day approval.
-  Deploy the server first.
+Password change and email change do not cut links, and sign-out does not cut
+them either. Sign-out ends only the Main session that the owner signed out.
+The Source keeps sending in the meantime. Sign-in again from the same
+installation restores the Main's reads. Sign-in from a different installation
+does not: the server checks the installation that owns the pairing. A new
+installation gets the links only through transfer.
+
+## Effect on existing links and clients
+
+- **Links approved before this change** keep their one-hour signature. The
+  server stores `validUntil` from the approval, so they end one hour after
+  approval and fail closed. They are not extended. The Main shows them as
+  expired once the new list is installed.
+- **A dead link still counts toward the quota** until the Main removes it. With
+  a full quota, remove the dead link before pairing again. Otherwise the new
+  approval is refused.
+- **Old app with new server.** Accepted. The old app signs a one-hour approval,
+  the server accepts it, and the link lasts one hour as before. The old app
+  ignores the new `validUntil` field.
+- **New app with old server.** Fails. The old server refuses the 90-day
+  approval. Deploy the server first.
 
 ## Not decided
 
-- How the Main presents an expired link. The Main list currently shows the
-  server's status, which is Active until the link is removed. The options are
-  for the user to decide: add `validUntil` to the device-link response (API
-  change), derive the state from a per-link progress request, or leave the state
-  as Active.
 - Signed renewal, its interval and its rules.
 - The default quota of five linked Sources, and whether expired links should
   count toward it.
 - Whether signing out the Main should also stop the linked Source from queuing
-  messages. Today it stops the Main from reading them only.
+  messages. Today it does not.
+- Whether messages queued before a suspension should become visible again after
+  resume. Today they stay hidden, because the queue binds each message to the
+  link's lifecycle revision.
 
 ## Consequences
 

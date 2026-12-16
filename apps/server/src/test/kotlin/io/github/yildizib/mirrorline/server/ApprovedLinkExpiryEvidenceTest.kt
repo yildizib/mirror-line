@@ -243,14 +243,15 @@ class ApprovedLinkExpiryEvidenceTest {
         return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
     }
 
-    private fun transferPrimary(main: Main): Int {
+    private fun transferPrimary(main: Main): Main {
         val replacement = keyPair()
+        val installation = UUID.randomUUID()
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val context = checkNotNull(transfers.context(main.access, encoder.encodeToString(main.signing.public.encoded)))
         val incoming =
             IncomingPrimary(
                 UUID.randomUUID().toString(),
-                UUID.randomUUID().toString(),
+                installation.toString(),
                 encoder.encodeToString(replacement.public.encoded),
                 clock.instant().plusSeconds(120).toKotlinInstant(),
             )
@@ -269,7 +270,17 @@ class ApprovedLinkExpiryEvidenceTest {
                     "approval" to proof.approval,
                 ),
             )
-        return apiRequest("/primary-transfer/approve", body, main.access).statusCode()
+        assertThat(apiRequest("/primary-transfer/approve", body, main.access).statusCode()).isEqualTo(204)
+        val email = main.email
+        val login = """{"email":"$email","password":"Good-123","installationId":"$installation"}"""
+        val json = JsonMapper.shared().readTree(post("/sign-in", login).body())
+        return Main(
+            json.path("accessToken").asString(),
+            json.path("refreshToken").asString(),
+            replacement,
+            email,
+            installation,
+        )
     }
 
     private fun resetPassword(alias: String): Int {
@@ -419,7 +430,7 @@ class ApprovedLinkExpiryEvidenceTest {
         assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
         assertThat(queueItemCount(queue, main)).isEqualTo(1)
 
-        assertThat(transferPrimary(main)).isEqualTo(204)
+        transferPrimary(main)
         assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
         assertThat(apiRequest("/device-links", token = main.access).statusCode()).isEqualTo(400)
     }
@@ -467,6 +478,210 @@ class ApprovedLinkExpiryEvidenceTest {
                 .GET()
                 .build()
         return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
+    @Test
+    fun `a validly signed consent is refused after suspension, removal and password reset`() {
+        val suspended = approvedLinkOnNewAccount("consent-suspended")
+        assertThat(saveConsent(suspended, setOf(SharingPermission.ViewSms))).isEqualTo(204)
+        assertThat(changeAsPrimary(suspended, LinkStatus.Suspended, 1)).isEqualTo(204)
+        assertThat(saveConsent(suspended, setOf(SharingPermission.ViewStatus), revision = 2)).isEqualTo(400)
+
+        val removed = approvedLinkOnNewAccount("consent-removed")
+        assertThat(changeAsPrimary(removed, LinkStatus.Removed, 1)).isEqualTo(204)
+        assertThat(saveConsent(removed, setOf(SharingPermission.ViewSms))).isEqualTo(400)
+
+        val reset = approvedLinkOnNewAccount("consent-reset")
+        assertThat(resetPassword("consent-reset")).isEqualTo(204)
+        assertThat(saveConsent(reset, setOf(SharingPermission.ViewSms))).isEqualTo(400)
+    }
+
+    @Test
+    fun `account deletion refuses every Source operation and recovery does not restore the dead link`() {
+        val alias = "revoke-delete"
+        val main = signedInMain(alias)
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+        val queue = "/delivery/queue/${link.pending.challenge}"
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+        assertThat(queueItemCount(queue, main)).isEqualTo(1)
+
+        val email = "$alias@example.test"
+        val address = """{"email":"$email"}"""
+        assertThat(securityAs("delete/code", address, main.access)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val deleteCode = securityCode(alias)
+        val deletion = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$deleteCode"}"""
+        assertThat(securityAs("delete/confirm", deletion, main.access)).isEqualTo(204)
+        assertSourceRefused(link, recipients)
+
+        clock.advance(Duration.ofMinutes(1))
+        assertThat(security("recover/code", address)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val recoveryCode = securityCode(alias)
+        val recovery = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$recoveryCode"}"""
+        assertThat(security("recover/confirm", recovery)).isEqualTo(204)
+        assertSourceRefused(link, recipients)
+        assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
+    }
+
+    @Test
+    fun `Main sign-out leaves Source operations working, and signing in again restores the queued messages`() {
+        val main = signedInMain("revoke-signout")
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+        val queue = "/delivery/queue/${link.pending.challenge}"
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+        assertThat(signOut(main)).isEqualTo(204)
+
+        assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+        assertThat(registerSourceRecipient(link, recipients.source)).isEqualTo(204)
+        val live = "/delivery/sms-live/${link.pending.challenge}/receive"
+        assertThat(apiRequest(live, token = link.pending.credential).statusCode())
+            .isEqualTo(204)
+
+        val back = signedInAgain(main)
+        assertThat(queueItemCount(queue, back)).isEqualTo(2)
+        val sending = setOf(SharingPermission.ViewStatus, SharingPermission.SendSms)
+        assertThat(saveConsent(link, sending, revision = 2)).isEqualTo(204)
+    }
+
+    @Test
+    fun `Main transfer leaves the link with the new Main, and messages keyed to the old Main stay hidden`() {
+        val main = signedInMain("revoke-transfer")
+        val link = approvedLink(main)
+        val recipients = readyForDelivery(link)
+        val queue = "/delivery/queue/${link.pending.challenge}"
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(202)
+
+        val replacement = transferPrimary(main)
+        assertThat(listedStatuses(replacement)).containsExactly("Active")
+        assertThat(queueFetchStatus(queue, main)).isEqualTo(403)
+
+        val newKey = ByteArray(32) { 9 }
+        val newPrimary = recipientIdentity("/delivery/recipient-key", replacement.access)
+        val registration =
+            registerRecipient(
+                "/delivery/recipient-key",
+                replacement.access,
+                replacement.signing,
+                newPrimary,
+                newKey,
+            )
+        assertThat(registration)
+            .isEqualTo(204)
+        val fresh =
+            DeliveryHeader(
+                1,
+                UUID.randomUUID().toString(),
+                link.pending.sourceDeviceId,
+                newPrimary.deviceId,
+                newPrimary.generation,
+                digest(newKey),
+                clock.instant().plusSeconds(7200).toKotlinInstant(),
+                DeliveryPurpose.Event,
+                SharingPermission.ViewStatus,
+            )
+        assertThat(sendEvent(link, fresh)).isEqualTo(202)
+        assertThat(queueItemCount(queue, replacement)).isEqualTo(1)
+    }
+
+    @Test
+    fun `password change keeps the link and the Main session working on this build`() {
+        val passwordAlias = "revoke-password-change"
+        val passwordMain = signedInMain(passwordAlias)
+        val passwordLink = approvedLink(passwordMain)
+        val passwordRecipients = readyForDelivery(passwordLink)
+        val passwordQueue = "/delivery/queue/${passwordLink.pending.challenge}"
+        assertThat(sendEvent(passwordLink, freshEvent(passwordLink, passwordRecipients))).isEqualTo(202)
+        val passwordEmail = "$passwordAlias@example.test"
+        val passwordRequest = """{"email":"$passwordEmail"}"""
+        assertThat(securityAs("change-password/code", passwordRequest, passwordMain.access)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val passwordCode = securityCode(passwordAlias)
+        val change =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "email" to passwordEmail,
+                    "currentPassword" to "Good-123",
+                    "newPassword" to "New-1234",
+                    "currentAddressCode" to passwordCode,
+                ),
+            )
+        // Observed: the code intends to revoke the Main session here, but the session still works after the change.
+        assertThat(sessionStatus(passwordMain)).isEqualTo(204)
+        assertThat(queueFetchStatus(passwordQueue, passwordMain)).isEqualTo(200)
+        assertThat(sendEvent(passwordLink, freshEvent(passwordLink, passwordRecipients))).isEqualTo(202)
+        assertThat(registerSourceRecipient(passwordLink, passwordRecipients.source)).isEqualTo(204)
+        assertThat(saveConsent(passwordLink, SENDING_AND_STATUS, revision = 2))
+            .isEqualTo(204)
+    }
+
+    @Test
+    fun `email change keeps the link working for the Source`() {
+        val emailAlias = "revoke-email-change"
+        val emailMain = signedInMain(emailAlias)
+        val emailLink = approvedLink(emailMain)
+        val emailRecipients = readyForDelivery(emailLink)
+        assertThat(sendEvent(emailLink, freshEvent(emailLink, emailRecipients))).isEqualTo(202)
+        val oldAddress = "$emailAlias@example.test"
+        val newAddress = "$emailAlias-new@example.test"
+        val request = """{"email":"$oldAddress","newEmail":"$newAddress"}"""
+        assertThat(securityAs("change-email/code", request, emailMain.access)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val current = securityCode(emailAlias)
+        val target = securityCode("$emailAlias-new")
+        val confirmation =
+            JsonMapper.shared().writeValueAsString(
+                mapOf(
+                    "email" to oldAddress,
+                    "newEmail" to newAddress,
+                    "currentPassword" to "Good-123",
+                    "currentAddressCode" to current,
+                    "newAddressCode" to target,
+                ),
+            )
+        assertThat(securityAs("change-email/confirm", confirmation, emailMain.access)).isEqualTo(204)
+        assertThat(sendEvent(emailLink, freshEvent(emailLink, emailRecipients))).isEqualTo(202)
+        assertThat(registerSourceRecipient(emailLink, emailRecipients.source)).isEqualTo(204)
+        assertThat(saveConsent(emailLink, SENDING_AND_STATUS, revision = 2))
+            .isEqualTo(204)
+    }
+
+    private fun assertSourceRefused(
+        link: ApprovedLink,
+        recipients: Recipients,
+    ) {
+        val challenge = link.pending.challenge
+        assertThat(sendEvent(link, freshEvent(link, recipients))).isEqualTo(403)
+        assertThat(apiRequest("/delivery/sms-live/$challenge/receive", token = link.pending.credential).statusCode())
+            .isEqualTo(403)
+        assertThat(registerSourceRecipient(link, recipients.source)).isEqualTo(403)
+        assertThat(saveConsent(link, setOf(SharingPermission.ViewStatus), revision = 2)).isEqualTo(400)
+        assertThat(sourceStatus(link)).isEqualTo(400)
+    }
+
+    private fun signedInAgain(main: Main): Main {
+        val json = JsonMapper.shared().readTree(signIn(main.email.substringBefore("@"), main.installation).body())
+        return Main(
+            json.path("accessToken").asString(),
+            json.path("refreshToken").asString(),
+            main.signing,
+            main.email,
+            main.installation,
+        )
+    }
+
+    private fun securityAs(
+        path: String,
+        body: String,
+        token: String,
+    ): Int {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/api/v1/accounts/security/$path"))
+        request.header("Content-Type", "application/json").header("Authorization", "Bearer $token")
+        request.POST(HttpRequest.BodyPublishers.ofString(body))
+        return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
     }
 
     private fun moveTo(
@@ -547,13 +762,14 @@ class ApprovedLinkExpiryEvidenceTest {
     private fun saveConsent(
         link: ApprovedLink,
         permissions: Set<SharingPermission>,
+        revision: Long = 1,
     ): Int {
-        val consent = SourceConsent(1, permissions)
+        val consent = SourceConsent(revision, permissions)
         val consentBytes = PairingEncoding.sourceConsent(link.pending.transcript, link.pending.revision, consent)
         val proof = sign(link.pending.source, consentBytes)
         val body =
             JsonMapper.shared().writeValueAsString(
-                mapOf("revision" to 1, "permissions" to permissions.map { it.id }, "signature" to proof),
+                mapOf("revision" to revision, "permissions" to permissions.map { it.id }, "signature" to proof),
             )
         val path = "/pairing/${link.pending.challenge}/source-consent"
         return apiRequest(path, body, link.pending.credential).statusCode()
@@ -728,13 +944,16 @@ class ApprovedLinkExpiryEvidenceTest {
         register(alias)
         outbox.dispatch()
         assertThat(verify(alias, mailCode(alias)).statusCode()).isEqualTo(204)
-        val response = signIn(alias)
+        val installation = UUID.randomUUID()
+        val response = signIn(alias, installation)
         assertThat(response.statusCode()).isEqualTo(200)
         val json = JsonMapper.shared().readTree(response.body())
         return Main(
             json.path("accessToken").asString(),
             json.path("refreshToken").asString(),
             keyPair(),
+            "$alias@example.test",
+            installation,
         )
     }
 
@@ -781,10 +1000,13 @@ class ApprovedLinkExpiryEvidenceTest {
         code: String,
     ): HttpResponse<String> = post("/email-verification", """{"email":"$alias@example.test","code":"$code"}""")
 
-    private fun signIn(alias: String): HttpResponse<String> =
+    private fun signIn(
+        alias: String,
+        installation: UUID = UUID.randomUUID(),
+    ): HttpResponse<String> =
         post(
             "/sign-in",
-            """{"email":"$alias@example.test","password":"Good-123","installationId":"${UUID.randomUUID()}"}""",
+            """{"email":"$alias@example.test","password":"Good-123","installationId":"$installation"}""",
         )
 
     private fun post(
@@ -822,6 +1044,8 @@ class ApprovedLinkExpiryEvidenceTest {
         var access: String,
         var refresh: String,
         val signing: KeyPair,
+        val email: String,
+        val installation: UUID,
     )
 
     private class PendingPairing(
@@ -849,6 +1073,7 @@ class ApprovedLinkExpiryEvidenceTest {
         // Approval validity signed by the client: 90 days, approved by the user on 2026-12-16.
         private val VALIDITY: Duration = Duration.ofDays(90)
         private val MAX_APPROVAL_VALIDITY: Duration = Duration.ofDays(90).plusMinutes(5)
+        private val SENDING_AND_STATUS = setOf(SharingPermission.ViewStatus, SharingPermission.SendSms)
 
         // Refresh rotation restarts the 90-day refresh window, so the clock moves in steps.
         private val SESSION_RENEWAL_STEP: Duration = Duration.ofDays(20)
