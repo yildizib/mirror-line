@@ -46,7 +46,6 @@ class PairingRestoreTest {
         accepts: Boolean,
     ) = sourceLinkConnections(
         SourceLinkScriptedGateway(),
-        { false },
         SourceLinkRecordingAuthority(),
         progress,
         SourceLinkFixedKeys(accepts),

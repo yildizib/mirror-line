@@ -64,9 +64,7 @@ private class SaveFixture(
     private val context: Context,
 ) {
     private val keys = AndroidPairingKeys(context)
-    private val crypto = AndroidDeliveryCrypto(keys)
-    private val recipients = AndroidRecipientKeys(context, keys, crypto)
-    val authority = AndroidPairingAuthorityStore(context, keys, recipients, AndroidDeliveryStore(context))
+    val authority = AndroidPairingAuthorityStore(context, keys, AndroidDeliveryStore(context))
 
     suspend fun link(challenge: String): LinkedSource {
         val publicKey = keys.publicKey()

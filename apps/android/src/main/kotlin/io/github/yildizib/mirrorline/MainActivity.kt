@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
             }
         val calls = AndroidCallDelivery(context, callStore, crypto, keys, fixture.queue, callNotifications)
         val api = LocalPairingApi(keys)
-        val authority = AndroidPairingAuthorityStore(context, keys, recipientKeys, deliveryStore, smsOutbox)
+        val authority = AndroidPairingAuthorityStore(context, keys, deliveryStore, smsOutbox)
         val directory = LocalDeliveryKeys(recipientKeys)
         val liveCrypto = AndroidLiveSmsCrypto(keys, crypto, recipientKeys)
         val sourceLinks = AndroidSourceSmsLinks(authority, api, keys, directory)
@@ -129,7 +129,6 @@ class MainActivity : ComponentActivity() {
                     .getSystemService(ClipboardManager::class.java)
                     ?.setPrimaryClip(ClipData.newPlainText("Call number", number))
             },
-            mainSessionPresent = { mainSessionOnThisPhone(context) },
         )
     }
 

@@ -2,7 +2,6 @@ package io.github.yildizib.mirrorline.client.pairing.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.yildizib.mirrorline.client.account.application.SessionStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
@@ -33,8 +32,6 @@ internal data class SourceConsentState(
     val error: String? = null,
     /** The server refused this link on its last answer. Only then is "Forget this link" offered. */
     val refusedByServer: Boolean = false,
-    /** A Main session shares this phone's keys. Starts true, so disconnect stays closed until checked. */
-    val mainSessionOnDevice: Boolean = true,
     val forgotten: Boolean = false,
     val forgetFailed: Boolean = false,
 )
@@ -67,13 +64,6 @@ internal class SourceConsentViewModel(
         )
     val state = mutableState.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            val present = mainSessionOnPhone()
-            mutableState.update { it.copy(mainSessionOnDevice = present) }
-        }
-    }
-
     fun toggle(permission: SharingPermission) {
         val current = state.value
         if (current.saving || current.retryRequired) return
@@ -99,28 +89,22 @@ internal class SourceConsentViewModel(
         if (!state.value.isReadable()) return
         mutableState.update { it.copy(saving = true) }
         viewModelScope.launch {
-            val reading = readOrUnavailable { verification.observe(link) }
-            applyReading(reading)
+            applyReading(readOrUnavailable { verification.observe(link) })
         }
     }
 
-    /** Sends the server a removal, but only when no Main session on this phone shares the keys. */
+    /** Sends the server a removal of this Source link. The device keys are kept. */
     fun disconnect() {
-        val current = state.value
-        if (!current.isReadable() || current.mainSessionOnDevice) return
+        if (!state.value.isReadable()) return
         mutableState.update { it.copy(saving = true) }
         viewModelScope.launch {
-            if (mainSessionOnPhone()) {
-                mutableState.update { it.copy(saving = false, mainSessionOnDevice = true) }
-            } else {
-                applyReading(readOrUnavailable { removeAndObserve() })
-            }
+            applyReading(readOrUnavailable { removeAndObserve() })
         }
     }
 
     /**
      * Local only, and only after the user confirmed it. Removes this link's authority record,
-     * grants and outbox. Device keys are kept while a Main session needs them.
+     * grants and outbox. The device keys are kept.
      */
     fun forget() {
         val current = state.value
@@ -131,13 +115,6 @@ internal class SourceConsentViewModel(
             mutableState.update { it.withForgetResult(cleared) }
         }
     }
-
-    private suspend fun mainSessionOnPhone(): Boolean =
-        try {
-            connections.mainSessionPresent()
-        } catch (_: SessionStorageException) {
-            true
-        }
 
     private suspend fun clearAuthority(): Boolean =
         try {
@@ -187,7 +164,8 @@ internal class SourceConsentViewModel(
 
 private const val NOT_VERIFIED = "Could not verify this Source link."
 
-private fun SourceConsentState.isReadable(): Boolean = !saving && status != LinkStatus.Removed && !forgotten
+private fun SourceConsentState.isReadable(): Boolean =
+    !saving && status != LinkStatus.Removed && !forgotten
 
 private suspend fun readOrUnavailable(read: suspend () -> SourceLinkReading): SourceLinkReading {
     try {

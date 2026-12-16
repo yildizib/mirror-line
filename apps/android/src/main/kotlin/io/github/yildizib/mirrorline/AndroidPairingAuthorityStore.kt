@@ -1,7 +1,6 @@
 package io.github.yildizib.mirrorline
 
 import android.content.Context
-import io.github.yildizib.mirrorline.client.account.application.SessionStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.LinkedSource
 import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthorityStore
 import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
@@ -27,21 +26,9 @@ private const val REMOVAL_PENDING = "source_removal_pending"
 /** One lock per process for every write to the Source authority, so saves and removals never interleave. */
 private val authorityLock = Mutex()
 
-/**
- * True while a Main session is stored on this phone, so device-wide keys must survive a Source-only
- * removal. An unreadable session counts as present: keeping keys is the safe side.
- */
-internal suspend fun mainSessionOnThisPhone(context: Context): Boolean =
-    try {
-        AndroidSessionStore(context).read() != null
-    } catch (_: SessionStorageException) {
-        true
-    }
-
 internal class AndroidPairingAuthorityStore(
     private val context: Context,
     private val keys: AndroidPairingKeys,
-    private val recipientKeys: AndroidRecipientKeys,
     private val deliveryStore: AndroidDeliveryStore,
     private val smsOutbox: AndroidSmsOutbox = AndroidSmsOutbox(context),
 ) : PairingAuthorityStore {
@@ -109,6 +96,7 @@ internal class AndroidPairingAuthorityStore(
             }
         }
 
+    /** Removes this link's record, grants, outboxes and its record key. Device signing and recipient keys are kept. */
     override suspend fun clear() {
         withContext(Dispatchers.IO) {
             authorityLock.withLock { clearLocked() }
@@ -126,7 +114,6 @@ internal class AndroidPairingAuthorityStore(
             smsOutbox.clear()
             AndroidCallStore(context).use { it.clearSource() }
             AndroidNotificationOutbox(context).use { it.clear() }
-            if (!mainSessionOnThisPhone(context)) clearSharedDeviceKeys()
             encryption.clear()
             val editor = preferences.edit().remove(AUTHORITY_RECORD).remove(REMOVAL_PENDING)
             requireCommit(editor.commit())
@@ -135,12 +122,6 @@ internal class AndroidPairingAuthorityStore(
         } catch (cause: GeneralSecurityException) {
             throw PairingStorageException(cause)
         }
-    }
-
-    /** Device keys are shared with a Main on this phone, so they stay while its session is stored. */
-    private fun clearSharedDeviceKeys() {
-        recipientKeys.clear()
-        keys.clear()
     }
 
     private fun requireCommit(committed: Boolean) {

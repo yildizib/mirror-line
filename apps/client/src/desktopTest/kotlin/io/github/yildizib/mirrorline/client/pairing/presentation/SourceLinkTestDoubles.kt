@@ -173,10 +173,9 @@ internal fun sourceLinkRow(
     status: LinkStatus = LinkStatus.Active,
 ): SourceLink = SourceLink(challenge, "$challenge-device", 1, status, 1)
 
-/** Connections for tests: link, keys, authority, progress and session presence are fakes; the rest fail on use. */
+/** Connections for tests: link, keys, authority and progress are fakes; the rest fail on use. */
 internal fun sourceLinkConnections(
     links: LinkLifecycleGateway,
-    mainSessionOnPhone: suspend () -> Boolean,
     authority: PairingAuthorityStore = SourceLinkRecordingAuthority(),
     progress: SourceLinkProgressGateway = SourceLinkProgressGateway(),
     keys: PairingDeviceKeys = SourceLinkFixedKeys(),
@@ -191,7 +190,6 @@ internal fun sourceLinkConnections(
     deliveryKeys = sourceLinkUnused<DeliveryKeyGateway>("deliveryKeys"),
     deliveryEvents = sourceLinkUnused<DeliveryEventGateway>("deliveryEvents"),
     deliveryWake = emptyFlow(),
-    mainSessionPresent = mainSessionOnPhone,
 )
 
 /** Polls a value on the test thread until the condition holds; the ViewModels update on the Swing dispatcher. */

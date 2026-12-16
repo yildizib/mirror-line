@@ -87,15 +87,6 @@ internal class AndroidPairingKeys(
 
     override fun digest(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 
-    fun clear() {
-        synchronized(pairingKeyLock) {
-            encryption.clear()
-            if (!preferences.edit().remove(PAIRING_SEED).commit()) {
-                throw IOException("Could not clear device signing key.")
-            }
-        }
-    }
-
     private fun signingKey(): Ed25519PrivateKeyParameters =
         synchronized(pairingKeyLock) {
             val saved = preferences.getString(PAIRING_SEED, null)

@@ -26,7 +26,6 @@ import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReadin
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
 import io.github.yildizib.mirrorline.client.resources.Res
-import io.github.yildizib.mirrorline.client.resources.source_disconnect_main_session
 import io.github.yildizib.mirrorline.client.resources.source_forget_action
 import io.github.yildizib.mirrorline.client.resources.source_forget_body
 import io.github.yildizib.mirrorline.client.resources.source_forget_cancel
@@ -35,6 +34,7 @@ import io.github.yildizib.mirrorline.client.resources.source_forget_title
 import io.github.yildizib.mirrorline.client.resources.source_link_forget_failed
 import io.github.yildizib.mirrorline.client.resources.source_link_forgotten
 import io.github.yildizib.mirrorline.client.resources.source_link_refused
+import io.github.yildizib.mirrorline.client.resources.source_link_removed
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
@@ -70,8 +70,7 @@ internal fun SourceConsentRoute(
             SourceCallOptions(connections, state, snapshot, setup)
             SourceNotificationOptions(connections, state, snapshot, setup)
         }
-        if (state.mainSessionOnDevice) Text(stringResource(Res.string.source_disconnect_main_session))
-        SourceDisconnect(enabled = !state.saving && !state.mainSessionOnDevice, onDisconnect = model::disconnect)
+        SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
         SourceForgetControls(state, model)
     }
 }
@@ -84,7 +83,7 @@ private fun SourceStatusNotice(
     when (state.status) {
         LinkStatus.Active -> if (state.verified) SharingOptions(state, model)
         LinkStatus.Suspended -> Text("Source suspended. Sharing and access are paused.")
-        LinkStatus.Removed -> Text("Source disconnected. This device’s MirrorLine link and keys were cleared.")
+        LinkStatus.Removed -> Text(stringResource(Res.string.source_link_removed))
     }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
@@ -201,7 +200,7 @@ private fun SourceDisconnect(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Disconnect this Source?") },
-            text = { Text("MirrorLine clears this link and its keys. Original device data stays on this device.") },
+            text = { Text("MirrorLine removes this Source link from this phone. Original device data stays on this device.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

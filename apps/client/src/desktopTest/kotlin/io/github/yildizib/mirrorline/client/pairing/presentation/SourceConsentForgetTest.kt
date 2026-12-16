@@ -1,8 +1,6 @@
 package io.github.yildizib.mirrorline.client.pairing.presentation
 
-import io.github.yildizib.mirrorline.client.account.application.SessionStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
-import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -11,14 +9,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // "Forget this link" is offered only after the server refused the link (a refused progress read),
-// is never automatic, and removes only this link's local state. A Main session on the phone blocks
-// server disconnect.
+// is never automatic, and removes only this link's local record. Disconnect sends the server a
+// removal of this Source link; the device keys are kept on every path.
 class SourceConsentForgetTest {
     @Test
     fun forgetIsNotOfferedBeforeTheServerRefusesTheLink() {
         val gateway = SourceLinkScriptedGateway()
         val model = consentModel(gateway)
-        awaitReady(model)
 
         assertFalse(model.state.value.refusedByServer)
         assertEquals(0, gateway.removalCalls.get())
@@ -35,17 +32,14 @@ class SourceConsentForgetTest {
         assertNotNull(model.state.value.error)
         assertEquals(0, authority.clearCalls.get(), "a refusal must not clear anything")
         assertNotNull(authority.current)
-        Thread.sleep(SETTLE_MILLIS)
-        assertEquals(0, authority.clearCalls.get(), "nothing is forgotten without the user's confirmation")
     }
 
     @Test
     fun rejectedRemovalWithLiveProgressNeverOffersForget() {
-        // B3: a rejected removal (for example a stale lifecycle revision) is decided by a fresh read.
+        // A rejected removal (for example a stale lifecycle revision) is decided by a fresh read.
         val gateway = SourceLinkScriptedGateway()
         val progress = SourceLinkProgressGateway().apply { progressReply = { PairingResult.Unavailable } }
         val model = consentModel(gateway, progress = progress, accepts = true)
-        awaitReady(model)
         gateway.removalReply = PairingResult.Rejected
 
         model.disconnect()
@@ -73,7 +67,6 @@ class SourceConsentForgetTest {
     fun unverifiedLinkNeverOffersForget() {
         val gateway = SourceLinkScriptedGateway()
         val model = consentModel(gateway)
-        awaitReady(model)
 
         // The fixed keys and the unsigned approval fixture fail local verification before any server call.
         model.refresh()
@@ -108,7 +101,7 @@ class SourceConsentForgetTest {
         model.forget()
         awaitSourceValue({ model.state.value }) { it.forgetFailed && !it.saving }
         assertFalse(model.state.value.forgotten)
-        assertNotNull(authority.current, "a failed forget must keep the link closed but present for retry")
+        assertNotNull(authority.current, "a failed forget must keep the link present for retry")
 
         model.forget()
         awaitSourceValue({ model.state.value }) { it.forgotten && !it.saving }
@@ -117,30 +110,15 @@ class SourceConsentForgetTest {
     }
 
     @Test
-    fun disconnectIsBlockedWhileAMainSessionIsOnThePhone() {
+    fun disconnectSendsTheRemovalWithoutAnyPhoneSessionCheck() {
         val gateway = SourceLinkScriptedGateway()
         gateway.removalReply = PairingResult.Success(Unit)
-        val model = consentModel(gateway, mainSessionOnPhone = { true })
-        awaitSourceValue({ model.state.value }) { it.mainSessionOnDevice }
+        val model = consentModel(gateway)
 
         model.disconnect()
-        Thread.sleep(SETTLE_MILLIS)
+        awaitSourceValue({ model.state.value }) { !it.saving }
 
-        assertEquals(0, gateway.removalCalls.get(), "no server removal while the Main shares the keys")
-        assertTrue(model.state.value.mainSessionOnDevice)
-    }
-
-    @Test
-    fun disconnectStaysClosedUntilTheSessionCheckFinishes() {
-        val gateway = SourceLinkScriptedGateway()
-        gateway.removalReply = PairingResult.Success(Unit)
-        val model =
-            consentModel(gateway, mainSessionOnPhone = { throw SessionStorageException(IOException("fixture")) })
-
-        assertTrue(model.state.value.mainSessionOnDevice, "unknown session presence fails closed")
-        model.disconnect()
-        Thread.sleep(SETTLE_MILLIS)
-        assertEquals(0, gateway.removalCalls.get())
+        assertEquals(1, gateway.removalCalls.get())
     }
 
     private fun consentModel(
@@ -148,14 +126,12 @@ class SourceConsentForgetTest {
         authority: SourceLinkRecordingAuthority = SourceLinkRecordingAuthority(),
         progress: SourceLinkProgressGateway = SourceLinkProgressGateway(),
         accepts: Boolean = false,
-        mainSessionOnPhone: suspend () -> Boolean = { false },
     ) = SourceConsentViewModel(
         sourceLinkConnections(
-            gateway,
-            mainSessionOnPhone,
-            authority,
-            progress,
-            SourceLinkFixedKeys(accepts),
+            links = gateway,
+            authority = authority,
+            progress = progress,
+            keys = SourceLinkFixedKeys(accepts),
         ),
         sourceLinkSnapshot(),
     )
@@ -170,17 +146,8 @@ class SourceConsentForgetTest {
     ): SourceConsentViewModel {
         gateway.removalReply = PairingResult.Rejected
         val model = consentModel(gateway, authority, progress, accepts = true)
-        awaitReady(model)
         model.disconnect()
         awaitSourceValue({ model.state.value }) { it.refusedByServer && !it.saving }
         return model
-    }
-
-    private fun awaitReady(model: SourceConsentViewModel) {
-        awaitSourceValue({ model.state.value }) { !it.mainSessionOnDevice }
-    }
-
-    private companion object {
-        const val SETTLE_MILLIS = 200L
     }
 }

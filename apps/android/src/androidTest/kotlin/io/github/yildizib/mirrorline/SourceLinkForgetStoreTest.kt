@@ -16,54 +16,97 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.time.Instant
 
 /**
- * Safe behaviour of forgetting or removing one Source link on a phone that may also run the Main.
- * Keys are device-wide: they are kept while a Main session is present, because the Main uses them.
- * The link's own record is always removed, and an interrupted removal stays closed until it completes.
+ * Removing one Source link on a phone. Device signing and recipient keys are never deleted by a
+ * removal, sign-out or disconnect, on a Main phone or a Source-only phone. A removal deletes only the
+ * link's own record, and an interrupted removal stays closed until it completes.
  */
 class SourceLinkForgetStoreTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun forgettingALinkWithMainSignedInKeepsTheSharedDeviceAndRecipientKeys() =
+    fun mainPhoneKeepsItsKeysAcrossSignOutForgetAndSignInAgain() =
         runBlocking {
             val fixture = ForgetFixture(context)
             try {
                 fixture.session.write(PrimarySession("access-token-fixture", "refresh-token-fixture"))
-                fixture.authority.save(fixture.linkedSource())
+                fixture.authority.save(fixture.linkedSource(CHALLENGE_OLD))
                 val signingBefore = fixture.keys.publicKey()
                 val recipientBefore = fixture.recipientPublicKey()
 
+                fixture.session.clear()
                 fixture.authority.clear()
+                fixture.session.write(PrimarySession("access-token-again", "refresh-token-again"))
 
-                assertNull("link record is removed", fixture.authority.load())
-                assertEquals("device signing key is kept", signingBefore, fixture.keys.publicKey())
-                assertEquals("recipient key is kept", recipientBefore.toList(), fixture.recipientPublicKey().toList())
-                assertNotNull("Main session is kept", fixture.session.read())
+                assertEquals("signing key after sign-out, forget and sign-in", signingBefore, fixture.keys.publicKey())
+                assertEquals(
+                    "recipient key after sign-out, forget and sign-in",
+                    recipientBefore.toList(),
+                    fixture.recipientPublicKey().toList(),
+                )
+                assertNotNull("the Main session is signed in again", fixture.session.read())
             } finally {
                 fixture.close()
             }
         }
 
     @Test
-    fun forgettingALinkWithoutMainSignedInReplacesTheDeviceKeysAsBefore() =
+    fun sourceOnlyPhoneKeepsItsKeysWhenItsLinkIsForgotten() =
         runBlocking {
             val fixture = ForgetFixture(context)
             try {
-                fixture.authority.save(fixture.linkedSource())
+                fixture.authority.save(fixture.linkedSource(CHALLENGE_OLD))
                 val signingBefore = fixture.keys.publicKey()
+                val recipientBefore = fixture.recipientPublicKey()
 
                 fixture.authority.clear()
 
-                assertNull("link record is removed", fixture.authority.load())
-                assertFalse(
-                    "device signing key is replaced when nothing else needs it",
-                    signingBefore == fixture.keys.publicKey(),
+                assertEquals("signing key is kept", signingBefore, fixture.keys.publicKey())
+                assertEquals(
+                    "recipient key is kept",
+                    recipientBefore.toList(),
+                    fixture.recipientPublicKey().toList(),
                 )
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun sourceOnlyPhoneRemovesTheLinkRecordAfterForgetting() =
+        runBlocking {
+            val fixture = ForgetFixture(context)
+            try {
+                fixture.authority.save(fixture.linkedSource(CHALLENGE_OLD))
+
+                fixture.authority.clear()
+
+                assertNull("no credential or approval remains to be loaded", fixture.authority.load())
+                assertFalse(
+                    "the stored authority record is gone",
+                    fixture.preferences().contains(AUTHORITY_RECORD_KEY),
+                )
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun sourceOnlyPhonePairsAgainWithTheSameSigningKeyAfterForgetting() =
+        runBlocking {
+            val fixture = ForgetFixture(context)
+            try {
+                fixture.authority.save(fixture.linkedSource(CHALLENGE_OLD))
+                val signingBefore = fixture.keys.publicKey()
+                fixture.authority.clear()
+
+                fixture.authority.save(fixture.linkedSource(CHALLENGE_NEW))
+
+                assertEquals(CHALLENGE_NEW, fixture.authority.load()?.offer?.offer?.challengeId)
+                assertEquals("a new pairing uses the same signing key", signingBefore, fixture.keys.publicKey())
             } finally {
                 fixture.close()
             }
@@ -74,17 +117,25 @@ class SourceLinkForgetStoreTest {
         runBlocking {
             val fixture = ForgetFixture(context)
             try {
-                fixture.authority.save(fixture.linkedSource())
+                fixture.authority.save(fixture.linkedSource(CHALLENGE_OLD))
                 // Simulates a process kill after the removal marker was committed and before the record was removed.
                 fixture.markRemovalPending()
-
                 assertNull("a pending removal never yields a usable link", fixture.authority.load())
                 assertNull("the next load finishes the removal", fixture.authority.load())
-                assertNull("the record stays removed", fixture.authority.load())
+                assertFalse(
+                    "the stored authority record is gone",
+                    fixture.preferences().contains(AUTHORITY_RECORD_KEY),
+                )
             } finally {
                 fixture.close()
             }
         }
+
+    private companion object {
+        const val CHALLENGE_OLD = "00000000-0000-0000-0000-000000004501"
+        const val CHALLENGE_NEW = "00000000-0000-0000-0000-000000004503"
+        const val AUTHORITY_RECORD_KEY = "source_authority"
+    }
 }
 
 private class ForgetFixture(
@@ -93,18 +144,18 @@ private class ForgetFixture(
     val keys = AndroidPairingKeys(context)
     private val crypto = AndroidDeliveryCrypto(keys)
     private val recipients = AndroidRecipientKeys(context, keys, crypto)
-    val authority = AndroidPairingAuthorityStore(context, keys, recipients, AndroidDeliveryStore(context))
+    val authority = AndroidPairingAuthorityStore(context, keys, AndroidDeliveryStore(context))
     val session = AndroidSessionStore(context)
     private val device = DeliveryDevice("account-forget", "primary-forget", 1, "signing-forget")
 
     suspend fun recipientPublicKey(): ByteArray = crypto.publicKey(recipients.key(device))
 
-    suspend fun linkedSource(): LinkedSource {
+    suspend fun linkedSource(challenge: String): LinkedSource {
         val publicKey = keys.publicKey()
         val fingerprint = checkNotNull(keys.fingerprint(publicKey))
         val transcript =
             PairingTranscript(
-                PairingOffer(CHALLENGE_ID, fingerprint, EXPIRES_AT),
+                PairingOffer(challenge, fingerprint, EXPIRES_AT),
                 "account-forget",
                 PairingParty(SOURCE_DEVICE_ID, fingerprint),
                 PairingParty("primary-forget", fingerprint),
@@ -114,9 +165,10 @@ private class ForgetFixture(
         return LinkedSource(SourcePairingOffer(transcript.offer, "credential-fixture", null), exchange, approval, 1, 0)
     }
 
+    fun preferences() = context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
+
     fun markRemovalPending() {
-        val preferences = context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
-        preferences.edit().putBoolean("source_removal_pending", true).commit()
+        preferences().edit().putBoolean("source_removal_pending", true).commit()
     }
 
     suspend fun close() {
@@ -125,7 +177,6 @@ private class ForgetFixture(
     }
 
     private companion object {
-        const val CHALLENGE_ID = "00000000-0000-0000-0000-000000004501"
         const val SOURCE_DEVICE_ID = "00000000-0000-0000-0000-000000004502"
         val EXPIRES_AT: Instant = Instant.parse("2030-01-01T00:00:00Z")
     }

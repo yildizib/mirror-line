@@ -2,11 +2,11 @@
 <resources>
     <string name="source_forget_action">Forget this link</string>
     <string name="source_forget_title">Forget this link?</string>
-    <string name="source_forget_body">Sharing stops on this phone. Unsent items of this link are deleted. Original SMS, calls and notifications on this phone stay. The Main may still list this phone until it is removed there. A new pairing is needed to link again.</string>
+    <string name="source_forget_body">Sharing stops on this phone. Unsent items of this link are deleted. Original SMS, calls and notifications on this phone stay. The Primary device may still list this phone until it is removed there. A new pairing is needed to link again.</string>
     <string name="source_forget_confirm">Forget</string>
     <string name="source_forget_cancel">Cancel</string>
     <string name="source_link_forgotten">This link was forgotten on this phone.</string>
     <string name="source_link_forget_failed">This link could not be forgotten. Try again.</string>
-    <string name="source_link_refused">The server refused this link. The Main may have changed or removed it.</string>
-    <string name="source_disconnect_main_session">Disconnect is unavailable while MirrorLine is signed in on this phone, because the Main uses the same keys.</string>
+    <string name="source_link_refused">The server refused this link. The Primary device may have changed, removed or expired it.</string>
+    <string name="source_link_removed">Source disconnected. This link was removed from this phone.</string>
 </resources>
