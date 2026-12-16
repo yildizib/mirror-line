@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CopyOnWriteArrayList
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -73,6 +75,22 @@ class RegistrationViewModelTest {
     }
 
     @Test
+    fun acceptedVerificationCompletesRegistrationWithoutError() {
+        val registration = FakeRegistration(reply = RegistrationOutcome.Accepted)
+        val viewModel = RegistrationViewModel(registration)
+        viewModel.register("a@example.com", "secret")
+        awaitState(viewModel) { it.step == RegistrationStep.Verification && !it.loading }
+
+        viewModel.verify("123456")
+        val state = awaitState(viewModel) { !it.loading }
+
+        assertEquals(RegistrationStep.Complete, state.step)
+        assertNull(state.error)
+        assertFalse(state.loading)
+        assertEquals(listOf("register:a@example.com", "verify:a@example.com:123456"), registration.calls)
+    }
+
+    @Test
     fun wrongVerificationCodeKeepsTheCodeStepAndShowsInvalidCode() {
         val registration = FakeRegistration(reply = RegistrationOutcome.Accepted)
         val viewModel = RegistrationViewModel(registration)
@@ -98,11 +116,54 @@ class RegistrationViewModelTest {
         awaitState(viewModel) { it.loading }
         viewModel.register("a@example.com", "secret")
         viewModel.resend()
+        flushMainThread()
         gate.complete(RegistrationOutcome.Accepted)
         val state = awaitState(viewModel) { !it.loading }
 
         assertEquals(RegistrationStep.Verification, state.step)
         assertEquals(listOf("register:a@example.com"), registration.calls)
+    }
+
+    @Test
+    fun verifyWhileLoadingIsIgnored() {
+        val registration = FakeRegistration(reply = RegistrationOutcome.Accepted)
+        val viewModel = RegistrationViewModel(registration)
+        viewModel.register("a@example.com", "secret")
+        awaitState(viewModel) { it.step == RegistrationStep.Verification && !it.loading }
+
+        val gate = CompletableDeferred<RegistrationOutcome>()
+        registration.gate = gate
+        viewModel.verify("123456")
+        awaitState(viewModel) { it.loading }
+        viewModel.verify("123456")
+        viewModel.resend()
+        flushMainThread()
+
+        assertEquals(listOf("register:a@example.com", "verify:a@example.com:123456"), registration.calls)
+        gate.complete(RegistrationOutcome.Accepted)
+        assertEquals(RegistrationStep.Complete, awaitState(viewModel) { !it.loading }.step)
+    }
+
+    @Test
+    fun resendWhileLoadingIsIgnored() {
+        val registration = FakeRegistration(reply = RegistrationOutcome.Accepted)
+        val viewModel = RegistrationViewModel(registration)
+        viewModel.register("a@example.com", "secret")
+        awaitState(viewModel) { it.step == RegistrationStep.Verification && !it.loading }
+
+        val gate = CompletableDeferred<RegistrationOutcome>()
+        registration.gate = gate
+        viewModel.resend()
+        awaitState(viewModel) { it.loading }
+        viewModel.resend()
+        viewModel.verify("123456")
+        flushMainThread()
+
+        assertEquals(listOf("register:a@example.com", "resend:a@example.com"), registration.calls)
+        gate.complete(RegistrationOutcome.Accepted)
+        val state = awaitState(viewModel) { !it.loading }
+        assertEquals(RegistrationStep.Verification, state.step)
+        assertTrue(state.resent)
     }
 
     @Test
@@ -147,6 +208,8 @@ class RegistrationViewModelTest {
         val viewModel = RegistrationViewModel(registration)
         viewModel.register("a@example.com", "secret")
         awaitState(viewModel) { it.loading }
+        // Cancelling before the fake starts would not run its cancellation handler, so wait for entry.
+        awaitEntered(registration)
 
         viewModel.reset()
         awaitCancellation(registration)
@@ -154,34 +217,44 @@ class RegistrationViewModelTest {
 
         assertEquals(RegistrationUiState(), viewModel.state.value)
     }
+}
 
-    private fun awaitState(
-        viewModel: RegistrationViewModel,
-        predicate: (RegistrationUiState) -> Boolean,
-    ): RegistrationUiState =
-        runBlocking {
-            withTimeout(TIMEOUT_MILLIS) { viewModel.state.first(predicate) }
-        }
+private const val TIMEOUT_MILLIS = 5_000L
+private const val POLL_MILLIS = 5L
 
-    private fun awaitCancellation(registration: FakeRegistration) {
-        runBlocking {
-            withTimeout(TIMEOUT_MILLIS) {
-                while (!registration.cancelled) delay(POLL_MILLIS)
-            }
-        }
+private fun awaitState(
+    viewModel: RegistrationViewModel,
+    predicate: (RegistrationUiState) -> Boolean,
+): RegistrationUiState =
+    runBlocking {
+        withTimeout(TIMEOUT_MILLIS) { viewModel.state.first(predicate) }
     }
 
-    private companion object {
-        const val TIMEOUT_MILLIS = 5_000L
-        const val POLL_MILLIS = 5L
+private fun awaitEntered(registration: FakeRegistration) {
+    runBlocking {
+        withTimeout(TIMEOUT_MILLIS) { registration.entered.await() }
     }
+}
+
+private fun awaitCancellation(registration: FakeRegistration) {
+    runBlocking {
+        withTimeout(TIMEOUT_MILLIS) {
+            while (!registration.cancelled) delay(POLL_MILLIS)
+        }
+    }
+}
+
+// Work queued on the Swing dispatcher before this call has run when it returns.
+private fun flushMainThread() {
+    SwingUtilities.invokeAndWait {}
 }
 
 private class FakeRegistration(
     @Volatile var reply: RegistrationOutcome = RegistrationOutcome.Accepted,
-    private val gate: CompletableDeferred<RegistrationOutcome>? = null,
+    @Volatile var gate: CompletableDeferred<RegistrationOutcome>? = null,
 ) : Registration {
-    val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val calls = CopyOnWriteArrayList<String>()
+    val entered = CompletableDeferred<Unit>()
 
     @Volatile
     var cancelled = false
@@ -201,6 +274,7 @@ private class FakeRegistration(
 
     private suspend fun answer(call: String): RegistrationOutcome {
         calls += call
+        entered.complete(Unit)
         try {
             return gate?.await() ?: reply
         } catch (cancellation: CancellationException) {

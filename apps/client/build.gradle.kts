@@ -65,3 +65,7 @@ compose.resources {
 compose.desktop {
     application { mainClass = "io.github.yildizib.mirrorline.client.DesktopMainKt" }
 }
+// Desktop tests never need a display; the Swing dispatcher still runs headless.
+tasks.named<Test>("desktopTest") {
+    systemProperty("java.awt.headless", "true")
+}

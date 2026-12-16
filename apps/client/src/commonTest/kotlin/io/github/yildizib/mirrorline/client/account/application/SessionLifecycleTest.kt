@@ -6,6 +6,7 @@ import kotlin.coroutines.startCoroutine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -128,6 +129,56 @@ class SessionLifecycleTest {
         assertTrue(store.writeAttempts > 0)
     }
 
+    @Test
+    fun signOutClearsTheSessionOnlyAfterTheServerAcceptsRevocation() {
+        val gateway = FakeGateway(revokeResult = SessionStatus.Accepted)
+        val store = FakeStore(stored = previous)
+
+        val signedOut = runWithoutSuspending { SessionLifecycle(gateway, store).signOut(previous) }
+
+        assertTrue(signedOut)
+        assertEquals(listOf("old-refresh"), gateway.revokedRefreshTokens)
+        assertNull(store.stored)
+        assertEquals(1, store.clears)
+    }
+
+    @Test
+    fun signOutKeepsTheSessionWhenTheServerIsUnavailable() {
+        val gateway = FakeGateway(revokeResult = SessionStatus.Unavailable)
+        val store = FakeStore(stored = previous)
+
+        val signedOut = runWithoutSuspending { SessionLifecycle(gateway, store).signOut(previous) }
+
+        assertFalse(signedOut)
+        assertEquals(listOf("old-refresh"), gateway.revokedRefreshTokens)
+        assertSame(previous, store.stored)
+        assertEquals(0, store.clears)
+    }
+
+    @Test
+    fun saveStoresTheSession() {
+        val store = FakeStore(stored = null)
+
+        runWithoutSuspending { SessionLifecycle(FakeGateway(), store).save(replacement) }
+
+        assertSame(replacement, store.stored)
+        assertEquals(1, store.writes)
+    }
+
+    @Test
+    fun saveStorageFailureIsReported() {
+        val failure = SessionStorageException(IllegalStateException("disk full"))
+        val store = FakeStore(stored = previous, writeFailure = failure)
+
+        val thrown =
+            assertFailsWith<SessionStorageException> {
+                runWithoutSuspending { SessionLifecycle(FakeGateway(), store).save(replacement) }
+            }
+
+        assertSame(failure, thrown)
+        assertSame(previous, store.stored)
+    }
+
     private fun restore(
         gateway: FakeGateway,
         store: FakeStore,
@@ -147,9 +198,11 @@ private fun <T> runWithoutSuspending(block: suspend () -> T): T {
 private class FakeGateway(
     private val checkResult: SessionStatus = SessionStatus.Accepted,
     private val refreshResult: RestoreSession = RestoreSession.SignedOut,
+    private val revokeResult: SessionStatus = SessionStatus.Accepted,
 ) : SessionGateway {
     val checkedAccessTokens = mutableListOf<String>()
     val refreshedRefreshTokens = mutableListOf<String>()
+    val revokedRefreshTokens = mutableListOf<String>()
 
     override suspend fun check(accessToken: String): SessionStatus {
         checkedAccessTokens += accessToken
@@ -161,7 +214,10 @@ private class FakeGateway(
         return refreshResult
     }
 
-    override suspend fun revoke(refreshToken: String): SessionStatus = SessionStatus.Accepted
+    override suspend fun revoke(refreshToken: String): SessionStatus {
+        revokedRefreshTokens += refreshToken
+        return revokeResult
+    }
 }
 
 private class FakeStore(

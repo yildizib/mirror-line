@@ -14,31 +14,30 @@ class StringResourceParityTest {
     private val resourceRoot = File("src/commonMain/composeResources")
 
     @Test
-    fun everyKeyExistsInBothLanguages() {
-        val english = readLanguage("values")
-        val turkish = readLanguage("values-tr")
+    fun everyKeyExistsInBothLanguagesWithTheSameKind() {
+        val english = readLanguage("values").associate { it.name to it.kind }
+        val turkish = readLanguage("values-tr").associate { it.name to it.kind }
 
-        assertEquals(english.keys.sorted(), turkish.keys.sorted(), "English and Turkish keys differ")
+        assertEquals(english, turkish, "English and Turkish keys or kinds differ")
     }
 
     @Test
     fun everyKeyHasTheSamePlaceholdersInBothLanguages() {
         val english = readLanguage("values")
-        val turkish = readLanguage("values-tr")
+        val turkish = readLanguage("values-tr").associateBy { it.name }
 
         val mismatches =
-            english.keys.filter { key ->
-                val translated = turkish[key] ?: return@filter false
-                placeholders(english.getValue(key)) != placeholders(translated)
-            }
+            english
+                .filter { entry -> hasPlaceholderMismatch(entry, turkish[entry.name]) }
+                .map { it.name }
 
-        assertTrue(mismatches.isEmpty(), "Placeholders differ for: $mismatches")
+        assertTrue(mismatches.isEmpty(), "Placeholders differ or vary between plural items for: $mismatches")
     }
 
     @Test
     fun everyLanguageDefinesEachKeyOnlyOnce() {
         listOf("values", "values-tr").forEach { language ->
-            val names = stringFiles(language).flatMap { readStrings(it).keys }
+            val names = readLanguage(language).map { it.name }
 
             val duplicates = names.groupBy { it }.filterValues { it.size > 1 }.keys
             assertTrue(duplicates.isEmpty(), "$language defines keys more than once: $duplicates")
@@ -46,17 +45,22 @@ class StringResourceParityTest {
     }
 
     @Test
-    fun everyStringFileHasOnlyStringEntries() {
+    fun everyResourceUsesASupportedTag() {
         listOf("values", "values-tr").forEach { language ->
             stringFiles(language).forEach { file ->
-                val unexpected = unexpectedChildren(file)
-                assertTrue(unexpected.isEmpty(), "${file.path} contains unsupported entries: $unexpected")
+                val unsupported = unsupportedNodes(file)
+                assertTrue(unsupported.isEmpty(), "${file.path} contains unsupported entries: $unsupported")
             }
         }
     }
 
-    private fun readLanguage(language: String): Map<String, String> =
-        stringFiles(language).flatMap { readStrings(it).entries }.associate { it.key to it.value }
+    @Test
+    fun percentSignInTextIsNotAPlaceholder() {
+        assertEquals(emptyList(), placeholdersOf("50% discount"))
+        assertEquals(listOf("%1\$d", "%2\$s"), placeholdersOf("%2\$s costs %1\$d%"))
+    }
+
+    private fun readLanguage(language: String): List<ResourceEntry> = stringFiles(language).flatMap { readEntries(it) }
 
     private fun stringFiles(language: String): List<File> {
         val directory = File(resourceRoot, language)
@@ -65,34 +69,89 @@ class StringResourceParityTest {
         return files.sortedBy { it.name }
     }
 
-    private fun readStrings(file: File): Map<String, String> {
-        val elements = document(file).getElementsByTagName("string")
-        return (0 until elements.length).associate { index ->
-            val element = elements.item(index) as Element
-            element.getAttribute("name") to element.textContent
-        }
+    private fun readEntries(file: File): List<ResourceEntry> =
+        childElements(document(file).documentElement).mapNotNull { element -> resourceEntry(element) }
+
+    private fun unsupportedNodes(file: File): List<String> =
+        childElements(document(file).documentElement).flatMap { entry -> unsupportedProblems(entry) }
+}
+
+// Unsupported tags are reported by their own test; resourceEntry skips them.
+private fun resourceEntry(element: Element): ResourceEntry? =
+    when (element.tagName) {
+        "string" -> singleEntry(element)
+        "plurals" -> pluralEntry(element)
+        else -> null
     }
 
-    private fun unexpectedChildren(file: File): List<String> {
-        val children = document(file).documentElement.childNodes
-        return (0 until children.length)
-            .map { children.item(it) }
-            .filterIsInstance<Element>()
-            .filter { it.tagName != "string" }
-            .map { it.tagName }
+private fun singleEntry(element: Element): ResourceEntry =
+    ResourceEntry(ResourceKind.Single, element.getAttribute("name"), listOf(element.textContent))
+
+private fun pluralEntry(element: Element): ResourceEntry =
+    ResourceEntry(ResourceKind.Plural, element.getAttribute("name"), childElements(element).map { it.textContent })
+
+private fun unsupportedProblems(entry: Element): List<String> =
+    when (entry.tagName) {
+        "string" -> emptyList()
+        "plurals" -> pluralProblems(entry)
+        else -> listOf(entry.tagName)
     }
 
-    private fun document(file: File): Document {
-        val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-        return builder.parse(file).also { it.documentElement.normalize() }
+private fun pluralProblems(plurals: Element): List<String> {
+    val name = plurals.getAttribute("name")
+    val items = childElements(plurals)
+    if (items.isEmpty()) return listOf("plurals '$name' has no items")
+    return items.mapNotNull { item -> itemProblem(name, item) }
+}
+
+private fun itemProblem(
+    plurals: String,
+    item: Element,
+): String? =
+    when {
+        item.tagName != "item" -> "plurals '$plurals' contains <${item.tagName}>"
+        item.getAttribute("quantity").isEmpty() -> "plurals '$plurals' has an item without quantity"
+        else -> null
     }
 
-    private fun placeholders(value: String): List<String> {
-        val matches = PLACEHOLDER.findAll(value).map { it.value }.toList()
-        return matches.sorted()
-    }
+// Plural items may use different quantity forms per language, so each language's items must agree
+// on their placeholders, and the agreed set is then compared across languages.
+private fun hasPlaceholderMismatch(
+    english: ResourceEntry,
+    translated: ResourceEntry?,
+): Boolean {
+    if (translated == null) return false
+    val englishSet = placeholderSet(english)
+    return englishSet == null || englishSet != placeholderSet(translated)
+}
 
-    private companion object {
-        val PLACEHOLDER = Regex("""%(\d+\$)?[-#+ 0,(]*\d*(\.\d+)?[a-zA-Z%]""")
-    }
+private fun placeholderSet(entry: ResourceEntry): List<String>? {
+    val variants = entry.texts.map { placeholdersOf(it) }.distinct()
+    return variants.singleOrNull()
+}
+
+private fun childElements(parent: Element): List<Element> {
+    val children = parent.childNodes
+    return (0 until children.length).mapNotNull { children.item(it) as? Element }
+}
+
+private fun document(file: File): Document {
+    val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+    return builder.parse(file).also { it.documentElement.normalize() }
+}
+
+private data class ResourceEntry(
+    val kind: ResourceKind,
+    val name: String,
+    val texts: List<String>,
+)
+
+private enum class ResourceKind { Single, Plural }
+
+// Compose positional placeholders only, so text such as "50% discount" is not a placeholder.
+private val COMPOSE_PLACEHOLDER = Regex("""%\d+\$[sd]""")
+
+internal fun placeholdersOf(value: String): List<String> {
+    val matches = COMPOSE_PLACEHOLDER.findAll(value).map { it.value }.toList()
+    return matches.sorted()
 }

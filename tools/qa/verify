@@ -91,6 +91,10 @@ def main():
         ("java", ["java", "-version"]),
         ("gradle", gradle + ["--version"]),
         (
+            "client-test",
+            gradle + [":apps:client:desktopTest"],
+        ),
+        (
             "quality",
             gradle + [
                 "ktlintCheck",
@@ -111,10 +115,6 @@ def main():
                 ":apps:server:test",
                 ":apps:server:bootJar",
             ],
-        ),
-        (
-            "client-test",
-            gradle + [":apps:client:desktopTest"],
         ),
     ]
     manifest = {
