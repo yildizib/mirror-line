@@ -9,6 +9,8 @@ import androidx.core.database.sqlite.transaction
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryPage
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
+import io.github.yildizib.mirrorline.client.pairing.application.SmsRecord
+import io.github.yildizib.mirrorline.client.pairing.application.SmsRecordPage
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryEntry
@@ -130,6 +132,17 @@ internal class AndroidSmsInbox(
         return SmsHistoryPage(smsConversations(history, query, matches, privacy), policy, privacy)
     }
 
+    fun records(scopes: List<SmsHistoryScope>): SmsRecordPage {
+        val policy = retention()
+        val privacy = privacy()
+        val checkedAt = now()
+        val entries = scopes.distinct().flatMap { scope -> history(scope, policy, checkedAt).map { scope to it } }
+        val newSmsCount = entries.count { (_, entry) -> entry.isUnread }
+        if (privacy == SmsPrivacy.NewSmsOnly) return SmsRecordPage.CountOnly(policy, newSmsCount)
+        val records = entries.map { (scope, entry) -> entry.toRecord(scope, privacy) }.sortedWith(RECORD_ORDER)
+        return SmsRecordPage.Records(policy, newSmsCount, privacy, records)
+    }
+
     fun markRead(
         scopes: List<SmsHistoryScope>,
         conversation: SmsConversation,
@@ -191,9 +204,7 @@ internal class AndroidSmsInbox(
                         while (rows.moveToNext()) {
                             val id = rows.getString(0)
                             val fingerprint = rows.getString(1)
-                            val context = smsReceiptContext(storage, id, fingerprint)
-                            val event = SmsEventJson.decodeStored(protection.decrypt(rows.getString(2), context))
-                            checkNotNull(event) { "Invalid protected SMS receipt." }
+                            val event = decodeProtectedEvent(storage, id, fingerprint, rows.getString(2))
                             if (policy.expires(event.occurredAt, now)) {
                                 expired.add(arrayOf(storage, id, fingerprint))
                             } else {
@@ -207,9 +218,48 @@ internal class AndroidSmsInbox(
             history
         }
     }
+
+    // A row that cannot be authenticated or decoded is storage corruption, not an application crash.
+    private fun decodeProtectedEvent(
+        storage: String,
+        messageId: String,
+        fingerprint: String,
+        protectedEvent: String,
+    ): SmsEvent {
+        val context = smsReceiptContext(storage, messageId, fingerprint)
+        val plaintext =
+            try {
+                protection.decrypt(protectedEvent, context)
+            } catch (cause: IllegalArgumentException) {
+                throw PairingStorageException(cause)
+            }
+        return SmsEventJson.decodeStored(plaintext)
+            ?: throw PairingStorageException(IllegalStateException("Invalid protected SMS receipt."))
+    }
 }
 
 private const val RECEIPT_IDENTITY = "scope = ? AND message_id = ? AND fingerprint = ?"
+
+// Newest first; equal timestamps stay stable by link scope and message ID.
+private val RECORD_ORDER: Comparator<SmsRecord> =
+    compareByDescending<SmsRecord> { it.occurredAt }
+        .thenBy { it.scope.storageKey }
+        .thenBy { it.messageId }
+
+private fun SmsHistoryEntry.toRecord(
+    scope: SmsHistoryScope,
+    privacy: SmsPrivacy,
+): SmsRecord =
+    SmsRecord(
+        scope = scope,
+        messageId = messageId,
+        sim = event.sim,
+        direction = event.direction,
+        peerAddress = event.peerAddress,
+        occurredAt = event.occurredAt,
+        isUnread = isUnread,
+        body = event.body.takeIf { privacy == SmsPrivacy.SenderAndContent },
+    )
 
 private fun SQLiteDatabase.expireReceipt(identity: Array<String>) {
     // The payload is removed; the authenticated envelope fingerprint still prevents replay.
