@@ -5,9 +5,18 @@ import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
 import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
+import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.sms.domain.SmsDirection
+import io.github.yildizib.mirrorline.sms.domain.SmsEvent
+import io.github.yildizib.mirrorline.sms.domain.SmsSim
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.HttpURLConnection
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -137,26 +146,37 @@ class AndroidCallNullColumnTest {
         }
 
     @Test
-    fun nullCallHistoryPayloadBlocksLaterCommitWithoutOverwritingIt() =
+    fun nullCallHistoryPayloadIsOverwrittenAndLaterSmsOnSamePageIsAcknowledged() =
         runBlocking {
-            val link = link()
-            val (_, corrupt) = observe(link.peer.device.deviceId)
+            val consent = SourceConsent(1, setOf(SharingPermission.ViewCalls, SharingPermission.ViewSms))
+            val link = link().copy(consent = consent)
+            val (_, emptied) = observe(link.peer.device.deviceId)
+            val later = emptied.copy(revision = emptied.revision + 1)
+            val callMessage = id()
+            val smsMessage = id()
+            val page =
+                JSONObject().put(
+                    "items",
+                    JSONArray()
+                        .put(callEnvelope(crypto, keys, recipients, link, later, callMessage))
+                        .put(smsEnvelope(crypto, keys, recipients, link, sms(), smsMessage)),
+                )
+            val acknowledgements = mutableListOf<String>()
+            val queue = recordingQueue(page, acknowledgements)
             val scope = link.storageScope
             try {
                 AndroidCallStore(context, database, protection).use { store ->
-                    assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", corrupt))
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", emptied))
                     store.writableDatabase.execSQL(
                         "UPDATE call_history SET payload = NULL WHERE scope = ? AND id = ?",
-                        arrayOf(scope, historyRowId(corrupt)),
+                        arrayOf(scope, historyRowId(emptied)),
                     )
-                    val history = store.readableDatabase.rowSnapshot("call_history")
-                    val receipts = store.readableDatabase.rowSnapshot("call_receipt")
-                    val later = corrupt.copy(revision = corrupt.revision + 1)
-                    val failure = runCatching { store.commit(scope, id(), "later-digest", later) }
-                    assertStorageFailure(failure.exceptionOrNull())
-                    assertEquals(history, store.readableDatabase.rowSnapshot("call_history"))
-                    assertEquals(receipts, store.readableDatabase.rowSnapshot("call_receipt"))
+                    assertEquals(PairingResult.Success(2), delivery(store, queue).receiveEvents(link))
+                    assertEquals(listOf(later), store.history(scope))
                 }
+                assertEquals(2, acknowledgements.size)
+                assertTrue(acknowledgements[0].contains(callMessage))
+                assertTrue(acknowledgements[1].contains(smsMessage))
             } finally {
                 context.deleteDatabase(database)
                 protection.clear()
@@ -167,7 +187,34 @@ class AndroidCallNullColumnTest {
 
     private fun observe(source: String): Pair<IncomingCallEvent, IncomingCallEvent> = observeCall(source)
 
-    private fun delivery(store: AndroidCallStore) = callDelivery(context, store, crypto, keys, recipients)
+    /** Serves [page] on fetch and records every acknowledgement path. */
+    private fun recordingQueue(
+        page: JSONObject,
+        acknowledgements: MutableList<String>,
+    ): LocalDeliveryQueue =
+        LocalDeliveryQueue { path ->
+            if (path.endsWith("/ack")) {
+                acknowledgements.add(path)
+                FixtureCallResponse(HttpURLConnection.HTTP_NO_CONTENT)
+            } else {
+                FixtureCallResponse(HttpURLConnection.HTTP_OK, page.toString())
+            }
+        }
+
+    private fun sms(): SmsEvent =
+        SmsEvent(
+            SmsEvent.VERSION,
+            SmsSim(1, id()),
+            "BankAlert",
+            SmsDirection.Incoming,
+            Clock.System.now(),
+            "Fixture body",
+        )
+
+    private fun delivery(
+        store: AndroidCallStore,
+        queue: LocalDeliveryQueue = LocalDeliveryQueue(),
+    ) = callDelivery(context, store, crypto, keys, recipients, queue)
 }
 
 private fun id(): String = UUID.randomUUID().toString()

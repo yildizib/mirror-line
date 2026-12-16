@@ -151,13 +151,7 @@ internal class AndroidCallStore(
                 )
             if (known != null) return@transaction known.replay(fingerprint)
             val callId = event.historyId()
-            val storedPayload =
-                storedValue(
-                    "SELECT payload FROM call_history WHERE scope = ? AND id = ?",
-                    scope,
-                    callId,
-                    "history payload",
-                )
+            val storedPayload = lookup("SELECT payload FROM call_history WHERE scope = ? AND id = ?", scope, callId)
             val previous = storedPayload?.let { open("history", scope, callId, it) }
             if (previous?.revision == event.revision && previous != event) return@transaction CallReceipt.Conflict
             val advances = event.canStoreAfter(previous)
