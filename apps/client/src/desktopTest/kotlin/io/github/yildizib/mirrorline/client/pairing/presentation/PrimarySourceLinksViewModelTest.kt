@@ -50,7 +50,8 @@ class PrimarySourceLinksViewModelTest {
         clock.instant = validUntil
         model.onResume()
 
-        assertEquals(SourceLinkDisplay.Expired, model.state.value.rows.single().display)
+        val rows = model.state.value.rows
+        assertEquals(SourceLinkDisplay.Expired, rows.single().display)
         assertEquals(listOf(activeLink()), model.state.value.links)
     }
 
@@ -75,7 +76,12 @@ class PrimarySourceLinksViewModelTest {
     )
 
     private fun awaitRows(model: PrimarySourceLinksViewModel): List<PrimarySourceLinkRow> =
-        runBlocking { withTimeout(5.seconds) { model.state.first { it.rows.isNotEmpty() }.rows } }
+        runBlocking {
+            withTimeout(5.seconds) {
+                val loaded = model.state.first { it.rows.isNotEmpty() }
+                loaded.rows
+            }
+        }
 }
 
 private class MovableClock(

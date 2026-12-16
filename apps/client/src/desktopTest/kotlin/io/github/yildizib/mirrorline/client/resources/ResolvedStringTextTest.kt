@@ -9,9 +9,9 @@ class ResolvedStringTextTest {
     @Test
     fun expiredNextStepResolvesToPlainTextWithAPlainApostrophe() {
         val text = runBlocking { getString(Res.string.pairing_source_link_expired_next_step) }
-        assertEquals(
-            "Check this phone's date and time first. If they are correct, remove this link, then pair the Source again.",
-            text,
-        )
+        val expected =
+            "Check this phone's date and time first. " +
+                "If they are correct, remove this link, then pair the Source again."
+        assertEquals(expected, text)
     }
 }

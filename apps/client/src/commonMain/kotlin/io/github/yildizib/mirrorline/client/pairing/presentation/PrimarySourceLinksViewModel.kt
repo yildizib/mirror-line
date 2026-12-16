@@ -80,8 +80,7 @@ internal class PrimarySourceLinksViewModel(
         }
     }
 
-    private fun stateFor(loaded: List<SourceLink>): PrimaryLinksState =
-        PrimaryLinksState(links = loaded, rows = rowsFor(loaded))
+    private fun stateFor(loaded: List<SourceLink>): PrimaryLinksState = PrimaryLinksState(loaded, rowsFor(loaded))
 
     private fun rowsFor(loaded: List<SourceLink>): List<PrimarySourceLinkRow> {
         val now = clock.now()
