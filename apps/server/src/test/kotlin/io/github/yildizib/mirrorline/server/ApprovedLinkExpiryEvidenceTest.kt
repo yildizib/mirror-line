@@ -684,6 +684,17 @@ class ApprovedLinkExpiryEvidenceTest {
         return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
     }
 
+    @Test
+    fun `device-link list returns validUntil as the approval's ISO timestamp`() {
+        val main = signedInMain("contract-list")
+        val link = approvedLink(main)
+        val response = apiRequest("/device-links", token = main.access)
+        assertThat(response.statusCode()).isEqualTo(200)
+        val entry = JsonMapper.shared().readTree(response.body()).get(0)
+        assertThat(entry.path("validUntil").asString()).isEqualTo(link.validUntil.toString())
+        assertThat(entry.path("status").asString()).isEqualTo("Active")
+    }
+
     private fun moveTo(
         instant: Instant,
         vararg mains: Main,

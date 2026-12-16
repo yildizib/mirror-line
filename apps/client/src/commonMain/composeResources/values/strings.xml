@@ -29,4 +29,6 @@
     <string name="action_retry">Try again</string>
     <string name="language_description">Language: %1$s</string>
     <string name="language_system">System language</string>
+    <string name="pairing_source_link_expired">Expired</string>
+    <string name="pairing_source_link_expired_next_step">Remove this link, then pair the Source again.</string>
 </resources>

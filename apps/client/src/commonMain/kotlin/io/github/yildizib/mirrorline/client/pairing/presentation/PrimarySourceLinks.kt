@@ -4,6 +4,7 @@ package io.github.yildizib.mirrorline.client.pairing.presentation
 
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -15,8 +16,13 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.pairing_source_link_expired
+import io.github.yildizib.mirrorline.client.resources.pairing_source_link_expired_next_step
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
+import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Clock
 
 private const val SOURCE_ID_SUFFIX = 8
 
@@ -39,8 +45,9 @@ internal fun PrimarySourceLinks(
     if (state.links.isEmpty() && !state.pending) Text("No linked Source devices.")
     val setup = remember(connections) { DeliveryKeySetup(connections) }
     state.links.forEach { source ->
-        SourceLinkControls(source, !state.pending) { request = LinkAction(source, it) }
-        if (source.status == LinkStatus.Active) {
+        val display = sourceLinkDisplay(source, Clock.System.now())
+        SourceLinkControls(source, display, !state.pending) { request = LinkAction(source, it) }
+        if (display == SourceLinkDisplay.Active) {
             androidx.compose.runtime.key(source.challengeId) {
                 DeliveryCheck("Check encrypted delivery") { setup.primary(accessToken(), source.challengeId) }
                 DeliveryCheck("Sync encrypted delivery") {
@@ -69,13 +76,26 @@ internal fun PrimarySourceLinks(
 @Composable
 private fun SourceLinkControls(
     link: SourceLink,
+    display: SourceLinkDisplay,
     enabled: Boolean,
     onChange: (LinkStatus) -> Unit,
 ) {
-    Text("Source ${link.sourceDeviceId.takeLast(SOURCE_ID_SUFFIX)} · ${link.status.name}")
-    val suspended = link.status == LinkStatus.Suspended
-    TextButton(enabled = enabled, onClick = { onChange(if (suspended) LinkStatus.Active else LinkStatus.Suspended) }) {
-        Text(if (suspended) "Resume Source" else "Suspend Source")
+    val source = link.sourceDeviceId.takeLast(SOURCE_ID_SUFFIX)
+    if (display == SourceLinkDisplay.Expired) {
+        Text(
+            "Source $source · ${stringResource(Res.string.pairing_source_link_expired)}",
+            color = MaterialTheme.colorScheme.error,
+        )
+        Text(stringResource(Res.string.pairing_source_link_expired_next_step))
+    } else {
+        Text("Source $source · ${link.status.name}")
+    }
+    if (display.allowsSuspendAndResume) {
+        val suspended = link.status == LinkStatus.Suspended
+        val target = if (suspended) LinkStatus.Active else LinkStatus.Suspended
+        TextButton(enabled = enabled, onClick = { onChange(target) }) {
+            Text(if (suspended) "Resume Source" else "Suspend Source")
+        }
     }
     TextButton(enabled = enabled, onClick = { onChange(LinkStatus.Removed) }) { Text("Remove Source") }
 }

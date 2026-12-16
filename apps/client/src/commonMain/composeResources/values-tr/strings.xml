@@ -29,4 +29,6 @@
     <string name="action_retry">Tekrar dene</string>
     <string name="language_description">Dil: %1$s</string>
     <string name="language_system">Sistem dili</string>
+    <string name="pairing_source_link_expired">Süresi doldu</string>
+    <string name="pairing_source_link_expired_next_step">Bu bağlantıyı kaldırın, ardından Source cihazını yeniden eşleştirin.</string>
 </resources>
