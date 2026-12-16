@@ -160,6 +160,8 @@ Beads milestone: `mirror-line-17c`.
 
 [Local soak and Android compatibility #334](https://github.com/yildizib/mirror-line/issues/334).
 See the [soak and compatibility checks](features/F-334-local-soak-compatibility/plan.md).
+Local acceptance requires a five-minute Compose soak and paired API 35/37 checks.
+The 24-hour target-host soak is required in Phase 24.
 Beads milestone: `mirror-line-y43`.
 
 ## Phase 23
@@ -182,6 +184,7 @@ this final group under the current schedule.
 | Physical telephony (`mirror-line-3zd.2`) | Verify carrier SMS/calls, SIM attribution and changes, and observed outcomes on supported devices. Keep unsupported actions unavailable. |
 | Live push and external providers | Use fake FCM and the debug wake fixture for local acceptance. Verify live Android FCM wake under [#307](https://github.com/yildizib/mirror-line/issues/307) and required real mail/provider behavior under `mirror-line-3zd.3`. |
 | VPS and operations (`mirror-line-3zd.4`) | Verify target TLS/HTTPS/WSS, deployment and rollback, backup/restore and monitoring after separate authorization. |
+| 24-hour target-host soak (`mirror-line-3zd.4`) | Run the deployed backend on the authorized target VPS for at least 86,400 seconds with isolated synthetic data. Retain timestamps, readiness and delivery results, persisted state checks, resource trends, and any failures or restarts. Local Compose evidence cannot satisfy this check. |
 
 ## Deferred research
 
