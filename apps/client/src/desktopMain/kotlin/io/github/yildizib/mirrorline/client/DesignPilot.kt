@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.yildizib.mirrorline.client.account.presentation.AccountError
@@ -33,6 +34,7 @@ import io.github.yildizib.mirrorline.client.account.presentation.PrimaryAction
 import io.github.yildizib.mirrorline.client.designsystem.ControlShape
 import io.github.yildizib.mirrorline.client.designsystem.MirrorLineTheme
 import io.github.yildizib.mirrorline.client.designsystem.ScreenInset
+import io.github.yildizib.mirrorline.client.designsystem.TextFieldOptions
 
 private enum class PilotScreen { Welcome, Registration, Inbox, Status }
 
@@ -181,10 +183,7 @@ private fun RegistrationPilot(
         copy("Hesap oluştur", "Create account"),
         copy("Ana Telefon hesabını hazırla.", "Set up your Main Phone account."),
     )
-    AccountField(copy("E-posta", "Email"), "sample@example.test", {}, KeyboardType.Email, true, false)
-    val samplePassword = if (invalid) "sample" else ""
-    AccountField(copy("Parola", "Password"), samplePassword, {}, KeyboardType.Password, true, invalid)
-    AccountField(copy("Parolayı doğrula", "Confirm password"), "", {}, KeyboardType.Password, true, false)
+    PilotCredentialFields(language, invalid)
     PilotRow(
         copy("Parola gereksinimleri", "Password requirements"),
         copy(
@@ -200,6 +199,31 @@ private fun RegistrationPilot(
         }
     AccountError(error)
     PrimaryAction(copy("Devam et", "Continue"), enabled = false) {}
+}
+
+@Composable
+private fun PilotCredentialFields(
+    language: PilotLanguage,
+    invalid: Boolean,
+) = with(language) {
+    AccountField(
+        copy("E-posta", "Email"),
+        "sample@example.test",
+        {},
+        TextFieldOptions(KeyboardType.Email, ImeAction.Next),
+    )
+    AccountField(
+        copy("Parola", "Password"),
+        if (invalid) "sample" else "",
+        {},
+        TextFieldOptions(KeyboardType.Password, ImeAction.Next, invalid = invalid),
+    )
+    AccountField(
+        copy("Parolayı doğrula", "Confirm password"),
+        "",
+        {},
+        TextFieldOptions(KeyboardType.Password, ImeAction.Done),
+    )
 }
 
 @Composable
