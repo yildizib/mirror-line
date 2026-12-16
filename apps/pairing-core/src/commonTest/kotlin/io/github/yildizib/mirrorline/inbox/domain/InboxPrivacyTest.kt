@@ -67,6 +67,7 @@ class InboxPrivacyTest {
                 InboxGap.ReadFailed("SRC-SECRET-1", "CHAL-SECRET-2", InboxKind.Sms),
                 InboxGap.KindIncomplete("SRC-SECRET-1", "CHAL-SECRET-2", InboxKind.Sms, unreadable = 1, unsaved = 0),
                 InboxGap.SomeHidden("SRC-SECRET-1", "CHAL-SECRET-2", InboxKind.Sms, hidden = 2),
+                InboxGap.ReadIncomplete("SRC-SECRET-1", "CHAL-SECRET-2", InboxKind.Sms),
             )
         val printed =
             listOf(
