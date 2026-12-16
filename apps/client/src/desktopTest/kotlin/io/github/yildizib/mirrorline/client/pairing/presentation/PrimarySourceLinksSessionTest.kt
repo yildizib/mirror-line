@@ -161,7 +161,7 @@ class PrimarySourceLinksSessionTest {
         gateway: SourceLinkScriptedGateway,
         token: AtomicReference<String?>,
         generation: StateFlow<Long>,
-    ) = PrimarySourceLinksViewModel(sourceLinkConnections(gateway), { token.get() }, generation)
+    ) = PrimarySourceLinksViewModel(sourceLinkConnections(gateway, { false }), { token.get() }, generation)
 
     private fun refreshAndAwait(
         model: PrimarySourceLinksViewModel,

@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthority
 import io.github.yildizib.mirrorline.client.pairing.application.PairingDeviceKeys
 import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
+import io.github.yildizib.mirrorline.client.pairing.application.PairingProgress
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PrimaryTransferGateway
@@ -63,6 +64,52 @@ internal class SourceLinkScriptedGateway : LinkLifecycleGateway {
     }
 }
 
+/** Progress gateway for a saved link. Only sourceProgress is answered; other calls fail the test. */
+internal class SourceLinkProgressGateway : PairingGateway {
+    var progressReply: suspend () -> PairingResult<PairingProgress> = { PairingResult.Unavailable }
+
+    override suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress> = progressReply()
+
+    override suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer> =
+        unexpectedCall("createOffer")
+
+    override suspend fun claim(
+        accessToken: String,
+        offer: PairingOffer,
+        primaryPublicKey: String,
+    ): PairingResult<PairingExchange> = unexpectedCall("claim")
+
+    override suspend fun claimManual(
+        accessToken: String,
+        code: String,
+        primaryPublicKey: String,
+    ): PairingResult<PairingExchange> = unexpectedCall("claimManual")
+
+    override suspend fun primaryProgress(
+        accessToken: String,
+        challengeId: String,
+    ): PairingResult<PairingProgress> = unexpectedCall("primaryProgress")
+
+    override suspend fun confirmSource(
+        offer: SourcePairingOffer,
+        signature: String,
+    ): PairingResult<Unit> = unexpectedCall("confirmSource")
+
+    override suspend fun approve(
+        accessToken: String,
+        offer: PairingOffer,
+        approval: PairingApproval,
+    ): PairingResult<Unit> = unexpectedCall("approve")
+
+    override suspend fun updateSourceConsent(
+        offer: SourcePairingOffer,
+        consent: SourceConsent,
+        signature: String,
+    ): PairingResult<Unit> = unexpectedCall("updateSourceConsent")
+
+    private fun unexpectedCall(name: String): Nothing = throw AssertionError("$name was not expected by this test")
+}
+
 /** Authority store fake that can fail a number of clears before succeeding, as a storage fault would. */
 internal class SourceLinkRecordingAuthority(
     var current: LinkedSource? = sourceLinkFixture(),
@@ -86,7 +133,10 @@ internal class SourceLinkRecordingAuthority(
     }
 }
 
-internal class SourceLinkFixedKeys : PairingDeviceKeys {
+/** Keys fake. With accepts false, approvals never verify, so checks stop before the server. */
+internal class SourceLinkFixedKeys(
+    private val accepts: Boolean = false,
+) : PairingDeviceKeys {
     override suspend fun publicKey(): String = SOURCE_LINK_KEY
 
     override suspend fun sign(bytes: ByteArray): String = "source-link-signature-fixture"
@@ -97,7 +147,7 @@ internal class SourceLinkFixedKeys : PairingDeviceKeys {
         publicKey: String,
         bytes: ByteArray,
         signature: String,
-    ): Boolean = false
+    ): Boolean = accepts
 
     override fun digest(bytes: ByteArray): ByteArray = bytes
 }
@@ -123,14 +173,16 @@ internal fun sourceLinkRow(
     status: LinkStatus = LinkStatus.Active,
 ): SourceLink = SourceLink(challenge, "$challenge-device", 1, status, 1)
 
-/** Connections for tests: link, keys, authority and session presence are real fakes; the rest fail on use. */
+/** Connections for tests: link, keys, authority, progress and session presence are fakes; the rest fail on use. */
 internal fun sourceLinkConnections(
     links: LinkLifecycleGateway,
+    mainSessionOnPhone: suspend () -> Boolean,
     authority: PairingAuthorityStore = SourceLinkRecordingAuthority(),
-    mainSessionOnPhone: suspend () -> Boolean = { false },
+    progress: SourceLinkProgressGateway = SourceLinkProgressGateway(),
+    keys: PairingDeviceKeys = SourceLinkFixedKeys(),
 ) = PairingConnections(
-    gateway = sourceLinkUnused<PairingGateway>("gateway"),
-    keys = SourceLinkFixedKeys(),
+    gateway = progress,
+    keys = keys,
     authority = authority,
     qr = sourceLinkUnused("qr"),
     links = links,

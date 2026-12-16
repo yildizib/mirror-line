@@ -10,8 +10,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// "Forget this link" is offered only after the server refused the link, is never automatic, and
-// removes only this link's local state. A Main session on the phone blocks server disconnect.
+// "Forget this link" is offered only after the server refused the link (a refused progress read),
+// is never automatic, and removes only this link's local state. A Main session on the phone blocks
+// server disconnect.
 class SourceConsentForgetTest {
     @Test
     fun forgetIsNotOfferedBeforeTheServerRefusesTheLink() {
@@ -39,10 +40,28 @@ class SourceConsentForgetTest {
     }
 
     @Test
+    fun rejectedRemovalWithLiveProgressNeverOffersForget() {
+        // B3: a rejected removal (for example a stale lifecycle revision) is decided by a fresh read.
+        val gateway = SourceLinkScriptedGateway()
+        val progress = SourceLinkProgressGateway().apply { progressReply = { PairingResult.Unavailable } }
+        val model = consentModel(gateway, progress = progress, accepts = true)
+        awaitReady(model)
+        gateway.removalReply = PairingResult.Rejected
+
+        model.disconnect()
+        awaitSourceValue({ model.state.value }) { !it.saving }
+
+        assertEquals(1, gateway.removalCalls.get())
+        assertFalse(model.state.value.refusedByServer, "a rejected removal alone must not offer forget")
+    }
+
+    @Test
     fun unavailableDisconnectAfterARefusalHidesForgetAgain() {
         val gateway = SourceLinkScriptedGateway()
-        val model = refusedModel(gateway, SourceLinkRecordingAuthority())
+        val progress = SourceLinkProgressGateway().apply { progressReply = { PairingResult.Rejected } }
+        val model = refusedModel(gateway, SourceLinkRecordingAuthority(), progress)
 
+        progress.progressReply = { PairingResult.Unavailable }
         gateway.removalReply = PairingResult.Unavailable
         model.disconnect()
         awaitSourceValue({ model.state.value }) { !it.saving }
@@ -127,15 +146,30 @@ class SourceConsentForgetTest {
     private fun consentModel(
         gateway: SourceLinkScriptedGateway,
         authority: SourceLinkRecordingAuthority = SourceLinkRecordingAuthority(),
+        progress: SourceLinkProgressGateway = SourceLinkProgressGateway(),
+        accepts: Boolean = false,
         mainSessionOnPhone: suspend () -> Boolean = { false },
-    ) = SourceConsentViewModel(sourceLinkConnections(gateway, authority, mainSessionOnPhone), sourceLinkSnapshot())
+    ) = SourceConsentViewModel(
+        sourceLinkConnections(
+            gateway,
+            mainSessionOnPhone,
+            authority,
+            progress,
+            SourceLinkFixedKeys(accepts),
+        ),
+        sourceLinkSnapshot(),
+    )
 
+    /** A link the server refuses: approvals verify, progress answers Rejected, and disconnect is refused too. */
     private fun refusedModel(
         gateway: SourceLinkScriptedGateway,
         authority: SourceLinkRecordingAuthority,
+        progress: SourceLinkProgressGateway = SourceLinkProgressGateway().apply {
+            progressReply = { PairingResult.Rejected }
+        },
     ): SourceConsentViewModel {
         gateway.removalReply = PairingResult.Rejected
-        val model = consentModel(gateway, authority)
+        val model = consentModel(gateway, authority, progress, accepts = true)
         awaitReady(model)
         model.disconnect()
         awaitSourceValue({ model.state.value }) { it.refusedByServer && !it.saving }
