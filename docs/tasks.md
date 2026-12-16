@@ -161,12 +161,15 @@ Beads milestone: `mirror-line-17c`.
 [Local soak and Android compatibility #334](https://github.com/yildizib/mirror-line/issues/334).
 See the [soak and compatibility checks](features/F-334-local-soak-compatibility/plan.md).
 Local acceptance requires a five-minute Compose soak and paired API 35/37 checks.
+Locally accepted in [PR #342](https://github.com/yildizib/mirror-line/pull/342).
 The 24-hour target-host soak is required in Phase 24.
 Beads milestone: `mirror-line-y43`.
 
 ## Phase 23
 
-Freeze and verify the final local candidate before external validation. Beads milestone: `mirror-line-rh6`.
+[Final local Android candidate #335](https://github.com/yildizib/mirror-line/issues/335).
+See the [local acceptance checklist](features/F-335-final-local-candidate/plan.md).
+Beads milestone: `mirror-line-rh6`.
 
 ## Phase 24
 

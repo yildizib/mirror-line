@@ -21,7 +21,7 @@ Android screens to each live slice.
 | [9](tasks.md#phase-9) | iOS Primary | Supported Primary flows verified on iOS |
 | [10](tasks.md#phase-10) | Desktop Companion | Authorized flows verified on supported desktop targets |
 | [11](tasks.md#phase-11) | Local security, performance and infrastructure hardening | Local hardening and operations checks pass |
-| [12](tasks.md#phase-12) | Release rehearsal and final external verification | Local rehearsal passes first; the final external validation group is required for release acceptance |
+| [12](tasks.md#phase-12) | Local release rehearsal | Debug install, upgrade, restart, rollback and recovery pass on the rehearsal candidate |
 | [13](tasks.md#phase-13) | Reusable local QA stack | A disposable Compose stack passes an HTTPS account and mail smoke check and removes its resources |
 | [14](tasks.md#phase-14) | Android end-to-end automation | Two emulators repeat Source-to-Primary journeys against the local stack |
 | [15](tasks.md#phase-15) | Offline recovery and sync | Reconnect after interruption without losing or duplicating accepted events |
