@@ -13,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
@@ -22,7 +24,6 @@ import io.github.yildizib.mirrorline.client.resources.pairing_source_link_expire
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import org.jetbrains.compose.resources.stringResource
-import kotlin.time.Clock
 
 private const val SOURCE_ID_SUFFIX = 8
 
@@ -37,15 +38,15 @@ internal fun PrimarySourceLinks(
     accessToken: () -> String?,
     onBack: () -> Unit,
 ) {
-    val model = viewModel { PrimarySourceLinksViewModel(connections, accessToken) }
+    val model = viewModel { PrimarySourceLinksViewModel(connections.links, connections.keys, accessToken) }
     val state by model.state.collectAsStateWithLifecycle()
     var request by remember { mutableStateOf<LinkAction?>(null) }
     LaunchedEffect(model) { model.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onResume() }
     Text("Source devices")
     if (state.links.isEmpty() && !state.pending) Text("No linked Source devices.")
     val setup = remember(connections) { DeliveryKeySetup(connections) }
-    state.links.forEach { source ->
-        val display = sourceLinkDisplay(source, Clock.System.now())
+    state.rows.forEach { (source, display) ->
         SourceLinkControls(source, display, !state.pending) { request = LinkAction(source, it) }
         if (display == SourceLinkDisplay.Active) {
             androidx.compose.runtime.key(source.challengeId) {
