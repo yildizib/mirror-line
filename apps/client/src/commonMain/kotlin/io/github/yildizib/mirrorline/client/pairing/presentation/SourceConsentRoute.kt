@@ -24,9 +24,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.StatusCaptureScope
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.source_disconnect_main_session
+import io.github.yildizib.mirrorline.client.resources.source_forget_action
+import io.github.yildizib.mirrorline.client.resources.source_forget_body
+import io.github.yildizib.mirrorline.client.resources.source_forget_cancel
+import io.github.yildizib.mirrorline.client.resources.source_forget_confirm
+import io.github.yildizib.mirrorline.client.resources.source_forget_title
+import io.github.yildizib.mirrorline.client.resources.source_link_forget_failed
+import io.github.yildizib.mirrorline.client.resources.source_link_forgotten
+import io.github.yildizib.mirrorline.client.resources.source_link_refused
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun SourceConsentRoute(
@@ -42,12 +53,11 @@ internal fun SourceConsentRoute(
         model.refresh()
         onPauseOrDispose {}
     }
-    when (state.status) {
-        LinkStatus.Active -> if (state.verified) SharingOptions(state, model)
-        LinkStatus.Suspended -> Text("Source suspended. Sharing and access are paused.")
-        LinkStatus.Removed -> Text("Source disconnected. This device’s MirrorLine link and keys were cleared.")
+    if (state.forgotten) {
+        Text(stringResource(Res.string.source_link_forgotten))
+        return
     }
-    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    SourceStatusNotice(state, model)
     if (state.status != LinkStatus.Removed) {
         Button(onClick = model::refresh, enabled = !state.saving) { Text("Check link status") }
         if (state.verified && state.status == LinkStatus.Active) {
@@ -58,8 +68,23 @@ internal fun SourceConsentRoute(
             SourceCallOptions(connections, state, snapshot, setup)
             SourceNotificationOptions(connections, state, snapshot, setup)
         }
-        SourceDisconnect(enabled = !state.saving, onDisconnect = model::disconnect)
+        if (state.mainSessionOnDevice) Text(stringResource(Res.string.source_disconnect_main_session))
+        SourceDisconnect(enabled = !state.saving && !state.mainSessionOnDevice, onDisconnect = model::disconnect)
+        SourceForgetControls(state, model)
     }
+}
+
+@Composable
+private fun SourceStatusNotice(
+    state: SourceConsentState,
+    model: SourceConsentViewModel,
+) {
+    when (state.status) {
+        LinkStatus.Active -> if (state.verified) SharingOptions(state, model)
+        LinkStatus.Suspended -> Text("Source suspended. Sharing and access are paused.")
+        LinkStatus.Removed -> Text("Source disconnected. This device’s MirrorLine link and keys were cleared.")
+    }
+    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
 @Composable
@@ -223,3 +248,43 @@ private val actionPermissions =
         SharingPermission.DeclineCalls to "Decline calls (unavailable)",
         SharingPermission.ReplyToNotifications to "Reply to opted-in app notifications",
     )
+
+// Offered only after the server refused the link. Forgetting always waits for the user's confirmation.
+@Composable
+private fun SourceForgetControls(
+    state: SourceConsentState,
+    model: SourceConsentViewModel,
+) {
+    if (state.refusedByServer) Text(stringResource(Res.string.source_link_refused))
+    if (state.forgetFailed) {
+        Text(stringResource(Res.string.source_link_forget_failed), color = MaterialTheme.colorScheme.error)
+    }
+    if (state.refusedByServer) SourceForget(enabled = !state.saving, onForget = model::forget)
+}
+
+@Composable
+private fun SourceForget(
+    enabled: Boolean,
+    onForget: () -> Unit,
+) {
+    var confirm by remember { mutableStateOf(false) }
+    TextButton(onClick = { confirm = true }, enabled = enabled) {
+        Text(stringResource(Res.string.source_forget_action))
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(Res.string.source_forget_title)) },
+            text = { Text(stringResource(Res.string.source_forget_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    onForget()
+                }) { Text(stringResource(Res.string.source_forget_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text(stringResource(Res.string.source_forget_cancel)) }
+            },
+        )
+    }
+}

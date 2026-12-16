@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
+import kotlinx.coroutines.flow.StateFlow
 
 private const val SOURCE_ID_SUFFIX = 8
 
@@ -29,9 +30,10 @@ private data class LinkAction(
 internal fun PrimarySourceLinks(
     connections: PairingConnections,
     accessToken: () -> String?,
+    sessionGeneration: StateFlow<Long>,
     onBack: () -> Unit,
 ) {
-    val model = viewModel { PrimarySourceLinksViewModel(connections, accessToken) }
+    val model = viewModel { PrimarySourceLinksViewModel(connections, accessToken, sessionGeneration) }
     val state by model.state.collectAsStateWithLifecycle()
     var request by remember { mutableStateOf<LinkAction?>(null) }
     LaunchedEffect(model) { model.refresh() }

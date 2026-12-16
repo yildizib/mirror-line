@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
                     .getSystemService(ClipboardManager::class.java)
                     ?.setPrimaryClip(ClipData.newPlainText("Call number", number))
             },
+            mainSessionPresent = { mainSessionOnThisPhone(context) },
         )
     }
 

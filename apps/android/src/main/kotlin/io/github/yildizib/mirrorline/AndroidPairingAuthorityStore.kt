@@ -1,6 +1,7 @@
 package io.github.yildizib.mirrorline
 
 import android.content.Context
+import io.github.yildizib.mirrorline.client.account.application.SessionStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.LinkedSource
 import io.github.yildizib.mirrorline.client.pairing.application.PairingAuthorityStore
 import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
@@ -20,6 +21,17 @@ import kotlin.time.Instant
 
 private const val AUTHORITY_RECORD = "source_authority"
 private const val REMOVAL_PENDING = "source_removal_pending"
+
+/**
+ * True while a Main session is stored on this phone, so device-wide keys must survive a Source-only
+ * removal. An unreadable session counts as present: keeping keys is the safe side.
+ */
+internal suspend fun mainSessionOnThisPhone(context: Context): Boolean =
+    try {
+        AndroidSessionStore(context).read() != null
+    } catch (_: SessionStorageException) {
+        true
+    }
 
 internal class AndroidPairingAuthorityStore(
     private val context: Context,
@@ -79,14 +91,14 @@ internal class AndroidPairingAuthorityStore(
         withContext(Dispatchers.IO) {
             try {
                 requireCommit(preferences.edit().putBoolean(REMOVAL_PENDING, true).commit())
+                // Stop sharing before anything else: this link's grants, then its outbox and status.
+                requireCommit(AndroidNotificationGrants(context).clear())
                 deliveryStore.clearOutbox()
                 AndroidDeviceStatusStore(context).use { it.clearPending() }
                 smsOutbox.clear()
                 AndroidCallStore(context).use { it.clearSource() }
-                requireCommit(AndroidNotificationGrants(context).clear())
                 AndroidNotificationOutbox(context).use { it.clear() }
-                recipientKeys.clear()
-                keys.clear()
+                if (!mainSessionOnThisPhone(context)) clearSharedDeviceKeys()
                 encryption.clear()
                 val editor = preferences.edit().remove(AUTHORITY_RECORD).remove(REMOVAL_PENDING)
                 requireCommit(editor.commit())
@@ -96,6 +108,12 @@ internal class AndroidPairingAuthorityStore(
                 throw PairingStorageException(cause)
             }
         }
+    }
+
+    /** Device keys are shared with a Main on this phone, so they stay while its session is stored. */
+    private fun clearSharedDeviceKeys() {
+        recipientKeys.clear()
+        keys.clear()
     }
 
     private fun requireCommit(committed: Boolean) {

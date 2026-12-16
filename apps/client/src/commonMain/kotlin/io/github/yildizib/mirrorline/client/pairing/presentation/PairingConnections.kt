@@ -49,6 +49,11 @@ class PairingConnections(
     val sourceDeviceStatus: Flow<DeviceStatus>? = null,
     val captureDeviceStatus: (suspend (StatusCaptureScope, DeviceStatus) -> Unit)? = null,
     val readDeviceStatus: (suspend (VerifiedDeliveryLink) -> DeviceStatus?)? = null,
+    /**
+     * True while a Main session on this phone uses the shared device keys.
+     * Throws SessionStorageException when the answer is unknown.
+     */
+    val mainSessionPresent: suspend () -> Boolean = { false },
 )
 
 data class SourceNotificationAccess(

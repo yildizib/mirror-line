@@ -11,40 +11,63 @@ class SourceLinkSnapshot(
     val primarySigningKey: String = link.exchange.primaryPublicKey,
 )
 
+/**
+ * What one check of a saved link established. [ServerRefused] is the only reading that comes from
+ * the server rejecting the link; [NotVerified] means the local record failed its own checks.
+ */
+sealed interface SourceLinkReading {
+    data class Observed(
+        val snapshot: SourceLinkSnapshot,
+    ) : SourceLinkReading
+
+    data object ServerRefused : SourceLinkReading
+
+    data object NotVerified : SourceLinkReading
+
+    data object Unavailable : SourceLinkReading
+}
+
 class SourceLinkVerification(
     private val gateway: PairingGateway,
     private val keys: PairingDeviceKeys,
     private val authority: PairingAuthorityStore,
     private val trust: PairingTrust,
 ) {
-    suspend fun read(saved: LinkedSource): PairingResult<SourceLinkSnapshot> {
+    suspend fun read(saved: LinkedSource): PairingResult<SourceLinkSnapshot> =
+        when (val reading = observe(saved)) {
+            is SourceLinkReading.Observed -> PairingResult.Success(reading.snapshot)
+            SourceLinkReading.ServerRefused, SourceLinkReading.NotVerified -> PairingResult.Rejected
+            SourceLinkReading.Unavailable -> PairingResult.Unavailable
+        }
+
+    suspend fun observe(saved: LinkedSource): SourceLinkReading {
         val exchange = saved.exchange
         if (keys.publicKey() != exchange.sourcePublicKey ||
             !trust.verifyLinked(exchange, saved.approval, requireCurrent = false)
         ) {
-            return PairingResult.Rejected
+            return SourceLinkReading.NotVerified
         }
         return when (val progress = gateway.sourceProgress(saved.offer)) {
             is PairingResult.Success -> verify(saved, progress.value)
-            PairingResult.Rejected -> PairingResult.Rejected
-            PairingResult.Unavailable -> PairingResult.Unavailable
+            PairingResult.Rejected -> SourceLinkReading.ServerRefused
+            PairingResult.Unavailable -> SourceLinkReading.Unavailable
         }
     }
 
     private suspend fun verify(
         saved: LinkedSource,
         progress: PairingProgress,
-    ): PairingResult<SourceLinkSnapshot> {
+    ): SourceLinkReading {
         val exchange = saved.exchange
         val signing = verifiedPrimaryAuthority(exchange, progress.transfers, keys, progress.transition?.signature)
         val transferSequence =
-            signing?.sequence?.takeIf { it >= saved.transferSequence } ?: return PairingResult.Rejected
+            signing?.sequence?.takeIf { it >= saved.transferSequence } ?: return SourceLinkReading.NotVerified
         val transition = trust.verifiedTransition(exchange, progress.transition, signing)
         val sameLink = progress.exchange?.transcript == exchange.transcript && progress.approval == saved.approval
         return if (sameLink && transition != null && transition.revision >= saved.lifecycleRevision) {
             accept(saved, transition, progress.consent, transferSequence, signing.currentKey)
         } else {
-            PairingResult.Rejected
+            SourceLinkReading.NotVerified
         }
     }
 
@@ -54,7 +77,7 @@ class SourceLinkVerification(
         signedConsent: SignedSourceConsent?,
         transferSequence: Long,
         primarySigningKey: String,
-    ): PairingResult<SourceLinkSnapshot> {
+    ): SourceLinkReading {
         val active = transition.status == LinkStatus.Active
         val consent = if (active) trust.verifiedConsent(saved.exchange, signedConsent) else SourceConsent()
         return if (consent != null && (!active || trust.verifyLinked(saved.exchange, saved.approval))) {
@@ -63,9 +86,9 @@ class SourceLinkVerification(
                 transition.status == LinkStatus.Removed -> authority.clear()
                 observed != saved -> authority.save(observed)
             }
-            PairingResult.Success(SourceLinkSnapshot(observed, transition, consent, primarySigningKey))
+            SourceLinkReading.Observed(SourceLinkSnapshot(observed, transition, consent, primarySigningKey))
         } else {
-            PairingResult.Rejected
+            SourceLinkReading.NotVerified
         }
     }
 }

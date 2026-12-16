@@ -121,7 +121,7 @@ private fun PrimaryPairingScreen(
         }
 
         PrimaryAccountScreen.Links -> {
-            PrimarySourceLinks(pairing, sessions::accessToken, onBack)
+            PrimarySourceLinks(pairing, sessions::accessToken, sessions.sessionGeneration, onBack)
         }
 
         PrimaryAccountScreen.Sms -> {
