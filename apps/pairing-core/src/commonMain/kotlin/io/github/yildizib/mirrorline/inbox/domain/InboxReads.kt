@@ -40,9 +40,7 @@ private fun gapsOf(
 ): List<InboxGap> =
     when (source.scope) {
         InboxScope.Verified -> {
-            InboxKind.entries
-                .filter { it in kinds && source.readItems(it) == null }
-                .map { InboxGap.ReadFailed(source.sourceId, source.challengeId, it) }
+            InboxKind.entries.filter { it in kinds }.flatMap { source.kindGaps(it) }
         }
 
         InboxScope.Unverified -> {
@@ -53,3 +51,17 @@ private fun gapsOf(
             emptyList()
         }
     }
+
+/**
+ * A failed or untrustworthy read is a ReadFailed gap; the caller then keeps the rows already shown for that kind.
+ * A usable read shows its readable rows, and its counts name what is not shown.
+ */
+private fun InboxSourceRead.kindGaps(kind: InboxKind): List<InboxGap> {
+    val read = kinds[kind] as? InboxKindRead.Loaded
+    if (read == null || readItems(kind) == null) return listOf(InboxGap.ReadFailed(sourceId, challengeId, kind))
+    val incomplete = read.unreadable > 0 || read.unsaved > 0
+    return listOfNotNull(
+        if (incomplete) InboxGap.KindIncomplete(sourceId, challengeId, kind, read.unreadable, read.unsaved) else null,
+        if (read.hidden > 0) InboxGap.SomeHidden(sourceId, challengeId, kind, read.hidden) else null,
+    )
+}

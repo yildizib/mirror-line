@@ -15,7 +15,7 @@ private val inboxItemOrder = Comparator<InboxItem> { a, b -> inboxOrder.compare(
 /**
  * Projects one immutable load into a page of the Inbox.
  *
- * [sources] holds one entry per enabled link, with the reader results of that load. A link may appear only once.
+ * [authority] holds one entry per enabled link, with the reader results of that load. A link may appear only once.
  *
  * [previous] holds the rows the caller shows. Discard it when a privacy setting, the role or the account changes:
  * those rows may no longer be shown, so the next load must start from an empty list.
@@ -26,11 +26,12 @@ private val inboxItemOrder = Comparator<InboxItem> { a, b -> inboxOrder.compare(
  * before sorting and slicing, and completeness counts only the links and kinds the filter selects.
  */
 fun projectInbox(
-    sources: List<InboxSourceRead>,
+    authority: InboxAuthority,
     previous: List<InboxItem>,
     filter: InboxFilter,
     window: InboxWindow,
 ): InboxPage {
+    val sources = authority.sources
     require(sources.distinctBy { it.sourceId to it.challengeId }.size == sources.size) { DUPLICATE_LINK_MESSAGE }
     val visible =
         sources

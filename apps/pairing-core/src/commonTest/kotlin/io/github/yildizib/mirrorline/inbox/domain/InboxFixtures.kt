@@ -42,13 +42,13 @@ internal fun project(
     previous: List<InboxItem>,
     window: InboxWindow,
     filter: InboxFilter = InboxFilter(),
-): InboxPage = projectInbox(sources, previous, filter, window)
+): InboxPage = projectInbox(InboxAuthority(sources), previous, filter, window)
 
 internal fun firstPage(
     sources: List<InboxSourceRead>,
     pageSize: Int = 10,
     filter: InboxFilter = InboxFilter(),
-): InboxPage = projectInbox(sources, emptyList(), filter, InboxWindow.MoreAfter(null, pageSize))
+): InboxPage = projectInbox(InboxAuthority(sources), emptyList(), filter, InboxWindow.MoreAfter(null, pageSize))
 
 /**
  * Deterministic keys with a seeded time: equal local IDs repeat across Sources, links and kinds, but no two rows
@@ -111,7 +111,7 @@ internal fun loadUntilEnd(
     var page: InboxPage
     var rounds = 0
     do {
-        page = projectInbox(sources, rows, InboxFilter(), InboxWindow.MoreAfter(position, pageSize))
+        page = projectInbox(InboxAuthority(sources), rows, InboxFilter(), InboxWindow.MoreAfter(position, pageSize))
         assertTrue(!page.refreshRequired, "load more asked for a refresh on unchanged data")
         assertTrue(page.items.isNotEmpty() || !page.moreAvailable, "a page with more rows must progress")
         rows = rows + page.items

@@ -43,9 +43,21 @@ data class InboxCursor(
 enum class InboxScope { Verified, Unverified, Revoked }
 
 sealed interface InboxKindRead {
+    /**
+     * Readable [items] of one kind. [unreadable] rows could not be opened or verified locally, [unsaved] events were
+     * received but not saved, and [hidden] messages are withheld by a privacy setting. The counts carry no identifiers
+     * or content. A count above zero keeps the page from reporting End.
+     */
     data class Loaded(
         val items: List<InboxItem>,
-    ) : InboxKindRead
+        val unreadable: Int = 0,
+        val unsaved: Int = 0,
+        val hidden: Int = 0,
+    ) : InboxKindRead {
+        init {
+            require(unreadable >= 0 && unsaved >= 0 && hidden >= 0) { "Inbox row counts must not be negative" }
+        }
+    }
 
     data object Failed : InboxKindRead
 }
@@ -59,6 +71,15 @@ data class InboxSourceRead(
     val challengeId: String,
     val scope: InboxScope,
     val kinds: Map<InboxKind, InboxKindRead>,
+)
+
+/**
+ * The result of a successful authority pass: the enabled links and their reader results. An empty [sources] here
+ * means that the pass succeeded and found no Sources, and only then is an empty Inbox complete. After a failed pass
+ * the loader publishes "authority unavailable" and does not call [projectInbox] at all.
+ */
+data class InboxAuthority(
+    val sources: List<InboxSourceRead>,
 )
 
 /** Null [sourceIds] selects every Source. */
@@ -108,6 +129,23 @@ sealed interface InboxGap {
         override val sourceId: String,
         override val challengeId: String,
         val kind: InboxKind,
+    ) : InboxGap
+
+    /** Readable rows are shown, but some rows could not be read or saved. The counts name no content. */
+    data class KindIncomplete(
+        override val sourceId: String,
+        override val challengeId: String,
+        val kind: InboxKind,
+        val unreadable: Int,
+        val unsaved: Int,
+    ) : InboxGap
+
+    /** Privacy withholds some messages. This is a stated state that prevents End; it is not an error. */
+    data class SomeHidden(
+        override val sourceId: String,
+        override val challengeId: String,
+        val kind: InboxKind,
+        val hidden: Int,
     ) : InboxGap
 }
 
