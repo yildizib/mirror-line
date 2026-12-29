@@ -7,12 +7,12 @@ import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransi
 import io.github.yildizib.mirrorline.client.pairing.application.SourceEligibilityResult
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
-import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
-import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
+import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -58,7 +58,8 @@ class LocalPairingTransportTest {
     @Test
     fun malformedCreateOfferBodyIsRejectedOrUnavailableButNeverSucceeds() {
         val api = FakeLocalApi(FakeReply(200, "not json"))
-        val result = runBlocking { pairing(api).createOffer("synthetic-public-key", SourceDevice.of("Google", "Pixel", "15")) }
+        val result =
+            runBlocking { pairing(api).createOffer("synthetic-public-key", SourceDevice.of("Google", "Pixel", "15")) }
         assertEquals(listOf("/pairing"), api.paths)
         assertEquals(PairingResult.Rejected, result)
     }

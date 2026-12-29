@@ -19,8 +19,8 @@ import io.github.yildizib.mirrorline.client.MirrorLineApp
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
 import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
 import io.github.yildizib.mirrorline.client.account.application.SessionStore
-import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import kotlinx.coroutines.flow.emptyFlow
 import java.lang.reflect.Proxy
 

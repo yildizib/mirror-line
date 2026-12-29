@@ -42,17 +42,39 @@ internal class PairingReveals(
         id: UUID,
         nonce: PairingNonce,
     ): Boolean {
+        val challenge = revealableByOwner(token, id)
+        return challenge != null && opensCommitment(challenge, nonce) && storeOnce(challenge, nonce)
+    }
+
+    private fun opensCommitment(
+        challenge: PairingChallengeRow,
+        nonce: PairingNonce,
+    ): Boolean {
+        val commitment = challenge.primaryCommitment
+        val keyId = challenge.claimedPrimaryKey?.let(PairingPublicKey::parse)?.id
+        return commitment != null && keyId != null && opens(commitment, keyId, nonce)
+    }
+
+    private fun storeOnce(
+        challenge: PairingChallengeRow,
+        nonce: PairingNonce,
+    ): Boolean {
+        val stored = challenge.primaryNonce ?: nonce.value.also { challenge.primaryNonce = it }
+        return stored == nonce.value
+    }
+
+    /** The challenge this Main claimed, once the Source revealed and while it can still be revealed. */
+    private fun revealableByOwner(
+        token: String,
+        id: UUID,
+    ): PairingChallengeRow? {
         val owner = access.lock(token)
         val challenge = challenges.findByPublicId(id)
         val primary = owner?.let { primaries.findByAccountId(it.accountId) }
-        if (owner == null || challenge == null || primary == null) return false
-        val commitment = challenge.primaryCommitment
-        val claimedKey = challenge.claimedPrimaryKey?.let(PairingPublicKey::parse)
-        val owned = primary.isOwnedBy(owner) && challenge.primaryId == primary.id
-        if (!owned || !challenge.isRevealable() || commitment == null || claimedKey == null) return false
-        if (challenge.sourceNonce == null || !opens(commitment, claimedKey.id, nonce)) return false
-        val stored = challenge.primaryNonce ?: nonce.value.also { challenge.primaryNonce = it }
-        return stored == nonce.value
+        val owned =
+            owner != null && primary != null && challenge != null &&
+                primary.isOwnedBy(owner) && challenge.primaryId == primary.id
+        return challenge?.takeIf { owned && it.isRevealable() && it.sourceNonce != null }
     }
 
     private fun PairingChallengeRow.isRevealable(): Boolean =

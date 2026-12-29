@@ -5,8 +5,8 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingProgress
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
-import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReading
 import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransition
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReading
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkVerification
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
@@ -88,7 +88,8 @@ class SourceLinkVerificationTest {
     fun aLinkSavedBeforeTheComparisonIsNotVerifiedWhileLive() {
         val saved = legacyLink()
 
-        val reading = runBlocking { verification(answering(PairingResult.Success(liveSourceProgress()))).observe(saved) }
+        val reading =
+            runBlocking { verification(answering(PairingResult.Success(liveSourceProgress()))).observe(saved) }
 
         assertEquals(SourceLinkReading.NotVerified, reading)
         assertEquals(0, authority.clearCalls.get(), "a stored link is never deleted silently")
@@ -110,7 +111,14 @@ class SourceLinkVerificationTest {
         val saved = sourceLinkFixture()
         val old = saved.exchange
         val exchange =
-            PairingExchange(old.transcript, old.sourcePublicKey, old.primaryPublicKey, old.revision, null, old.sourceDevice)
+            PairingExchange(
+                old.transcript,
+                old.sourcePublicKey,
+                old.primaryPublicKey,
+                old.revision,
+                null,
+                old.sourceDevice,
+            )
         return saved.copy(exchange = exchange)
     }
 

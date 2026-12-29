@@ -27,6 +27,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import kotlin.time.Instant
 
+@Suppress("TooManyFunctions") // One adapter maps every pairing endpoint of the gateway.
 internal class LocalPairingApi(
     private val keys: PairingDeviceKeys,
     private val open: (String) -> HttpURLConnection = ::openLocalApi,
@@ -270,8 +271,7 @@ private fun consent(json: JSONObject): SignedSourceConsent {
     return SignedSourceConsent(SourceConsent(json.getLong("revision"), recognized), json.getString("signature"))
 }
 
-private fun JSONObject.optText(name: String): String? =
-    optString(name).takeUnless { it.isBlank() || it == "null" }
+private fun JSONObject.optText(name: String): String? = optString(name).takeUnless { it.isBlank() || it == "null" }
 
 private fun JSONObject.offer(): PairingOffer =
     PairingOffer(getString("id"), getString("sourceKeyId"), Instant.parse(getString("expiresAt")))

@@ -79,7 +79,9 @@ class PairingTrustApprovalTest {
     fun aLinkSavedWithoutNoncesIsNeverVerified() {
         val trust = PairingTrust(FixedKeys("primary-key"), now = { now })
         val legacy = exchange.copyWith(sourceNonce = null, primaryNonce = null)
-        val approval = io.github.yildizib.mirrorline.pairing.application.PairingApproval(1, now + 1.days, SIGNATURE, SIGNATURE)
+        val approval =
+            io.github.yildizib.mirrorline.pairing.application
+                .PairingApproval(1, now + 1.days, SIGNATURE, SIGNATURE)
 
         assertEquals(true, trust.verifyLinked(exchange, approval))
         assertEquals(false, trust.verifyLinked(legacy, approval, requireCurrent = false))
@@ -89,14 +91,32 @@ class PairingTrustApprovalTest {
     @Test
     fun aLinkIsNotVerifiedWhenAKeyDoesNotMatchItsKeyId() {
         val trust = PairingTrust(FixedKeys("primary-key"), now = { now })
-        val approval = io.github.yildizib.mirrorline.pairing.application.PairingApproval(1, now + 1.days, SIGNATURE, SIGNATURE)
+        val approval =
+            io.github.yildizib.mirrorline.pairing.application
+                .PairingApproval(1, now + 1.days, SIGNATURE, SIGNATURE)
         val attacker =
             PairingExchange(
-                transcript, "source-key", "attacker-key", 1, SIGNATURE, DEVICE, "c".repeat(HEX), sourceNonce, primaryNonce,
+                transcript,
+                "source-key",
+                "attacker-key",
+                1,
+                SIGNATURE,
+                DEVICE,
+                "c".repeat(HEX),
+                sourceNonce,
+                primaryNonce,
             )
         val otherSource =
             PairingExchange(
-                transcript, "attacker-key", "primary-key", 1, SIGNATURE, DEVICE, "c".repeat(HEX), sourceNonce, primaryNonce,
+                transcript,
+                "attacker-key",
+                "primary-key",
+                1,
+                SIGNATURE,
+                DEVICE,
+                "c".repeat(HEX),
+                sourceNonce,
+                primaryNonce,
             )
 
         assertEquals(false, trust.verifyLinked(attacker, approval))

@@ -130,21 +130,17 @@ internal class PairingTransactions(
         credential: String,
         signature: String,
     ): Boolean {
-        val challenge = sourceChallenge(challengeId, credential)
+        val challenge = sourceChallenge(challengeId, credential)?.takeIf { it.consumedAt == null }
         val exchange =
             challenge
                 ?.primaryId
                 ?.let { primaries.findById(it).orElse(null) }
                 ?.let { buildExchange(challenge, it) }
-        if (challenge == null || exchange == null || challenge.consumedAt != null) return false
-        val nonces = challenge.nonces() ?: return false
+        val nonces = challenge?.nonces()
+        if (challenge == null || exchange == null || nonces == null) return false
         val confirmed = exchange.confirmation.confirmSource(exchange.claimed, nonces, signature, now)
-        return if (confirmed == null) {
-            false
-        } else {
-            challenge.sourceProof = confirmed.sourceSignature
-            true
-        }
+        confirmed?.let { challenge.sourceProof = it.sourceSignature }
+        return confirmed != null
     }
 
     @Transactional
@@ -220,11 +216,11 @@ internal class PairingTransactions(
         primary: PairingPrimaryRow,
     ): PairingExchange? {
         val claimedKey = challenge.claimedPrimaryKey ?: primary.signingKey
-        if (claimedKey != primary.signingKey) return null
+        val transcript = challenge.transcript(primary)
+        val terms = challenge.terms(transcript)
+        if (claimedKey != primary.signingKey || terms == null) return null
         val sourceKey = checkNotNull(PairingPublicKey.parse(challenge.sourceKey))
         val primaryKey = checkNotNull(PairingPublicKey.parse(primary.signingKey))
-        val transcript = challenge.transcript(primary)
-        val terms = challenge.terms(transcript) ?: return null
         val keys = mapOf(sourceKey.id to sourceKey, primaryKey.id to primaryKey)
         val confirmation =
             PairingConfirmation { keyId, bytes, signature -> keys[keyId]?.verifies(bytes, signature) == true }
@@ -331,9 +327,9 @@ internal fun PairingChallengeRow.terms(transcript: PairingTranscript): PairingTe
 }
 
 internal fun PairingChallengeRow.nonces(): PairingNonces? {
-    val source = sourceNonce ?: return null
-    val primary = primaryNonce ?: return null
-    return PairingNonces(PairingNonce(source), PairingNonce(primary))
+    val source = sourceNonce
+    val primary = primaryNonce
+    return if (source == null || primary == null) null else PairingNonces(PairingNonce(source), PairingNonce(primary))
 }
 
 internal fun PairingChallengeRow.exchange(

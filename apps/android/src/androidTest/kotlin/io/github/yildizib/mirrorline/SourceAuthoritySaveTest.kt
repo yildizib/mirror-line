@@ -10,8 +10,8 @@ import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
-import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -167,7 +167,8 @@ private class SaveFixture(
                 PairingParty("source-save", fingerprint),
                 PairingParty("primary-save", fingerprint),
             )
-        val exchange = PairingExchange(
+        val exchange =
+            PairingExchange(
                 transcript,
                 publicKey,
                 publicKey,
@@ -187,9 +188,11 @@ private class SaveFixture(
     fun rewriteAsLegacyRecord() {
         val box = AndroidKeystoreBox("mirrorline-pairing-authority")
         val preferences = context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
-        val record = JSONObject(box.decrypt(checkNotNull(preferences.getString("source_authority", null))).decodeToString())
+        val record =
+            JSONObject(box.decrypt(checkNotNull(preferences.getString("source_authority", null))).decodeToString())
         listOf("sourceNonce", "primaryNonce", "sourceModel", "sourceAndroid").forEach(record::remove)
-        check(preferences.edit().putString("source_authority", box.encrypt(record.toString().encodeToByteArray())).commit())
+        val encrypted = box.encrypt(record.toString().encodeToByteArray())
+        check(preferences.edit().putString("source_authority", encrypted).commit())
     }
 
     fun markRemovalPending() {

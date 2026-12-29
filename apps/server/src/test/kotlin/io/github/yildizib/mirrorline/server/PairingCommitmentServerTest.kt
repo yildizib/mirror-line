@@ -6,6 +6,7 @@ import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
+import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PrimaryTransferTransactions
@@ -114,15 +115,21 @@ class PairingCommitmentServerTest {
     private fun Started.revealPrimary(nonce: PairingNonce = primaryNonce) =
         fixture.api("/pairing/$id/primary-reveal", fixture.handshake.nonceBody(nonce), token).statusCode()
 
-    private fun Started.transcript() = checkNotNull(progress.forSource(UUID.fromString(id), credential)?.exchange).transcript
+    private fun Started.transcript(): PairingTranscript {
+        val exchange = progress.forSource(UUID.fromString(id), credential)?.exchange
+        return checkNotNull(exchange).transcript
+    }
 
     private fun Started.confirm(
         nonces: PairingNonces = PairingNonces(sourceNonce, primaryNonce),
         purpose: PairingPurpose = PairingPurpose.SourceConfirmation,
     ): Int {
-        val terms = io.github.yildizib.mirrorline.pairing.domain.PairingTerms(transcript(), PairingHandshake.DEVICE)
+        val terms =
+            io.github.yildizib.mirrorline.pairing.domain
+                .PairingTerms(transcript(), PairingHandshake.DEVICE)
         val signature = fixture.handshake.sign(source, PairingComparison.agreed(terms, nonces, purpose))
-        return fixture.api("/pairing/$id/source-confirmation", """{"signature":"$signature"}""", credential).statusCode()
+        val body = """{"signature":"$signature"}"""
+        return fixture.api("/pairing/$id/source-confirmation", body, credential).statusCode()
     }
 
     @Test
@@ -131,17 +138,17 @@ class PairingCommitmentServerTest {
         val bad =
             listOf(
                 "",
-                ",\"device\":null",
-                ",\"device\":{\"model\":\"\",\"androidVersion\":\"14\"}",
-                ",\"device\":{\"model\":\"Pixel\\u202e 8\",\"androidVersion\":\"14\"}",
-                ",\"device\":{\"model\":\"${"x".repeat(49)}\",\"androidVersion\":\"14\"}",
-                ",\"device\":{\"model\":\"Pixel 8\",\"androidVersion\":\"\"}",
-                ",\"device\":{\"model\":\"Pixel 8\",\"androidVersion\":\"${"1".repeat(17)}\"}",
-                ",\"device\":{\"model\":\" Pixel  8\",\"androidVersion\":\"14\"}",
-                ",\"device\":{\"model\":\"Pixel 8\"}",
+                ""","device":null""",
+                ""","device":{"model":"","androidVersion":"14"}""",
+                ""","device":{"model":"Pixel${'\u202e'} 8","androidVersion":"14"}""",
+                ""","device":{"model":"${"x".repeat(49)}","androidVersion":"14"}""",
+                ""","device":{"model":"Pixel 8","androidVersion":""}""",
+                ""","device":{"model":"Pixel 8","androidVersion":"${"1".repeat(17)}"}""",
+                ""","device":{"model":" Pixel  8","androidVersion":"14"}""",
+                ""","device":{"model":"Pixel 8"}""",
             )
         bad.forEach {
-            val response = fixture.api("/pairing", "{\"publicKey\":\"$key\"$it}")
+            val response = fixture.api("/pairing", """{"publicKey":"$key"$it}""")
             assertThat(response.statusCode()).describedAs(it).isEqualTo(400)
             assertThat(response.body()).contains("PAIRING_REJECTED")
         }
@@ -196,8 +203,13 @@ class PairingCommitmentServerTest {
         assertThat(started.claim()).isEqualTo(200)
         assertThat(started.revealSource()).isEqualTo(204)
         assertThat(started.revealPrimary(PairingNonce("3".repeat(64)))).isEqualTo(400)
-        assertThat(database.queryForObject("select primary_nonce from pairing_challenge where public_id = ?::uuid", String::class.java, started.id))
-            .isNull()
+        assertThat(
+            database.queryForObject(
+                "select primary_nonce from pairing_challenge where public_id = ?::uuid",
+                String::class.java,
+                started.id,
+            ),
+        ).isNull()
         assertThat(started.revealPrimary()).isEqualTo(204)
     }
 
@@ -218,8 +230,11 @@ class PairingCommitmentServerTest {
     fun `a nonce is never returned before its owner has revealed it`() {
         val started = started("commit-visible")
         assertThat(started.claim()).isEqualTo(200)
-        val sourceView = { JsonMapper.shared().readTree(fixture.api("/pairing/${started.id}/source", token = started.credential).body()) }
-        val primaryView = { JsonMapper.shared().readTree(fixture.api("/pairing/${started.id}/primary", token = started.token).body()) }
+        val view = { path: String, token: String ->
+            JsonMapper.shared().readTree(fixture.api("/pairing/${started.id}/$path", token = token).body())
+        }
+        val sourceView = { view("source", started.credential) }
+        val primaryView = { view("primary", started.token) }
         listOf(sourceView(), primaryView()).forEach {
             assertThat(it.at("/exchange/sourceNonce").isNull).isTrue()
             assertThat(it.at("/exchange/primaryNonce").isNull).isTrue()
@@ -244,12 +259,19 @@ class PairingCommitmentServerTest {
         assertThat(started.revealPrimary()).isEqualTo(204)
         val other = PairingNonces(started.sourceNonce, PairingNonce("5".repeat(64)))
         assertThat(started.confirm(other)).describedAs("other nonces").isEqualTo(400)
-        assertThat(started.confirm(purpose = PairingPurpose.PrimaryApproval)).describedAs("other purpose").isEqualTo(400)
+        assertThat(started.confirm(purpose = PairingPurpose.PrimaryApproval))
+            .describedAs("other purpose")
+            .isEqualTo(400)
         assertThat(started.confirm()).isEqualTo(204)
         val pending = pendingOf(started)
-        val wrong = fixture.approvalBody(started.primary, pendingOf(started, PairingNonces(PairingNonce("5".repeat(64)), started.primaryNonce)))
+        val wrong =
+            fixture.approvalBody(
+                started.primary,
+                pendingOf(started, PairingNonces(PairingNonce("5".repeat(64)), started.primaryNonce)),
+            )
         assertThat(fixture.submitApproval(started.token, pending, wrong)).isEqualTo(400)
-        assertThat(fixture.submitApproval(started.token, pending, fixture.approvalBody(started.primary, pending))).isEqualTo(204)
+        assertThat(fixture.submitApproval(started.token, pending, fixture.approvalBody(started.primary, pending)))
+            .isEqualTo(204)
     }
 
     @Test
@@ -257,7 +279,8 @@ class PairingCommitmentServerTest {
         val started = started("commit-early-approval")
         assertThat(started.claim()).isEqualTo(200)
         val pending = pendingOf(started)
-        assertThat(fixture.submitApproval(started.token, pending, fixture.approvalBody(started.primary, pending))).isEqualTo(400)
+        assertThat(fixture.submitApproval(started.token, pending, fixture.approvalBody(started.primary, pending)))
+            .isEqualTo(400)
     }
 
     @Test
@@ -288,15 +311,28 @@ class PairingCommitmentServerTest {
         val source = fixture.newSourceKey()
         val first = fixture.mainSession("commit-legacy-first").first
         val linked = fixture.link(first, fixture.newPrimaryKey(), source)
-        database.update("update paired_source set pairing_version = 1, source_model = null, source_android = null, source_nonce = null, primary_nonce = null where challenge_id = ?", linked.challengeId)
-        database.update("update pairing_challenge set pairing_version = 1, source_model = null, source_android = null, primary_commitment = null, source_nonce = null, primary_nonce = null where public_id = ?", linked.challengeId)
-        val view = JsonMapper.shared().readTree(fixture.api("/pairing/${linked.challengeId}/source", token = linked.credential).body())
+        database.update(
+            "update paired_source set pairing_version = 1, source_model = null, source_android = null, " +
+                "source_nonce = null, primary_nonce = null where challenge_id = ?",
+            linked.challengeId,
+        )
+        database.update(
+            "update pairing_challenge set pairing_version = 1, source_model = null, source_android = null, " +
+                "primary_commitment = null, source_nonce = null, primary_nonce = null where public_id = ?",
+            linked.challengeId,
+        )
+        val view =
+            JsonMapper
+                .shared()
+                .readTree(fixture.api("/pairing/${linked.challengeId}/source", token = linked.credential).body())
         assertThat(view.at("/exchange").isNull).describedAs("a v1 exchange is not offered as valid").isTrue()
         assertThat(fixture.reading(first).sourceCount).describedAs("not deleted").isEqualTo(1)
         val second = fixture.mainSession("commit-legacy-second").first
         val secondKey = fixture.newPrimaryKey()
         val pending = fixture.pendingLink(second, secondKey, source)
-        assertThat(fixture.approve(second, secondKey, pending)).describedAs("one Main while the v1 link lives").isEqualTo(400)
+        assertThat(fixture.approve(second, secondKey, pending))
+            .describedAs("one Main while the v1 link lives")
+            .isEqualTo(400)
         assertThat(fixture.removeAsSource(linked, 1)).isEqualTo(204)
         assertThat(fixture.approve(second, secondKey, pending)).isEqualTo(204)
     }
@@ -306,8 +342,11 @@ class PairingCommitmentServerTest {
         nonces: PairingNonces = PairingNonces(started.sourceNonce, started.primaryNonce),
     ): PendingLink {
         val exchange = checkNotNull(progress.forSource(UUID.fromString(started.id), started.credential)?.exchange)
-        val terms = io.github.yildizib.mirrorline.pairing.domain.PairingTerms(exchange.transcript, PairingHandshake.DEVICE)
-        return PendingLink(UUID.fromString(started.id), started.credential, started.source, terms, nonces, exchange.nextRevision)
+        val terms =
+            io.github.yildizib.mirrorline.pairing.domain
+                .PairingTerms(exchange.transcript, PairingHandshake.DEVICE)
+        val challenge = UUID.fromString(started.id)
+        return PendingLink(challenge, started.credential, started.source, terms, nonces, exchange.nextRevision)
     }
 
     companion object {

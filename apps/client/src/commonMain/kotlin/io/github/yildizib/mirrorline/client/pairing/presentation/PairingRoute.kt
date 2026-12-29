@@ -99,19 +99,29 @@ private fun PairingComparison(
 ) {
     val comparison = state.comparison
     if (comparison != null) {
-        Text("Compare this code on both devices", style = MaterialTheme.typography.titleMedium)
-        Text(comparison, style = MaterialTheme.typography.headlineMedium)
-        if (!source) state.sourceDevice?.let { Text("${it.model} · Android ${it.androidVersion}") }
-        if (source && !state.sourceConfirmed) {
-            Button(onClick = model::confirmSource, enabled = !state.pending) { Text("Codes match on Source") }
-        }
-        if (!source && state.readyToApprove) {
-            Button(onClick = model::approve, enabled = !state.pending) { Text("Codes match — approve Source") }
-        }
+        ComparedCode(model, state, comparison, source)
     } else if (source) {
         Text("Scan this QR on your Primary within three minutes.")
         state.offer?.let { connections.qr.Show(it) }
         state.manualCode?.let { Text("Manual pairing code: $it") }
     }
     Button(onClick = model::refresh, enabled = !state.pending) { Text("Check pairing status") }
+}
+
+@Composable
+private fun ComparedCode(
+    model: PairingViewModel,
+    state: PairingUiState,
+    comparison: String,
+    source: Boolean,
+) {
+    Text("Compare this code on both devices", style = MaterialTheme.typography.titleMedium)
+    Text(comparison, style = MaterialTheme.typography.headlineMedium)
+    if (!source) state.sourceDevice?.let { Text("${it.model} · Android ${it.androidVersion}") }
+    if (source && !state.sourceConfirmed) {
+        Button(onClick = model::confirmSource, enabled = !state.pending) { Text("Codes match on Source") }
+    }
+    if (!source && state.readyToApprove) {
+        Button(onClick = model::approve, enabled = !state.pending) { Text("Codes match — approve Source") }
+    }
 }

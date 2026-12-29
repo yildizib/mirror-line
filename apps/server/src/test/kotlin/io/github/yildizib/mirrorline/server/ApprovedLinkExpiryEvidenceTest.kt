@@ -14,8 +14,8 @@ import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
-import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
+import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.pairing.domain.PrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
@@ -736,7 +736,14 @@ class ApprovedLinkExpiryEvidenceTest {
         val offer = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded), PairingHandshake.DEVICE))
         val offered = Triple(offer.offer.challengeId, offer.offer.sourceKeyId, offer.offer.expiresAt.toString())
         val pending = handshake.pending(offered, offer.credential, main.access, main.signing, source)
-        return PendingPairing(pending.challengeId, offer.credential, source, pending.terms, pending.nonces, pending.revision)
+        return PendingPairing(
+            pending.challengeId,
+            offer.credential,
+            source,
+            pending.terms,
+            pending.nonces,
+            pending.revision,
+        )
     }
 
     private fun approve(

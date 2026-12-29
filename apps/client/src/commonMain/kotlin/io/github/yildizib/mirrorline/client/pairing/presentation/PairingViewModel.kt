@@ -43,6 +43,7 @@ internal data class PairingUiState(
     val manualCode: String? = null,
 )
 
+@Suppress("TooManyFunctions") // One view model owns the pairing flow of both phones, one function per step.
 internal class PairingViewModel(
     private val connections: PairingConnections,
     private val accessToken: (() -> String?)?,
@@ -51,7 +52,7 @@ internal class PairingViewModel(
     private val gateway = connections.gateway
     private val digest = PairingDigest(connections.keys::digest)
     private val currentAccessToken: String
-        get() = accessToken?.invoke() ?: throw PairingRejected()
+        get() = accessToken?.invoke() ?: reject()
     private val mutableState = MutableStateFlow(PairingUiState())
     val state = mutableState.asStateFlow()
     private var sourceOffer: SourcePairingOffer? = null
@@ -105,12 +106,14 @@ internal class PairingViewModel(
     fun readManual(input: String) {
         launch {
             mutableState.value = state.value.withoutComparison()
-            val code = ManualPairingCode.normalize(input) ?: throw PairingRejected()
+            val code = ManualPairingCode.normalize(input) ?: reject()
             val round = newPrimaryRound()
             val claimed =
-                gateway.claimManual(currentAccessToken, code, connections.keys.publicKey(), commitmentOf(round)).requireSuccess()
+                gateway
+                    .claimManual(currentAccessToken, code, connections.keys.publicKey(), commitmentOf(round))
+                    .requireSuccess()
             val offer = claimed.transcript.offer
-            val terms = trust.checkOffer(claimed, offer, onPrimary = true) ?: throw PairingRejected()
+            val terms = trust.checkOffer(claimed, offer, onPrimary = true) ?: reject()
             exchange = claimed
             PairingUiState(offer = offer, sourceDevice = terms.sourceDevice)
         }
@@ -119,7 +122,7 @@ internal class PairingViewModel(
     fun readQr(offer: PairingOffer?) {
         launch {
             mutableState.value = state.value.withoutComparison()
-            val scanned = offer ?: throw PairingRejected()
+            val scanned = offer ?: reject()
             val token = currentAccessToken
             // A scan repeated after a lost response keeps its round, so the claim keeps its one commitment.
             val round = primaryRound?.takeIf { roundChallenge == scanned.challengeId } ?: newPrimaryRound()
@@ -130,7 +133,7 @@ internal class PairingViewModel(
                     is PairingResult.Success -> result.value
                     else -> gateway.primaryProgress(token, scanned.challengeId).requireSuccess().exchange
                 }
-            val terms = claimed?.let { trust.checkOffer(it, scanned, onPrimary = true) } ?: throw PairingRejected()
+            val terms = claimed?.let { trust.checkOffer(it, scanned, onPrimary = true) } ?: reject()
             exchange = claimed
             PairingUiState(offer = scanned, sourceDevice = terms.sourceDevice)
         }
@@ -145,9 +148,9 @@ internal class PairingViewModel(
 
     fun confirmSource() {
         launch {
-            val offer = sourceOffer ?: throw PairingRejected()
-            val agreed = compared ?: throw PairingRejected()
-            val signature = exchange?.let { trust.confirmSource(agreed, it) } ?: throw PairingRejected()
+            val offer = sourceOffer ?: reject()
+            val agreed = compared ?: reject()
+            val signature = exchange?.let { trust.confirmSource(agreed, it) } ?: reject()
             sourceConfirmation = signature
             gateway.confirmSource(offer, signature).requireSuccess()
             state.value.copy(sourceConfirmed = true)
@@ -156,9 +159,9 @@ internal class PairingViewModel(
 
     fun approve() {
         launch {
-            val agreed = compared ?: throw PairingRejected()
-            val checked = exchange ?: throw PairingRejected()
-            val approval = trust.signApproval(agreed, checked) ?: throw PairingRejected()
+            val agreed = compared ?: reject()
+            val checked = exchange ?: reject()
+            val approval = trust.signApproval(agreed, checked) ?: reject()
             gateway.approve(currentAccessToken, checked.transcript.offer, approval).requireSuccess()
             state.value.copy(linked = true)
         }
@@ -180,7 +183,7 @@ internal class PairingViewModel(
 
     /** Each claim has its own round and nonce. A phone that restarts loses its round and pairs again. */
     private suspend fun commitmentOf(round: PrimaryRound): String {
-        val keyId = connections.keys.fingerprint(connections.keys.publicKey()) ?: throw PairingRejected()
+        val keyId = connections.keys.fingerprint(connections.keys.publicKey()) ?: reject()
         return round.commitment(keyId)
     }
 
@@ -198,11 +201,22 @@ internal class PairingViewModel(
 
     private suspend fun refreshSource(offer: SourcePairingOffer): PairingUiState {
         val progress = gateway.sourceProgress(offer).requireSuccess()
-        val snapshot = progress.exchange ?: return state.value
+        val snapshot = progress.exchange
         val approval = progress.approval
-        val sourceConfirmed = sourceConfirmation?.let { it == snapshot.sourceProof } == true
-        if (approval != null) return saveLinkedSource(offer, snapshot, approval, sourceConfirmed, progress.consent)
-        val terms = trust.checkOffer(snapshot, offer.offer, onPrimary = false) ?: throw PairingRejected()
+        val sourceConfirmed = sourceConfirmation?.let { it == snapshot?.sourceProof } == true
+        return when {
+            snapshot == null -> state.value
+            approval != null -> saveLinkedSource(offer, snapshot, approval, sourceConfirmed, progress.consent)
+            else -> observeOnSource(offer, snapshot, sourceConfirmed)
+        }
+    }
+
+    private suspend fun observeOnSource(
+        offer: SourcePairingOffer,
+        snapshot: PairingExchange,
+        sourceConfirmed: Boolean,
+    ): PairingUiState {
+        val terms = trust.checkOffer(snapshot, offer.offer, onPrimary = false) ?: reject()
         // The Source signs only the device text it sent with this offer.
         if (terms.sourceDevice != offeredDevice) abandon()
         exchange = keep(snapshot)
@@ -220,16 +234,25 @@ internal class PairingViewModel(
         snapshot: PairingExchange,
         offer: SourcePairingOffer,
     ): ComparedPairing? {
-        compared?.let { return if (snapshot.agreesWith(it)) it else abandon() }
-        val round = sourceRound ?: throw PairingRejected()
+        val existing = compared
+        return if (existing != null) {
+            existing.takeIf { snapshot.agreesWith(it) } ?: abandon()
+        } else {
+            openSourceRound(terms, snapshot, offer)
+        }
+    }
+
+    private suspend fun openSourceRound(
+        terms: PairingTerms,
+        snapshot: PairingExchange,
+        offer: SourcePairingOffer,
+    ): ComparedPairing? {
+        val round = sourceRound ?: reject()
         val commitment = snapshot.commitment ?: return null
         val nonce = round.reveal(terms, commitment) ?: abandon()
         if (snapshot.sourceNonce != null && snapshot.sourceNonce != nonce) abandon()
         gateway.revealSource(offer, nonce).requireSuccess()
-        val primaryNonce = snapshot.primaryNonce ?: return null
-        val result = round.compare(primaryNonce) ?: abandon()
-        compared = result
-        return result
+        return snapshot.primaryNonce?.let { (round.compare(it) ?: abandon()).also { result -> compared = result } }
     }
 
     private suspend fun saveLinkedSource(
@@ -246,8 +269,8 @@ internal class PairingViewModel(
                 agreed != null && sourceConfirmed && snapshot.agreesWith(agreed) && it.agreesWith(agreed) &&
                     snapshot.isSameExchangeAs(it) && trust.hasSourceProof(snapshot) &&
                     trust.verifyLinked(snapshot, approval)
-            } ?: throw PairingRejected()
-        val verified = trust.verifiedConsent(confirmed, consent) ?: throw PairingRejected()
+            } ?: reject()
+        val verified = trust.verifiedConsent(confirmed, consent) ?: reject()
         val link = LinkedSource(offer, snapshot, approval)
         connections.authority.save(link)
         sourceLink = SourceLinkSnapshot(link, LinkTransition(LinkStatus.Active, 0, DeviceRole.Primary), verified)
@@ -255,23 +278,27 @@ internal class PairingViewModel(
     }
 
     private suspend fun refreshPrimary(): PairingUiState {
-        val offer = state.value.offer ?: throw PairingRejected()
-        val round = primaryRound ?: throw PairingRejected()
+        val offer = state.value.offer ?: reject()
+        val round = primaryRound ?: reject()
         val progress = gateway.primaryProgress(currentAccessToken, offer.challengeId).requireSuccess()
-        val updated = progress.exchange ?: throw PairingRejected()
-        val terms = trust.checkOffer(updated, offer, onPrimary = true) ?: throw PairingRejected()
+        val updated = progress.exchange ?: reject()
+        val terms = trust.checkOffer(updated, offer, onPrimary = true) ?: reject()
         exchange = keep(updated)
         val agreed = compared ?: comparePrimary(round, terms, updated, offer)
         if (agreed != null && !updated.agreesWith(agreed)) abandon()
         val ready = agreed != null && trust.hasSourceProof(updated)
-        val linked = ready && progress.approval?.let { trust.verifyLinked(updated, it) } == true
         return state.value.copy(
             comparison = agreed?.code,
             sourceDevice = terms.sourceDevice,
             readyToApprove = ready,
-            linked = linked,
+            linked = ready && isApprovedLink(updated, progress.approval),
         )
     }
+
+    private fun isApprovedLink(
+        updated: PairingExchange,
+        approval: PairingApproval?,
+    ): Boolean = approval != null && trust.verifyLinked(updated, approval)
 
     /** The Main reveals after the Source nonce arrives, with the terms it first saw. */
     private suspend fun comparePrimary(
@@ -340,6 +367,8 @@ private fun PairingUiState.withoutComparison() =
 /** The latest exchange must still be the one this phone kept: same keys and same revision. */
 private fun PairingExchange.isSameExchangeAs(kept: PairingExchange): Boolean =
     revision == kept.revision && sourcePublicKey == kept.sourcePublicKey && primaryPublicKey == kept.primaryPublicKey
+
+private fun reject(): Nothing = throw PairingRejected()
 
 private open class PairingRejected : Exception()
 

@@ -15,8 +15,8 @@ import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
-import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
+import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.pairing.domain.PrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
@@ -346,6 +346,7 @@ class MirrorLineServerTest {
     }
 
     @Test
+    @Suppress("LongMethod") // One end-to-end scenario: a single claim, then one approval consumed once.
     fun `one QR claim wins and the signed approval is consumed atomically`() {
         val accessToken = verifiedSession("pairing-qr").first
         val keyGenerator = KeyPairGenerator.getInstance("Ed25519")
@@ -360,8 +361,12 @@ class MirrorLineServerTest {
         val id = UUID.fromString(issued.offer.challengeId)
         assertThat(pairingProgress.forSource(id, "wrong-credential")).isNull()
         assertThat(checkNotNull(pairingProgress.forSource(id, issued.credential)).exchange).isNull()
-        assertThat(pairing.claim(accessToken, issued.offer.copy(sourceKeyId = "tampered"), primaryKey, commitment)).isNull()
-        val claims = List(2) { CompletableFuture.supplyAsync { pairing.claim(accessToken, issued.offer, primaryKey, commitment) } }
+        assertThat(pairing.claim(accessToken, issued.offer.copy(sourceKeyId = "tampered"), primaryKey, commitment))
+            .isNull()
+        val claims =
+            List(2) {
+                CompletableFuture.supplyAsync { pairing.claim(accessToken, issued.offer, primaryKey, commitment) }
+            }
         val won = claims.mapNotNull { it.join() }.single()
         assertThat(reveals.revealSource(id, issued.credential, sourceNonce)).isTrue()
         assertThat(reveals.revealPrimary(accessToken, id, primaryNonce)).isTrue()
@@ -386,7 +391,8 @@ class MirrorLineServerTest {
         val insertCount = "select count(*) from paired_source where challenge_id = ?"
         val stored = database.queryForObject(insertCount, Int::class.java, id)
         assertThat(stored).isEqualTo(1)
-        val unclaimed = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded), PairingHandshake.DEVICE))
+        val unclaimed =
+            checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded), PairingHandshake.DEVICE))
         clock.advance(Duration.ofMinutes(3))
         assertThat(pairing.claim(accessToken, unclaimed.offer, primaryKey, commitment)).isNull()
         assertThat(pairingProgress.forSource(id, issued.credential)?.linked?.revision).isEqualTo(approval.revision)
@@ -1134,7 +1140,8 @@ class MirrorLineServerTest {
         val offered = Triple(offer.offer.challengeId, offer.offer.sourceKeyId, offer.offer.expiresAt.toString())
         val pending = handshake.pending(offered, offer.credential, token, primary, source)
         val transcript = pending.transcript
-        val sourceProof = handshake.sign(source, PairingComparison.agreed(pending.terms, pending.nonces, PairingPurpose.SourceConfirmation))
+        val confirmed = PairingComparison.agreed(pending.terms, pending.nonces, PairingPurpose.SourceConfirmation)
+        val sourceProof = handshake.sign(source, confirmed)
         val primaryStatus = apiRequest("/pairing/$id/primary", token = token)
         val proof =
             JsonMapper
@@ -1155,7 +1162,8 @@ class MirrorLineServerTest {
         val transcript = pending.transcript
         val revision = pending.revision
         val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
-        val approved = sign(primary, PairingComparison.agreed(pending.terms, pending.nonces, PairingPurpose.PrimaryApproval))
+        val approved =
+            sign(primary, PairingComparison.agreed(pending.terms, pending.nonces, PairingPurpose.PrimaryApproval))
         val authorization = PairingEncoding.emptySourceAuthorization(transcript, revision, validUntil)
         val approval =
             JsonMapper.shared().writeValueAsString(

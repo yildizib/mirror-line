@@ -166,7 +166,7 @@ internal class AndroidPairingAuthorityStore(
                 record.getString("confirmationSignature"),
                 record.getString("authorizationSignature"),
             )
-        // A record saved before the comparison protocol has no nonces. It loads, so it can be removed, but never verifies.
+        // A record saved before the comparison protocol has no nonces: it loads, so it can be removed, never verified.
         val device =
             record.optString("sourceModel").takeIf(String::isNotEmpty)?.let {
                 SourceDevice(it, record.getString("sourceAndroid"))

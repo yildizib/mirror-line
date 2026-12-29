@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingLinkPolicy
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
 import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
@@ -59,20 +60,32 @@ class PairingTrust(
         approval: PairingApproval,
         requireCurrent: Boolean = true,
     ): Boolean {
-        val nonces = confirmed.nonces ?: return false
+        val nonces = confirmed.nonces
         val transcript = confirmed.transcript
-        val confirmation = PairingComparison.agreed(confirmed.terms, nonces, PairingPurpose.PrimaryApproval)
-        val record = PairingEncoding.emptySourceAuthorization(transcript, approval.revision, approval.validUntil)
         val keysMatch =
             keys.fingerprint(confirmed.sourcePublicKey) == transcript.source.keyId &&
                 keys.fingerprint(confirmed.primaryPublicKey) == transcript.primary.keyId
-        return keysMatch && approval.revision == confirmed.revision && (!requireCurrent || now() < approval.validUntil) &&
-            keys.verify(confirmed.primaryPublicKey, confirmation, approval.confirmationSignature) &&
+        val current = !requireCurrent || now() < approval.validUntil
+        return nonces != null && keysMatch && current && approval.revision == confirmed.revision &&
+            signedByPrimary(confirmed, nonces, approval)
+    }
+
+    private fun signedByPrimary(
+        confirmed: PairingExchange,
+        nonces: PairingNonces,
+        approval: PairingApproval,
+    ): Boolean {
+        val confirmation = PairingComparison.agreed(confirmed.terms, nonces, PairingPurpose.PrimaryApproval)
+        val record =
+            PairingEncoding.emptySourceAuthorization(confirmed.transcript, approval.revision, approval.validUntil)
+        return keys.verify(confirmed.primaryPublicKey, confirmation, approval.confirmationSignature) &&
             keys.verify(confirmed.primaryPublicKey, record, approval.authorizationSignature)
     }
 
-    private fun PairingExchange.matches(compared: ComparedPairing): Boolean =
-        terms == compared.terms && nonces == compared.nonces
+    private fun PairingExchange.matches(compared: ComparedPairing): Boolean {
+        val sameTerms = terms == compared.terms
+        return sameTerms && nonces == compared.nonces
+    }
 
     private fun PairingExchange.isBoundTo(offer: PairingOffer): Boolean =
         now() < offer.expiresAt && transcript.isConsistentWith(offer) &&
@@ -80,10 +93,14 @@ class PairingTrust(
             keys.fingerprint(primaryPublicKey) == transcript.primary.keyId
 
     fun hasSourceProof(exchange: PairingExchange): Boolean {
-        val source = exchange.sourceProof ?: return false
-        val nonces = exchange.nonces ?: return false
-        val proof = PairingComparison.agreed(exchange.terms, nonces, PairingPurpose.SourceConfirmation)
-        return keys.verify(exchange.sourcePublicKey, proof, source)
+        val source = exchange.sourceProof
+        val nonces = exchange.nonces
+        return source != null && nonces != null &&
+            keys.verify(
+                exchange.sourcePublicKey,
+                PairingComparison.agreed(exchange.terms, nonces, PairingPurpose.SourceConfirmation),
+                source,
+            )
     }
 
     fun verifiedConsent(

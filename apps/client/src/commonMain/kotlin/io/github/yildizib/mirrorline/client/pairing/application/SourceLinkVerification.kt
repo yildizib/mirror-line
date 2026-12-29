@@ -50,10 +50,17 @@ class SourceLinkVerification(
             return SourceLinkReading.NotVerified
         }
         return when (val progress = gateway.sourceProgress(saved.offer)) {
-            is PairingResult.Success ->
+            is PairingResult.Success -> {
                 if (legacy) verifyLegacyRemoval(saved, progress.value) else verify(saved, progress.value)
-            PairingResult.Rejected -> SourceLinkReading.ServerRefused
-            PairingResult.Unavailable -> SourceLinkReading.Unavailable
+            }
+
+            PairingResult.Rejected -> {
+                SourceLinkReading.ServerRefused
+            }
+
+            PairingResult.Unavailable -> {
+                SourceLinkReading.Unavailable
+            }
         }
     }
 

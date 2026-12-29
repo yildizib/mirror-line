@@ -22,8 +22,8 @@ import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
-import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.sms.domain.SmsDirection
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import kotlinx.coroutines.runBlocking
@@ -304,7 +304,8 @@ private class ForgetFixture(
                 PairingParty(SOURCE_DEVICE_ID, fingerprint),
                 PairingParty("primary-forget", fingerprint),
             )
-        val exchange = PairingExchange(
+        val exchange =
+            PairingExchange(
                 transcript,
                 publicKey,
                 publicKey,

@@ -70,6 +70,7 @@ internal class SourceLinkScriptedGateway : LinkLifecycleGateway {
 }
 
 /** Progress gateway for a saved link. Only sourceProgress is answered; other calls fail the test. */
+@Suppress("TooManyFunctions") // The fake implements the whole gateway.
 internal class SourceLinkProgressGateway : PairingGateway {
     var progressReply: suspend () -> PairingResult<PairingProgress> = { PairingResult.Unavailable }
     var consentReply: suspend () -> PairingResult<Unit> = { PairingResult.Unavailable }
@@ -185,7 +186,8 @@ internal fun sourceLinkFixture(): LinkedSource {
             PairingParty("source-link-source", SOURCE_LINK_FINGERPRINT),
             PairingParty("source-link-primary", SOURCE_LINK_FINGERPRINT),
         )
-    val exchange = PairingExchange(
+    val exchange =
+        PairingExchange(
             transcript,
             SOURCE_LINK_KEY,
             SOURCE_LINK_KEY,

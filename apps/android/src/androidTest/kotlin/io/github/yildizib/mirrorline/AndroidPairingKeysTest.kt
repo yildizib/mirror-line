@@ -27,10 +27,13 @@ class AndroidPairingKeysTest {
     @Test
     fun aFirstProtocolQrIsRefused() {
         val id = UUID.randomUUID().toString()
+
         fun qr(format: String): android.graphics.Bitmap {
-            val payload = """{"format":"$format","id":"$id","key":"${"ab".repeat(32)}","expires":"2026-12-15T10:03:00Z"}"""
+            val key = "ab".repeat(32)
+            val payload = """{"format":"$format","id":"$id","key":"$key","expires":"2026-12-15T10:03:00Z"}"""
             val matrix =
-                com.google.zxing.qrcode.QRCodeWriter()
+                com.google.zxing.qrcode
+                    .QRCodeWriter()
                     .encode(payload, com.google.zxing.BarcodeFormat.QR_CODE, 512, 512)
             val pixels = IntArray(512 * 512) { if (matrix[it % 512, it / 512]) 0xFF000000.toInt() else -1 }
             return android.graphics.Bitmap.createBitmap(pixels, 512, 512, android.graphics.Bitmap.Config.ARGB_8888)

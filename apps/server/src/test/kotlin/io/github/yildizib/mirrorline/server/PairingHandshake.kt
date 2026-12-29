@@ -91,7 +91,12 @@ internal class PairingHandshake(
         source: KeyPair,
     ): PendingLink {
         val issued = JsonMapper.shared().readTree(offerJson)
-        val offer = Triple(issued.at("/offer/id").asString(), issued.at("/offer/sourceKeyId").asString(), issued.at("/offer/expiresAt").asString())
+        val offer =
+            Triple(
+                issued.at("/offer/id").asString(),
+                issued.at("/offer/sourceKeyId").asString(),
+                issued.at("/offer/expiresAt").asString(),
+            )
         return pending(offer, issued.path("credential").asString(), mainToken, primary, source)
     }
 
@@ -114,14 +119,18 @@ internal class PairingHandshake(
         val terms = PairingTerms(exchange.transcript, DEVICE)
         if (confirm) {
             val proof = sign(source, PairingComparison.agreed(terms, nonces, PairingPurpose.SourceConfirmation))
-            check(poster.post("/pairing/$id/source-confirmation", """{"signature":"$proof"}""", credential) == NO_CONTENT)
+            val body = """{"signature":"$proof"}"""
+            check(poster.post("/pairing/$id/source-confirmation", body, credential) == NO_CONTENT)
         }
         return PendingLink(UUID.fromString(id), credential, source, terms, nonces, exchange.nextRevision)
     }
 
     fun nonceBody(nonce: PairingNonce): String = """{"nonce":"${nonce.value}"}"""
 
-    fun newNonce(): PairingNonce = PairingNonce(SecureRandom().let { r -> ByteArray(NONCE_BYTES).also(r::nextBytes) }.toHexString())
+    fun newNonce(): PairingNonce {
+        val bytes = ByteArray(NONCE_BYTES).also(SecureRandom()::nextBytes)
+        return PairingNonce(bytes.toHexString())
+    }
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 

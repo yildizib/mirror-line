@@ -31,6 +31,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 // Two phones and a server that can lie: neither phone shows a code or signs before its own round compared.
+@Suppress("TooManyFunctions") // One test per rule of the protocol.
 class PairingCommitmentFlowTest {
     private val server = FakeServer()
     private val sourceAuthority = SourceLinkRecordingAuthority(null)
@@ -295,8 +296,10 @@ class PairingCommitmentFlowTest {
                 saved.approval,
             )
         val authority = SourceLinkRecordingAuthority(legacy)
-        val progress = SourceLinkProgressGateway().apply { progressReply = { PairingResult.Success(liveSourceProgress()) } }
-        val connections = sourceLinkConnections(SourceLinkScriptedGateway(), authority, progress, SourceLinkFixedKeys(true))
+        val progress =
+            SourceLinkProgressGateway().apply { progressReply = { PairingResult.Success(liveSourceProgress()) } }
+        val connections =
+            sourceLinkConnections(SourceLinkScriptedGateway(), authority, progress, SourceLinkFixedKeys(true))
 
         val model = PairingViewModel(connections, null)
         val reading = awaitSourceValue({ model.sourceReading }) { it != null }
@@ -308,6 +311,7 @@ class PairingCommitmentFlowTest {
     }
 
     // A server that can be told to lie. Signatures are digests of the signed bytes, so they bind what was signed.
+    @Suppress("TooManyFunctions") // The fake implements the whole gateway.
     private class FakeServer : PairingGateway {
         val offer = PairingOffer("challenge", "fp-source", FAR)
         var device = SOURCE_DEVICE
@@ -396,14 +400,17 @@ class PairingCommitmentFlowTest {
 
         private fun progress() = PairingProgress(commitment?.let { exchange() }, approval, null, null, emptyList())
 
-        override suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress> =
-            if (unavailable) PairingResult.Unavailable else PairingResult.Success(progress())
+        private fun reply(): PairingResult<PairingProgress> {
+            if (unavailable) return PairingResult.Unavailable
+            return PairingResult.Success(progress())
+        }
+
+        override suspend fun sourceProgress(offer: SourcePairingOffer) = reply()
 
         override suspend fun primaryProgress(
             accessToken: String,
             challengeId: String,
-        ): PairingResult<PairingProgress> =
-            if (unavailable) PairingResult.Unavailable else PairingResult.Success(progress())
+        ) = reply()
 
         override suspend fun confirmSource(
             offer: SourcePairingOffer,
@@ -432,8 +439,7 @@ class PairingCommitmentFlowTest {
             signature: String,
         ): PairingResult<Unit> = PairingResult.Unavailable
 
-        override suspend fun sourceEligibility(accessToken: String): SourceEligibilityResult =
-            throw AssertionError("not expected")
+        override suspend fun sourceEligibility(accessToken: String): SourceEligibilityResult = error("unused")
     }
 
     private class PhoneKeys(

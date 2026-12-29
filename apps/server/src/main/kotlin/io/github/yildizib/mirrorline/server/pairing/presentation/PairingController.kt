@@ -32,6 +32,7 @@ import kotlin.time.Instant
 
 @RestController
 @RequestMapping("/api/v1/pairing")
+@Suppress("TooManyFunctions") // One controller owns every pairing endpoint of the protocol.
 internal class PairingController(
     private val pairing: PairingTransactions,
     private val progress: PairingProgress,
@@ -87,13 +88,14 @@ internal class PairingController(
         @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
         servlet: HttpServletRequest,
     ): ResponseEntity<*> {
-        val token = bearerToken(authorization) ?: return rejected()
+        val token = bearerToken(authorization)
+        val commitment = request.commitment
+        if (token == null || commitment == null) return rejected()
         val ip = servlet.remoteAddr
         val retry = limits.retryAfterSeconds(RegistrationOperation.ClaimManualPairing, ip, ip)
         return if (retry != null) {
             accountRetryAfter(retry)
         } else {
-            val commitment = request.commitment ?: return rejected()
             val claimed = pairing.claimManual(token, request.code, request.primaryPublicKey, commitment)
             claimed?.let { ok(it.publicView()) } ?: rejected()
         }
@@ -210,7 +212,9 @@ internal class PairingOfferRequest(
     val device: SourceDeviceRequest?,
 ) {
     fun sourceDevice(): SourceDevice? =
-        device?.let { runCatching { SourceDevice(checkNotNull(it.model), checkNotNull(it.androidVersion)) }.getOrNull() }
+        device?.let { text ->
+            runCatching { SourceDevice(checkNotNull(text.model), checkNotNull(text.androidVersion)) }.getOrNull()
+        }
 }
 
 internal class SourceDeviceRequest(
