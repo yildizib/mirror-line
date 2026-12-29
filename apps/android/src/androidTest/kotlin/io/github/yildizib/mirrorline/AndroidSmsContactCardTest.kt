@@ -184,4 +184,24 @@ class AndroidSmsContactCardTest {
             assertEquals("Test Person", inbox.contactFor(scope, number)?.name)
         }
     }
+
+    @Test
+    fun aVersionOneDatabaseUpgradesWithoutLosingReceipts() {
+        val file = context.getDatabasePath(database)
+        file.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL(
+                "CREATE TABLE sms_receipt (scope TEXT NOT NULL, message_id TEXT NOT NULL, fingerprint TEXT NOT NULL, " +
+                    "protected_event TEXT NOT NULL, PRIMARY KEY (scope, message_id))",
+            )
+            db.execSQL("INSERT INTO sms_receipt VALUES ('s', 'm', 'f', '')")
+            db.version = 1
+        }
+        inbox().use { inbox ->
+            val count = DatabaseUtils.longForQuery(inbox.readableDatabase, "SELECT count(*) FROM sms_receipt", null)
+            assertEquals(1L, count)
+            inbox.commit(sms(ContactCard("Test Person", null)))
+            assertEquals("Test Person", inbox.contactFor(scope, number)?.name)
+        }
+    }
 }

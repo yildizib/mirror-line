@@ -145,7 +145,10 @@ data class CallHistoryScope(
 data class CallHistoryEntry(
     val scope: CallHistoryScope,
     val event: IncomingCallEvent,
-)
+) {
+    /** The Main's own contact wins; otherwise the Source's name and photo; otherwise the number alone. */
+    fun identity(mainContact: ContactCard? = null): Identity = resolveIdentity(event.caller, mainContact, event.contact)
+}
 
 data class VerifiedDeliveryLink(
     val credential: String,

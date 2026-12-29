@@ -39,7 +39,7 @@ internal class AndroidSmsInbox(
 ) : SQLiteOpenHelper(context, databaseName, null, SMS_HISTORY_VERSION) {
     private val preferences = context.getSharedPreferences("$databaseName-settings", Context.MODE_PRIVATE)
     private val contacts = AndroidSmsContactNames(context)
-    private val cards = SmsContactCards(protection)
+    private val cards = ContactCards(protection, "sms_contact", "mirrorline/sms/contact/1")
 
     fun retention(): SmsHistoryRetention =
         SmsHistoryRetention.entries.firstOrNull { it.name == preferences.getString(RETENTION_KEY, null) }
@@ -72,7 +72,7 @@ internal class AndroidSmsInbox(
             )
             """.trimIndent(),
         )
-        SmsContactCards.createTable(database)
+        ContactCards.createTable(database, "sms_contact")
     }
 
     override fun onUpgrade(
@@ -86,7 +86,7 @@ internal class AndroidSmsInbox(
         if (oldVersion == 1) {
             database.execSQL("ALTER TABLE sms_receipt ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0")
         }
-        SmsContactCards.createTable(database)
+        ContactCards.createTable(database, "sms_contact")
     }
 
     fun commit(
@@ -117,7 +117,7 @@ internal class AndroidSmsInbox(
             val inserted = insertWithOnConflict("sms_receipt", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
             val identity = arrayOf(scope, messageId, fingerprint)
             if (expired) expireReceipt(identity)
-            if (inserted && !expired) cards.save(this, scope, event)
+            if (inserted && !expired) cards.save(this, scope, event.peerAddress, event.occurredAt, event.contact)
             receiptOutcome(inserted, expired, identity)
         }
     }
