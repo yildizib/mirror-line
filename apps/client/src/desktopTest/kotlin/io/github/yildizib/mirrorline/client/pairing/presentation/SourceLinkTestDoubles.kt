@@ -13,6 +13,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PrimaryTransferGateway
 import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransition
+import io.github.yildizib.mirrorline.client.pairing.application.SourceEligibilityResult
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
@@ -108,6 +109,10 @@ internal class SourceLinkProgressGateway : PairingGateway {
         consent: SourceConsent,
         signature: String,
     ): PairingResult<Unit> = consentReply()
+
+    override suspend fun sourceEligibility(accessToken: String): SourceEligibilityResult {
+        unexpectedCall("sourceEligibility")
+    }
 
     private fun unexpectedCall(name: String): Nothing = throw AssertionError("$name was not expected by this test")
 }
