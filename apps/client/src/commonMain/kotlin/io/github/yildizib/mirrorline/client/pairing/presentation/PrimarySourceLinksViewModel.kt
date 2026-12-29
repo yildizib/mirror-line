@@ -29,6 +29,7 @@ internal data class PrimaryLinksState(
     val rows: List<PrimarySourceLinkRow> = emptyList(),
     val pending: Boolean = false,
     val error: String? = null,
+    val confirmationDeclined: Boolean = false,
 )
 
 /**
@@ -61,6 +62,14 @@ internal class PrimarySourceLinksViewModel(
         store(generation, current.copy(rows = rowsFor(current.links)))
     }
 
+    /** The phone's screen lock did not confirm a change, so nothing was sent; the user is told. */
+    fun confirmationDeclined() {
+        val generation = sessionGeneration.value
+        val current = visibleState(generation)
+        if (current.pending) return
+        store(generation, current.copy(error = null, confirmationDeclined = true))
+    }
+
     fun change(
         link: SourceLink,
         status: LinkStatus,
@@ -83,7 +92,7 @@ internal class PrimarySourceLinksViewModel(
         val generation = sessionGeneration.value
         val before = visibleState(generation)
         if (before.pending) return
-        store(generation, before.copy(pending = true, error = null))
+        store(generation, before.copy(pending = true, error = null, confirmationDeclined = false))
         val token = accessToken()
         viewModelScope.launch {
             val result =

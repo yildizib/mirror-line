@@ -54,4 +54,33 @@ class RemovalTextResourcesTest {
             stringResourceValue("values-tr", "strings_source.xml", "source_link_refused"),
         )
     }
+
+    @Test
+    fun linkChangeDialogTitleAndButtonsAreLocalized() {
+        val expected =
+            mapOf(
+                "values" to listOf("Confirm Source link change", "Confirm", "Cancel"),
+                "values-tr" to listOf("Kaynak bağlantısı değişikliğini onaylayın", "Onayla", "Vazgeç"),
+            )
+        val keys = listOf("primary_link_change_title", "primary_link_change_confirm", "primary_link_change_cancel")
+        expected.forEach { (folder, texts) ->
+            keys.zip(texts).forEach { (key, text) ->
+                assertEquals(text, stringResourceValue(folder, "strings_devices.xml", key))
+            }
+        }
+    }
+
+    @Test
+    fun unconfirmedChangeNoticeStartsWithWhatHappenedInBothLanguages() {
+        assertEquals(
+            "The Source link was not changed because this phone's screen lock did not confirm it.",
+            stringResourceValue("values", "strings_devices.xml", "primary_link_change_not_confirmed")
+                ?.substringBefore(" Set a screen lock"),
+        )
+        assertEquals(
+            "Bu telefonun ekran kilidi onaylamadığı için Kaynak bağlantısı değiştirilmedi.",
+            stringResourceValue("values-tr", "strings_devices.xml", "primary_link_change_not_confirmed")
+                ?.substringBefore(" Telefonda"),
+        )
+    }
 }

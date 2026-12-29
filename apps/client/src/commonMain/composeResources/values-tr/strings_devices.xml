@@ -3,4 +3,10 @@
     <string name="pairing_source_link_expired">Süresi doldu</string>
     <string name="pairing_source_link_expired_next_step">Önce bu telefonun tarih ve saatini kontrol edin. Doğruysa bu bağlantıyı kaldırın, ardından Kaynak cihazı yeniden eşleştirin.</string>
     <string name="primary_link_removed_body">Kaynak, yeniden bağlandığında bu bağlantıyı kaldırır.</string>
+    <string name="primary_link_change_title">Kaynak bağlantısı değişikliğini onaylayın</string>
+    <string name="primary_link_change_confirm">Onayla</string>
+    <string name="primary_link_change_cancel">Vazgeç</string>
+    <string name="primary_link_suspended_body">Siz devam ettirene kadar paylaşım ve erişim durur.</string>
+    <string name="primary_link_resumed_body">Paylaşım, Kaynak cihazın kayıtlı izinleriyle devam eder.</string>
+    <string name="primary_link_change_not_confirmed">Bu telefonun ekran kilidi onaylamadığı için Kaynak bağlantısı değiştirilmedi. Telefonda ekran kilidi yoksa Ayarlar'dan bir ekran kilidi belirleyin, ardından tekrar deneyin.</string>
 </resources>

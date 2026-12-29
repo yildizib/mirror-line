@@ -21,7 +21,13 @@ import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.client.resources.Res
 import io.github.yildizib.mirrorline.client.resources.pairing_source_link_expired
 import io.github.yildizib.mirrorline.client.resources.pairing_source_link_expired_next_step
+import io.github.yildizib.mirrorline.client.resources.primary_link_change_cancel
+import io.github.yildizib.mirrorline.client.resources.primary_link_change_confirm
+import io.github.yildizib.mirrorline.client.resources.primary_link_change_not_confirmed
+import io.github.yildizib.mirrorline.client.resources.primary_link_change_title
 import io.github.yildizib.mirrorline.client.resources.primary_link_removed_body
+import io.github.yildizib.mirrorline.client.resources.primary_link_resumed_body
+import io.github.yildizib.mirrorline.client.resources.primary_link_suspended_body
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
 import kotlinx.coroutines.flow.StateFlow
@@ -69,13 +75,22 @@ internal fun PrimarySourceLinks(
         }
     }
     request?.let { pending ->
-        ConfirmLinkAction(connections, pending, onDismiss = { request = null }) {
-            model.change(pending.source, pending.status)
-        }
+        ConfirmLinkAction(
+            connections,
+            pending,
+            onDismiss = { request = null },
+            onNotConfirmed = model::confirmationDeclined,
+        ) { model.change(pending.source, pending.status) }
     }
-    state.error?.let { Text(it) }
+    LinkChangeFeedback(state)
     Button(onClick = model::refresh, enabled = !state.pending) { Text("Refresh devices") }
     TextButton(onClick = onBack) { Text("Back") }
+}
+
+@Composable
+private fun LinkChangeFeedback(state: PrimaryLinksState) {
+    state.error?.let { Text(it) }
+    if (state.confirmationDeclined) Text(stringResource(Res.string.primary_link_change_not_confirmed))
 }
 
 @Composable
@@ -110,29 +125,36 @@ private fun ConfirmLinkAction(
     connections: PairingConnections,
     action: LinkAction,
     onDismiss: () -> Unit,
+    onNotConfirmed: () -> Unit,
     onConfirm: () -> Unit,
 ) {
     var authenticating by remember(action) { mutableStateOf(false) }
     if (authenticating) {
         connections.deviceConfirmation.Request { confirmed ->
-            if (confirmed) onConfirm()
+            if (confirmed) onConfirm() else onNotConfirmed()
             onDismiss()
         }
     } else {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Confirm Source link change") },
+            title = { Text(stringResource(Res.string.primary_link_change_title)) },
             text = {
                 Text(
                     when (action.status) {
                         LinkStatus.Removed -> stringResource(Res.string.primary_link_removed_body)
-                        LinkStatus.Suspended -> "Sharing and access stop until you resume this Source."
-                        LinkStatus.Active -> "Resume sharing under the Source's saved permissions."
+                        LinkStatus.Suspended -> stringResource(Res.string.primary_link_suspended_body)
+                        LinkStatus.Active -> stringResource(Res.string.primary_link_resumed_body)
                     },
                 )
             },
-            confirmButton = { TextButton(onClick = { authenticating = true }) { Text("Confirm") } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = { authenticating = true }) {
+                    Text(stringResource(Res.string.primary_link_change_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.primary_link_change_cancel)) }
+            },
         )
     }
 }
