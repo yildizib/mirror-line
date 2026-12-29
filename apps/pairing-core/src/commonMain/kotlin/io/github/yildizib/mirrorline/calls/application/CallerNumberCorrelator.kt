@@ -6,7 +6,10 @@ import kotlin.time.Instant
 
 /**
  * Joins the number reported by call screening to the ringing event of the
- * subscription callback. State is memory only and short lived. A number joins
+ * subscription callback. State is memory only and lives for seconds: the
+ * screening service answers within milliseconds and the ring follows at once,
+ * so a longer wait would only let a number from a call that never rang (or was
+ * not screened) attach to the next call. A number joins
  * only when exactly one screened call and one ringing call are open; any
  * doubt yields no number rather than a wrong one. Not thread safe: the caller
  * serializes access.
@@ -67,7 +70,7 @@ class CallerNumberCorrelator(
     }
 
     companion object {
-        val DEFAULT_WINDOW: Duration = 10.seconds
+        val DEFAULT_WINDOW: Duration = 3.seconds
     }
 }
 

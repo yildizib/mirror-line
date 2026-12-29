@@ -20,7 +20,7 @@ class CallerNumberCorrelatorTest {
     @Test
     fun numberAfterRingJoinsTheOpenRing() {
         assertNull(correlator.ringing("a", start))
-        assertEquals(CallerJoin("a", "+12025550101"), correlator.screened("+12025550101", start + 3.seconds))
+        assertEquals(CallerJoin("a", "+12025550101"), correlator.screened("+12025550101", start + 2.seconds))
     }
 
     @Test
@@ -33,19 +33,25 @@ class CallerNumberCorrelatorTest {
     @Test
     fun numberOlderThanTheWindowIsNotUsed() {
         correlator.screened("+12025550101", start)
-        assertNull(correlator.ringing("a", start + 10.seconds))
+        assertNull(correlator.ringing("a", start + 3.seconds))
+    }
+
+    @Test
+    fun numberFromACallThatNeverRangIsNotGivenToTheNextCall() {
+        correlator.screened("+12025550101", start)
+        assertNull(correlator.ringing("b", start + 4.seconds))
     }
 
     @Test
     fun numberJustInsideTheWindowIsUsed() {
         correlator.screened("+12025550101", start)
-        assertEquals("+12025550101", correlator.ringing("a", start + 9.seconds)?.number)
+        assertEquals("+12025550101", correlator.ringing("a", start + 2.seconds)?.number)
     }
 
     @Test
     fun ringOlderThanTheWindowDoesNotClaimALaterNumber() {
         correlator.ringing("a", start)
-        assertNull(correlator.screened("+12025550101", start + 10.seconds))
+        assertNull(correlator.screened("+12025550101", start + 3.seconds))
     }
 
     @Test
@@ -113,8 +119,8 @@ class CallerNumberCorrelatorTest {
     fun aNewCallAfterTheQuietTimeGetsItsNumber() {
         correlator.ringing("a", start)
         correlator.ended("a", start + 2.seconds)
-        correlator.screened("+12025550101", start + 13.seconds)
-        assertEquals(CallerJoin("b", "+12025550101"), correlator.ringing("b", start + 14.seconds))
+        correlator.screened("+12025550101", start + 6.seconds)
+        assertEquals(CallerJoin("b", "+12025550101"), correlator.ringing("b", start + 7.seconds))
     }
 
     @Test

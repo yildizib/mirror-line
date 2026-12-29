@@ -33,8 +33,16 @@ class AndroidCallScreeningTest {
 
     @Test
     fun numbersAreIgnoredWhileNoSourceObserves() {
-        hub.screened("+12025550101")
+        hub.screened("+12025550101", allCallsScreened = true)
         hub.observing().use {
+            assertNull(hub.ringing("a", now, lateNumbers::add))
+        }
+    }
+
+    @Test
+    fun numbersAreIgnoredWhenAndroidMayNotScreenEveryCall() {
+        hub.observing().use {
+            hub.screened("+12025550101", allCallsScreened = false)
             assertNull(hub.ringing("a", now, lateNumbers::add))
         }
     }
@@ -42,7 +50,7 @@ class AndroidCallScreeningTest {
     @Test
     fun numberScreenedBeforeTheRingIsReturned() {
         hub.observing().use {
-            hub.screened("+12025550101")
+            hub.screened("+12025550101", allCallsScreened = true)
             now += 1.seconds
             assertEquals("+12025550101", hub.ringing("a", now, lateNumbers::add))
         }
@@ -53,7 +61,7 @@ class AndroidCallScreeningTest {
         hub.observing().use {
             assertNull(hub.ringing("a", now, lateNumbers::add))
             now += 2.seconds
-            hub.screened("+12025550101")
+            hub.screened("+12025550101", allCallsScreened = true)
             assertEquals(listOf("+12025550101"), lateNumbers)
         }
     }
@@ -62,7 +70,7 @@ class AndroidCallScreeningTest {
     fun withheldNumberReachesNobody() {
         hub.observing().use {
             assertNull(hub.ringing("a", now, lateNumbers::add))
-            hub.screened(null)
+            hub.screened(null, allCallsScreened = true)
             assertEquals(emptyList<String>(), lateNumbers)
         }
     }
@@ -72,14 +80,14 @@ class AndroidCallScreeningTest {
         hub.observing().use {
             hub.ringing("a", now, lateNumbers::add)
             hub.ended("a", now)
-            hub.screened("+12025550101")
+            hub.screened("+12025550101", allCallsScreened = true)
         }
         assertEquals(emptyList<String>(), lateNumbers)
     }
 
     @Test
     fun stoppingTheLastObserverForgetsEverything() {
-        hub.observing().use { hub.screened("+12025550101") }
+        hub.observing().use { hub.screened("+12025550101", allCallsScreened = true) }
         hub.observing().use {
             assertNull(hub.ringing("a", now, lateNumbers::add))
         }
@@ -90,7 +98,7 @@ class AndroidCallScreeningTest {
         val first = hub.observing()
         hub.observing().use { first.close() }
         hub.observing().use {
-            hub.screened("+12025550101")
+            hub.screened("+12025550101", allCallsScreened = true)
             assertEquals("+12025550101", hub.ringing("a", now, lateNumbers::add))
         }
     }

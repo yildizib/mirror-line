@@ -1,5 +1,7 @@
 package io.github.yildizib.mirrorline
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.telecom.Call
@@ -20,7 +22,11 @@ internal class AndroidCallScreeningService : CallScreeningService() {
         respondToCall(callDetails, CallResponse.Builder().build())
         val incoming = callDetails.callDirection == Call.Details.DIRECTION_INCOMING
         // Android passes no handle for withheld numbers; the call still counts as screened.
-        if (incoming) ScreenedCallerHub.shared.screened(screenedNumber(true, callDetails.handle))
+        if (incoming) {
+            // Without READ_CONTACTS Android skips saved contacts, so a held number could belong to another call.
+            val contacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+            ScreenedCallerHub.shared.screened(screenedNumber(true, callDetails.handle), contacts)
+        }
     }
 }
 
@@ -74,10 +80,14 @@ internal class ScreenedCallerHub(
         }
     }
 
-    fun screened(number: String?) {
+    /** [allCallsScreened] is false when Android may skip some calls; a number could then belong to another call. */
+    fun screened(
+        number: String?,
+        allCallsScreened: Boolean,
+    ) {
         val delivery =
             synchronized(lock) {
-                if (observers == 0) return
+                if (observers == 0 || !allCallsScreened) return
                 correlator.screened(number, clock())?.let { join ->
                     listeners.remove(join.callId)?.let { listener -> join.number?.let { listener to it } }
                 }
