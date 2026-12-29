@@ -38,6 +38,7 @@ internal class LinkLifecycleController(
                     it.linkStatus,
                     it.lifecycleRevision,
                     it.validUntil.toString(),
+                    it.sourceModel?.let { model -> SourceDeviceResponse(model, it.sourceAndroid.orEmpty()) },
                 )
             }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(links)
@@ -79,6 +80,8 @@ internal class SourceLinkResponse(
     val lifecycleRevision: Long,
     // ISO-8601 UTC instant, the same format as the approval's validUntil in pairing responses.
     val validUntil: String,
+    // What the Source said about itself when it paired. Null for a link stored before the comparison protocol.
+    val sourceDevice: SourceDeviceResponse?,
 )
 
 private fun result(changed: Boolean): ResponseEntity<*> {

@@ -1,13 +1,17 @@
 package io.github.yildizib.mirrorline.client.pairing.application
 
+import io.github.yildizib.mirrorline.pairing.application.ComparedPairing
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
+import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingLinkPolicy
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
+import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import kotlin.time.Instant
 
@@ -15,32 +19,40 @@ class PairingTrust(
     private val keys: PairingDeviceKeys,
     private val now: () -> Instant,
 ) {
+    /** Returns what this phone may compare, or null when the exchange is not this phone's own offer. */
     suspend fun checkOffer(
         exchange: PairingExchange,
         offer: PairingOffer,
         onPrimary: Boolean,
-    ): String? {
+    ): PairingTerms? {
         val local = keys.publicKey()
         val expected = if (onPrimary) exchange.primaryPublicKey else exchange.sourcePublicKey
-        if (local != expected || !exchange.isBoundTo(offer)) return null
-        val transcript = PairingEncoding.transcript(exchange.transcript, PairingPurpose.Comparison)
-        return PairingEncoding.comparisonCode(keys.digest(transcript))
+        return exchange.terms.takeIf { local == expected && exchange.isBoundTo(offer) }
     }
 
-    suspend fun confirmSource(exchange: PairingExchange): String? {
-        val transcript = exchange.transcript
-        if (checkOffer(exchange, transcript.offer, onPrimary = false) == null) return null
-        return keys.sign(PairingEncoding.transcript(transcript, PairingPurpose.SourceConfirmation))
+    /** The Source signs only the terms and nonces its own round compared. */
+    suspend fun confirmSource(
+        compared: ComparedPairing,
+        exchange: PairingExchange,
+    ): String? {
+        if (!exchange.matches(compared) || checkOffer(exchange, exchange.transcript.offer, onPrimary = false) == null) {
+            return null
+        }
+        return keys.sign(PairingComparison.agreed(compared.terms, compared.nonces, PairingPurpose.SourceConfirmation))
     }
 
-    suspend fun signApproval(exchange: PairingExchange): PairingApproval? {
+    /** The Main approves only the terms and nonces its own round compared, and only after the Source confirmed them. */
+    suspend fun signApproval(
+        compared: ComparedPairing,
+        exchange: PairingExchange,
+    ): PairingApproval? {
         val transcript = exchange.transcript
         val checked = checkOffer(exchange, transcript.offer, onPrimary = true)
-        if (checked == null || !hasSourceProof(exchange)) return null
+        if (checked == null || !exchange.matches(compared) || !hasSourceProof(exchange)) return null
         val validity = now() + PairingLinkPolicy.approvalValidity
-        val approval = keys.sign(PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval))
+        val approved = PairingComparison.agreed(compared.terms, compared.nonces, PairingPurpose.PrimaryApproval)
         val record = PairingEncoding.emptySourceAuthorization(transcript, exchange.revision, validity)
-        return PairingApproval(exchange.revision, validity, approval, keys.sign(record))
+        return PairingApproval(exchange.revision, validity, keys.sign(approved), keys.sign(record))
     }
 
     fun verifyLinked(
@@ -48,12 +60,31 @@ class PairingTrust(
         approval: PairingApproval,
         requireCurrent: Boolean = true,
     ): Boolean {
+        val nonces = confirmed.nonces
         val transcript = confirmed.transcript
-        val confirmation = PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval)
-        val record = PairingEncoding.emptySourceAuthorization(transcript, approval.revision, approval.validUntil)
-        return approval.revision == confirmed.revision && (!requireCurrent || now() < approval.validUntil) &&
-            keys.verify(confirmed.primaryPublicKey, confirmation, approval.confirmationSignature) &&
+        val keysMatch =
+            keys.fingerprint(confirmed.sourcePublicKey) == transcript.source.keyId &&
+                keys.fingerprint(confirmed.primaryPublicKey) == transcript.primary.keyId
+        val current = !requireCurrent || now() < approval.validUntil
+        return nonces != null && keysMatch && current && approval.revision == confirmed.revision &&
+            signedByPrimary(confirmed, nonces, approval)
+    }
+
+    private fun signedByPrimary(
+        confirmed: PairingExchange,
+        nonces: PairingNonces,
+        approval: PairingApproval,
+    ): Boolean {
+        val confirmation = PairingComparison.agreed(confirmed.terms, nonces, PairingPurpose.PrimaryApproval)
+        val record =
+            PairingEncoding.emptySourceAuthorization(confirmed.transcript, approval.revision, approval.validUntil)
+        return keys.verify(confirmed.primaryPublicKey, confirmation, approval.confirmationSignature) &&
             keys.verify(confirmed.primaryPublicKey, record, approval.authorizationSignature)
+    }
+
+    private fun PairingExchange.matches(compared: ComparedPairing): Boolean {
+        val sameTerms = terms == compared.terms
+        return sameTerms && nonces == compared.nonces
     }
 
     private fun PairingExchange.isBoundTo(offer: PairingOffer): Boolean =
@@ -62,9 +93,14 @@ class PairingTrust(
             keys.fingerprint(primaryPublicKey) == transcript.primary.keyId
 
     fun hasSourceProof(exchange: PairingExchange): Boolean {
-        val source = exchange.sourceProof ?: return false
-        val proof = PairingEncoding.transcript(exchange.transcript, PairingPurpose.SourceConfirmation)
-        return keys.verify(exchange.sourcePublicKey, proof, source)
+        val source = exchange.sourceProof
+        val nonces = exchange.nonces
+        return source != null && nonces != null &&
+            keys.verify(
+                exchange.sourcePublicKey,
+                PairingComparison.agreed(exchange.terms, nonces, PairingPurpose.SourceConfirmation),
+                source,
+            )
     }
 
     fun verifiedConsent(

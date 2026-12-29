@@ -19,9 +19,11 @@ import io.github.yildizib.mirrorline.notifications.domain.NotificationAppGrant
 import io.github.yildizib.mirrorline.notifications.domain.NotificationContent
 import io.github.yildizib.mirrorline.notifications.domain.NotificationMessage
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.sms.domain.SmsDirection
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import kotlinx.coroutines.runBlocking
@@ -302,7 +304,18 @@ private class ForgetFixture(
                 PairingParty(SOURCE_DEVICE_ID, fingerprint),
                 PairingParty("primary-forget", fingerprint),
             )
-        val exchange = PairingExchange(transcript, publicKey, publicKey, 1, null)
+        val exchange =
+            PairingExchange(
+                transcript,
+                publicKey,
+                publicKey,
+                1,
+                null,
+                SourceDevice.of("Google", "Pixel", "15"),
+                "c".repeat(64),
+                PairingNonce("a".repeat(64)),
+                PairingNonce("b".repeat(64)),
+            )
         val approval = PairingApproval(1, EXPIRES_AT, "confirmation-fixture", "authorization-fixture")
         return LinkedSource(SourcePairingOffer(transcript.offer, "credential-fixture", null), exchange, approval, 1, 0)
     }

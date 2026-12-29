@@ -7,9 +7,11 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -76,6 +78,10 @@ internal class AndroidPairingAuthorityStore(
             .put("validUntil", approval.validUntil.toString())
             .put("confirmationSignature", approval.confirmationSignature)
             .put("authorizationSignature", approval.authorizationSignature)
+            .put("sourceNonce", exchange.sourceNonce?.value)
+            .put("primaryNonce", exchange.primaryNonce?.value)
+            .put("sourceModel", exchange.sourceDevice.model)
+            .put("sourceAndroid", exchange.sourceDevice.androidVersion)
             .put("lifecycleRevision", link.lifecycleRevision)
             .put("transferSequence", link.transferSequence)
     }
@@ -160,7 +166,23 @@ internal class AndroidPairingAuthorityStore(
                 record.getString("confirmationSignature"),
                 record.getString("authorizationSignature"),
             )
-        val exchange = PairingExchange(transcript, sourceKey, primaryKey, revision, null)
+        // A record saved before the comparison protocol has no nonces: it loads, so it can be removed, never verified.
+        val device =
+            record.optString("sourceModel").takeIf(String::isNotEmpty)?.let {
+                SourceDevice(it, record.getString("sourceAndroid"))
+            } ?: SourceDevice.of("", "", "")
+        val exchange =
+            PairingExchange(
+                transcript,
+                sourceKey,
+                primaryKey,
+                revision,
+                null,
+                device,
+                null,
+                record.optString("sourceNonce").takeIf(String::isNotEmpty)?.let(::PairingNonce),
+                record.optString("primaryNonce").takeIf(String::isNotEmpty)?.let(::PairingNonce),
+            )
         val lifecycleRevision = record.optLong("lifecycleRevision")
         val transferSequence = record.optLong("transferSequence")
         val access = SourcePairingOffer(offer, credential, null)
