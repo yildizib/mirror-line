@@ -6,26 +6,6 @@ private const val BITS_PER_BYTE = 8
 private const val COMPARISON_BYTES = 4
 
 object PairingEncoding {
-    fun transcript(
-        value: PairingTranscript,
-        purpose: PairingPurpose,
-    ): ByteArray =
-        encode(
-            listOf(
-                VERSION,
-                purpose.label,
-                value.offer.challengeId,
-                value.offer.expiresAt.toString(),
-                value.accountId,
-                "source",
-                value.source.deviceId,
-                value.source.keyId,
-                "primary",
-                value.primary.deviceId,
-                value.primary.keyId,
-            ),
-        )
-
     fun emptySourceAuthorization(
         value: PairingTranscript,
         revision: Long,

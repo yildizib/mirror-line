@@ -32,6 +32,15 @@ internal class PairingExchangeResponse(
     val primary: PairingParticipantResponse,
     val revision: Long,
     val sourceProof: String?,
+    val sourceDevice: SourceDeviceResponse,
+    val commitment: String?,
+    val sourceNonce: String?,
+    val primaryNonce: String?,
+)
+
+internal class SourceDeviceResponse(
+    val model: String,
+    val androidVersion: String,
 )
 
 internal class PairingLinkedResponse(
@@ -104,6 +113,10 @@ internal fun ClaimedExchange.publicView(): PairingExchangeResponse =
         PairingParticipantResponse(transcript.primary.deviceId, primaryPublicKey),
         nextRevision,
         sourceProof,
+        SourceDeviceResponse(sourceDevice.model, sourceDevice.androidVersion),
+        commitment,
+        sourceNonce?.value,
+        primaryNonce?.value,
     )
 
 internal fun PairingProgressView.publicView(): PairingProgressResponse =

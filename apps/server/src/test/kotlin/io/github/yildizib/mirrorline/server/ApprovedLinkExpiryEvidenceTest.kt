@@ -11,7 +11,10 @@ import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.IncomingPrimary
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
+import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
+import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.pairing.domain.PrimaryTransfer
@@ -93,6 +96,10 @@ class ApprovedLinkExpiryEvidenceTest {
 
     @Autowired
     private lateinit var pairingProgress: PairingProgress
+
+    private val handshake by lazy {
+        PairingHandshake({ path, body, token -> apiRequest(path, body, token).statusCode() }, pairingProgress)
+    }
 
     private val client = HttpClient.newHttpClient()
 
@@ -726,23 +733,10 @@ class ApprovedLinkExpiryEvidenceTest {
         source: KeyPair,
     ): PendingPairing {
         val encoder = Base64.getUrlEncoder().withoutPadding()
-        val offer = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
-        val id = UUID.fromString(offer.offer.challengeId)
-        val claim =
-            JsonMapper.shared().writeValueAsString(
-                mapOf(
-                    "sourceKeyId" to offer.offer.sourceKeyId,
-                    "expiresAt" to offer.offer.expiresAt.toString(),
-                    "primaryPublicKey" to encoder.encodeToString(main.signing.public.encoded),
-                ),
-            )
-        assertThat(apiRequest("/pairing/$id/claim", claim, main.access).statusCode()).isEqualTo(200)
-        val exchange = checkNotNull(pairingProgress.forSource(id, offer.credential)?.exchange)
-        val proof = sign(source, PairingEncoding.transcript(exchange.transcript, PairingPurpose.SourceConfirmation))
-        val confirmation = """{"signature":"$proof"}"""
-        assertThat(apiRequest("/pairing/$id/source-confirmation", confirmation, offer.credential).statusCode())
-            .isEqualTo(204)
-        return PendingPairing(id, offer.credential, source, exchange.transcript, exchange.nextRevision)
+        val offer = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded), PairingHandshake.DEVICE))
+        val offered = Triple(offer.offer.challengeId, offer.offer.sourceKeyId, offer.offer.expiresAt.toString())
+        val pending = handshake.pending(offered, offer.credential, main.access, main.signing, source)
+        return PendingPairing(pending.challengeId, offer.credential, source, pending.terms, pending.nonces, pending.revision)
     }
 
     private fun approve(
@@ -751,7 +745,7 @@ class ApprovedLinkExpiryEvidenceTest {
         validUntil: Instant,
     ): Int {
         val kotlinValidUntil = validUntil.toKotlinInstant()
-        val approvalBytes = PairingEncoding.transcript(pending.transcript, PairingPurpose.PrimaryApproval)
+        val approvalBytes = PairingComparison.agreed(pending.terms, pending.nonces, PairingPurpose.PrimaryApproval)
         val confirmation = sign(main.signing, approvalBytes)
         val authorization =
             PairingEncoding.emptySourceAuthorization(pending.transcript, pending.revision, kotlinValidUntil)
@@ -1068,9 +1062,11 @@ class ApprovedLinkExpiryEvidenceTest {
         val challenge: UUID,
         val credential: String,
         val source: KeyPair,
-        val transcript: PairingTranscript,
+        val terms: PairingTerms,
+        val nonces: PairingNonces,
         val revision: Long,
     ) {
+        val transcript: PairingTranscript get() = terms.transcript
         val sourceDeviceId: String get() = transcript.source.deviceId
     }
 
