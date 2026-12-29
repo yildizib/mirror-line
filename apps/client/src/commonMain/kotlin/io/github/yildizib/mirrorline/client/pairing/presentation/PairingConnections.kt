@@ -16,7 +16,9 @@ import io.github.yildizib.mirrorline.client.pairing.application.VerifiedLiveActi
 import io.github.yildizib.mirrorline.delivery.domain.DeviceStatus
 import io.github.yildizib.mirrorline.notifications.domain.NotificationReply
 import io.github.yildizib.mirrorline.notifications.domain.NotificationReplyResult
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.sms.application.SmsOnlineActions
 import io.github.yildizib.mirrorline.sms.domain.SmsActionScope
 import io.github.yildizib.mirrorline.sms.domain.SmsPermission
@@ -26,6 +28,10 @@ import kotlin.time.Instant
 class PairingConnections(
     val gateway: PairingGateway,
     val keys: PairingDeviceKeys,
+    /** What this phone says about itself when it is the Source. Not the name the user gave it. */
+    val sourceDevice: SourceDevice,
+    /** A new unpredictable nonce for each pairing round. It must come from a secure random source. */
+    val newNonce: () -> PairingNonce,
     val authority: PairingAuthorityStore,
     val qr: PairingQrControls,
     val links: LinkLifecycleGateway,

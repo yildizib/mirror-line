@@ -21,10 +21,12 @@ import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import kotlinx.coroutines.flow.emptyFlow
 import java.io.IOException
 import java.lang.reflect.Proxy
@@ -68,25 +70,42 @@ internal class SourceLinkScriptedGateway : LinkLifecycleGateway {
 }
 
 /** Progress gateway for a saved link. Only sourceProgress is answered; other calls fail the test. */
+@Suppress("TooManyFunctions") // The fake implements the whole gateway.
 internal class SourceLinkProgressGateway : PairingGateway {
     var progressReply: suspend () -> PairingResult<PairingProgress> = { PairingResult.Unavailable }
     var consentReply: suspend () -> PairingResult<Unit> = { PairingResult.Unavailable }
 
     override suspend fun sourceProgress(offer: SourcePairingOffer) = progressReply()
 
-    override suspend fun createOffer(sourcePublicKey: String) = unexpectedCall("createOffer")
+    override suspend fun createOffer(
+        sourcePublicKey: String,
+        device: SourceDevice,
+    ) = unexpectedCall("createOffer")
 
     override suspend fun claim(
         accessToken: String,
         offer: PairingOffer,
         primaryPublicKey: String,
+        commitment: String,
     ): PairingResult<PairingExchange> = unexpectedCall("claim")
 
     override suspend fun claimManual(
         accessToken: String,
         code: String,
         primaryPublicKey: String,
+        commitment: String,
     ): PairingResult<PairingExchange> = unexpectedCall("claimManual")
+
+    override suspend fun revealSource(
+        offer: SourcePairingOffer,
+        nonce: PairingNonce,
+    ): PairingResult<Unit> = unexpectedCall("revealSource")
+
+    override suspend fun revealPrimary(
+        accessToken: String,
+        challengeId: String,
+        nonce: PairingNonce,
+    ): PairingResult<Unit> = unexpectedCall("revealPrimary")
 
     override suspend fun primaryProgress(
         accessToken: String,
@@ -167,7 +186,18 @@ internal fun sourceLinkFixture(): LinkedSource {
             PairingParty("source-link-source", SOURCE_LINK_FINGERPRINT),
             PairingParty("source-link-primary", SOURCE_LINK_FINGERPRINT),
         )
-    val exchange = PairingExchange(transcript, SOURCE_LINK_KEY, SOURCE_LINK_KEY, 1, null)
+    val exchange =
+        PairingExchange(
+            transcript,
+            SOURCE_LINK_KEY,
+            SOURCE_LINK_KEY,
+            1,
+            null,
+            SOURCE_LINK_DEVICE,
+            "c".repeat(HEX),
+            PairingNonce("1".repeat(HEX)),
+            PairingNonce("2".repeat(HEX)),
+        )
     val approval = PairingApproval(1, FIXTURE_EXPIRES, "confirmation-fixture", "authorization-fixture")
     return LinkedSource(SourcePairingOffer(transcript.offer, "credential-fixture", null), exchange, approval, 0, 0)
 }
@@ -195,6 +225,8 @@ internal fun sourceLinkConnections(
 ) = PairingConnections(
     gateway = progress,
     keys = keys,
+    sourceDevice = SOURCE_LINK_DEVICE,
+    newNonce = { PairingNonce("3".repeat(HEX)) },
     authority = authority,
     qr = sourceLinkUnused("qr"),
     links = links,
@@ -219,6 +251,8 @@ internal fun <T> awaitSourceValue(
     }
 }
 
+internal val SOURCE_LINK_DEVICE = SourceDevice("Google Pixel 8", "14")
+private const val HEX = 64
 private val FIXTURE_EXPIRES: Instant = Instant.parse("2030-01-01T00:00:00Z")
 private val TIMEOUT = 5.seconds
 private const val POLL_MILLIS = 10L

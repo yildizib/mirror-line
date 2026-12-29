@@ -1,25 +1,47 @@
 package io.github.yildizib.mirrorline.client.pairing.application
 
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 
 interface PairingGateway {
-    suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer>
+    suspend fun createOffer(
+        sourcePublicKey: String,
+        device: SourceDevice,
+    ): PairingResult<SourcePairingOffer>
 
     suspend fun claim(
         accessToken: String,
         offer: PairingOffer,
         primaryPublicKey: String,
+        commitment: String,
     ): PairingResult<PairingExchange>
 
     suspend fun claimManual(
         accessToken: String,
         code: String,
         primaryPublicKey: String,
+        commitment: String,
     ): PairingResult<PairingExchange>
+
+    /** Sends the Source nonce. Sending the same nonce again after a lost response is harmless. */
+    suspend fun revealSource(
+        offer: SourcePairingOffer,
+        nonce: PairingNonce,
+    ): PairingResult<Unit>
+
+    /** Sends the Main nonce. Sending the same nonce again after a lost response is harmless. */
+    suspend fun revealPrimary(
+        accessToken: String,
+        challengeId: String,
+        nonce: PairingNonce,
+    ): PairingResult<Unit>
 
     suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress>
 
@@ -96,7 +118,17 @@ class PairingExchange(
     val primaryPublicKey: String,
     val revision: Long,
     val sourceProof: String?,
-)
+    val sourceDevice: SourceDevice,
+    val commitment: String? = null,
+    val sourceNonce: PairingNonce? = null,
+    val primaryNonce: PairingNonce? = null,
+) {
+    val terms: PairingTerms get() = PairingTerms(transcript, sourceDevice)
+
+    /** Both nonces, or null before they were revealed and for a link saved before the comparison existed. */
+    val nonces: PairingNonces?
+        get() = sourceNonce?.let { source -> primaryNonce?.let { PairingNonces(source, it) } }
+}
 
 class PairingProgress(
     val exchange: PairingExchange?,

@@ -115,11 +115,10 @@ flowchart TD
     G --> H[Remove a Source]
     H --> B
     C -->|Eligible| I[Pairing explanation]
-    I --> J[Show QR and short code]
-    J --> K[Wait for Source]
-    K -->|Expired| L[Refresh code]
+    I --> J[Scan QR or type short code from Source]
+    J -->|Invalid or expired| L[Ask Source for a new code]
     L --> J
-    K -->|Source found| M[Compare verification code]
+    J -->|Source found| M[Compare verification code]
     M -->|Mismatch| N[Cancel safely]
     M -->|Match| O[Review Source name]
     O --> P[Confirm pairing]
@@ -135,19 +134,18 @@ flowchart TD
 flowchart TD
     A[Set up as Source] --> B{Already paired?}
     B -->|Yes| C[Show current Main]
-    C --> D[Block new scan]
+    C --> D[Block new code]
     D --> E[Remove current connection]
     E --> F[Security warning]
     F -->|Cancel| C
     F -->|Continue| G[Reauthenticate]
     G -->|Failed| C
     G -->|Success| H[Connection removed]
-    B -->|No| I[QR scanner]
+    B -->|No| I[Show QR and short code]
     H --> I
-    I -->|Camera denied| J[Explain and request camera]
-    J --> I
-    I -->|Invalid or expired| K[Request a new code]
-    I -->|Valid| L[Compare verification code]
+    I -->|Expired| K[Refresh code]
+    K --> I
+    I -->|Main found| L[Compare verification code]
     L -->|Mismatch| M[Cancel]
     L -->|Match| N[Confirm this Main]
     N -->|Failed| O[Reason and retry]

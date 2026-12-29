@@ -16,7 +16,7 @@ import org.json.JSONObject
 import java.util.UUID
 import kotlin.time.Instant
 
-private const val QR_VERSION = "mirrorline-pairing/1"
+private const val QR_VERSION = "mirrorline-pairing/2"
 private const val QR_SIZE = 512
 private const val MAX_SCAN_SIZE = 2048
 private const val MAX_PAYLOAD_LENGTH = 320

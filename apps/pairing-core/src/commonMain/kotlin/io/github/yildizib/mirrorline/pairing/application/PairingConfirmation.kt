@@ -1,10 +1,12 @@
 package io.github.yildizib.mirrorline.pairing.application
 
 import io.github.yildizib.mirrorline.pairing.domain.PairingClaimPolicy
+import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
-import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
+import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import kotlin.time.Instant
 
 fun interface PairingProofVerifier {
@@ -20,26 +22,26 @@ class PairingConfirmation(
 ) {
     fun claim(
         challenge: PendingPairing,
-        transcript: PairingTranscript,
+        terms: PairingTerms,
         now: Instant,
     ): ClaimedPairing? =
-        if (challenge.isOpenAt(now) && transcript.isConsistentWith(challenge.offer)) {
-            ClaimedPairing(challenge, transcript)
+        if (challenge.isOpenAt(now) && terms.transcript.isConsistentWith(challenge.offer)) {
+            ClaimedPairing(challenge, terms)
         } else {
             null
         }
 
     fun confirmSource(
         claimed: ClaimedPairing,
+        nonces: PairingNonces,
         sourceSignature: String,
         now: Instant,
     ): ConfirmedPairing? {
         if (!claimed.pending.isOpenAt(now)) return null
-        val transcript = claimed.transcript
-        val proof = PairingEncoding.transcript(transcript, PairingPurpose.SourceConfirmation)
-        val proofAccepted = verifier.verifies(transcript.source.keyId, proof, sourceSignature)
+        val proof = PairingComparison.agreed(claimed.terms, nonces, PairingPurpose.SourceConfirmation)
+        val proofAccepted = verifier.verifies(claimed.terms.transcript.source.keyId, proof, sourceSignature)
         return if (proofAccepted) {
-            ConfirmedPairing(claimed, sourceSignature)
+            ConfirmedPairing(claimed, nonces, sourceSignature)
         } else {
             null
         }
@@ -51,30 +53,14 @@ class PairingConfirmation(
         now: Instant,
     ): Boolean {
         val claimed = confirmed.claimed
-        val transcript = claimed.transcript
+        val transcript = claimed.terms.transcript
+        val keyId = transcript.primary.keyId
+        val agreed = PairingComparison.agreed(claimed.terms, confirmed.nonces, PairingPurpose.PrimaryApproval)
+        val grant = PairingEncoding.emptySourceAuthorization(transcript, approval.revision, approval.validUntil)
         return claimed.pending.isOpenAt(now) && approval.validUntil > now &&
-            verifiesApproval(transcript, approval) && verifiesAuthorization(transcript, approval)
+            verifier.verifies(keyId, agreed, approval.confirmationSignature) &&
+            verifier.verifies(keyId, grant, approval.authorizationSignature)
     }
-
-    private fun verifiesApproval(
-        transcript: PairingTranscript,
-        approval: PairingApproval,
-    ): Boolean =
-        verifier.verifies(
-            transcript.primary.keyId,
-            PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval),
-            approval.confirmationSignature,
-        )
-
-    private fun verifiesAuthorization(
-        transcript: PairingTranscript,
-        approval: PairingApproval,
-    ): Boolean =
-        verifier.verifies(
-            transcript.primary.keyId,
-            PairingEncoding.emptySourceAuthorization(transcript, approval.revision, approval.validUntil),
-            approval.authorizationSignature,
-        )
 }
 
 class PendingPairing(
@@ -87,11 +73,12 @@ class PendingPairing(
 
 class ClaimedPairing internal constructor(
     val pending: PendingPairing,
-    val transcript: PairingTranscript,
+    val terms: PairingTerms,
 )
 
 class ConfirmedPairing internal constructor(
     val claimed: ClaimedPairing,
+    val nonces: PairingNonces,
     val sourceSignature: String,
 )
 

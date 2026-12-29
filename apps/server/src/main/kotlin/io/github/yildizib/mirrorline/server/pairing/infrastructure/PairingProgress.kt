@@ -74,13 +74,7 @@ internal class PairingProgress(
                 emptyList()
             }
         return PairingProgressView(
-            ClaimedExchange(
-                row.transcript(primary),
-                row.sourceKey,
-                enrolledKey,
-                checkNotNull(row.expectedRevision),
-                row.sourceProof,
-            ),
+            row.terms(row.transcript(primary))?.let { row.exchange(it, primary) },
             linked,
             proofs,
         )
