@@ -1,0 +1,173 @@
+package io.github.yildizib.mirrorline
+
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
+import io.github.yildizib.mirrorline.client.pairing.application.CallHistoryScope
+import io.github.yildizib.mirrorline.client.pairing.application.VerifiedDeliveryLink
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+
+/** Call store rows that fail to decode must surface as storage failures and stay in place. */
+class AndroidCallHistoryCorruptionTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val keys = AndroidPairingKeys(context)
+    private val crypto = AndroidDeliveryCrypto(keys)
+    private val recipients = AndroidRecipientKeys(context, keys, crypto)
+    private val database = "calls-corruption-${id()}.db"
+    private val protection = AndroidKeystoreBox(database)
+
+    @Test
+    fun undecodableCallHistoryRowFailsAsStorageFailureAndIsKept() =
+        assertCorruptCallHistoryFailsAsStorage { _, seal -> seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray()) }
+
+    @Test
+    fun tamperedCallHistoryCiphertextFailsAsStorageFailureAndIsKept() =
+        assertCorruptCallHistoryFailsAsStorage { stored, _ -> tamperCiphertext(stored) }
+
+    @Test
+    fun malformedCallHistoryEncodingFailsAsStorageFailureAndIsKept() =
+        assertCorruptCallHistoryFailsAsStorage { _, _ -> "not base64 at all!" }
+
+    @Test
+    fun corruptCallHistoryRowBlocksLaterCommitWithoutReplacingIt() =
+        runBlocking {
+            val link = link()
+            val (_, corrupt) = observe(link.peer.device.deviceId)
+            val scope = link.storageScope
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", corrupt))
+                    store.corruptHistoryRow(scope, corrupt) { _, seal ->
+                        seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
+                    }
+                    val history = store.readableDatabase.rowSnapshot("call_history")
+                    val receipts = store.readableDatabase.rowSnapshot("call_receipt")
+                    val later = corrupt.copy(revision = corrupt.revision + 1)
+                    val failure = runCatching { store.commit(scope, id(), "later-digest", later) }
+                    assertStorageFailure(failure.exceptionOrNull())
+                    assertEquals(history, store.readableDatabase.rowSnapshot("call_history"))
+                    assertEquals(receipts, store.readableDatabase.rowSnapshot("call_receipt"))
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
+
+    @Test
+    fun corruptPendingCallRowFailsAsStorageFailureAndIsKept() =
+        runBlocking {
+            val link = link()
+            val (ring, _) = observe(link.peer.device.deviceId)
+            val scope = CallCaptureScope(id(), 1, 1)
+            val expiry = (Clock.System.now() + 1.minutes).toEpochMilliseconds()
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    store.grant(scope, ring.call.sim, true)
+                    store.capture(scope, ring, expiry)
+                    store.capture(scope, ring, expiry)
+                    store.corruptLatestPending(scope.key) { _, seal ->
+                        seal(UNDECODABLE_HISTORY_PLAINTEXT.encodeToByteArray())
+                    }
+                    val pending = store.readableDatabase.rowSnapshot("call_pending")
+                    assertStorageFailure(runCatching { store.pending(scope, 0) }.exceptionOrNull())
+                    assertEquals(pending, store.readableDatabase.rowSnapshot("call_pending"))
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
+
+    private fun assertCorruptCallHistoryFailsAsStorage(replacement: HistoryRowReplacement) =
+        runBlocking {
+            val link = link()
+            val (_, valid) = observe(link.peer.device.deviceId)
+            val (_, corrupt) = observe(link.peer.device.deviceId)
+            val scope = link.storageScope
+            val historyScope =
+                CallHistoryScope(link.local, link.challengeId, link.peer.device.deviceId, canSendSms = false)
+            try {
+                AndroidCallStore(context, database, protection).use { store ->
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", valid))
+                    assertEquals(CallReceipt.Advanced, store.commit(scope, id(), "fixture-digest", corrupt))
+                    store.corruptHistoryRow(scope, corrupt, replacement)
+                    val history = store.readableDatabase.rowSnapshot("call_history")
+                    val failure = runCatching { delivery(store).callHistory(listOf(historyScope)) }
+                    assertStorageFailure(failure.exceptionOrNull())
+                    assertEquals(history, store.readableDatabase.rowSnapshot("call_history"))
+                }
+            } finally {
+                context.deleteDatabase(database)
+                protection.clear()
+            }
+        }
+
+    private fun AndroidCallStore.corruptHistoryRow(
+        scope: String,
+        event: IncomingCallEvent,
+        replacement: HistoryRowReplacement,
+    ): String {
+        val id = historyRowId(event)
+        val stored =
+            readableDatabase
+                .rawQuery(
+                    "SELECT payload FROM call_history WHERE scope = ? AND id = ?",
+                    arrayOf(scope, id),
+                ).use {
+                    it.moveToFirst()
+                    it.getString(0)
+                }
+        val seal: (ByteArray) -> String = { plaintext ->
+            this@AndroidCallHistoryCorruptionTest.protection.encrypt(plaintext, callRowAad("history", scope, id))
+        }
+        val payload = replacement(stored, seal)
+        writableDatabase.execSQL(
+            "UPDATE call_history SET payload = ? WHERE scope = ? AND id = ?",
+            arrayOf(payload, scope, id),
+        )
+        return payload
+    }
+
+    /** Replaces the newest pending row's payload and returns its id and new payload. */
+    private fun AndroidCallStore.corruptLatestPending(
+        scope: String,
+        replacement: HistoryRowReplacement,
+    ): Pair<String, String> {
+        val (id, stored) =
+            readableDatabase
+                .rawQuery(
+                    "SELECT id, payload FROM call_pending WHERE scope = ? ORDER BY rowid DESC LIMIT 1",
+                    arrayOf(scope),
+                ).use {
+                    it.moveToFirst()
+                    it.getString(0) to it.getString(1)
+                }
+        val seal: (ByteArray) -> String = { plaintext ->
+            this@AndroidCallHistoryCorruptionTest.protection.encrypt(plaintext, callRowAad("pending", scope, id))
+        }
+        val payload = replacement(stored, seal)
+        writableDatabase.execSQL("UPDATE call_pending SET payload = ? WHERE id = ?", arrayOf(payload, id))
+        return id to payload
+    }
+
+    private suspend fun link(): VerifiedDeliveryLink = callLink(keys, recipients)
+
+    private fun observe(source: String): Pair<IncomingCallEvent, IncomingCallEvent> = observeCall(source)
+
+    private fun delivery(store: AndroidCallStore) = callDelivery(context, store, crypto, keys, recipients)
+}
+
+/** Mirrors the authenticated context of a stored call row; the fixture needs it to seal valid-looking rows. */
+private fun callRowAad(
+    kind: String,
+    scope: String,
+    id: String,
+): ByteArray = JSONArray(listOf("mirrorline/call/1", kind, scope, id)).toString().encodeToByteArray()
+
+private fun id(): String = UUID.randomUUID().toString()

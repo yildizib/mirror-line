@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.VerifiedLiveActionLink
 import io.github.yildizib.mirrorline.client.pairing.presentation.SourceNotificationAccess
 import io.github.yildizib.mirrorline.notifications.domain.NotificationApp
@@ -265,6 +266,8 @@ internal fun protectNotification(capture: () -> Unit) {
         Log.w("MirrorLineNotifications", "Could not persist a protected notification event.")
     } catch (_: GeneralSecurityException) {
         Log.w("MirrorLineNotifications", "Could not protect a notification event.")
+    } catch (_: PairingStorageException) {
+        Log.w("MirrorLineNotifications", "Could not read protected notification storage.")
     }
 }
 

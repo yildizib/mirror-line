@@ -1,7 +1,8 @@
 # ADR 0003 — Compose presentation and feature state
 
 Status: accepted, 2026-12-15. Extends [ADR 0001](0001-feature-boundaries.md)
-for the client.
+for the client. Amended 2026-12-16 with the user's approval: Application may
+use `kotlinx.coroutines`; Domain stays on the Kotlin standard library.
 
 ## Context
 
@@ -24,10 +25,14 @@ for screens that coordinate asynchronous work or own meaningful UI state.
    Map domain outcomes and transport failures to UI messages at the boundary.
    Keep transient visual state local to Compose. A simple screen can use
    direct state and callbacks without a dedicated ViewModel or action type.
-3. Pure Kotlin Application calls Domain and declares ports for required
-   effects. Both layers use the Kotlin standard library and inward contracts
-   only. Android, Compose, lifecycle classes, coroutines library types,
-   HTTP/JSON DTOs and ORM types remain outside the core. Implement ports in
+3. Application calls Domain and declares ports for required effects. Domain
+   is Pure Kotlin: it uses the Kotlin standard library only, without
+   `kotlinx.coroutines` or a JSON library. Application uses the standard
+   library and may use `kotlinx.coroutines` types such as `Flow`. It does not
+   choose `Dispatchers` or create a `CoroutineScope`; the outer layer that
+   owns the lifetime starts and cancels the work. Android,
+   Compose, lifecycle classes, HTTP/JSON DTOs, JSON libraries and ORM types
+   remain outside both layers. Implement ports in
    adapters and wire dependencies by constructor injection at the app entry
    point. The server continues as the feature-based Spring Boot modular
    monolith described in ADR 0001.

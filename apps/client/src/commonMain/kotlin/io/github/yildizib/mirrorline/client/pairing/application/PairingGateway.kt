@@ -44,6 +44,8 @@ interface PairingGateway {
         consent: SourceConsent,
         signature: String,
     ): PairingResult<Unit>
+
+    suspend fun sourceEligibility(accessToken: String): SourceEligibilityResult
 }
 
 interface PairingDeviceKeys {
