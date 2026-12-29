@@ -2,6 +2,7 @@ package io.github.yildizib.mirrorline
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
@@ -120,7 +121,8 @@ internal class AndroidNotificationHistory(
     ): NotificationCommit =
         writableDatabase.transaction {
             val query = "SELECT fingerprint FROM notification_receipt WHERE scope = ? AND id = ?"
-            val known = rawQuery(query, arrayOf(scope, receipt)).use { if (it.moveToFirst()) it.getString(0) else null }
+            val known =
+                rawQuery(query, arrayOf(scope, receipt)).use { if (it.moveToFirst()) it.requireFingerprint() else null }
             if (known != null) {
                 return@transaction if (known == fingerprint) NotificationCommit.Known else NotificationCommit.Conflict
             }
@@ -186,8 +188,14 @@ private fun AndroidKeystoreBox.openEvent(
     revision: Long,
     payload: String,
 ): MirroredNotification {
-    val plaintext = decrypt(payload, eventContext(scope, key, revision))
-    return checkNotNull(NotificationEventJson.decode(plaintext))
+    val plaintext =
+        try {
+            decrypt(payload, eventContext(scope, key, revision))
+        } catch (cause: IllegalArgumentException) {
+            throw PairingStorageException(cause)
+        }
+    return NotificationEventJson.decode(plaintext)
+        ?: throw PairingStorageException(IllegalStateException("Stored notification row cannot be decoded."))
 }
 
 private inline fun <reified T : Enum<T>> SharedPreferences.enumSetting(
@@ -243,6 +251,9 @@ private fun eventContext(
     instance: String,
     revision: Long,
 ): ByteArray = JSONArray(listOf("mirrorline/notification/1", scope, instance, revision)).toString().encodeToByteArray()
+
+private fun Cursor.requireFingerprint(): String =
+    getString(0) ?: throw PairingStorageException(IllegalStateException("Stored notification receipt is missing."))
 
 private const val TERMINAL_COLUMN = 3
 private const val DISMISSED_COLUMN = 4
