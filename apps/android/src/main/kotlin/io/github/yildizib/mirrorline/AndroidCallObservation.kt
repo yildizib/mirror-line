@@ -28,6 +28,7 @@ import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallId
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallState
 import io.github.yildizib.mirrorline.client.pairing.presentation.SourceCallAccess
+import io.github.yildizib.mirrorline.contacts.domain.ContactCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -153,6 +154,7 @@ private suspend fun observe(
             ScreenedCallerHub.shared,
             { context.callerNumber(slot.line.subscriptionId, it) },
             { lateNumbers.trySend(it) },
+            { numbers -> AndroidSourceContacts(context).cardFor(*numbers.toTypedArray()) },
         )
     try {
         ScreenedCallerHub.shared.observing().use {
@@ -202,6 +204,8 @@ internal class IncomingCallObservation(
     private val callers: ScreenedCallers = NoScreenedCallers,
     private val normalize: (String) -> String = { it },
     private val onLate: (String) -> Unit = {},
+    /** Saved contact for the raw and normalized number. Runs where this class is driven, which is not main. */
+    private val contactFor: (List<String>) -> ContactCard? = { null },
 ) {
     private var sawIdle = false
     private var ringing: IncomingCallEvent? = null
@@ -237,14 +241,18 @@ internal class IncomingCallObservation(
         now: kotlin.time.Instant,
     ): IncomingCallEvent? =
         ringing?.takeIf { it.caller == null }?.let {
-            val next = it.copy(revision = it.revision + 1, observedAt = now, caller = normalize(number))
+            val caller = normalize(number)
+            val contact = contactFor(listOf(number, caller).distinct())
+            val next = it.copy(revision = it.revision + 1, observedAt = now, caller = caller, contact = contact)
             next.also { event -> ringing = event }
         }
 
     private fun started(now: kotlin.time.Instant): IncomingCallEvent {
         val call = IncomingCallId(sourceId, UUID.randomUUID().toString(), sim)
-        val caller = callers.ringing(call.callId, now, onLate)?.let(normalize)
-        return IncomingCallEvent(call, 0, now, IncomingCallState.Ringing, caller)
+        val raw = callers.ringing(call.callId, now, onLate)
+        val caller = raw?.let(normalize)
+        val contact = raw?.let { contactFor(listOfNotNull(it, caller).distinct()) }
+        return IncomingCallEvent(call, 0, now, IncomingCallState.Ringing, caller, contact = contact)
     }
 }
 
