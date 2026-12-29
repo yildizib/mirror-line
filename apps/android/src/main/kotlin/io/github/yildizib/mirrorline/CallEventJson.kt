@@ -22,6 +22,7 @@ internal object CallEventJson {
             .put("observedAt", event.observedAt.toString())
             .put("state", event.state.name)
             .put("caller", event.caller ?: JSONObject.NULL)
+            .putContact(event.contact)
             .toString()
             .encodeToByteArray()
 
@@ -52,6 +53,7 @@ internal object CallEventJson {
             IncomingCallState.valueOf(text("state")),
             caller as? String,
             version,
+            contact(),
         )
     }
 

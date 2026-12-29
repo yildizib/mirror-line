@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline.calls.domain
 
+import io.github.yildizib.mirrorline.contacts.domain.ContactCard
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
@@ -36,6 +37,8 @@ data class IncomingCallEvent(
     val state: IncomingCallState,
     val caller: String?,
     val version: Int = VERSION,
+    /** The saved name and photo for [caller] on the Source, when it shares them. */
+    val contact: ContactCard? = null,
 ) {
     init {
         require(revision >= 0)

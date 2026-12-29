@@ -28,10 +28,15 @@ import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallId
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallState
 import io.github.yildizib.mirrorline.client.pairing.presentation.SourceCallAccess
+import io.github.yildizib.mirrorline.contacts.domain.ContactCard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.GeneralSecurityException
@@ -95,6 +100,28 @@ private fun CallSlotButtons(
     }
 }
 
+private sealed interface CallInput {
+    data class State(
+        val value: Int,
+    ) : CallInput
+
+    /** Redacted so a number never reaches a log through string conversion. */
+    data class Number(
+        val value: String,
+    ) : CallInput {
+        override fun toString(): String = "Number"
+    }
+}
+
+private fun IncomingCallObservation.next(
+    input: CallInput,
+    now: kotlin.time.Instant,
+): IncomingCallEvent? =
+    when (input) {
+        is CallInput.State -> update(input.value, now)
+        is CallInput.Number -> late(input.value, now)
+    }
+
 private data class CallSlot(
     val line: AndroidSmsLine,
     val sim: CallSim,
@@ -119,15 +146,29 @@ private suspend fun observe(
     access: SourceCallAccess,
     slot: CallSlot,
 ) {
-    val observation = IncomingCallObservation(access.sourceId, slot.sim)
+    val lateNumbers = Channel<String>(Channel.UNLIMITED)
+    val observation =
+        IncomingCallObservation(
+            access.sourceId,
+            slot.sim,
+            ScreenedCallerHub.shared,
+            { context.callerNumber(slot.line.subscriptionId, it) },
+            { lateNumbers.trySend(it) },
+            { numbers -> AndroidSourceContacts(context).cardFor(*numbers.toTypedArray()) },
+        )
     try {
-        context.callStates(slot.line.subscriptionId).collect { state ->
-            val now = Clock.System.now()
-            val active = AndroidSmsSubscriptions(context).active().singleOrNull { it == slot.line }
-            if (active == null || context.callSim(active) != slot.sim || now >= access.validUntil) return@collect
-            val event = observation.update(state, now) ?: return@collect
-            val expires = minOf(now + smsQueueLifetime, access.validUntil).toEpochMilliseconds()
-            store.capture(scope, event, expires)
+        ScreenedCallerHub.shared.observing().use {
+            merge(
+                context.callStates(slot.line.subscriptionId).map { CallInput.State(it) },
+                lateNumbers.receiveAsFlow().map { CallInput.Number(it) },
+            ).collect { input ->
+                val now = Clock.System.now()
+                val active = AndroidSmsSubscriptions(context).active().singleOrNull { it == slot.line }
+                if (active == null || context.callSim(active) != slot.sim || now >= access.validUntil) return@collect
+                val event = observation.next(input, now) ?: return@collect
+                val expires = minOf(now + smsQueueLifetime, access.validUntil).toEpochMilliseconds()
+                store.capture(scope, event, expires)
+            }
         }
     } catch (_: SecurityException) {
         Log.w("MirrorLineCalls", "Android call observation permission is unavailable.")
@@ -160,6 +201,11 @@ private fun Context.callStates(subscription: Int): Flow<Int> =
 internal class IncomingCallObservation(
     private val sourceId: String,
     private val sim: CallSim,
+    private val callers: ScreenedCallers = NoScreenedCallers,
+    private val normalize: (String) -> String = { it },
+    private val onLate: (String) -> Unit = {},
+    /** Saved contact for the raw and normalized number. Runs where this class is driven, which is not main. */
+    private val contactFor: (List<String>) -> ContactCard? = { null },
 ) {
     private var sawIdle = false
     private var ringing: IncomingCallEvent? = null
@@ -171,7 +217,11 @@ internal class IncomingCallObservation(
         when (state) {
             TelephonyManager.CALL_STATE_IDLE -> {
                 sawIdle = true
-                val ended = ringing?.copy(revision = 1, observedAt = now, state = IncomingCallState.Unknown)
+                val ended =
+                    ringing?.let {
+                        callers.ended(it.call.callId, now)
+                        it.copy(revision = it.revision + 1, observedAt = now, state = IncomingCallState.Unknown)
+                    }
                 ringing = null
                 ended
             }
@@ -185,10 +235,38 @@ internal class IncomingCallObservation(
             }
         }
 
+    /** The number of the ringing call arrived after the call was first reported. */
+    fun late(
+        number: String,
+        now: kotlin.time.Instant,
+    ): IncomingCallEvent? =
+        ringing?.takeIf { it.caller == null }?.let {
+            val caller = normalize(number)
+            val contact = contactFor(listOf(number, caller).distinct())
+            val next = it.copy(revision = it.revision + 1, observedAt = now, caller = caller, contact = contact)
+            next.also { event -> ringing = event }
+        }
+
     private fun started(now: kotlin.time.Instant): IncomingCallEvent {
         val call = IncomingCallId(sourceId, UUID.randomUUID().toString(), sim)
-        return IncomingCallEvent(call, 0, now, IncomingCallState.Ringing, caller = null)
+        val raw = callers.ringing(call.callId, now, onLate)
+        val caller = raw?.let(normalize)
+        val contact = raw?.let { contactFor(listOfNotNull(it, caller).distinct()) }
+        return IncomingCallEvent(call, 0, now, IncomingCallState.Ringing, caller, contact = contact)
     }
+}
+
+private object NoScreenedCallers : ScreenedCallers {
+    override fun ringing(
+        callId: String,
+        at: kotlin.time.Instant,
+        late: (String) -> Unit,
+    ): String? = null
+
+    override fun ended(
+        callId: String,
+        at: kotlin.time.Instant,
+    ) = Unit
 }
 
 private fun Context.canObserveCalls(): Boolean =

@@ -11,6 +11,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryPage
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.SmsRecord
 import io.github.yildizib.mirrorline.client.pairing.application.SmsRecordPage
+import io.github.yildizib.mirrorline.contacts.domain.ContactCard
 import io.github.yildizib.mirrorline.sms.domain.SmsConversation
 import io.github.yildizib.mirrorline.sms.domain.SmsEvent
 import io.github.yildizib.mirrorline.sms.domain.SmsHistoryEntry
@@ -24,6 +25,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 private const val RECEIPT_CONTEXT = "mirrorline/sms/receipt/1"
+private const val SMS_HISTORY_VERSION = 3
 private const val RETENTION_KEY = "retention"
 private const val PRIVACY_KEY = "privacy"
 
@@ -34,9 +36,10 @@ internal class AndroidSmsInbox(
     private val protection: AndroidKeystoreBox = AndroidKeystoreBox("mirrorline-sms-history"),
     databaseName: String = "sms-history.db",
     private val now: () -> Instant = Clock.System::now,
-) : SQLiteOpenHelper(context, databaseName, null, 2) {
+) : SQLiteOpenHelper(context, databaseName, null, SMS_HISTORY_VERSION) {
     private val preferences = context.getSharedPreferences("$databaseName-settings", Context.MODE_PRIVATE)
     private val contacts = AndroidSmsContactNames(context)
+    private val cards = ContactCards(protection, "sms_contact", "mirrorline/sms/contact/1")
 
     fun retention(): SmsHistoryRetention =
         SmsHistoryRetention.entries.firstOrNull { it.name == preferences.getString(RETENTION_KEY, null) }
@@ -69,6 +72,7 @@ internal class AndroidSmsInbox(
             )
             """.trimIndent(),
         )
+        ContactCards.createTable(database, "sms_contact")
     }
 
     override fun onUpgrade(
@@ -76,10 +80,13 @@ internal class AndroidSmsInbox(
         oldVersion: Int,
         newVersion: Int,
     ) {
-        check(oldVersion == 1 && newVersion == 2) {
+        check(oldVersion in 1..2 && newVersion == SMS_HISTORY_VERSION) {
             "Missing SMS history database migration from $oldVersion to $newVersion."
         }
-        database.execSQL("ALTER TABLE sms_receipt ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion == 1) {
+            database.execSQL("ALTER TABLE sms_receipt ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0")
+        }
+        ContactCards.createTable(database, "sms_contact")
     }
 
     fun commit(
@@ -102,19 +109,31 @@ internal class AndroidSmsInbox(
                 put("message_id", messageId)
                 put("fingerprint", fingerprint)
                 val context = smsReceiptContext(scope, messageId, fingerprint)
-                put("protected_event", if (expired) "" else protection.encrypt(SmsEventJson.encode(event), context))
+                // The contact card is kept once per number, not in every receipt.
+                val stored = SmsEventJson.encode(event.copy(contact = null))
+                put("protected_event", if (expired) "" else protection.encrypt(stored, context))
             }
         return writableDatabase.transaction {
             val inserted = insertWithOnConflict("sms_receipt", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
             val identity = arrayOf(scope, messageId, fingerprint)
             if (expired) expireReceipt(identity)
-            when {
-                inserted && !expired -> SmsReceiptCommit.New
-                inserted || hasReceipt(identity) -> SmsReceiptCommit.Known
-                else -> SmsReceiptCommit.Conflict
-            }
+            if (inserted && !expired) cards.save(this, scope, event.peerAddress, event.occurredAt, event.contact)
+            receiptOutcome(inserted, expired, identity)
         }
     }
+
+    /** The Source's saved name and photo for [address], from the latest event that carried one. */
+    fun contactFor(
+        scope: SmsHistoryScope,
+        address: String,
+    ): ContactCard? {
+        contactLoads++
+        return cards.find(readableDatabase, scope.storageKey, address)
+    }
+
+    /** How many cards were read from storage; lets tests check that a page loads each number once. */
+    internal var contactLoads = 0
+        private set
 
     fun page(
         scopes: List<SmsHistoryScope>,
@@ -139,7 +158,27 @@ internal class AndroidSmsInbox(
         val entries = scopes.distinct().flatMap { scope -> history(scope, policy, checkedAt).map { scope to it } }
         val newSmsCount = entries.count { (_, entry) -> entry.isUnread }
         if (privacy == SmsPrivacy.NewSmsOnly) return SmsRecordPage.CountOnly(policy, newSmsCount)
-        val records = entries.map { (scope, entry) -> entry.toRecord(scope, privacy) }.sortedWith(RECORD_ORDER)
+        // One lookup and decryption per distinct number on the page, not one per message.
+        val loaded = mutableMapOf<Pair<SmsHistoryScope, String>, ContactCard?>()
+
+        fun cardOf(
+            scope: SmsHistoryScope,
+            address: String,
+        ): ContactCard? =
+            if ((scope to address) in
+                loaded
+            ) {
+                loaded[scope to address]
+            } else {
+                contactFor(scope, address).also { loaded[scope to address] = it }
+            }
+        val records =
+            entries
+                .map { (scope, entry) ->
+                    val card =
+                        entry.event.peerAddress?.let { cardOf(scope, it) }
+                    entry.toRecord(scope, privacy, card)
+                }.sortedWith(RECORD_ORDER)
         return SmsRecordPage.Records(policy, newSmsCount, privacy, records)
     }
 
@@ -214,9 +253,19 @@ internal class AndroidSmsInbox(
                         }
                     }
                 }
-            expired.forEach { expireReceipt(it) }
+            expireAndSweep(storage, messageId, expired, history)
             history
         }
+    }
+
+    private fun SQLiteDatabase.expireAndSweep(
+        scope: String,
+        messageId: String?,
+        expired: List<Array<String>>,
+        live: List<SmsHistoryEntry>,
+    ) {
+        expired.forEach { expireReceipt(it) }
+        if (messageId == null) cards.dropOrphans(this, scope, live.mapNotNull { it.event.peerAddress }.toSet())
     }
 
     // Malformed ciphertext and undecodable plaintext fail here as PairingStorageException. Authentication
@@ -250,6 +299,7 @@ private val RECORD_ORDER: Comparator<SmsRecord> =
 private fun SmsHistoryEntry.toRecord(
     scope: SmsHistoryScope,
     privacy: SmsPrivacy,
+    sourceContact: ContactCard?,
 ): SmsRecord =
     SmsRecord(
         scope = scope,
@@ -260,6 +310,7 @@ private fun SmsHistoryEntry.toRecord(
         occurredAt = event.occurredAt,
         isUnread = isUnread,
         body = event.body.takeIf { privacy == SmsPrivacy.SenderAndContent },
+        sourceContact = sourceContact,
     )
 
 private fun SQLiteDatabase.expireReceipt(identity: Array<String>) {
@@ -271,6 +322,17 @@ internal val SmsHistoryScope.storageKey: String
     get() = "${local.accountId}:${local.deviceId}:${local.generation}:$challengeId:$sourceId"
 
 internal enum class SmsReceiptCommit { New, Known, Conflict }
+
+private fun SQLiteDatabase.receiptOutcome(
+    inserted: Boolean,
+    expired: Boolean,
+    identity: Array<String>,
+): SmsReceiptCommit =
+    when {
+        inserted && !expired -> SmsReceiptCommit.New
+        inserted || hasReceipt(identity) -> SmsReceiptCommit.Known
+        else -> SmsReceiptCommit.Conflict
+    }
 
 private fun SQLiteDatabase.hasReceipt(identity: Array<String>): Boolean =
     DatabaseUtils.longForQuery(this, "SELECT count(*) FROM sms_receipt WHERE $RECEIPT_IDENTITY", identity) == 1L

@@ -37,7 +37,9 @@ internal class AndroidCallStore(
     context: Context,
     name: String = "mirrored-calls.db",
     private val protection: AndroidKeystoreBox = AndroidKeystoreBox("mirrorline-calls"),
-) : SQLiteOpenHelper(context, name, null, 1) {
+) : SQLiteOpenHelper(context, name, null, CALL_STORE_VERSION) {
+    private val cards = ContactCards(protection, CONTACT_TABLE, "mirrorline/call/contact/1")
+
     override fun onCreate(database: SQLiteDatabase) {
         database.execSQL("CREATE TABLE call_grant (scope TEXT, activation TEXT, PRIMARY KEY (scope, activation))")
         database.execSQL(
@@ -53,6 +55,7 @@ internal class AndroidCallStore(
         database.execSQL(
             "CREATE TABLE call_receipt (scope TEXT, id TEXT, fingerprint TEXT, PRIMARY KEY (scope, id))",
         )
+        ContactCards.createTable(database, CONTACT_TABLE)
     }
 
     override fun onUpgrade(
@@ -60,7 +63,10 @@ internal class AndroidCallStore(
         oldVersion: Int,
         newVersion: Int,
     ) {
-        error("Missing call store migration from $oldVersion to $newVersion.")
+        check(oldVersion == 1 && newVersion == CALL_STORE_VERSION) {
+            "Missing call store migration from $oldVersion to $newVersion."
+        }
+        ContactCards.createTable(database, CONTACT_TABLE)
     }
 
     fun granted(
@@ -153,10 +159,13 @@ internal class AndroidCallStore(
             val callId = event.historyId()
             val storedPayload = lookup("SELECT payload FROM call_history WHERE scope = ? AND id = ?", scope, callId)
             val previous = storedPayload?.let { open("history", scope, callId, it) }
-            if (previous?.revision == event.revision && previous != event) return@transaction CallReceipt.Conflict
+            // The contact is kept once per number, not in every history row.
+            val bare = event.copy(contact = null)
+            if (previous?.revision == event.revision && previous != bare) return@transaction CallReceipt.Conflict
             val advances = event.canStoreAfter(previous)
             if (advances) {
-                val protected = seal("history", scope, callId, event)
+                cards.save(this, scope, event.caller, event.observedAt, event.contact)
+                val protected = seal("history", scope, callId, bare)
                 execSQL("INSERT OR REPLACE INTO call_history VALUES (?, ?, ?)", arrayOf(scope, callId, protected))
             }
             execSQL("INSERT INTO call_receipt VALUES (?, ?, ?)", arrayOf(scope, receipt, fingerprint))
@@ -184,7 +193,8 @@ internal class AndroidCallStore(
                     }
                 }
             expired.forEach { id -> delete("call_history", "scope = ? AND id = ?", arrayOf(scope, id)) }
-            retained
+            if (expired.isNotEmpty()) cards.dropOrphans(this, scope, retained.mapNotNull { it.caller }.toSet())
+            retained.map { event -> event.caller?.let { event.copy(contact = cards.find(this, scope, it)) } ?: event }
         }
 
     fun clearSource() {
@@ -227,6 +237,8 @@ private fun SQLiteDatabase.hasGrant(
 }
 
 private const val CALL_BATCH_SIZE = 32
+private const val CALL_STORE_VERSION = 2
+private const val CONTACT_TABLE = "call_contact"
 
 /**
  * Expiry given to a pending row whose stored expiry is NULL. Zero is already expired, so upload skips the row

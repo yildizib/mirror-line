@@ -7,9 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteException
 import android.provider.Telephony
-import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager
-import android.telephony.TelephonyManager
 import android.util.Log
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.sms.domain.SmsDirection
@@ -21,7 +19,6 @@ import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
-import java.util.Locale
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -95,30 +92,24 @@ class AndroidSmsReceiver : BroadcastReceiver() {
         return if (parts.any { it == null || it.originatingAddress != sender || it.messageBody == null }) {
             null
         } else {
+            val raw = sender?.takeIf { it.isNotBlank() }
+            val address = raw?.let { context.callerNumber(subscription, it) }
             SmsEvent(
                 SmsEvent.VERSION,
                 sim,
-                sender?.takeIf { it.isNotBlank() }?.let { normalizedAddress(context, subscription, it) },
+                address,
                 SmsDirection.Incoming,
                 Instant.fromEpochMilliseconds(first.timestampMillis),
                 parts.joinToString("") { it.messageBody },
+                raw?.let { contactFor(context, listOfNotNull(it, address).distinct()) },
             )
         }
     }
 
-    private fun normalizedAddress(
+    private fun contactFor(
         context: Context,
-        subscription: Int,
-        address: String,
-    ): String {
-        val country =
-            context
-                .getSystemService(TelephonyManager::class.java)
-                ?.createForSubscriptionId(subscription)
-                ?.simCountryIso
-                ?.uppercase(Locale.ROOT)
-        return country?.let { PhoneNumberUtils.formatNumberToE164(address, it) } ?: address
-    }
+        numbers: List<String>,
+    ) = AndroidSourceContacts(context).cardFor(*numbers.toTypedArray())
 
     @Suppress("DEPRECATION")
     private fun broadcastId(
