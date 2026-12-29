@@ -15,6 +15,7 @@ private const val RECIPIENT_PATH = "/delivery/recipient-key"
 
 internal class LocalDeliveryKeys(
     private val keys: AndroidRecipientKeys,
+    private val open: (String) -> HttpURLConnection = ::openLocalApi,
 ) : DeliveryKeyGateway {
     override suspend fun register(
         credential: String,
@@ -22,7 +23,7 @@ internal class LocalDeliveryKeys(
     ): PairingResult<DeliveryDevice> {
         val query = sourceChallenge?.let { "?sourceChallenge=${UUID.fromString(it)}" }.orEmpty()
         val path = "$RECIPIENT_PATH$query"
-        return when (val context = read(path, credential, JSONObject::device)) {
+        return when (val context = read(path, credential, open, JSONObject::device)) {
             is PairingResult.Success -> write(path, credential, context.value)
             PairingResult.Rejected -> PairingResult.Rejected
             PairingResult.Unavailable -> PairingResult.Unavailable
@@ -35,7 +36,7 @@ internal class LocalDeliveryKeys(
         asSource: Boolean,
     ): PairingResult<SignedRecipientKey> {
         val path = "$RECIPIENT_PATH/peer?sourceChallenge=${UUID.fromString(challengeId)}&asSource=$asSource"
-        return read(path, credential) { json ->
+        return read(path, credential, open) { json ->
             val binding = json.getJSONObject("binding")
             val key = RecipientKeyBinding(binding.getJSONObject("device").device(), binding.getString("publicKey"))
             SignedRecipientKey(key, json.getString("signature"))
@@ -51,7 +52,7 @@ internal class LocalDeliveryKeys(
             val (binding, signature) = keys.proof(device)
             val proof = JSONObject().put("device", device.json()).put("publicKey", binding.publicKey)
             val json = JSONObject().put("binding", proof).put("signature", signature)
-            sendLocalRequest(path, PairingResult.Unavailable, ApiRequest(token = credential, body = json)) {
+            sendLocalRequest(path, PairingResult.Unavailable, ApiRequest(token = credential, body = json), open) {
                 when (it.responseCode) {
                     HttpURLConnection.HTTP_NO_CONTENT -> PairingResult.Success(device)
                     HttpURLConnection.HTTP_FORBIDDEN -> PairingResult.Rejected
@@ -78,9 +79,10 @@ private fun DeliveryDevice.json(): JSONObject =
 private suspend fun <T> read(
     path: String,
     credential: String,
+    open: (String) -> HttpURLConnection,
     parse: (JSONObject) -> T,
 ): PairingResult<T> =
-    sendLocalRequest(path, PairingResult.Unavailable, ApiRequest("GET", credential)) { response ->
+    sendLocalRequest(path, PairingResult.Unavailable, ApiRequest("GET", credential), open) { response ->
         when (response.responseCode) {
             HttpURLConnection.HTTP_OK -> {
                 try {

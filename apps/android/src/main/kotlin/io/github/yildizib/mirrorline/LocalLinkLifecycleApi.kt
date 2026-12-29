@@ -12,9 +12,11 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import kotlin.time.Instant
 
-internal class LocalLinkLifecycleApi : LinkLifecycleGateway {
+internal class LocalLinkLifecycleApi(
+    private val open: (String) -> HttpURLConnection = ::openLocalApi,
+) : LinkLifecycleGateway {
     override suspend fun list(accessToken: String): PairingResult<List<SourceLink>> =
-        sendLocalRequest("/device-links", PairingResult.Unavailable, ApiRequest("GET", accessToken)) { response ->
+        sendLocalRequest("/device-links", PairingResult.Unavailable, ApiRequest("GET", accessToken), open) { response ->
             when (response.responseCode) {
                 HttpURLConnection.HTTP_OK -> parseLinks(response)
                 HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected
@@ -26,12 +28,12 @@ internal class LocalLinkLifecycleApi : LinkLifecycleGateway {
         accessToken: String,
         link: SourceLink,
         change: SignedLinkTransition,
-    ): PairingResult<Unit> = submitChange("${link.challengeId}/primary", accessToken, change)
+    ): PairingResult<Unit> = submitChange("${link.challengeId}/primary", accessToken, change, open)
 
     override suspend fun removeAsSource(
         offer: SourcePairingOffer,
         change: SignedLinkTransition,
-    ): PairingResult<Unit> = submitChange("${offer.offer.challengeId}/source", offer.credential, change)
+    ): PairingResult<Unit> = submitChange("${offer.offer.challengeId}/source", offer.credential, change, open)
 }
 
 private fun parseLinks(response: HttpURLConnection): PairingResult<List<SourceLink>> =
@@ -66,13 +68,15 @@ private suspend fun submitChange(
     path: String,
     token: String,
     proof: SignedLinkTransition,
+    open: (String) -> HttpURLConnection,
 ): PairingResult<Unit> {
     val body =
         JSONObject()
             .put("status", proof.change.status.name)
             .put("revision", proof.change.revision)
             .put("signature", proof.signature)
-    return sendLocalRequest("/device-links/$path", PairingResult.Unavailable, ApiRequest(token = token, body = body)) {
+    val request = ApiRequest(token = token, body = body)
+    return sendLocalRequest("/device-links/$path", PairingResult.Unavailable, request, open) {
         when (it.responseCode) {
             HttpURLConnection.HTTP_NO_CONTENT -> PairingResult.Success(Unit)
             HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected

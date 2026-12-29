@@ -21,6 +21,7 @@ private val inviteLifetime = 3.minutes
 
 internal class LocalPrimaryTransferApi(
     private val installationId: String,
+    private val open: (String) -> HttpURLConnection = ::openLocalApi,
 ) : PrimaryTransferGateway {
     override fun incoming(publicKey: String): IncomingPrimary {
         val expiry = Instant.fromEpochMilliseconds((Clock.System.now() + inviteLifetime).toEpochMilliseconds())
@@ -46,7 +47,7 @@ internal class LocalPrimaryTransferApi(
         signingKey: String,
     ): PairingResult<PrimaryTransferContext> {
         val request = ApiRequest(token = accessToken, body = JSONObject().put("publicKey", signingKey))
-        return sendLocalRequest("/primary-transfer/context", PairingResult.Unavailable, request) { response ->
+        return sendLocalRequest("/primary-transfer/context", PairingResult.Unavailable, request, open) { response ->
             when (response.responseCode) {
                 HttpURLConnection.HTTP_OK -> {
                     val context =
@@ -79,7 +80,7 @@ internal class LocalPrimaryTransferApi(
                 .put("approval", transfer.approval)
                 .put("possession", possession)
         val request = ApiRequest(token = accessToken, body = body)
-        return sendLocalRequest("/primary-transfer/approve", PairingResult.Unavailable, request) {
+        return sendLocalRequest("/primary-transfer/approve", PairingResult.Unavailable, request, open) {
             when (it.responseCode) {
                 HttpURLConnection.HTTP_NO_CONTENT -> PairingResult.Success(Unit)
                 HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected
