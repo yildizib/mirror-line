@@ -52,7 +52,7 @@ internal class SessionViewModel(
         run(SessionScreen.RestoreFailed) {
             when (val result = sessions.restore()) {
                 is RestoreSession.Active -> showSession(result.session)
-                RestoreSession.SignedOut -> SessionScreen.SignedOut
+                RestoreSession.SignedOut -> endSession()
                 RestoreSession.Unavailable -> SessionScreen.RestoreFailed
             }
         }
@@ -79,6 +79,12 @@ internal class SessionViewModel(
                 SessionScreen.Active(signOutFailed = true)
             }
         }
+    }
+
+    private fun endSession(): SessionScreen {
+        active = null
+        dropScreenState()
+        return SessionScreen.SignedOut
     }
 
     private fun dropScreenState() {

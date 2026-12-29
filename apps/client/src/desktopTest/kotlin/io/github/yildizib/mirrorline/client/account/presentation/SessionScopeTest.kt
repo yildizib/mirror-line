@@ -122,4 +122,36 @@ class SessionScopeTest {
 
             assertTrue(marker.cleared)
         }
+
+    @Test
+    fun aRestoreThatEndsSignedOutDropsScreenState() =
+        runTest(dispatcher) {
+            val session = SessionViewModel(SessionLifecycle(gateway, store))
+            advanceUntilIdle()
+            val marker = session.marker()
+
+            stored = null
+            session.restore()
+            advanceUntilIdle()
+
+            assertEquals(SessionScreen.SignedOut, session.state.value)
+            assertTrue(marker.cleared)
+            assertNotSame(marker, session.marker())
+        }
+
+    @Test
+    fun aRestoreThatIsUnavailableKeepsScreenState() =
+        runTest(dispatcher) {
+            val session = SessionViewModel(SessionLifecycle(gateway, store))
+            advanceUntilIdle()
+            val marker = session.marker()
+
+            checkStatus = SessionStatus.Unavailable
+            session.restore()
+            advanceUntilIdle()
+
+            assertEquals(SessionScreen.RestoreFailed, session.state.value)
+            assertSame(marker, session.marker())
+            assertTrue(!marker.cleared)
+        }
 }
