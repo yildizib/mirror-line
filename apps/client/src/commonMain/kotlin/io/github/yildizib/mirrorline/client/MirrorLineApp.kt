@@ -30,7 +30,6 @@ import io.github.yildizib.mirrorline.client.designsystem.MirrorLineTheme
 import io.github.yildizib.mirrorline.client.designsystem.ScreenInset
 import io.github.yildizib.mirrorline.client.localization.LanguageMenu
 import io.github.yildizib.mirrorline.client.localization.LanguageSettings
-import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingRoute
 import io.github.yildizib.mirrorline.client.resources.Res
 import io.github.yildizib.mirrorline.client.resources.account_unavailable
@@ -38,9 +37,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun MirrorLineApp(
-    demoEnabled: Boolean = false,
-    localAccounts: LocalAccountConnections? = null,
-    pairing: PairingConnections? = null,
+    launch: AppLaunch = AppLaunch.Unavailable,
     language: LanguageSettings? = null,
 ) {
     var source by rememberSaveable { mutableStateOf(false) }
@@ -61,11 +58,22 @@ fun MirrorLineApp(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     AppHeader(language)
-                    when {
-                        source && pairing != null -> PairingRoute(pairing, onBack = { source = false })
-                        localAccounts != null -> LiveAccount(localAccounts, pairing, onSource = { source = true })
-                        demoEnabled -> AccountDemo()
-                        else -> Text(stringResource(Res.string.account_unavailable))
+                    when (launch) {
+                        is AppLaunch.Live -> {
+                            if (source) {
+                                PairingRoute(launch.pairing, onBack = { source = false })
+                            } else {
+                                LiveAccount(launch.accounts, launch.pairing, onSource = { source = true })
+                            }
+                        }
+
+                        AppLaunch.Demo -> {
+                            AccountDemo()
+                        }
+
+                        AppLaunch.Unavailable -> {
+                            Text(stringResource(Res.string.account_unavailable))
+                        }
                     }
                 }
             }
