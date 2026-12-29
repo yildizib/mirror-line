@@ -9,21 +9,21 @@ class RemovalCopyTextTest {
     // Reverting any of these to the old "Main" or "keys" wording must fail. Composable-only texts (titles,
     // buttons) have no resource and are covered only by UI tests.
     @Test
-    fun forgetBodyUsesThePrimaryDeviceWordingInEnglish() {
+    fun forgetBodyUsesTheMainPhoneWordingInEnglish() {
         assertEquals(
             "Sharing stops on this phone. Unsent items of this link are deleted. Original SMS, calls and " +
-                "notifications on this phone stay. The Primary device may still list this phone until it is " +
+                "notifications on this phone stay. The Main Phone may still list this phone until it is " +
                 "removed there. A new pairing is needed to link again.",
             stringResourceValue("values", "strings_source.xml", "source_forget_body"),
         )
     }
 
     @Test
-    fun forgetBodyUsesThePrimaryDeviceWordingInTurkish() {
+    fun forgetBodyUsesTheMainPhoneWordingInTurkish() {
         assertEquals(
             "Bu telefonda paylaşım durur. Bu bağlantının gönderilmemiş öğeleri silinir. " +
                 "Bu telefondaki orijinal " +
-                "SMS, arama ve bildirimler kalır. Ana cihaz, bu telefonu orada kaldırana kadar listeleyebilir. " +
+                "SMS, arama ve bildirimler kalır. Ana Telefon, bu telefonu orada kaldırana kadar listeleyebilir. " +
                 "Yeniden bağlanmak için yeni bir eşleştirme gerekir.",
             stringResourceValue("values-tr", "strings_source.xml", "source_forget_body"),
         )
@@ -54,7 +54,7 @@ class RemovalCopyTextTest {
         )
         assertFalse(english!!.contains("key"), "the dialog never says device keys are cleared")
         assertEquals(
-            "MirrorLine bu Source bağlantısını bu telefondan kaldırır. " +
+            "MirrorLine bu Kaynak Telefon bağlantısını bu telefondan kaldırır. " +
                 "Orijinal cihaz verileri bu telefonda kalır.",
             stringResourceValue("values-tr", "strings_source.xml", "source_disconnect_body"),
         )

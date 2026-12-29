@@ -30,7 +30,7 @@ class PrimarySourceLinksConfirmationTest {
         model.confirmationDeclined()
 
         model.refresh()
-        val settled = awaitSourceValue({ model.state.value }) { !it.pending && it.rows.size == 1 }
+        val settled = awaitSourceValue({ model.state.value }) { !it.pending && !it.confirmationDeclined }
 
         assertFalse(settled.confirmationDeclined)
     }

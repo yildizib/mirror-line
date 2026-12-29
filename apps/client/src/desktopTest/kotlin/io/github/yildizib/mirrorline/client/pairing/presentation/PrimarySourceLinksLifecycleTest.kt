@@ -24,7 +24,7 @@ class PrimarySourceLinksLifecycleTest {
         refreshAndAwait(model, rows = 1)
 
         model.change(onlyLink(model), LinkStatus.Suspended)
-        val settled = awaitSourceValue({ model.state.value }) { !it.pending }
+        val settled = awaitOutcome(model) { it.links.singleOrNull()?.status == LinkStatus.Suspended }
 
         assertEquals(LinkStatus.Suspended, settled.links.single().status)
         assertNull(settled.error)
@@ -42,7 +42,7 @@ class PrimarySourceLinksLifecycleTest {
         refreshAndAwait(model, rows = 1)
 
         model.change(onlyLink(model), LinkStatus.Active)
-        val settled = awaitSourceValue({ model.state.value }) { !it.pending }
+        val settled = awaitOutcome(model) { it.links.singleOrNull()?.status == LinkStatus.Active }
 
         assertEquals(LinkStatus.Active, settled.links.single().status)
         assertNull(settled.error)
@@ -60,7 +60,7 @@ class PrimarySourceLinksLifecycleTest {
         refreshAndAwait(model, rows = 1)
 
         model.change(onlyLink(model), LinkStatus.Removed)
-        val settled = awaitSourceValue({ model.state.value }) { !it.pending }
+        val settled = awaitOutcome(model) { it.links.isEmpty() }
 
         assertTrue(settled.links.isEmpty())
         assertTrue(settled.rows.isEmpty())
@@ -176,3 +176,9 @@ class PrimarySourceLinksLifecycleTest {
         const val ERROR = "Unable to update Source devices."
     }
 }
+
+/** The state flow follows the model asynchronously: wait for the outcome, never for !pending alone. */
+private fun awaitOutcome(
+    model: PrimarySourceLinksViewModel,
+    outcome: (PrimaryLinksState) -> Boolean,
+) = awaitSourceValue({ model.state.value }) { !it.pending && outcome(it) }

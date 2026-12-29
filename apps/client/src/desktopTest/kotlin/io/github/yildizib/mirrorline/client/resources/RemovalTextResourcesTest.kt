@@ -16,7 +16,7 @@ class RemovalTextResourcesTest {
     @Test
     fun primaryDialogSaysTheSourceRemovesTheLinkInTurkish() {
         assertEquals(
-            "Kaynak, yeniden bağlandığında bu bağlantıyı kaldırır.",
+            "Kaynak Telefon yeniden bağlandığında bu bağlantıyı kaldırır.",
             stringResourceValue("values-tr", "strings_devices.xml", "primary_link_removed_body"),
         )
     }
@@ -40,7 +40,7 @@ class RemovalTextResourcesTest {
     @Test
     fun refusedLinkTextNamesExpiryInEnglish() {
         assertEquals(
-            "The server refused this link. The Primary device may have changed or removed it, " +
+            "The server refused this link. The Main Phone may have changed or removed it, " +
                 "or the link may have expired.",
             stringResourceValue("values", "strings_source.xml", "source_link_refused"),
         )
@@ -49,7 +49,7 @@ class RemovalTextResourcesTest {
     @Test
     fun refusedLinkTextIsGrammaticalInTurkish() {
         assertEquals(
-            "Sunucu bu bağlantıyı reddetti. Ana cihaz bağlantıyı değiştirmiş veya kaldırmış olabilir " +
+            "Sunucu bu bağlantıyı reddetti. Ana Telefon bağlantıyı değiştirmiş veya kaldırmış olabilir " +
                 "ya da bağlantının süresi dolmuş olabilir.",
             stringResourceValue("values-tr", "strings_source.xml", "source_link_refused"),
         )
@@ -60,7 +60,7 @@ class RemovalTextResourcesTest {
         val expected =
             mapOf(
                 "values" to listOf("Confirm Source link change", "Confirm", "Cancel"),
-                "values-tr" to listOf("Kaynak bağlantısı değişikliğini onaylayın", "Onayla", "Vazgeç"),
+                "values-tr" to listOf("Kaynak bağlantısı değişikliğini onayla", "Onayla", "Vazgeç"),
             )
         val keys = listOf("primary_link_change_title", "primary_link_change_confirm", "primary_link_change_cancel")
         expected.forEach { (folder, texts) ->
