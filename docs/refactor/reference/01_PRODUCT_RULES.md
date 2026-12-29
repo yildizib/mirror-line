@@ -31,7 +31,7 @@ These rules are non-negotiable across every generated screen and variant.
 - If eligibility cannot be checked, new pairing cannot start, but existing app
   functions remain available.
 - One Source Phone may be connected to only one Main Phone.
-- A paired Source cannot scan a new Main pairing code until the current
+- A paired Source cannot show a new pairing code until the current
   connection is explicitly removed.
 
 ## Main Phone replacement
@@ -46,7 +46,7 @@ These rules are non-negotiable across every generated screen and variant.
 ## Pairing
 
 - Main initiates Add Source after eligibility is checked.
-- Main displays a QR code and short fallback code; Source scans it.
+- Source displays a QR code and short fallback code; Main scans or types it.
 - Both devices show a human-verifiable code before final confirmation.
 - Pairing screens cover expired code, invalid code, mismatch, rejection,
   failure, quota reached before start, and quota reached during completion.
