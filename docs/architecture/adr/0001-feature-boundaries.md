@@ -10,13 +10,15 @@ and across features:
 | Layer | Owns | May depend on |
 | --- | --- | --- |
 | Domain | Business invariants and domain types | Pure Kotlin and explicit domain contracts |
-| Application | Use cases, orchestration, and ports for needed effects | Domain and explicit application contracts |
+| Application | Use cases, orchestration, and ports for needed effects | Domain, explicit application contracts, and `kotlinx.coroutines` |
 | Infrastructure | Persistence, transport, crypto library adapters, native integration | Domain, application ports, and external libraries |
 | Presentation | UI state, rendering, and API request/response mapping | Application entry points and presentation-level libraries |
 | Composition root | Configuration and wiring | The pieces it assembles |
 
+Domain is Pure Kotlin: the Kotlin standard library only. Application may also
+use `kotlinx.coroutines`. Both rules apply to the client and the server.
 Domain and Application do not import Android, Compose, Room, Spring, JPA,
-transport clients, or platform APIs. Expected business outcomes use explicit
+JSON libraries, transport clients, or platform APIs. Expected business outcomes use explicit
 types; infrastructure failures retain their cause. Framework entities, HTTP
 DTOs, and persistence pagination objects stay at their boundaries. Changes to
 one feature reach another via its explicit contract.
