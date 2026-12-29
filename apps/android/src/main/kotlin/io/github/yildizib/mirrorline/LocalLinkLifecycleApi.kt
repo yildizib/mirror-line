@@ -6,6 +6,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransi
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -58,7 +59,14 @@ private fun sourceLinkFrom(record: JSONObject): SourceLink =
         LinkStatus.valueOf(record.getString("status")),
         record.getLong("lifecycleRevision"),
         endOfValidity(record),
+        deviceOf(record),
     )
+
+/** A missing or malformed device means the Source is shown without one. It changes nothing else about the link. */
+private fun deviceOf(record: JSONObject): SourceDevice? =
+    record.optJSONObject("sourceDevice")?.let {
+        runCatching { SourceDevice(it.getString("model"), it.getString("androidVersion")) }.getOrNull()
+    }
 
 /** A missing or malformed validUntil means the end is unknown. It changes nothing else about the link. */
 private fun endOfValidity(record: JSONObject): Instant? =

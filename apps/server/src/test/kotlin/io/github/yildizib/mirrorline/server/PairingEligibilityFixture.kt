@@ -5,9 +5,9 @@ import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.IncomingPrimary
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
+import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
-import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.pairing.domain.PrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
@@ -26,15 +26,6 @@ import java.time.Duration
 import java.util.Base64
 import java.util.UUID
 import kotlin.time.toKotlinInstant
-
-// A pairing link that has been claimed and confirmed by its Source but not yet approved.
-internal class PendingLink(
-    val challengeId: UUID,
-    val credential: String,
-    val source: KeyPair,
-    val transcript: PairingTranscript,
-    val revision: Long,
-)
 
 internal data class EligibilityReading(
     val sourceLimit: Long,
@@ -55,6 +46,7 @@ internal class PairingEligibilityFixture(
     private val http = HttpClient.newHttpClient()
     private val encoder = Base64.getUrlEncoder().withoutPadding()
     private val keys = KeyPairGenerator.getInstance("Ed25519")
+    internal val handshake = PairingHandshake({ path, body, token -> post(path, body, token).statusCode() }, progress)
 
     fun newPrimaryKey(): KeyPair = keys.generateKeyPair()
 
@@ -150,20 +142,9 @@ internal class PairingEligibilityFixture(
         primary: KeyPair,
         source: KeyPair = newSourceKey(),
     ): PendingLink {
-        val offer = post("/pairing", """{"publicKey":"${encoder.encodeToString(source.public.encoded)}"}""")
+        val offer = post("/pairing", handshake.offerBody(source))
         check(offer.statusCode() == 200) { "offer returned ${offer.statusCode()}" }
-        val issued = JsonMapper.shared().readTree(offer.body())
-        val id = issued.at("/offer/id").asString()
-        val credential = issued.path("credential").asString()
-        val claim =
-            """{"sourceKeyId":"${issued.at("/offer/sourceKeyId").asString()}",""" +
-                """"expiresAt":"${issued.at("/offer/expiresAt").asString()}",""" +
-                """"primaryPublicKey":"${encoder.encodeToString(primary.public.encoded)}"}"""
-        check(post("/pairing/$id/claim", claim, token).statusCode() == 200) { "claim rejected" }
-        val exchange = checkNotNull(progress.forSource(UUID.fromString(id), credential)?.exchange)
-        val proof = sign(source, PairingEncoding.transcript(exchange.transcript, PairingPurpose.SourceConfirmation))
-        check(post("/pairing/$id/source-confirmation", """{"signature":"$proof"}""", credential).statusCode() == 204)
-        return PendingLink(UUID.fromString(id), credential, source, exchange.transcript, exchange.nextRevision)
+        return handshake.pending(offer.body(), token, primary, source)
     }
 
     fun link(
@@ -187,7 +168,7 @@ internal class PairingEligibilityFixture(
         link: PendingLink,
     ): String {
         val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
-        val approved = sign(primary, PairingEncoding.transcript(link.transcript, PairingPurpose.PrimaryApproval))
+        val approved = sign(primary, PairingComparison.agreed(link.terms, link.nonces, PairingPurpose.PrimaryApproval))
         val authorization =
             sign(primary, PairingEncoding.emptySourceAuthorization(link.transcript, link.revision, validUntil))
         return JsonMapper.shared().writeValueAsString(
@@ -287,6 +268,12 @@ internal class PairingEligibilityFixture(
         val json = JsonMapper.shared().readTree(response.body())
         return json.path("accessToken").asString() to json.path("refreshToken").asString()
     }
+
+    fun api(
+        path: String,
+        body: String? = null,
+        token: String? = null,
+    ): HttpResponse<String> = if (body == null) send(request(path, token).GET()) else post(path, body, token)
 
     private fun request(
         path: String,

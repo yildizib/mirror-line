@@ -14,25 +14,42 @@ import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import kotlin.time.Instant
 
+@Suppress("TooManyFunctions") // One adapter maps every pairing endpoint of the gateway.
 internal class LocalPairingApi(
     private val keys: PairingDeviceKeys,
     private val open: (String) -> HttpURLConnection = ::openLocalApi,
 ) : PairingGateway {
     private val transport = PairingHttpTransport(open)
 
-    override suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer> =
-        transport.read("", ApiRequest(body = JSONObject().put("publicKey", sourcePublicKey))) {
+    override suspend fun createOffer(
+        sourcePublicKey: String,
+        device: SourceDevice,
+    ): PairingResult<SourcePairingOffer> =
+        transport.read(
+            "",
+            ApiRequest(
+                body =
+                    JSONObject()
+                        .put("publicKey", sourcePublicKey)
+                        .put(
+                            "device",
+                            JSONObject().put("model", device.model).put("androidVersion", device.androidVersion),
+                        ),
+            ),
+        ) {
             SourcePairingOffer(
                 it.getJSONObject("offer").offer(),
                 it.getString("credential"),
@@ -44,12 +61,14 @@ internal class LocalPairingApi(
         accessToken: String,
         offer: PairingOffer,
         primaryPublicKey: String,
+        commitment: String,
     ): PairingResult<PairingExchange> {
         val body =
             JSONObject()
                 .put("sourceKeyId", offer.sourceKeyId)
                 .put("expiresAt", offer.expiresAt.toString())
                 .put("primaryPublicKey", primaryPublicKey)
+                .put("commitment", commitment)
         return transport.read("/${offer.challengeId}/claim", ApiRequest(token = accessToken, body = body), ::exchange)
     }
 
@@ -57,10 +76,31 @@ internal class LocalPairingApi(
         accessToken: String,
         code: String,
         primaryPublicKey: String,
+        commitment: String,
     ): PairingResult<PairingExchange> {
-        val body = JSONObject().put("code", code).put("primaryPublicKey", primaryPublicKey)
+        val body =
+            JSONObject().put("code", code).put("primaryPublicKey", primaryPublicKey).put("commitment", commitment)
         return transport.read("/manual-claim", ApiRequest(token = accessToken, body = body), ::exchange)
     }
+
+    override suspend fun revealSource(
+        offer: SourcePairingOffer,
+        nonce: PairingNonce,
+    ): PairingResult<Unit> =
+        transport.submit(
+            "/${offer.offer.challengeId}/source-reveal",
+            ApiRequest(token = offer.credential, body = JSONObject().put("nonce", nonce.value)),
+        )
+
+    override suspend fun revealPrimary(
+        accessToken: String,
+        challengeId: String,
+        nonce: PairingNonce,
+    ): PairingResult<Unit> =
+        transport.submit(
+            "/$challengeId/primary-reveal",
+            ApiRequest(token = accessToken, body = JSONObject().put("nonce", nonce.value)),
+        )
 
     override suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress> =
         transport.read("/${offer.offer.challengeId}/source", ApiRequest("GET", offer.credential), ::progress)
@@ -150,7 +190,18 @@ internal class LocalPairingApi(
                 PairingParty(primary.getString("deviceId"), requireNotNull(keys.fingerprint(primaryKey))),
             )
         val proof = json.optString("sourceProof").takeUnless { it.isBlank() || it == "null" }
-        return PairingExchange(transcript, sourceKey, primaryKey, json.getLong("revision"), proof)
+        val device = json.getJSONObject("sourceDevice")
+        return PairingExchange(
+            transcript,
+            sourceKey,
+            primaryKey,
+            json.getLong("revision"),
+            proof,
+            SourceDevice(device.getString("model"), device.getString("androidVersion")),
+            json.optText("commitment"),
+            json.optText("sourceNonce")?.let(::PairingNonce),
+            json.optText("primaryNonce")?.let(::PairingNonce),
+        )
     }
 }
 
@@ -219,6 +270,8 @@ private fun consent(json: JSONObject): SignedSourceConsent {
     require(recognized.size == ids.size)
     return SignedSourceConsent(SourceConsent(json.getLong("revision"), recognized), json.getString("signature"))
 }
+
+private fun JSONObject.optText(name: String): String? = optString(name).takeUnless { it.isBlank() || it == "null" }
 
 private fun JSONObject.offer(): PairingOffer =
     PairingOffer(getString("id"), getString("sourceKeyId"), Instant.parse(getString("expiresAt")))

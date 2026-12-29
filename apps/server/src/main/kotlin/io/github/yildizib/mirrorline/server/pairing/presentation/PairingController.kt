@@ -1,15 +1,18 @@
 package io.github.yildizib.mirrorline.server.pairing.presentation
 
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.server.account.presentation.RegistrationOperation
 import io.github.yildizib.mirrorline.server.account.presentation.RegistrationRequestLimits
 import io.github.yildizib.mirrorline.server.account.presentation.accountProblem
 import io.github.yildizib.mirrorline.server.account.presentation.accountRetryAfter
 import io.github.yildizib.mirrorline.server.account.presentation.bearerToken
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingReveals
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceConsentTransactions
 import jakarta.servlet.http.HttpServletRequest
@@ -29,11 +32,13 @@ import kotlin.time.Instant
 
 @RestController
 @RequestMapping("/api/v1/pairing")
+@Suppress("TooManyFunctions") // One controller owns every pairing endpoint of the protocol.
 internal class PairingController(
     private val pairing: PairingTransactions,
     private val progress: PairingProgress,
     private val limits: RegistrationRequestLimits,
     private val sourceConsent: SourceConsentTransactions,
+    private val reveals: PairingReveals,
 ) {
     @PostMapping
     fun offer(
@@ -42,7 +47,7 @@ internal class PairingController(
     ): ResponseEntity<*> {
         val retry = limits.retryAfterSeconds(RegistrationOperation.OfferPairing, servlet.remoteAddr, servlet.remoteAddr)
         return if (retry == null) {
-            pairing.offer(request.publicKey)?.let {
+            request.sourceDevice()?.let { pairing.offer(request.publicKey, it) }?.let {
                 ok(SourceOfferResponse(it.offer.publicView(), it.credential, it.manualCode))
             } ?: rejected()
         } else {
@@ -60,8 +65,10 @@ internal class PairingController(
         withPairingToken(id, authorization, servlet) { token ->
             val expiry = parseInstant(request.expiresAt)
             val scanned = expiry?.let { PairingOffer(id.toString(), request.sourceKeyId, it) }
+            val commitment = request.commitment
             scanned
-                ?.let { pairing.claim(token, it, request.primaryPublicKey) }
+                ?.takeIf { commitment != null }
+                ?.let { pairing.claim(token, it, request.primaryPublicKey, checkNotNull(commitment)) }
                 ?.let { ok(it.publicView()) } ?: rejected()
         }
 
@@ -81,13 +88,15 @@ internal class PairingController(
         @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
         servlet: HttpServletRequest,
     ): ResponseEntity<*> {
-        val token = bearerToken(authorization) ?: return rejected()
+        val token = bearerToken(authorization)
+        val commitment = request.commitment
+        if (token == null || commitment == null) return rejected()
         val ip = servlet.remoteAddr
         val retry = limits.retryAfterSeconds(RegistrationOperation.ClaimManualPairing, ip, ip)
         return if (retry != null) {
             accountRetryAfter(retry)
         } else {
-            val claimed = pairing.claimManual(token, request.code, request.primaryPublicKey)
+            val claimed = pairing.claimManual(token, request.code, request.primaryPublicKey, commitment)
             claimed?.let { ok(it.publicView()) } ?: rejected()
         }
     }
@@ -115,6 +124,30 @@ internal class PairingController(
             } else {
                 rejected()
             }
+        }
+
+    @PostMapping("/{id}/source-reveal")
+    fun revealSource(
+        @PathVariable id: UUID,
+        @RequestBody request: NonceRequest,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { token ->
+            val nonce = request.nonce()
+            if (nonce != null && reveals.revealSource(id, token, nonce)) noContent() else rejected()
+        }
+
+    @PostMapping("/{id}/primary-reveal")
+    fun revealPrimary(
+        @PathVariable id: UUID,
+        @RequestBody request: NonceRequest,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { token ->
+            val nonce = request.nonce()
+            if (nonce != null && reveals.revealPrimary(token, id, nonce)) noContent() else rejected()
         }
 
     @PostMapping("/{id}/approve")
@@ -160,6 +193,8 @@ internal class PairingController(
         return if (retry == null) action(token) else accountRetryAfter(retry)
     }
 
+    private fun noContent(): ResponseEntity<*> = ResponseEntity.noContent().build<Void>()
+
     private fun rejected(): ResponseEntity<*> {
         val problem = accountProblem(HttpStatus.BAD_REQUEST, "PAIRING_REJECTED")
         return ResponseEntity.badRequest().body(problem)
@@ -174,17 +209,36 @@ internal class PairingController(
 
 internal class PairingOfferRequest(
     val publicKey: String,
+    val device: SourceDeviceRequest?,
+) {
+    fun sourceDevice(): SourceDevice? =
+        device?.let { text ->
+            runCatching { SourceDevice(checkNotNull(text.model), checkNotNull(text.androidVersion)) }.getOrNull()
+        }
+}
+
+internal class SourceDeviceRequest(
+    val model: String?,
+    val androidVersion: String?,
 )
+
+internal class NonceRequest(
+    val nonce: String?,
+) {
+    fun nonce(): PairingNonce? = nonce?.let { runCatching { PairingNonce(it) }.getOrNull() }
+}
 
 internal class PairingClaimRequest(
     val sourceKeyId: String,
     val expiresAt: String,
     val primaryPublicKey: String,
+    val commitment: String?,
 )
 
 internal class ManualPairingClaimRequest(
     val code: String,
     val primaryPublicKey: String,
+    val commitment: String?,
 )
 
 internal class SourceProofRequest(

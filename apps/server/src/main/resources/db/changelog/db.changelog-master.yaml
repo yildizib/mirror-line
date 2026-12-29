@@ -86,3 +86,10 @@ databaseChangeLog:
         - sqlFile:
             path: 012-delivery-ack.sql
             relativeToChangelogFile: true
+  - changeSet:
+      id: 013-pairing-commitment
+      author: mirrorline
+      changes:
+        - sqlFile:
+            path: 013-pairing-commitment.sql
+            relativeToChangelogFile: true

@@ -12,8 +12,11 @@ import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.IncomingPrimary
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
+import io.github.yildizib.mirrorline.pairing.domain.PairingComparison
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
+import io.github.yildizib.mirrorline.pairing.domain.PairingTerms
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.pairing.domain.PrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
@@ -26,6 +29,7 @@ import io.github.yildizib.mirrorline.server.pairing.application.DeliveryEnvelope
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.DeliveryQueueTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.LinkLifecycleTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingReveals
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PrimaryTransferTransactions
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceConsentTransactions
@@ -108,6 +112,13 @@ class MirrorLineServerTest {
 
     @Autowired
     private lateinit var pairingProgress: PairingProgress
+
+    @Autowired
+    private lateinit var reveals: PairingReveals
+
+    private val handshake by lazy {
+        PairingHandshake({ path, body, token -> apiRequest(path, body, token).statusCode() }, pairingProgress)
+    }
 
     @Autowired
     private lateinit var sourceConsent: SourceConsentTransactions
@@ -335,23 +346,35 @@ class MirrorLineServerTest {
     }
 
     @Test
+    @Suppress("LongMethod") // One end-to-end scenario: a single claim, then one approval consumed once.
     fun `one QR claim wins and the signed approval is consumed atomically`() {
         val accessToken = verifiedSession("pairing-qr").first
         val keyGenerator = KeyPairGenerator.getInstance("Ed25519")
         val source = keyGenerator.generateKeyPair()
         val primary = keyGenerator.generateKeyPair()
         val encoder = Base64.getUrlEncoder().withoutPadding()
-        val issued = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        val issued = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded), PairingHandshake.DEVICE))
         val primaryKey = encoder.encodeToString(primary.public.encoded)
+        val sourceNonce = handshake.newNonce()
+        val primaryNonce = handshake.newNonce()
+        val commitment = handshake.commitment(primary, primaryNonce)
         val id = UUID.fromString(issued.offer.challengeId)
         assertThat(pairingProgress.forSource(id, "wrong-credential")).isNull()
         assertThat(checkNotNull(pairingProgress.forSource(id, issued.credential)).exchange).isNull()
-        assertThat(pairing.claim(accessToken, issued.offer.copy(sourceKeyId = "tampered"), primaryKey)).isNull()
-        val claims = List(2) { CompletableFuture.supplyAsync { pairing.claim(accessToken, issued.offer, primaryKey) } }
+        assertThat(pairing.claim(accessToken, issued.offer.copy(sourceKeyId = "tampered"), primaryKey, commitment))
+            .isNull()
+        val claims =
+            List(2) {
+                CompletableFuture.supplyAsync { pairing.claim(accessToken, issued.offer, primaryKey, commitment) }
+            }
         val won = claims.mapNotNull { it.join() }.single()
-        val sourceProof = sign(source, PairingEncoding.transcript(won.transcript, PairingPurpose.SourceConfirmation))
+        assertThat(reveals.revealSource(id, issued.credential, sourceNonce)).isTrue()
+        assertThat(reveals.revealPrimary(accessToken, id, primaryNonce)).isTrue()
+        val terms = PairingTerms(won.transcript, PairingHandshake.DEVICE)
+        val nonces = PairingNonces(sourceNonce, primaryNonce)
+        val sourceProof = sign(source, PairingComparison.agreed(terms, nonces, PairingPurpose.SourceConfirmation))
         val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
-        val primaryProof = sign(primary, PairingEncoding.transcript(won.transcript, PairingPurpose.PrimaryApproval))
+        val primaryProof = sign(primary, PairingComparison.agreed(terms, nonces, PairingPurpose.PrimaryApproval))
         val authorization = PairingEncoding.emptySourceAuthorization(won.transcript, won.nextRevision, validUntil)
         val approval = PairingApproval(won.nextRevision, validUntil, primaryProof, sign(primary, authorization))
         assertThat(pairing.approve(accessToken, id, approval)).isFalse()
@@ -359,7 +382,7 @@ class MirrorLineServerTest {
         assertThat(pairing.confirmSource(id, issued.credential, sourceProof)).isTrue()
         assertThat(pairing.approve(accessToken, id, approval)).isTrue()
         assertThat(pairing.approve(accessToken, id, approval)).isFalse()
-        assertThat(pairing.claim(accessToken, issued.offer, primaryKey)).isNull()
+        assertThat(pairing.claim(accessToken, issued.offer, primaryKey, commitment)).isNull()
         val linked = checkNotNull(pairingProgress.forPrimary(id, accessToken)?.linked)
         assertThat(linked.authorizationSignature).isEqualTo(approval.authorizationSignature)
         assertThat(linked.consentPermissions).isEmpty()
@@ -368,9 +391,10 @@ class MirrorLineServerTest {
         val insertCount = "select count(*) from paired_source where challenge_id = ?"
         val stored = database.queryForObject(insertCount, Int::class.java, id)
         assertThat(stored).isEqualTo(1)
-        val unclaimed = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        val unclaimed =
+            checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded), PairingHandshake.DEVICE))
         clock.advance(Duration.ofMinutes(3))
-        assertThat(pairing.claim(accessToken, unclaimed.offer, primaryKey)).isNull()
+        assertThat(pairing.claim(accessToken, unclaimed.offer, primaryKey, commitment)).isNull()
         assertThat(pairingProgress.forSource(id, issued.credential)?.linked?.revision).isEqualTo(approval.revision)
         clock.advance(Duration.ofMinutes(27))
         assertThat(pairingProgress.forSource(id, issued.credential)).isNull()
@@ -406,34 +430,34 @@ class MirrorLineServerTest {
     @Test
     fun `manual and QR claims share one winner and one expiry`() {
         val token = verifiedSession("pairing-manual").first
-        val source = checkNotNull(pairing.offer(pairingPublicKey()))
+        val source = checkNotNull(pairing.offer(pairingPublicKey(), PairingHandshake.DEVICE))
         val primaryKey = pairingPublicKey()
         val manual =
             CompletableFuture.supplyAsync {
-                pairing.claimManual(token, source.manualCode.lowercase(), primaryKey)
+                pairing.claimManual(token, source.manualCode.lowercase(), primaryKey, COMMITMENT)
             }
-        val qr = CompletableFuture.supplyAsync { pairing.claim(token, source.offer, primaryKey) }
+        val qr = CompletableFuture.supplyAsync { pairing.claim(token, source.offer, primaryKey, COMMITMENT) }
         assertThat(listOf(manual.join(), qr.join()).filterNotNull()).hasSize(1)
-        assertThat(pairing.claimManual(token, source.manualCode, primaryKey)).isNull()
-        val expired = checkNotNull(pairing.offer(pairingPublicKey()))
+        assertThat(pairing.claimManual(token, source.manualCode, primaryKey, COMMITMENT)).isNull()
+        val expired = checkNotNull(pairing.offer(pairingPublicKey(), PairingHandshake.DEVICE))
         clock.advance(Duration.ofMinutes(3))
-        assertThat(pairing.claimManual(token, expired.manualCode, primaryKey)).isNull()
+        assertThat(pairing.claimManual(token, expired.manualCode, primaryKey, COMMITMENT)).isNull()
     }
 
     @Test
     fun `incorrect manual codes exhaust a shared account attempt limit`() {
         val token = verifiedSession("pairing-manual-limit").first
         val key = pairingPublicKey()
-        val offer = checkNotNull(pairing.offer(pairingPublicKey()))
+        val offer = checkNotNull(pairing.offer(pairingPublicKey(), PairingHandshake.DEVICE))
         val wrongPrefix = if (offer.manualCode.startsWith("A")) "B" else "A"
         val wrongCode = wrongPrefix + offer.manualCode.drop(1)
-        repeat(5) { assertThat(pairing.claimManual(token, wrongCode, key)).isNull() }
-        assertThat(pairing.claimManual(token, offer.manualCode, key)).isNull()
+        repeat(5) { assertThat(pairing.claimManual(token, wrongCode, key, COMMITMENT)).isNull() }
+        assertThat(pairing.claimManual(token, offer.manualCode, key, COMMITMENT)).isNull()
         val status = pairingProgress.forSource(UUID.fromString(offer.offer.challengeId), offer.credential)
         assertThat(status?.exchange).isNull()
         clock.advance(Duration.ofMinutes(3))
-        val fresh = checkNotNull(pairing.offer(pairingPublicKey()))
-        val claimed = pairing.claimManual(token, fresh.manualCode.lowercase(), key)
+        val fresh = checkNotNull(pairing.offer(pairingPublicKey(), PairingHandshake.DEVICE))
+        val claimed = pairing.claimManual(token, fresh.manualCode.lowercase(), key, COMMITMENT)
         assertThat(claimed?.transcript?.offer).isEqualTo(fresh.offer)
     }
 
@@ -1111,23 +1135,13 @@ class MirrorLineServerTest {
         primary: KeyPair,
     ): SourceOffer {
         val encoder = Base64.getUrlEncoder().withoutPadding()
-        val offer = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded)))
+        val offer = checkNotNull(pairing.offer(encoder.encodeToString(source.public.encoded), PairingHandshake.DEVICE))
         val id = UUID.fromString(offer.offer.challengeId)
-        val claim =
-            JsonMapper.shared().writeValueAsString(
-                mapOf(
-                    "sourceKeyId" to offer.offer.sourceKeyId,
-                    "expiresAt" to offer.offer.expiresAt.toString(),
-                    "primaryPublicKey" to encoder.encodeToString(primary.public.encoded),
-                ),
-            )
-        assertThat(apiRequest("/pairing/$id/claim", claim, token).statusCode()).isEqualTo(200)
-        val exchange = checkNotNull(pairingProgress.forSource(id, offer.credential)?.exchange)
-        val transcript = exchange.transcript
-        val sourceProof = sign(source, PairingEncoding.transcript(transcript, PairingPurpose.SourceConfirmation))
-        val confirmation = """{"signature":"$sourceProof"}"""
-        assertThat(apiRequest("/pairing/$id/source-confirmation", confirmation, offer.credential).statusCode())
-            .isEqualTo(204)
+        val offered = Triple(offer.offer.challengeId, offer.offer.sourceKeyId, offer.offer.expiresAt.toString())
+        val pending = handshake.pending(offered, offer.credential, token, primary, source)
+        val transcript = pending.transcript
+        val confirmed = PairingComparison.agreed(pending.terms, pending.nonces, PairingPurpose.SourceConfirmation)
+        val sourceProof = handshake.sign(source, confirmed)
         val primaryStatus = apiRequest("/pairing/$id/primary", token = token)
         val proof =
             JsonMapper
@@ -1136,18 +1150,20 @@ class MirrorLineServerTest {
                 .at("/exchange/sourceProof")
                 .asString()
         assertThat(proof).isEqualTo(sourceProof)
-        approveSourceHttp(token, transcript, exchange.nextRevision, primary)
+        approveSourceHttp(token, pending, primary)
         return offer
     }
 
     private fun approveSourceHttp(
         token: String,
-        transcript: PairingTranscript,
-        revision: Long,
+        pending: PendingLink,
         primary: KeyPair,
     ) {
+        val transcript = pending.transcript
+        val revision = pending.revision
         val validUntil = clock.instant().plus(Duration.ofMinutes(30)).toKotlinInstant()
-        val approved = sign(primary, PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval))
+        val approved =
+            sign(primary, PairingComparison.agreed(pending.terms, pending.nonces, PairingPurpose.PrimaryApproval))
         val authorization = PairingEncoding.emptySourceAuthorization(transcript, revision, validUntil)
         val approval =
             JsonMapper.shared().writeValueAsString(
@@ -1403,7 +1419,8 @@ class MirrorLineServerTest {
     fun `pairing offer exposes a credential only in its uncached creation response`() {
         val publicKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().public
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey.encoded)
-        val created = apiRequest("/pairing", """{"publicKey":"$encoded"}""")
+        val device = """{"model":"Google Pixel 8","androidVersion":"14"}"""
+        val created = apiRequest("/pairing", """{"publicKey":"$encoded","device":$device}""")
         assertThat(created.statusCode()).isEqualTo(200)
         assertThat(created.headers().firstValue("Cache-Control")).hasValue("no-store")
         val data = JsonMapper.shared().readTree(created.body())
@@ -1590,6 +1607,8 @@ class MirrorLineServerTest {
     }
 
     companion object {
+        private val COMMITMENT = "c".repeat(64)
+
         @Container
         @JvmStatic
         val postgres = PostgreSQLContainer("postgres:17-alpine")

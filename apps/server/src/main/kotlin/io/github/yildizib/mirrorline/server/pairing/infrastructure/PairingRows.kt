@@ -54,6 +54,12 @@ internal class PairingChallengeRow(
     var expectedRevision: Long? = null
     var sourceProof: String? = null
     var consumedAt: Instant? = null
+    var pairingVersion: Short = 1
+    var sourceModel: String? = null
+    var sourceAndroid: String? = null
+    var primaryCommitment: String? = null
+    var sourceNonce: String? = null
+    var primaryNonce: String? = null
 }
 
 @Entity
@@ -84,4 +90,9 @@ internal class PairedSourceRow(
     @Enumerated(EnumType.STRING)
     var lifecycleActor: DeviceRole? = null
     var lifecycleSignature: String? = null
+    var pairingVersion: Short = 1
+    var sourceModel: String? = null
+    var sourceAndroid: String? = null
+    var sourceNonce: String? = null
+    var primaryNonce: String? = null
 }

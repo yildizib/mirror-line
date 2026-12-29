@@ -11,17 +11,41 @@ verified account session. Source can read and confirm only its own pending
 challenge. Use a separate high-entropy, short-lived Source credential for
 that access; it never appears in the QR and cannot access account APIs.
 
-1. Encode the protocol version, opaque challenge identifier, expiry and
-   Source public key identity in the QR. The Primary compares the scanned
+1. Encode the protocol version `mirrorline-pairing/2`, opaque challenge
+   identifier, expiry and Source public key identity in the QR. A QR in any
+   other format, including the first protocol, is refused. The Source offer
+   also carries its device model and Android version (not the user-set
+   name), which the Main shows for review. The Primary compares the scanned
    key identity with the offer from the server before presenting review.
 2. After claim, both devices construct the same transcript: version,
    challenge ID and expiry, public account and device IDs, roles and both
-   public key identities. Each derives a comparison code from that
-   transcript. Show it on both devices; the user confirms that it matches
-   on both. This binds the Primary trust key on the Source even though the
-   Source supplied the QR. Do not pin a key received only from the server.
-3. Source proves possession by signing the transcript after confirmation.
-   Primary verifies that proof, then signs its approval and the resulting
+   public key identities. The comparison is commit-before-reveal so that a
+   server cannot choose a code that matches on both phones:
+   1. The Main claims with a commitment `cM = H(label, keyM, nM)` to its key
+      and a fresh 32-byte random nonce `nM`. It sends no nonce yet.
+   2. After the Source has fixed `keyM`, `cM` and the transcript, it reveals
+      its own nonce `nS` (`POST /pairing/{id}/source-reveal`, Source
+      credential).
+   3. After the Main has fixed `keyS`, `nS` and the transcript, it reveals
+      `nM` (`POST /pairing/{id}/primary-reveal`, Main session). The Source
+      checks that `nM` opens `cM`; otherwise it abandons.
+   4. Each phone derives the same six-digit code, shown as `749 - 281`, from
+      the terms (transcript plus the Source device text) and both nonces.
+      The user confirms that it matches on both. This binds the Primary
+      trust key on the Source even though the Source supplied the QR. Do not
+      pin a key received only from the server.
+
+   The commitment does not include the challenge ID. The server enforces the
+   order (commitment, Source nonce, Main nonce), accepts each reveal once,
+   releases a nonce only to the peer after the other side has revealed, and
+   rejects a reveal after the three-minute expiry. A repeated reveal of the
+   same nonce succeeds without storing a second one, so a lost response can
+   be retried. This ordering protects honest operation; the phones do not
+   rely on it for security, because each checks the commitment itself.
+3. Source proves possession by signing the compared terms and both nonces
+   after confirmation; the server verifies the same bytes.
+   Primary verifies that proof, then signs its approval over the same terms and
+   nonces and the resulting
    versioned device authorization. The initial grant is empty. Source
    verifies the Primary signature against the independently confirmed key
    before pinning it and entering the linked state.
@@ -108,3 +132,13 @@ OTP password reset and account recovery rotate the authority generation.
 The old generation immediately loses server access, and its local encrypted
 material is preserved for the recovery flow. A fresh mutual enrollment under
 the new generation is required before granting any authority.
+
+## Protocol version and stored links
+
+Version 2 is the only protocol. There is no compatibility window and the
+first protocol is removed. A Source link saved under the first protocol is
+not treated as valid and is not deleted silently; it is refused for sharing
+and the user removes it on the Source. Migration 013 only adds columns. Nonces
+are never logged and are kept on the device only inside the saved link.
+Offers that expired a day ago without being consumed are purged hourly.
+All refusals are `400 PAIRING_REJECTED`.
