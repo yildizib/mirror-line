@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.pairing.application.NotificationHistoryPage
 import io.github.yildizib.mirrorline.client.pairing.application.NotificationHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.NotificationPreferences
@@ -41,6 +42,7 @@ internal fun PrimaryNotificationHistory(
     val token = accessToken()
     val session = remember(connections, token) { NotificationHistorySession(connections, accessToken) }
     val coroutine = rememberCoroutineScope()
+    val attempts = viewModel(key = "notification-reply-attempts") { NotificationReplyAttempts() }
     var foreground by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var page by remember(session) { mutableStateOf<NotificationHistoryPage?>(null) }
@@ -64,7 +66,7 @@ internal fun PrimaryNotificationHistory(
     }
     Text("Mirrored notifications")
     if (foreground) connections.mirroredNotificationAccess?.invoke()
-    NotificationHistoryBody(page, query, { query = it }, loading, session, change)
+    NotificationHistoryBody(page, query, { query = it }, loading, session, change, attempts)
     if (change.failed) Text("Could not change mirrored notifications.")
     TextButton(onClick = { refresh++ }, enabled = !loading && !change.busy) { Text("Refresh notification history") }
     TextButton(onClick = onBack) { Text("Back") }
@@ -78,6 +80,7 @@ private fun NotificationHistoryBody(
     loading: Boolean,
     session: NotificationHistorySession,
     change: NotificationHistoryChange,
+    attempts: NotificationReplyAttempts,
 ) {
     if (page == null) {
         Text(if (loading) "Checking notification access…" else "Notification history is unavailable.")
@@ -92,6 +95,7 @@ private fun NotificationHistoryBody(
         query,
         enabled = !change.busy,
         dismiss = { item -> change.run { session.dismiss(item) } },
+        attempts = attempts,
         reply = session::reply,
     )
 }
@@ -150,7 +154,8 @@ private fun NotificationHistoryResults(
     query: String,
     enabled: Boolean,
     dismiss: (NotificationHistoryItem) -> Unit,
-    reply: suspend (NotificationHistoryItem, String) -> NotificationReplyResult,
+    attempts: NotificationReplyAttempts,
+    reply: suspend (NotificationHistoryItem, String, String) -> NotificationReplyResult,
 ) {
     val threads = remember(page.items, query) { page.items.threadsFor(query) }
     if (threads.isEmpty()) Text("No matching mirrored notifications.")
@@ -160,7 +165,7 @@ private fun NotificationHistoryResults(
         for (item in items) {
             NotificationHistoryEntry(item, enabled, dismiss)
             if (item.active && item.content.canReply) {
-                NotificationReplyControls(item, reply)
+                NotificationReplyControls(item, attempts, reply)
             }
         }
     }
@@ -169,14 +174,23 @@ private fun NotificationHistoryResults(
 @Composable
 private fun NotificationReplyControls(
     item: NotificationHistoryItem,
-    send: suspend (NotificationHistoryItem, String) -> NotificationReplyResult,
+    attempts: NotificationReplyAttempts,
+    send: suspend (NotificationHistoryItem, String, String) -> NotificationReplyResult,
 ) {
+    val key = NotificationReplyKey(item.event.notification, item.event.revision)
     var expanded by remember(item.event) { mutableStateOf(false) }
-    var text by remember(item.event) { mutableStateOf("") }
-    var sending by remember(item.event) { mutableStateOf(false) }
-    var outcome by remember(item.event) { mutableStateOf<NotificationReplyResult?>(null) }
-    val coroutine = rememberCoroutineScope()
-    if (expanded) {
+    var text by remember(item.event) { mutableStateOf(attempts.pendingText(key).orEmpty()) }
+    val outcome = attempts.outcome(key)
+    LaunchedEffect(outcome) {
+        // An offline attempt hands the typed text back; a delivered or refused reply no longer needs it.
+        if (outcome == NotificationReplyResult.Dispatched || outcome == NotificationReplyResult.Rejected) text = ""
+    }
+    val sending = attempts.inFlight(key)
+    if (outcome == NotificationReplyResult.Uncertain) {
+        TextButton(onClick = { attempts.retry(key) { id, same -> send(item, same, id) } }) {
+            Text("Check notification reply again")
+        }
+    } else if (expanded) {
         OutlinedTextField(
             value = text,
             onValueChange = { text = it.take(NotificationReply.MAX_REPLY_LENGTH) },
@@ -184,23 +198,13 @@ private fun NotificationReplyControls(
             label = { Text("Notification reply") },
         )
         TextButton(onClick = {
-            sending = true
-            coroutine.launch {
-                try {
-                    outcome = send(item, text)
-                    expanded = false
-                    if (outcome != NotificationReplyResult.Offline) text = ""
-                } finally {
-                    sending = false
-                }
-            }
+            attempts.send(key, text) { id -> send(item, text, id) }
+            expanded = false
         }, enabled = !sending && text.isNotBlank()) { Text("Send notification reply") }
     } else {
-        TextButton(onClick = { expanded = true }, enabled = outcome != NotificationReplyResult.Uncertain) {
-            Text("Reply to notification")
-        }
+        TextButton(onClick = { expanded = true }, enabled = !sending) { Text("Reply to notification") }
     }
-    outcome?.let { Text(it.replyStatus) }
+    if (sending) Text("Sending reply…") else outcome?.let { Text(it.replyStatus) }
 }
 
 private val NotificationReplyResult.replyStatus: String
@@ -269,6 +273,7 @@ private class NotificationHistorySession(
     suspend fun reply(
         item: NotificationHistoryItem,
         text: String,
+        identifier: String,
     ): NotificationReplyResult {
         val token = accessToken()
         val id = item.event.notification
@@ -284,7 +289,7 @@ private class NotificationHistorySession(
             if (link == null || link.delivery.peer.device.deviceId != id.sourceId) {
                 NotificationReplyResult.Rejected
             } else {
-                send(link, command)
+                send(link, command, identifier)
             }
         } catch (_: PairingStorageException) {
             NotificationReplyResult.Uncertain

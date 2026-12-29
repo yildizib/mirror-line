@@ -22,7 +22,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 import java.security.GeneralSecurityException
-import java.util.UUID
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -38,13 +37,13 @@ internal class AndroidNotificationReplyTransport(
     suspend fun send(
         link: VerifiedLiveActionLink,
         reply: NotificationReply,
+        id: String,
     ): NotificationReplyResult =
         withContext(Dispatchers.IO) {
             if (!context.smsDeviceUnlocked() || !link.allowsNotificationReply()) {
                 return@withContext NotificationReplyResult.Rejected
             }
             safely(NotificationReplyResult.Uncertain) {
-                val id = UUID.randomUUID().toString()
                 val action = seal(link, id, DeliveryPurpose.Action, reply.encode())
                 when (val response = http.exchange(link.delivery, action)) {
                     LiveSmsResponse.Offline -> NotificationReplyResult.Offline

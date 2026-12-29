@@ -6,6 +6,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
 import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransition
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReading
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkVerification
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
@@ -16,6 +17,7 @@ import io.github.yildizib.mirrorline.pairing.domain.SharingPermission
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 
@@ -28,11 +30,22 @@ internal data class SourceConsentState(
     val status: LinkStatus = LinkStatus.Active,
     val verified: Boolean = true,
     val error: String? = null,
+    /** The server refused this link on its last answer. Only then is "Forget this link" offered. */
+    val refusedByServer: Boolean = false,
+    /** A disconnect left a live link connected, or its answer is unknown. Shown as a retry message. */
+    val disconnectFailed: Boolean = false,
+    val forgotten: Boolean = false,
+    val forgetFailed: Boolean = false,
 )
 
+/**
+ * Opens a saved Source link. [reading] is the check made when the app restarted, if any: a refused or
+ * unverifiable link starts closed, so its state is never shown as verified.
+ */
 internal class SourceConsentViewModel(
     private val connections: PairingConnections,
     initial: SourceLinkSnapshot,
+    reading: SourceLinkReading? = null,
 ) : ViewModel() {
     private var link = initial.link
     private val verification =
@@ -49,7 +62,7 @@ internal class SourceConsentViewModel(
                 lifecycleRevision = initial.transition.revision,
                 draft = initial.consent.permissions,
                 status = initial.transition.status,
-            ),
+            ).withStartReading(reading),
         )
     val state = mutableState.asStateFlow()
 
@@ -67,83 +80,78 @@ internal class SourceConsentViewModel(
             return
         }
         val consent = SourceConsent(current.saved.revision + 1, current.draft)
-        mutableState.value = current.copy(saving = true, error = null)
+        mutableState.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             val result = submit(consent)
-            mutableState.value =
-                when (result) {
-                    is PairingResult.Success -> {
-                        current.copy(saved = consent, retryRequired = false, error = null)
-                    }
-
-                    PairingResult.Rejected -> {
-                        current.copy(retryRequired = false, error = "Could not verify the permission change.")
-                    }
-
-                    PairingResult.Unavailable -> {
-                        current.copy(retryRequired = true, error = "Could not save permissions. Retry this change.")
-                    }
-                }
+            mutableState.update { it.withSaveResult(consent, result) }
         }
     }
 
     fun refresh() {
-        inspect { verification.read(link) }
-    }
-
-    fun disconnect() {
-        inspect {
-            val exchange = link.exchange
-            val transcript = exchange.transcript
-            val change = LinkTransition(LinkStatus.Removed, link.lifecycleRevision + 1, DeviceRole.Source)
-            val bytes =
-                PairingEncoding.linkTransition(
-                    transcript.offer.challengeId,
-                    transcript.source.deviceId,
-                    exchange.revision,
-                    change,
-                )
-            val proof = SignedLinkTransition(change, connections.keys.sign(bytes))
-            when (connections.links.removeAsSource(link.offer, proof)) {
-                PairingResult.Rejected -> PairingResult.Rejected
-                else -> verification.read(link)
-            }
-        }
-    }
-
-    private fun inspect(read: suspend () -> PairingResult<SourceLinkSnapshot>) {
-        val current = state.value
-        if (current.saving || current.status == LinkStatus.Removed) return
-        mutableState.value = current.copy(saving = true)
+        if (!state.value.isReadable()) return
+        mutableState.update { it.copy(saving = true, disconnectFailed = false) }
         viewModelScope.launch {
-            val result =
-                try {
-                    read()
-                } catch (_: PairingStorageException) {
-                    PairingResult.Unavailable
-                }
-            mutableState.value =
-                when (result) {
-                    is PairingResult.Success -> observed(result.value, current)
-                    else -> current.copy(saving = false, verified = false, error = "Could not verify this Source link.")
-                }
+            applyReading(readOrUnavailable { verification.observe(link) })
         }
     }
 
-    private fun observed(
-        observed: SourceLinkSnapshot,
-        current: SourceConsentState,
-    ): SourceConsentState {
-        link = observed.link
-        val active = observed.transition.status == LinkStatus.Active
-        val sameConsent = active && observed.consent == current.saved
-        return SourceConsentState(
-            saved = observed.consent,
-            lifecycleRevision = observed.transition.revision,
-            draft = if (sameConsent) current.draft else observed.consent.permissions,
-            status = observed.transition.status,
-            retryRequired = sameConsent && current.retryRequired,
-        )
+    /** Sends the server a removal of this Source link. The device keys are kept. */
+    fun disconnect() {
+        if (!state.value.isReadable()) return
+        mutableState.update { it.copy(saving = true, disconnectFailed = false) }
+        viewModelScope.launch {
+            val reading = readOrUnavailable { removeAndObserve() }
+            applyReading(reading)
+            mutableState.update { it.copy(disconnectFailed = reading.leavesLinkConnected()) }
+        }
+    }
+
+    /**
+     * Local only, and only after the user confirmed it. Removes this link's authority record,
+     * grants and outbox. The device keys are kept.
+     */
+    fun forget() {
+        val current = state.value
+        if (current.saving || !current.refusedByServer || current.forgotten) return
+        mutableState.update { it.copy(saving = true, forgetFailed = false) }
+        viewModelScope.launch {
+            val cleared = clearAuthority()
+            mutableState.update { it.withForgetResult(cleared) }
+        }
+    }
+
+    private suspend fun clearAuthority(): Boolean =
+        try {
+            connections.authority.clear()
+            true
+        } catch (_: PairingStorageException) {
+            false
+        }
+
+    /**
+     * Sends the removal, then decides from a fresh reading. A rejected removal can leave the link
+     * live, so its answer alone never decides what the screen offers.
+     */
+    private suspend fun removeAndObserve(): SourceLinkReading {
+        val exchange = link.exchange
+        val transcript = exchange.transcript
+        val change = LinkTransition(LinkStatus.Removed, link.lifecycleRevision + 1, DeviceRole.Source)
+        val bytes =
+            PairingEncoding.linkTransition(
+                transcript.offer.challengeId,
+                transcript.source.deviceId,
+                exchange.revision,
+                change,
+            )
+        val proof = SignedLinkTransition(change, connections.keys.sign(bytes))
+        connections.links.removeAsSource(link.offer, proof)
+        return verification.observe(link)
+    }
+
+    /** Applies a reading to the latest state, changing only the fields a check owns. */
+    private fun applyReading(reading: SourceLinkReading) {
+        if (reading is SourceLinkReading.Observed) link = reading.snapshot.link
+        mutableState.update { it.withReading(reading) }
     }
 
     private suspend fun submit(consent: SourceConsent): PairingResult<Unit> {
@@ -157,3 +165,78 @@ internal class SourceConsentViewModel(
         }
     }
 }
+
+private const val NOT_VERIFIED = "Could not verify this Source link."
+private const val REJECTED_SAVE_TEXT = "Could not verify the permission change."
+private const val UNAVAILABLE_SAVE_TEXT = "Could not save permissions. Retry this change."
+
+/** True when the last reading does not show the link removed: the disconnect did not take effect. */
+private fun SourceLinkReading.leavesLinkConnected(): Boolean =
+    when (this) {
+        is SourceLinkReading.Observed -> snapshot.transition.status != LinkStatus.Removed
+        SourceLinkReading.ServerRefused -> false
+        SourceLinkReading.NotVerified, SourceLinkReading.Unavailable -> true
+    }
+
+private fun SourceConsentState.isReadable(): Boolean = !saving && status != LinkStatus.Removed && !forgotten
+
+private suspend fun readOrUnavailable(read: suspend () -> SourceLinkReading): SourceLinkReading {
+    try {
+        return read()
+    } catch (_: PairingStorageException) {
+        return SourceLinkReading.Unavailable
+    }
+}
+
+private fun SourceConsentState.withStartReading(reading: SourceLinkReading?): SourceConsentState =
+    if (reading == null) this else withReading(reading)
+
+private fun SourceConsentState.withReading(reading: SourceLinkReading): SourceConsentState =
+    when (reading) {
+        is SourceLinkReading.Observed -> observedConsent(reading.snapshot, this)
+        SourceLinkReading.ServerRefused -> unverifiedConsent(this, refused = true)
+        SourceLinkReading.NotVerified, SourceLinkReading.Unavailable -> unverifiedConsent(this, refused = false)
+    }
+
+private fun SourceConsentState.withSaveResult(
+    consent: SourceConsent,
+    result: PairingResult<Unit>,
+): SourceConsentState {
+    val settled = copy(saving = false)
+    return when (result) {
+        is PairingResult.Success -> settled.copy(saved = consent, retryRequired = false, error = null)
+        PairingResult.Rejected -> settled.copy(retryRequired = false, error = REJECTED_SAVE_TEXT)
+        PairingResult.Unavailable -> settled.copy(retryRequired = true, error = UNAVAILABLE_SAVE_TEXT)
+    }
+}
+
+private fun SourceConsentState.withForgetResult(cleared: Boolean): SourceConsentState =
+    if (cleared) {
+        copy(saving = false, refusedByServer = false, forgotten = true, error = null)
+    } else {
+        copy(saving = false, forgetFailed = true)
+    }
+
+private fun observedConsent(
+    observed: SourceLinkSnapshot,
+    current: SourceConsentState,
+): SourceConsentState {
+    val active = observed.transition.status == LinkStatus.Active
+    val sameConsent = active && observed.consent == current.saved
+    return current.copy(
+        saved = observed.consent,
+        lifecycleRevision = observed.transition.revision,
+        draft = if (sameConsent) current.draft else observed.consent.permissions,
+        status = observed.transition.status,
+        retryRequired = sameConsent && current.retryRequired,
+        saving = false,
+        verified = true,
+        error = null,
+        refusedByServer = false,
+    )
+}
+
+private fun unverifiedConsent(
+    current: SourceConsentState,
+    refused: Boolean,
+): SourceConsentState = current.copy(saving = false, verified = false, refusedByServer = refused, error = NOT_VERIFIED)

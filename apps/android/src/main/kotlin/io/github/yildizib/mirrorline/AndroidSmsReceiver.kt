@@ -72,7 +72,7 @@ class AndroidSmsReceiver : BroadcastReceiver() {
         val recipientKeys = AndroidRecipientKeys(context, keys, AndroidDeliveryCrypto(keys))
         AndroidSmsOutbox(context).use { outbox ->
             val delivery = AndroidDeliveryStore(context)
-            val authority = AndroidPairingAuthorityStore(context, keys, recipientKeys, delivery, outbox)
+            val authority = AndroidPairingAuthorityStore(context, keys, delivery, outbox)
             val saved = authority.load() ?: return@use
             val challenge = saved.offer.offer.challengeId
             val sim = outbox.activate(line)
