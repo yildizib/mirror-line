@@ -7,6 +7,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransi
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -50,9 +51,11 @@ class PrimarySourceLinksViewModelTest {
         clock.instant = validUntil
         model.onResume()
 
-        val rows = model.state.value.rows
-        assertEquals(SourceLinkDisplay.Expired, rows.single().display)
-        assertEquals(listOf(activeLink()), model.state.value.links)
+        // The state is a derived flow on the Swing dispatcher, so the test waits for the recomputed row.
+        val settled =
+            awaitSourceValue({ model.state.value }) { it.rows.singleOrNull()?.display == SourceLinkDisplay.Expired }
+        assertEquals(SourceLinkDisplay.Expired, settled.rows.single().display)
+        assertEquals(listOf(activeLink()), settled.links)
     }
 
     private fun activeLink() =
@@ -72,6 +75,7 @@ class PrimarySourceLinksViewModelTest {
         linkGateway = FixedLinks(links.toList()),
         deviceKeys = UnusedKeys,
         accessToken = { "access-token" },
+        sessionGeneration = MutableStateFlow(0L),
         clock = clock,
     )
 

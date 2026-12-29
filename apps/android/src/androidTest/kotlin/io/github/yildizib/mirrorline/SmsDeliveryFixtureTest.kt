@@ -33,7 +33,7 @@ class SmsDeliveryFixtureTest {
         val keys = AndroidPairingKeys(context)
         val crypto = AndroidDeliveryCrypto(keys)
         val recipientKeys = AndroidRecipientKeys(context, keys, crypto)
-        val authority = AndroidPairingAuthorityStore(context, keys, recipientKeys, AndroidDeliveryStore(context))
+        val authority = AndroidPairingAuthorityStore(context, keys, AndroidDeliveryStore(context))
         runBlocking {
             val saved = checkNotNull(authority.load())
             val trust = PairingTrust(keys, Clock.System::now)

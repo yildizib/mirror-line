@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.PairingTrust
 import io.github.yildizib.mirrorline.client.pairing.application.SignedSourceConsent
+import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReading
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkSnapshot
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkVerification
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
@@ -17,6 +18,7 @@ import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.ManualPairingCode
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +50,10 @@ internal class PairingViewModel(
     private var exchange: PairingExchange? = null
     var sourceLink: SourceLinkSnapshot? = null
         private set
+
+    /** The check made when a saved link was restored; a refusal still opens its consent screen. */
+    var sourceReading: SourceLinkReading? = null
+        private set
     private var sourceConfirmation: String? = null
     private var request: Job? = null
 
@@ -59,7 +65,10 @@ internal class PairingViewModel(
                     PairingUiState()
                 } else {
                     val verifier = SourceLinkVerification(gateway, connections.keys, connections.authority, trust)
-                    sourceLink = verifier.read(saved).requireSuccess()
+                    val reading = verifier.observe(saved)
+                    // The link is published before its reading, so a reader that sees the reading also sees the link.
+                    sourceLink = (reading as? SourceLinkReading.Observed)?.snapshot ?: unobservedSnapshot(saved)
+                    sourceReading = reading
                     PairingUiState(offer = saved.offer.offer, linked = true)
                 }
             }
@@ -134,6 +143,7 @@ internal class PairingViewModel(
         exchange = null
         sourceConfirmation = null
         sourceLink = null
+        sourceReading = null
         mutableState.value = PairingUiState()
     }
 
@@ -215,3 +225,11 @@ private fun <T> PairingResult<T>.requireSuccess(): T =
         PairingResult.Rejected -> throw PairingRejected()
         PairingResult.Unavailable -> throw PairingUnavailable()
     }
+
+/** A saved link the server could not confirm still opens, with its consent unknown and unverified. */
+private fun unobservedSnapshot(saved: LinkedSource): SourceLinkSnapshot =
+    SourceLinkSnapshot(
+        saved,
+        LinkTransition(LinkStatus.Active, saved.lifecycleRevision, DeviceRole.Primary),
+        SourceConsent(),
+    )

@@ -11,6 +11,8 @@ import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
@@ -21,10 +23,12 @@ import kotlin.time.Instant
 private const val AUTHORITY_RECORD = "source_authority"
 private const val REMOVAL_PENDING = "source_removal_pending"
 
+/** One lock per process for every write to the Source authority, so saves and removals never interleave. */
+private val authorityLock = Mutex()
+
 internal class AndroidPairingAuthorityStore(
     private val context: Context,
     private val keys: AndroidPairingKeys,
-    private val recipientKeys: AndroidRecipientKeys,
     private val deliveryStore: AndroidDeliveryStore,
     private val smsOutbox: AndroidSmsOutbox = AndroidSmsOutbox(context),
 ) : PairingAuthorityStore {
@@ -33,68 +37,96 @@ internal class AndroidPairingAuthorityStore(
 
     override suspend fun save(link: LinkedSource) {
         withContext(Dispatchers.IO) {
-            val exchange = link.exchange
-            val approval = link.approval
-            val transcript = exchange.transcript
-            val record =
-                JSONObject()
-                    .put("accountId", transcript.accountId)
-                    .put("challengeId", transcript.offer.challengeId)
-                    .put("expiresAt", transcript.offer.expiresAt.toString())
-                    .put("credential", link.offer.credential)
-                    .put("sourceId", transcript.source.deviceId)
-                    .put("sourcePublicKey", exchange.sourcePublicKey)
-                    .put("primaryId", transcript.primary.deviceId)
-                    .put("primaryPublicKey", exchange.primaryPublicKey)
-                    .put("revision", approval.revision)
-                    .put("validUntil", approval.validUntil.toString())
-                    .put("confirmationSignature", approval.confirmationSignature)
-                    .put("authorizationSignature", approval.authorizationSignature)
-                    .put("lifecycleRevision", link.lifecycleRevision)
-                    .put("transferSequence", link.transferSequence)
-            val encrypted = encrypt(record)
-            if (!preferences.edit().putString(AUTHORITY_RECORD, encrypted).commit()) {
-                throw PairingStorageException(IOException("Could not save Source authority."))
+            authorityLock.withLock {
+                if (preferences.getBoolean(REMOVAL_PENDING, false)) completePendingRemoval()
+                val record = authorityRecord(link)
+                val encrypted = encrypt(record)
+                if (!preferences.edit().putString(AUTHORITY_RECORD, encrypted).commit()) {
+                    throw PairingStorageException(IOException("Could not save Source authority."))
+                }
             }
         }
     }
 
+    /** A new link must not be saved over a removal that is still pending: the next load would erase it. */
+    private suspend fun completePendingRemoval() {
+        try {
+            clearLocked()
+        } catch (cause: PairingStorageException) {
+            throw PairingStorageException(
+                IOException("Source removal is still pending, so the new link was not saved.", cause),
+            )
+        }
+    }
+
+    private fun authorityRecord(link: LinkedSource): JSONObject {
+        val exchange = link.exchange
+        val approval = link.approval
+        val transcript = exchange.transcript
+        return JSONObject()
+            .put("accountId", transcript.accountId)
+            .put("challengeId", transcript.offer.challengeId)
+            .put("expiresAt", transcript.offer.expiresAt.toString())
+            .put("credential", link.offer.credential)
+            .put("sourceId", transcript.source.deviceId)
+            .put("sourcePublicKey", exchange.sourcePublicKey)
+            .put("primaryId", transcript.primary.deviceId)
+            .put("primaryPublicKey", exchange.primaryPublicKey)
+            .put("revision", approval.revision)
+            .put("validUntil", approval.validUntil.toString())
+            .put("confirmationSignature", approval.confirmationSignature)
+            .put("authorizationSignature", approval.authorizationSignature)
+            .put("lifecycleRevision", link.lifecycleRevision)
+            .put("transferSequence", link.transferSequence)
+    }
+
     override suspend fun load(): LinkedSource? =
         withContext(Dispatchers.IO) {
-            if (preferences.getBoolean(REMOVAL_PENDING, false)) {
-                clear()
-                return@withContext null
-            }
-            val encrypted = preferences.getString(AUTHORITY_RECORD, null) ?: return@withContext null
-            try {
-                parse(JSONObject(decrypt(encrypted)))
-            } catch (cause: JSONException) {
-                throw PairingStorageException(cause)
-            } catch (cause: IllegalArgumentException) {
-                throw PairingStorageException(cause)
+            // The marker is checked and any pending removal finished in one critical section with save().
+            authorityLock.withLock {
+                if (preferences.getBoolean(REMOVAL_PENDING, false)) {
+                    clearLocked()
+                    null
+                } else {
+                    preferences.getString(AUTHORITY_RECORD, null)?.let(::parseRecord)
+                }
             }
         }
 
+    private fun parseRecord(encrypted: String): LinkedSource? =
+        try {
+            parse(JSONObject(decrypt(encrypted)))
+        } catch (cause: JSONException) {
+            throw PairingStorageException(cause)
+        } catch (cause: IllegalArgumentException) {
+            throw PairingStorageException(cause)
+        }
+
+    /** Removes this link's record, grants, outboxes and its record key. Device signing and recipient keys are kept. */
     override suspend fun clear() {
         withContext(Dispatchers.IO) {
-            try {
-                requireCommit(preferences.edit().putBoolean(REMOVAL_PENDING, true).commit())
-                deliveryStore.clearOutbox()
-                AndroidDeviceStatusStore(context).use { it.clearPending() }
-                smsOutbox.clear()
-                AndroidCallStore(context).use { it.clearSource() }
-                requireCommit(AndroidNotificationGrants(context).clear())
-                AndroidNotificationOutbox(context).use { it.clear() }
-                recipientKeys.clear()
-                keys.clear()
-                encryption.clear()
-                val editor = preferences.edit().remove(AUTHORITY_RECORD).remove(REMOVAL_PENDING)
-                requireCommit(editor.commit())
-            } catch (cause: IOException) {
-                throw PairingStorageException(cause)
-            } catch (cause: GeneralSecurityException) {
-                throw PairingStorageException(cause)
-            }
+            authorityLock.withLock { clearLocked() }
+        }
+    }
+
+    /** Runs under [authorityLock]. Callers must hold it so a save cannot interleave with a removal. */
+    private suspend fun clearLocked() {
+        try {
+            requireCommit(preferences.edit().putBoolean(REMOVAL_PENDING, true).commit())
+            // Stop sharing before anything else: this link's grants, then its outbox and status.
+            requireCommit(AndroidNotificationGrants(context).clear())
+            deliveryStore.clearOutbox()
+            AndroidDeviceStatusStore(context).use { it.clearPending() }
+            smsOutbox.clear()
+            AndroidCallStore(context).use { it.clearSource() }
+            AndroidNotificationOutbox(context).use { it.clear() }
+            encryption.clear()
+            val editor = preferences.edit().remove(AUTHORITY_RECORD).remove(REMOVAL_PENDING)
+            requireCommit(editor.commit())
+        } catch (cause: IOException) {
+            throw PairingStorageException(cause)
+        } catch (cause: GeneralSecurityException) {
+            throw PairingStorageException(cause)
         }
     }
 

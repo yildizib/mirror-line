@@ -1,3 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="source_forget_action">Bu bağlantıyı unut</string>
+    <string name="source_forget_title">Bu bağlantı unutulsun mu?</string>
+    <string name="source_forget_body">Bu telefonda paylaşım durur. Bu bağlantının gönderilmemiş öğeleri silinir. Bu telefondaki orijinal SMS, arama ve bildirimler kalır. Ana Telefon, bu telefonu orada kaldırana kadar listeleyebilir. Yeniden bağlanmak için yeni bir eşleştirme gerekir.</string>
+    <string name="source_forget_confirm">Unut</string>
+    <string name="source_forget_cancel">Vazgeç</string>
+    <string name="source_link_forgotten">Bu bağlantı bu telefonda unutuldu.</string>
+    <string name="source_link_forget_failed">Bu bağlantı unutulamadı. Tekrar dene.</string>
+    <string name="source_link_refused">Sunucu bu bağlantıyı reddetti. Ana Telefon bağlantıyı değiştirmiş veya kaldırmış olabilir ya da bağlantının süresi dolmuş olabilir.</string>
+    <string name="source_disconnect_failed">Bağlantı kesilemedi. Tekrar dene.</string>
+    <string name="source_link_removed">Kaynak bağlantısı kesildi. Bu bağlantı bu telefondan kaldırıldı.</string>
+    <string name="source_disconnect_body">MirrorLine bu Kaynak Telefon bağlantısını bu telefondan kaldırır. Orijinal cihaz verileri bu telefonda kalır.</string>
 </resources>

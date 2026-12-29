@@ -1301,6 +1301,88 @@ class MirrorLineServerTest {
         assertStaleDeliveryDenied(next, fresh, source, current, oldHeader.authorityGeneration)
     }
 
+    @Test
+    fun `Source is refused progress and removal after a password reset revokes Primary authority`() {
+        val alias = "isolation-reset"
+        val email = "$alias@example.test"
+        val (token, _) = verifiedSession(alias)
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val source = keys.generateKeyPair()
+        val offer = enrollSource(token, source, keys.generateKeyPair())
+        val id = UUID.fromString(offer.offer.challengeId)
+        val linked = checkNotNull(links.listPrimaryLinks(token)?.single())
+        assertThat(security("reset-password/code", """{"email":"$email"}""")).isEqualTo(202)
+        securityOutbox.dispatch()
+        val otp = securityCode(alias)
+        val reset = """{"email":"$email","newPassword":"New-1234","currentAddressCode":"$otp"}"""
+        assertThat(security("reset-password/confirm", reset)).isEqualTo(204)
+        assertSourceRefusedAfterAuthorityChange(id, offer, source, linked.sourceDeviceId, linked.lifecycleRevision)
+    }
+
+    @Test
+    fun `Source is refused progress and removal after its Primary account is deleted and recovered`() {
+        val alias = "isolation-delete"
+        val email = "$alias@example.test"
+        val address = """{"email":"$email"}"""
+        val (token, _) = verifiedSession(alias)
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val source = keys.generateKeyPair()
+        val offer = enrollSource(token, source, keys.generateKeyPair())
+        val id = UUID.fromString(offer.offer.challengeId)
+        val linked = checkNotNull(links.listPrimaryLinks(token)?.single())
+        assertThat(security("delete/code", address, token)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val deletionCode = securityCode(alias)
+        val deletion = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$deletionCode"}"""
+        assertThat(security("delete/confirm", deletion, token)).isEqualTo(204)
+        assertSourceRefusedAfterAuthorityChange(id, offer, source, linked.sourceDeviceId, linked.lifecycleRevision)
+        clock.advance(Duration.ofMinutes(1))
+        assertThat(security("recover/code", address)).isEqualTo(202)
+        securityOutbox.dispatch()
+        val recoveryCode = securityCode(alias)
+        val recovery = """{"email":"$email","currentPassword":"Good-123","currentAddressCode":"$recoveryCode"}"""
+        assertThat(security("recover/confirm", recovery)).isEqualTo(204)
+        assertSourceRefusedAfterAuthorityChange(id, offer, source, linked.sourceDeviceId, linked.lifecycleRevision)
+    }
+
+    @Test
+    fun `second Primary account cannot list, read or change another account's Source link`() {
+        val owner = verifiedSession("isolation-owner").first
+        val other = verifiedSession("isolation-other").first
+        val keys = KeyPairGenerator.getInstance("Ed25519")
+        val source = keys.generateKeyPair()
+        val primary = keys.generateKeyPair()
+        val offer = enrollSource(owner, source, primary)
+        val id = UUID.fromString(offer.offer.challengeId)
+        val linked = checkNotNull(links.listPrimaryLinks(owner)?.single())
+        assertThat(links.listPrimaryLinks(other)).isEmpty()
+        assertThat(pairingProgress.forPrimary(id, other)).isNull()
+        val suspend = LinkTransition(LinkStatus.Suspended, 1, DeviceRole.Primary)
+        val proof = signedTransition(primary, linked.sourceDeviceId, id, suspend)
+        assertThat(links.changeAsPrimary(other, id, suspend, proof)).isFalse()
+        assertThat(pairingProgress.forSource(id, offer.credential)?.linked?.linkStatus).isEqualTo(LinkStatus.Active)
+    }
+
+    /**
+     * Observed: after the Primary's authority generation changes, the Source gets a refusal on progress
+     * and on removal. Nothing on the server lets this Source end its link; any local forget is client work.
+     */
+    private fun assertSourceRefusedAfterAuthorityChange(
+        id: UUID,
+        offer: SourceOffer,
+        source: KeyPair,
+        sourceDeviceId: UUID,
+        lifecycleRevision: Long,
+    ) {
+        assertThat(pairingProgress.forSource(id, offer.credential)).isNull()
+        assertThat(apiRequest("/pairing/$id/source", token = offer.credential).statusCode()).isEqualTo(400)
+        val remove = LinkTransition(LinkStatus.Removed, lifecycleRevision + 1, DeviceRole.Source)
+        val removal = signedTransition(source, sourceDeviceId, id, remove)
+        assertThat(links.removeAsSource(offer.credential, id, remove.revision, removal)).isFalse()
+        val body = """{"revision":${remove.revision},"signature":"$removal"}"""
+        assertThat(apiRequest("/device-links/$id/source", body, offer.credential).statusCode()).isEqualTo(400)
+    }
+
     private fun assertStaleDeliveryDenied(
         token: String,
         fresh: SourceOffer,

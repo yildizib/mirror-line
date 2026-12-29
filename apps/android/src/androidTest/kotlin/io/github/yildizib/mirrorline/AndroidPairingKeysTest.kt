@@ -3,6 +3,7 @@ package io.github.yildizib.mirrorline
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import kotlinx.coroutines.runBlocking
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,8 +39,10 @@ class AndroidPairingKeysTest {
 
             val decoder = Base64.getUrlDecoder()
             val keySpec = X509EncodedKeySpec(decoder.decode(publicKey))
-            val decoded = KeyFactory.getInstance("Ed25519").generatePublic(keySpec)
-            val verifier = Signature.getInstance("Ed25519")
+            // Explicit provider: the default Ed25519 lookup can resolve to the Android Keystore, which varies by API.
+            val provider = BouncyCastleProvider()
+            val decoded = KeyFactory.getInstance("Ed25519", provider).generatePublic(keySpec)
+            val verifier = Signature.getInstance("Ed25519", provider)
             verifier.initVerify(decoded)
             verifier.update(message)
             assertTrue(verifier.verify(decoder.decode(signature)))
