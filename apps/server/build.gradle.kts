@@ -15,8 +15,15 @@ dependencies {
     implementation(project(":apps:server:account-core"))
     implementation(project(":apps:pairing-core"))
     implementation("org.springframework.boot:spring-boot-starter-web")
-    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa") {
+        // EPL-2.0 only, so it cannot ship with AGPL code; the server uses no AspectJ aspects.
+        exclude(group = "org.aspectj", module = "aspectjweaver")
+    }
     implementation("org.springframework.boot:spring-boot-starter-liquibase")
+    implementation("org.liquibase:liquibase-core") {
+        because("Liquibase 5 uses FSL-1.1-ALv2, which is not open source; 4.33.0 is Apache 2.0")
+        version { strictly("4.33.0") }
+    }
     implementation("org.springframework.boot:spring-boot-starter-mail")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.security:spring-security-crypto")
