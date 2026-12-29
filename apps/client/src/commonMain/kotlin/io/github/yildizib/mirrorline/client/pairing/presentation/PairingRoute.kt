@@ -101,6 +101,7 @@ private fun PairingComparison(
     if (comparison != null) {
         Text("Compare this code on both devices", style = MaterialTheme.typography.titleMedium)
         Text(comparison, style = MaterialTheme.typography.headlineMedium)
+        if (!source) state.sourceDevice?.let { Text("${it.model} · Android ${it.androidVersion}") }
         if (source && !state.sourceConfirmed) {
             Button(onClick = model::confirmSource, enabled = !state.pending) { Text("Codes match on Source") }
         }

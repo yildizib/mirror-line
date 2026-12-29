@@ -42,16 +42,34 @@ class SourceLinkVerification(
 
     suspend fun observe(saved: LinkedSource): SourceLinkReading {
         val exchange = saved.exchange
+        // A link saved before the comparison protocol has no nonces: it is never valid, only removable.
+        val legacy = exchange.nonces == null
         if (keys.publicKey() != exchange.sourcePublicKey ||
-            !trust.verifyLinked(exchange, saved.approval, requireCurrent = false)
+            (!legacy && !trust.verifyLinked(exchange, saved.approval, requireCurrent = false))
         ) {
             return SourceLinkReading.NotVerified
         }
         return when (val progress = gateway.sourceProgress(saved.offer)) {
-            is PairingResult.Success -> verify(saved, progress.value)
+            is PairingResult.Success ->
+                if (legacy) verifyLegacyRemoval(saved, progress.value) else verify(saved, progress.value)
             PairingResult.Rejected -> SourceLinkReading.ServerRefused
             PairingResult.Unavailable -> SourceLinkReading.Unavailable
         }
+    }
+
+    /** Reads a pre-comparison link only to finish its removal. Any other state stays not verified. */
+    private suspend fun verifyLegacyRemoval(
+        saved: LinkedSource,
+        progress: PairingProgress,
+    ): SourceLinkReading {
+        val exchange = saved.exchange
+        val signing = verifiedPrimaryAuthority(exchange, progress.transfers, keys, progress.transition?.signature)
+        val transition = signing?.let { trust.verifiedTransition(exchange, progress.transition, it) }
+        val removed = transition?.takeIf { it.status == LinkStatus.Removed && it.revision >= saved.lifecycleRevision }
+        if (signing == null || removed == null) return SourceLinkReading.NotVerified
+        authority.clear()
+        val observed = saved.copy(lifecycleRevision = removed.revision)
+        return SourceLinkReading.Observed(SourceLinkSnapshot(observed, removed, SourceConsent(), signing.currentKey))
     }
 
     private suspend fun verify(

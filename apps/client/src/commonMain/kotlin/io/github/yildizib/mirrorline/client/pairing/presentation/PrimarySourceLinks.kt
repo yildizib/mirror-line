@@ -100,15 +100,15 @@ private fun SourceLinkControls(
     enabled: Boolean,
     onChange: (LinkStatus) -> Unit,
 ) {
-    val source = link.sourceDeviceId.takeLast(SOURCE_ID_SUFFIX)
+    val source = link.device?.let { "${it.model} · Android ${it.androidVersion}" } ?: "Source ${link.sourceDeviceId.takeLast(SOURCE_ID_SUFFIX)}"
     if (display == SourceLinkDisplay.Expired) {
         Text(
-            "Source $source · ${stringResource(Res.string.pairing_source_link_expired)}",
+            "$source · ${stringResource(Res.string.pairing_source_link_expired)}",
             color = MaterialTheme.colorScheme.error,
         )
         Text(stringResource(Res.string.pairing_source_link_expired_next_step))
     } else {
-        Text("Source $source · ${link.status.name}")
+        Text("$source · ${link.status.name}")
     }
     if (display.allowsSuspendAndResume) {
         val suspended = link.status == LinkStatus.Suspended
