@@ -211,6 +211,15 @@ def main():
             stack("up", "--detach")
             mail_address = stack("port", "mail", "8025", capture=True).stdout.strip()
             account_smoke(https_port, mail_address, certificate)
+            fake_fcm_send = stack("port", "fake-fcm", "8080", capture=True).stdout.strip()
+            fake_fcm_control = stack("port", "fake-fcm", "8081", capture=True).stdout.strip()
+            def fake_fcm_logs():
+                output = stack("logs", "--no-color", "--no-log-prefix", "fake-fcm", capture=True)
+                return output.stdout + output.stderr
+
+            runpy.run_path(str(definition.with_name("fake_fcm.py")))["verify_fake_fcm"](
+                fake_fcm_send, fake_fcm_control, fake_fcm_logs,
+            )
             if args.health_probes:
                 health_smoke = runpy.run_path(str(definition.with_name("health.py")))["verify_health"]
                 health_smoke(stack, request, retry, https_port, certificate)
