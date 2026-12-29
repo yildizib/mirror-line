@@ -5,6 +5,7 @@ import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
+import java.time.Instant
 import java.util.UUID
 
 internal interface PairingPrimaryRows : JpaRepository<PairingPrimaryRow, Long> {
@@ -37,5 +38,25 @@ internal interface PairedSourceRows : JpaRepository<PairedSourceRow, Long> {
     fun countByPrimaryIdAndLinkStatusNot(
         primaryId: Long,
         status: LinkStatus,
+    ): Long
+
+    // Held until the transaction ends, so two Mains cannot both find the Source free.
+    @Query(
+        value = "SELECT CAST(pg_advisory_xact_lock(hashtextextended(:sourceKey, 0)) AS TEXT)",
+        nativeQuery = true,
+    )
+    fun lockSourceKey(sourceKey: String): String?
+
+    @Query(
+        """
+        select count(s) from PairedSourceRow s, PairingPrimaryRow p, AccountRow a
+        where s.sourceKey = :sourceKey and s.linkStatus <> :removed and s.validUntil > :now
+            and p.id = s.primaryId and a.id = p.accountId and p.authorityGeneration = a.authorityGeneration
+        """,
+    )
+    fun countLiveLinks(
+        sourceKey: String,
+        now: Instant,
+        removed: LinkStatus,
     ): Long
 }
