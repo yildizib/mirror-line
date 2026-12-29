@@ -2,4 +2,11 @@
 <resources>
     <string name="pairing_source_link_expired">Expired</string>
     <string name="pairing_source_link_expired_next_step">Check this phone's date and time first. If they are correct, remove this link, then pair the Source again.</string>
+    <string name="primary_link_removed_body">The Source removes this link when it reconnects.</string>
+    <string name="primary_link_change_title">Confirm Source link change</string>
+    <string name="primary_link_change_confirm">Confirm</string>
+    <string name="primary_link_change_cancel">Cancel</string>
+    <string name="primary_link_suspended_body">Sharing and access stop until you resume this Source.</string>
+    <string name="primary_link_resumed_body">Resume sharing under the Source's saved permissions.</string>
+    <string name="primary_link_change_not_confirmed">The Source link was not changed because this phone's screen lock did not confirm it. Set a screen lock in Settings if this phone has none, then try again.</string>
 </resources>

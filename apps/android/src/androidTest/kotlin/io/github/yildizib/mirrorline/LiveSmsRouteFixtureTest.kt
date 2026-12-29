@@ -358,7 +358,7 @@ private class LiveSmsRouteFixture(
 
     private suspend fun sourceSnapshot(): SourceLinkSnapshot =
         AndroidDeliveryStore(context).use { store ->
-            val saved = AndroidPairingAuthorityStore(context, keys, recipients, store)
+            val saved = AndroidPairingAuthorityStore(context, keys, store)
             val snapshot = SourceLinkVerification(pairing, keys, saved, trust).read(checkNotNull(saved.load())).value()
             assertEquals(LinkStatus.Active, snapshot.transition.status)
             snapshot

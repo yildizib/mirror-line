@@ -10,7 +10,9 @@ import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
 import io.github.yildizib.mirrorline.client.account.application.SessionStorageException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal sealed interface SessionScreen {
@@ -30,6 +32,13 @@ internal class SessionViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<SessionScreen>(SessionScreen.Checking)
     val state = mutableState.asStateFlow()
+    private val mutableGeneration = MutableStateFlow(0L)
+
+    /**
+     * Changes when a session starts, ends or is replaced by sign-in. A token refresh of the same
+     * session keeps the value, so per-session screens keep their rows across refresh.
+     */
+    val sessionGeneration: StateFlow<Long> = mutableGeneration.asStateFlow()
     private var operation: Job? = null
     private var active: PrimarySession? = null
     private var screenStore = ViewModelStore()
@@ -52,7 +61,7 @@ internal class SessionViewModel(
         run(SessionScreen.RestoreFailed) {
             when (val result = sessions.restore()) {
                 is RestoreSession.Active -> showSession(result.session)
-                RestoreSession.SignedOut -> endSession()
+                RestoreSession.SignedOut -> signedOut()
                 RestoreSession.Unavailable -> SessionScreen.RestoreFailed
             }
         }
@@ -62,7 +71,7 @@ internal class SessionViewModel(
         run(SessionScreen.RestoreFailed) {
             dropScreenState()
             sessions.save(session)
-            showSession(session)
+            endSession { showSession(session) }
         }
     }
 
@@ -72,19 +81,16 @@ internal class SessionViewModel(
         val session = active ?: return
         run(SessionScreen.Active(signOutFailed = true)) {
             if (sessions.signOut(session)) {
-                active = null
-                dropScreenState()
-                SessionScreen.SignedOut
+                signedOut()
             } else {
                 SessionScreen.Active(signOutFailed = true)
             }
         }
     }
 
-    private fun endSession(): SessionScreen {
-        active = null
+    private fun signedOut(): SessionScreen {
         dropScreenState()
-        return SessionScreen.SignedOut
+        return endSession { SessionScreen.SignedOut }
     }
 
     private fun dropScreenState() {
@@ -97,8 +103,15 @@ internal class SessionViewModel(
     }
 
     private fun showSession(session: PrimarySession): SessionScreen {
+        if (active == null) mutableGeneration.update { it + 1 }
         active = session
         return SessionScreen.Active()
+    }
+
+    private inline fun endSession(next: () -> SessionScreen): SessionScreen {
+        active = null
+        mutableGeneration.update { it + 1 }
+        return next()
     }
 
     private fun run(

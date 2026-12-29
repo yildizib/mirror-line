@@ -40,13 +40,6 @@ internal class AndroidRecipientKeys(
             }
         }
 
-    fun clear() {
-        synchronized(recipientKeyLock) {
-            encryption.clear()
-            if (!preferences.edit().clear().commit()) throw IOException("Could not clear delivery recipient keys.")
-        }
-    }
-
     private fun loadOrCreate(device: DeliveryDevice): AsymmetricCipherKeyPair {
         val slot = signing.digest(RecipientKeyBinding(device, "").signedBytes()).toHexString()
         val saved = preferences.getString(slot, null)
