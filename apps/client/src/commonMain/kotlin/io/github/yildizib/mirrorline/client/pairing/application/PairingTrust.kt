@@ -5,10 +5,10 @@ import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingEncoding
+import io.github.yildizib.mirrorline.pairing.domain.PairingLinkPolicy
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 class PairingTrust(
@@ -37,7 +37,7 @@ class PairingTrust(
         val transcript = exchange.transcript
         val checked = checkOffer(exchange, transcript.offer, onPrimary = true)
         if (checked == null || !hasSourceProof(exchange)) return null
-        val validity = now() + 1.hours
+        val validity = now() + PairingLinkPolicy.approvalValidity
         val approval = keys.sign(PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval))
         val record = PairingEncoding.emptySourceAuthorization(transcript, exchange.revision, validity)
         return PairingApproval(exchange.revision, validity, approval, keys.sign(record))

@@ -44,6 +44,18 @@ class StringResourceParityTest {
         }
     }
 
+    // Compose shows the XML text as written, so an Android-style escape such as \' would show its backslash.
+    @Test
+    fun noTextContainsABackslashEscape() {
+        listOf("values", "values-tr").forEach { language ->
+            val escaped =
+                readLanguage(language)
+                    .filter { entry -> entry.texts.any { '\\' in it } }
+                    .map { it.name }
+            assertTrue(escaped.isEmpty(), "$language text contains a backslash shown to the user: $escaped")
+        }
+    }
+
     @Test
     fun everyResourceUsesASupportedTag() {
         listOf("values", "values-tr").forEach { language ->
