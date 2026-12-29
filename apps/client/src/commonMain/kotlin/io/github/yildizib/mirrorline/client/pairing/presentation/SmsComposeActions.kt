@@ -33,6 +33,27 @@ internal class SmsDraftReply(
     val transport: suspend () -> VerifiedPrimarySmsTransport?,
 )
 
+/** Unsent New SMS input, held in memory by the retained composer only; it is never written to storage or logs. */
+internal class NewSmsFields(
+    val target: NewSmsTarget?,
+) {
+    var number by mutableStateOf(target?.number.orEmpty())
+    var body by mutableStateOf("")
+    var sim by mutableStateOf<SmsSim?>(null)
+}
+
+/** Holds the fields for the current target and drops them when the target changes or the SMS is sent. */
+internal class NewSmsDraft {
+    private var current: NewSmsFields? = null
+
+    fun fieldsFor(target: NewSmsTarget?): NewSmsFields =
+        current?.takeIf { it.target == target } ?: NewSmsFields(target).also { current = it }
+
+    fun clear() {
+        current = null
+    }
+}
+
 internal class SmsComposeViewModel(
     private val key: SmsPendingKey,
     private val operations: SmsPendingOperations,
@@ -52,6 +73,9 @@ internal class SmsComposeViewModel(
         private set
     private var pending by mutableStateOf<PendingSmsOperation?>(null)
     private var ready = false
+
+    /** Survives recreation of the dialog or activity, because the composer is a retained view model. */
+    val newSms = NewSmsDraft()
 
     val awaitingStatus: Boolean get() = pending != null
 
@@ -202,6 +226,7 @@ internal class SmsComposeViewModel(
         }
         message = complete(if (key.draft == null) "SMS sent." else "Reply sent.")
         sent = true
+        newSms.clear()
     }
 
     private suspend fun complete(status: String? = null): String? {

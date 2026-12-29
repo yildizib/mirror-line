@@ -262,7 +262,7 @@ class SmsReplyResendEvidenceTest {
 }
 
 /** Keeps at most one pending operation per key, as AndroidSmsPendingOperations.claim does. */
-private class MemoryPendingOperations : SmsPendingOperations {
+internal class MemoryPendingOperations : SmsPendingOperations {
     private val records = mutableMapOf<SmsPendingKey, PendingSmsOperation>()
 
     override suspend fun load(key: SmsPendingKey): PendingSmsOperation? = records[key]
@@ -288,7 +288,7 @@ private class MemoryPendingOperations : SmsPendingOperations {
  * Source-side model for one reply. An operation ID is claimed once; a repeat returns the recorded status
  * and does not send again. [physicalSends] counts claims that reached the platform sender.
  */
-private class FakeSource(
+internal class FakeSource(
     private val scope: SmsActionScope,
 ) {
     var platformOutcome = SmsActionStatus.Sent

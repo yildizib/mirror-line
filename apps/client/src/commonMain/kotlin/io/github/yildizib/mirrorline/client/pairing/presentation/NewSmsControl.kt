@@ -52,7 +52,7 @@ private fun NewSmsDialog(
     target: NewSmsTarget?,
     close: () -> Unit,
 ) {
-    val editor = remember(target) { NewSmsEditor(target) }
+    val editor = remember(target) { NewSmsEditor(outgoing.newSms.fieldsFor(target)) }
     val showFields = !outgoing.awaitingStatus && !outgoing.sent
     if (showFields) editor.loadSendSlots(resolve)
     AlertDialog(
@@ -132,11 +132,12 @@ internal data class NewSmsTarget(
 )
 
 private class NewSmsEditor(
-    val target: NewSmsTarget?,
+    private val fields: NewSmsFields,
 ) {
-    var number by mutableStateOf(target?.number.orEmpty())
-    var body by mutableStateOf("")
-    var sim by mutableStateOf<SmsSim?>(null)
+    val target: NewSmsTarget? get() = fields.target
+    var number by fields::number
+    var body by fields::body
+    var sim by fields::sim
     var sims by mutableStateOf<List<SmsSim>>(emptyList())
     var slotMessage by mutableStateOf<String?>(null)
     var checking by mutableStateOf(true)
