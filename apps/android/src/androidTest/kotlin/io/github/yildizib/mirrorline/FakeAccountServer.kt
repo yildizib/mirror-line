@@ -43,7 +43,7 @@ internal class FakeAccountServer {
                     method = connection.requestMethod,
                     path = path,
                     authorization = connection.requestHeaders["Authorization"],
-                    body = connection.sentBytes.toString(Charsets.UTF_8),
+                    body = connection.sentBytes.toByteArray().decodeToString(),
                 )
             }
 

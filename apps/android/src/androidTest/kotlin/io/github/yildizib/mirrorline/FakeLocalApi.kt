@@ -30,7 +30,10 @@ internal class FakeLocalApi(
         FakeApiConnection(reply).also { connections += it }
     }
 
-    val sentBody: String get() = connections.single().sentBytes.toString(Charsets.UTF_8)
+    val sentBody: String get() {
+        val sent = connections.single().sentBytes
+        return sent.toByteArray().decodeToString()
+    }
 }
 
 internal class FakeApiConnection(
