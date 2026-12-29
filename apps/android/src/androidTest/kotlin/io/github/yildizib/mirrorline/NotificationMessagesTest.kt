@@ -13,7 +13,12 @@ import org.junit.Test
 /** Messaging-style notification messages, read on every API level the app supports (26 and newer). */
 class NotificationMessagesTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val id = NotificationId("11111111-1111-4111-8111-111111111111", NotificationApp("com.example.chat"), "22222222-2222-4222-8222-222222222222")
+    private val id =
+        NotificationId(
+            "11111111-1111-4111-8111-111111111111",
+            NotificationApp("com.example.chat"),
+            "22222222-2222-4222-8222-222222222222",
+        )
 
     @Suppress("DEPRECATION")
     private fun notification(vararg messages: Triple<String, Long, String>): Notification {

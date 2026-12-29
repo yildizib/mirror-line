@@ -6,7 +6,6 @@ import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteException
-import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -210,25 +209,6 @@ private fun Notification.content(id: NotificationId, label: String, canReply: Bo
     return NotificationContent(label.ifBlank { id.app.id }, conversation, title, text, replyAvailable)
 }
 
-/** The last messages of a messaging-style notification, as the Source mirrors them. */
-@Suppress("DEPRECATION") // The legacy Bundle overload also supports Android API 26–32.
-internal fun Notification.mirroredMessages(id: NotificationId): List<NotificationMessage> {
-    val messages =
-        extras
-            .getParcelableArray(Notification.EXTRA_MESSAGES)
-            ?.let(Notification.MessagingStyle.Message::getMessagesFromBundleArray)
-            .orEmpty()
-    return messages.takeLast(MESSAGE_LIMIT).mapNotNull { message -> message.mirrored(id) }.distinctBy { it.id }
-}
-
-@Suppress("DEPRECATION") // Older Android versions expose sender as text.
-private fun Notification.MessagingStyle.Message.mirrored(id: NotificationId): NotificationMessage? {
-    val author = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) senderPerson?.name else sender
-    val text = text.body() ?: return null
-    val name = author.label()
-    return NotificationMessage(messageId(id, "$timestamp:$name:$text"), name, text)
-}
-
 private fun Notification.selectReplyAction(app: NotificationApp): ReplyAction? =
     actions.orEmpty().firstNotNullOfOrNull { action ->
         val intent = action.actionIntent?.takeIf { it.creatorPackage == app.id }
@@ -256,14 +236,14 @@ private data class ReplyAction(
     }
 }
 
-private fun messageId(
+internal fun messageId(
     id: NotificationId,
     input: String,
 ): String = UUID.nameUUIDFromBytes("${id.instance}:$input".encodeToByteArray()).toString()
 
-private fun CharSequence?.label(): String? = this?.take(LABEL_LIMIT)?.toString()?.takeIf(String::isNotBlank)
+internal fun CharSequence?.label(): String? = this?.take(LABEL_LIMIT)?.toString()?.takeIf(String::isNotBlank)
 
-private fun CharSequence?.body(): String? = this?.take(BODY_LIMIT)?.toString()?.takeIf(String::isNotBlank)
+internal fun CharSequence?.body(): String? = this?.take(BODY_LIMIT)?.toString()?.takeIf(String::isNotBlank)
 
 internal fun protectNotification(capture: () -> Unit) {
     try {
@@ -279,4 +259,3 @@ internal fun protectNotification(capture: () -> Unit) {
 
 private const val LABEL_LIMIT = 256
 private const val BODY_LIMIT = 2_048
-private const val MESSAGE_LIMIT = 12
