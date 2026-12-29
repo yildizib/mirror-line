@@ -11,7 +11,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class PairingConfirmationTest {
@@ -48,6 +50,20 @@ class PairingConfirmationTest {
         assertFalse(service.authorize(confirmed, PairingApproval(2, validUntil, primaryProof, signedGrant), start))
         assertFalse(service.authorize(confirmed, PairingApproval(1, validUntil, primaryProof, signedGrant), expiry))
         assertTrue(service.authorize(confirmed, PairingApproval(1, validUntil, primaryProof, signedGrant), start))
+    }
+
+    @Test
+    fun `authorize accepts an approval only before its validUntil instant while the claim window is open`() {
+        val approvalEnd = start + 2.minutes
+        val claim = assertNotNull(service.claim(pending, transcript, start))
+        val proof = PairingEncoding.transcript(transcript, PairingPurpose.SourceConfirmation)
+        val confirmed = assertNotNull(service.confirmSource(claim, sign(source.keyId, proof), start))
+        val primaryProof = sign(primary.keyId, PairingEncoding.transcript(transcript, PairingPurpose.PrimaryApproval))
+        val signedGrant = sign(primary.keyId, PairingEncoding.emptySourceAuthorization(transcript, 1, approvalEnd))
+        val approval = PairingApproval(1, approvalEnd, primaryProof, signedGrant)
+        assertTrue(service.authorize(confirmed, approval, approvalEnd - 1.milliseconds))
+        assertFalse(service.authorize(confirmed, approval, approvalEnd))
+        assertFalse(service.authorize(confirmed, approval, approvalEnd + 1.seconds))
     }
 
     private fun sign(

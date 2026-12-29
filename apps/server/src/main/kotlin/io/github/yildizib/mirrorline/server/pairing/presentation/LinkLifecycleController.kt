@@ -31,7 +31,14 @@ internal class LinkLifecycleController(
         val rows = bearerToken(authorization)?.let(lifecycle::listPrimaryLinks) ?: return rejected()
         val links =
             rows.map {
-                SourceLinkResponse(it.challengeId, it.sourceDeviceId, it.revision, it.linkStatus, it.lifecycleRevision)
+                SourceLinkResponse(
+                    it.challengeId,
+                    it.sourceDeviceId,
+                    it.revision,
+                    it.linkStatus,
+                    it.lifecycleRevision,
+                    it.validUntil.toString(),
+                )
             }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(links)
     }
@@ -70,6 +77,8 @@ internal class SourceLinkResponse(
     val linkRevision: Long,
     val status: LinkStatus,
     val lifecycleRevision: Long,
+    // ISO-8601 UTC instant, the same format as the approval's validUntil in pairing responses.
+    val validUntil: String,
 )
 
 private fun result(changed: Boolean): ResponseEntity<*> {

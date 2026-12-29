@@ -27,6 +27,23 @@ parameters, seven constructor parameters, nesting depth three, cyclomatic
 complexity ten, cognitive complexity fifteen, and 120 characters per line.
 Document justified DTO, data class, Compose, and test exceptions.
 
+## Client coverage exception (UI-RESTORE)
+This is a temporary exception for UI-RESTORE. No existing threshold changes.
+- Scope: client coverage is reported only. `tools/qa/verify` writes
+  `client-coverage.xml` for `apps/client` and sets no minimum for it.
+- Measured baseline, on the commit that adds this section: lines 80 of 1225
+  (6.5%), branches 45 of 757 (5.9%), methods 32 of 305, classes 22 of 167.
+- Measured code: the JVM desktop target only, with the 35 desktop tests as the
+  only execution source. Android and iOS targets are not measured, and neither
+  are Android instrumented tests or Compose rendering.
+- Exclusions beyond generated code: `io.github.yildizib.mirrorline.client.designsystem.*`
+  (visual components and theme, which have no business rules), `@Composable`
+  functions (screen rendering, which only UI tests exercise), and
+  `*ComposableSingletons*` (compiler-generated wrappers). The generated Compose
+  resource accessors under `io.github.yildizib.mirrorline.client.resources.*`
+  are excluded as generated code.
+- Thresholds start with UI-07 at the latest, once the wave 1 logic has tests.
+
 ## Local acceptance
 
 Record the candidate SHA, base SHA, applicable checks, environment, commands,
@@ -67,6 +84,16 @@ OpenCode specialist profiles retain the 2026-12-12 approval.
 
 No specialist model migration to Pi is assumed. Provider cost is unverified.
 
+### UI-RESTORE delegated execution
+
+User instruction, 2026-12-16; it replaces the table above for this work. The
+main agent is Product Owner, with at most three simultaneous subagents.
+
+| Role | Model | Effort |
+| --- | --- | --- |
+| Architect, Reviewer | `claude-agent/sonnet` | medium |
+| Developer, Tester, QA | `claude-agent/haiku` | medium |
+
 ## Shared tools
 
 UI-RESTORE/UI-01.2a Developer preparation was reported on 2026-12-16 for
@@ -76,3 +103,7 @@ and the offline ccusage command were verified by the Developer. See the
 [dated report and fallbacks](refactor/shared-tools-preparation.md). This is
 root/session preparation evidence, not a candidate test. Recheck changed
 session or worktree paths before use.
+
+## Accepted exception: fake FCM source
+
+`tools/qa/fake-fcm/FakeFcm.java` is one test-only file of about 745 lines in one class with nested types, above the 300-line class limit. The method `simulated` takes seven parameters, above the five-parameter limit. The JDK source launcher runs one file, and the fake's design requires that single file. Reconsider this exception if the file grows further or a second file becomes necessary.
