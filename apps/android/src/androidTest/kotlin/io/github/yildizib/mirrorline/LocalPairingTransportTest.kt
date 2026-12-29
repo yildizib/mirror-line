@@ -7,11 +7,14 @@ import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransi
 import io.github.yildizib.mirrorline.client.pairing.application.SourceEligibilityResult
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLink
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
 import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.LinkTransition
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.net.ConnectException
@@ -55,9 +58,42 @@ class LocalPairingTransportTest {
     @Test
     fun malformedCreateOfferBodyIsRejectedOrUnavailableButNeverSucceeds() {
         val api = FakeLocalApi(FakeReply(200, "not json"))
-        val result = runBlocking { pairing(api).createOffer("synthetic-public-key") }
+        val result = runBlocking { pairing(api).createOffer("synthetic-public-key", SourceDevice.of("Google", "Pixel", "15")) }
         assertEquals(listOf("/pairing"), api.paths)
         assertEquals(PairingResult.Rejected, result)
+    }
+
+    @Test
+    fun createOfferSendsTheDeviceModelAndAndroidVersion() {
+        val api = FakeLocalApi(FakeReply(500))
+        runBlocking { pairing(api).createOffer("synthetic-public-key", SourceDevice.of("Google", "Pixel 9", "15")) }
+        val device = JSONObject(api.sentBody).getJSONObject("device")
+        assertEquals("Google Pixel 9", device.getString("model"))
+        assertEquals("15", device.getString("androidVersion"))
+    }
+
+    @Test
+    fun claimSendsTheCommitmentAndNoNonce() {
+        val api = FakeLocalApi(FakeReply(500))
+        val commitment = "c".repeat(64)
+        runBlocking { pairing(api).claim("synthetic-access", offer.offer, "primary-key", commitment) }
+        val sent = JSONObject(api.sentBody)
+        assertEquals(commitment, sent.getString("commitment"))
+        assertEquals(false, sent.has("nonce"))
+    }
+
+    @Test
+    fun revealsGoToTheirOwnPathsWithTheirOwnCredential() {
+        val nonce = PairingNonce("a".repeat(64))
+        val source = FakeLocalApi(FakeReply(204))
+        assertEquals(PairingResult.Success(Unit), runBlocking { pairing(source).revealSource(offer, nonce) })
+        assertEquals(listOf("/pairing/$CHALLENGE/source-reveal"), source.paths)
+        assertEquals("Bearer synthetic-credential", source.connections.single().requestHeaders["Authorization"])
+        assertEquals(nonce.value, JSONObject(source.sentBody).getString("nonce"))
+        val primary = FakeLocalApi(FakeReply(204))
+        runBlocking { pairing(primary).revealPrimary("synthetic-access", CHALLENGE, nonce) }
+        assertEquals(listOf("/pairing/$CHALLENGE/primary-reveal"), primary.paths)
+        assertEquals("Bearer synthetic-access", primary.connections.single().requestHeaders["Authorization"])
     }
 
     @Test

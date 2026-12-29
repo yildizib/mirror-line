@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,6 +16,7 @@ import io.github.yildizib.mirrorline.client.MirrorLineApp
 import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
 import io.github.yildizib.mirrorline.client.localization.LocalLocaleFormats
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -88,6 +90,8 @@ class MainActivity : ComponentActivity() {
         return PairingConnections(
             api,
             keys,
+            SourceDevice.of(Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE),
+            ::newPairingNonce,
             authority,
             AndroidPairingQrControls,
             LocalLinkLifecycleApi(),

@@ -19,6 +19,7 @@ import io.github.yildizib.mirrorline.client.MirrorLineApp
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
 import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
 import io.github.yildizib.mirrorline.client.account.application.SessionStore
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.client.pairing.presentation.PairingConnections
 import kotlinx.coroutines.flow.emptyFlow
 import java.lang.reflect.Proxy
@@ -119,6 +120,8 @@ private fun unusedPairing() =
     PairingConnections(
         gateway = unused(),
         keys = unused(),
+        sourceDevice = SourceDevice.of("Google", "Pixel", "15"),
+        newNonce = { error("unused") },
         authority = unused(),
         qr = unused(),
         links = unused(),

@@ -7,13 +7,16 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
+import io.github.yildizib.mirrorline.pairing.domain.PairingNonce
 import io.github.yildizib.mirrorline.pairing.domain.PairingOffer
 import io.github.yildizib.mirrorline.pairing.domain.PairingParty
+import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Test
@@ -37,6 +40,43 @@ class SourceAuthoritySaveTest {
                 fixture.authority.save(fixture.link(CHALLENGE_NEW))
 
                 assertEquals(CHALLENGE_NEW, fixture.authority.load()?.challengeId())
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun aSavedLinkKeepsTheSourceDeviceAndBothNoncesAcrossALoad() =
+        runBlocking {
+            val fixture = SaveFixture(context)
+            try {
+                val saved = fixture.link(CHALLENGE_OLD)
+                fixture.authority.save(saved)
+
+                val exchange = checkNotNull(fixture.authority.load()).exchange
+                assertEquals(saved.exchange.sourceDevice, exchange.sourceDevice)
+                assertEquals(saved.exchange.sourceNonce, exchange.sourceNonce)
+                assertEquals(saved.exchange.primaryNonce, exchange.primaryNonce)
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun aLinkSavedBeforeTheCommitmentProtocolLoadsWithoutNoncesAndCanBeRemoved() =
+        runBlocking {
+            val fixture = SaveFixture(context)
+            try {
+                fixture.authority.save(fixture.link(CHALLENGE_OLD))
+                fixture.rewriteAsLegacyRecord()
+
+                val loaded = checkNotNull(fixture.authority.load())
+                assertEquals(null, loaded.exchange.sourceNonce)
+                assertEquals(null, loaded.exchange.primaryNonce)
+                assertEquals(CHALLENGE_OLD, loaded.challengeId())
+
+                fixture.authority.clear()
+                assertEquals(null, fixture.authority.load())
             } finally {
                 fixture.close()
             }
@@ -127,10 +167,29 @@ private class SaveFixture(
                 PairingParty("source-save", fingerprint),
                 PairingParty("primary-save", fingerprint),
             )
-        val exchange = PairingExchange(transcript, publicKey, publicKey, 1, null)
+        val exchange = PairingExchange(
+                transcript,
+                publicKey,
+                publicKey,
+                1,
+                null,
+                SourceDevice.of("Google", "Pixel", "15"),
+                "c".repeat(64),
+                PairingNonce("a".repeat(64)),
+                PairingNonce("b".repeat(64)),
+            )
         val approval = PairingApproval(1, EXPIRES_AT, "confirmation-fixture", "authorization-fixture")
         val offer = SourcePairingOffer(transcript.offer, "credential-$challenge", null)
         return LinkedSource(offer, exchange, approval, 1, 0)
+    }
+
+    /** Rewrites the stored record the way the first protocol saved it: no device text, no nonces. */
+    fun rewriteAsLegacyRecord() {
+        val box = AndroidKeystoreBox("mirrorline-pairing-authority")
+        val preferences = context.getSharedPreferences("mirrorline-pairing", Context.MODE_PRIVATE)
+        val record = JSONObject(box.decrypt(checkNotNull(preferences.getString("source_authority", null))).decodeToString())
+        listOf("sourceNonce", "primaryNonce", "sourceModel", "sourceAndroid").forEach(record::remove)
+        check(preferences.edit().putString("source_authority", box.encrypt(record.toString().encodeToByteArray())).commit())
     }
 
     fun markRemovalPending() {
