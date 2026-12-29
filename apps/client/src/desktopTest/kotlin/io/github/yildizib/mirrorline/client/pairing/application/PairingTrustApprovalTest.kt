@@ -86,6 +86,24 @@ class PairingTrustApprovalTest {
         assertEquals(false, trust.hasSourceProof(legacy))
     }
 
+    @Test
+    fun aLinkIsNotVerifiedWhenAKeyDoesNotMatchItsKeyId() {
+        val trust = PairingTrust(FixedKeys("primary-key"), now = { now })
+        val approval = io.github.yildizib.mirrorline.pairing.application.PairingApproval(1, now + 1.days, SIGNATURE, SIGNATURE)
+        val attacker =
+            PairingExchange(
+                transcript, "source-key", "attacker-key", 1, SIGNATURE, DEVICE, "c".repeat(HEX), sourceNonce, primaryNonce,
+            )
+        val otherSource =
+            PairingExchange(
+                transcript, "attacker-key", "primary-key", 1, SIGNATURE, DEVICE, "c".repeat(HEX), sourceNonce, primaryNonce,
+            )
+
+        assertEquals(false, trust.verifyLinked(attacker, approval))
+        assertEquals(false, trust.verifyLinked(otherSource, approval))
+        assertEquals(true, trust.verifyLinked(exchange, approval))
+    }
+
     private fun PairingExchange.copyWith(
         sourceDevice: SourceDevice = this.sourceDevice,
         sourceNonce: PairingNonce? = this.sourceNonce,

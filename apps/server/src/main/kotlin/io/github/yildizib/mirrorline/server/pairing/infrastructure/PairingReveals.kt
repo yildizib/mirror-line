@@ -11,8 +11,10 @@ import java.time.Clock
 import java.util.UUID
 
 /**
- * Stores each phone's nonce once. The Source reveals first. The Main reveals only a nonce that opens
- * its commitment, so the server cannot choose either nonce after it has seen the other.
+ * Stores each phone's nonce once and enforces the order of the rounds: the Source reveals first, and the
+ * Main reveals only a nonce that opens its commitment. This is order enforcement for honest operation. The
+ * phones do not rely on it: a dishonest server is not bound by these checks, and the guarantee against it
+ * comes from the rounds each phone runs itself (commit, reveal, open).
  */
 @Service
 internal class PairingReveals(

@@ -63,7 +63,10 @@ class PairingTrust(
         val transcript = confirmed.transcript
         val confirmation = PairingComparison.agreed(confirmed.terms, nonces, PairingPurpose.PrimaryApproval)
         val record = PairingEncoding.emptySourceAuthorization(transcript, approval.revision, approval.validUntil)
-        return approval.revision == confirmed.revision && (!requireCurrent || now() < approval.validUntil) &&
+        val keysMatch =
+            keys.fingerprint(confirmed.sourcePublicKey) == transcript.source.keyId &&
+                keys.fingerprint(confirmed.primaryPublicKey) == transcript.primary.keyId
+        return keysMatch && approval.revision == confirmed.revision && (!requireCurrent || now() < approval.validUntil) &&
             keys.verify(confirmed.primaryPublicKey, confirmation, approval.confirmationSignature) &&
             keys.verify(confirmed.primaryPublicKey, record, approval.authorizationSignature)
     }

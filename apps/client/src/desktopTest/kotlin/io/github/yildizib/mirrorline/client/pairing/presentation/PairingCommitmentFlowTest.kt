@@ -33,7 +33,8 @@ import kotlin.time.Instant
 // Two phones and a server that can lie: neither phone shows a code or signs before its own round compared.
 class PairingCommitmentFlowTest {
     private val server = FakeServer()
-    private val source = PairingViewModel(connections("source", server, 1), null)
+    private val sourceAuthority = SourceLinkRecordingAuthority(null)
+    private val source = PairingViewModel(connections("source", server, 1, sourceAuthority), null)
     private val primary = PairingViewModel(connections("primary", server, 2), { "token" })
 
     private fun settle(
@@ -182,6 +183,102 @@ class PairingCommitmentFlowTest {
     }
 
     @Test
+    fun aServerThatChangesTheDeviceTextOnBothPhonesGetsNoCodeNoRevealAndNoSignature() {
+        server.device = SourceDevice("Evil Phone", "14")
+        claimed()
+
+        val state = settle(source) { refresh() }
+
+        assertNull(state.comparison)
+        assertNotNull(state.error)
+        assertNull(server.sourceNonce, "the Source never revealed for text it did not offer")
+        settle(source) { confirmSource() }
+        assertEquals(0, server.confirmations)
+        assertNull(sourceAuthority.current)
+    }
+
+    @Test
+    fun anApprovalWithAnotherPrimaryKeyIsNotSaved() {
+        claimed()
+        settle(source) { refresh() }
+        settle(primary) { refresh() }
+        settle(source) { refresh() }
+        settle(source) { confirmSource() }
+        settle(primary) { refresh() }
+        settle(primary) { approve() }
+        server.primaryKey = "attacker-key"
+
+        val state = settle(source) { refresh() }
+
+        assertNotNull(state.error)
+        assertFalse(state.linked)
+        assertNull(sourceAuthority.current, "nothing was saved")
+    }
+
+    @Test
+    fun anEarlierSourceConfirmationDoesNotCountForANewOffer() {
+        claimed()
+        settle(source) { refresh() }
+        settle(primary) { refresh() }
+        settle(source) { refresh() }
+        settle(source) { confirmSource() }
+        assertEquals(1, server.confirmations)
+
+        settle(source) { startSource() }
+        settle(source) { refresh() }
+        val state = settle(source) { refresh() }
+
+        assertFalse(state.sourceConfirmed, "the user has not pressed Codes match for this offer")
+    }
+
+    @Test
+    fun anAbandonedPairingLeavesNoCodeAndNoButtonOnEitherPhone() {
+        claimed()
+        settle(source) { refresh() }
+        settle(primary) { refresh() }
+        assertNotNull(settle(source) { refresh() }.comparison)
+        server.sourceNonce = PairingNonce("8".repeat(HEX))
+
+        val onPrimary = settle(primary) { refresh() }
+        val onSource = settle(source) { refresh() }
+
+        for (state in listOf(onPrimary, onSource)) {
+            assertNotNull(state.error)
+            assertNull(state.comparison)
+            assertNull(state.sourceDevice)
+            assertFalse(state.readyToApprove)
+            assertFalse(state.sourceConfirmed)
+        }
+    }
+
+    @Test
+    fun aNetworkFailureKeepsTheCodeOnScreen() {
+        claimed()
+        settle(source) { refresh() }
+        settle(primary) { refresh() }
+        val shown = settle(source) { refresh() }.comparison
+        server.unavailable = true
+
+        val state = settle(source) { refresh() }
+
+        assertNotNull(state.error)
+        assertEquals(shown, state.comparison)
+    }
+
+    @Test
+    fun aNewClaimThatFailsLeavesNoEarlierCode() {
+        claimed()
+        settle(source) { refresh() }
+        assertNotNull(settle(primary) { refresh() }.comparison)
+
+        val state = settle(primary) { readQr(null) }
+
+        assertNotNull(state.error)
+        assertNull(state.comparison)
+        assertFalse(state.readyToApprove)
+    }
+
+    @Test
     fun aLinkSavedBeforeTheComparisonIsNeverVerifiedAndIsNotDeleted() {
         val saved = sourceLinkFixture()
         val legacy =
@@ -221,6 +318,7 @@ class PairingCommitmentFlowTest {
         var confirmations = 0
         var approvals = 0
         var failNextPrimaryReveal = false
+        var unavailable = false
         val primaryNoncesSent = mutableListOf<PairingNonce>()
         var sourceSignedWith: String? = null
         var approvalSignedWith: String? = null
@@ -298,12 +396,14 @@ class PairingCommitmentFlowTest {
 
         private fun progress() = PairingProgress(commitment?.let { exchange() }, approval, null, null, emptyList())
 
-        override suspend fun sourceProgress(offer: SourcePairingOffer) = PairingResult.Success(progress())
+        override suspend fun sourceProgress(offer: SourcePairingOffer): PairingResult<PairingProgress> =
+            if (unavailable) PairingResult.Unavailable else PairingResult.Success(progress())
 
         override suspend fun primaryProgress(
             accessToken: String,
             challengeId: String,
-        ) = PairingResult.Success(progress())
+        ): PairingResult<PairingProgress> =
+            if (unavailable) PairingResult.Unavailable else PairingResult.Success(progress())
 
         override suspend fun confirmSource(
             offer: SourcePairingOffer,
@@ -367,9 +467,10 @@ class PairingCommitmentFlowTest {
             role: String,
             server: FakeServer,
             seed: Int,
+            authority: SourceLinkRecordingAuthority = SourceLinkRecordingAuthority(null),
         ) = sourceLinkConnections(
             links = SourceLinkScriptedGateway(),
-            authority = SourceLinkRecordingAuthority(null),
+            authority = authority,
             progress = SourceLinkProgressGateway(),
             keys = PhoneKeys("$role-key"),
         ).let {

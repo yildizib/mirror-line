@@ -63,6 +63,7 @@ internal class PairingViewModel(
     var sourceReading: SourceLinkReading? = null
         private set
     private var sourceConfirmation: String? = null
+    private var offeredDevice: SourceDevice? = null
     private var sourceRound: SourceRound? = null
     private var primaryRound: PrimaryRound? = null
     private var compared: ComparedPairing? = null
@@ -93,6 +94,8 @@ internal class PairingViewModel(
             sourceOffer = created
             exchange = null
             compared = null
+            sourceConfirmation = null
+            offeredDevice = connections.sourceDevice
             sourceRound = SourceRound(connections.newNonce(), digest)
             primaryRound = null
             PairingUiState(offer = created.offer, manualCode = created.manualCode)
@@ -101,6 +104,7 @@ internal class PairingViewModel(
 
     fun readManual(input: String) {
         launch {
+            mutableState.value = state.value.withoutComparison()
             val code = ManualPairingCode.normalize(input) ?: throw PairingRejected()
             val round = newPrimaryRound()
             val claimed =
@@ -114,6 +118,7 @@ internal class PairingViewModel(
 
     fun readQr(offer: PairingOffer?) {
         launch {
+            mutableState.value = state.value.withoutComparison()
             val scanned = offer ?: throw PairingRejected()
             val token = currentAccessToken
             // A scan repeated after a lost response keeps its round, so the claim keeps its one commitment.
@@ -186,6 +191,8 @@ internal class PairingViewModel(
         sourceRound = null
         sourceOffer = null
         compared = null
+        sourceConfirmation = null
+        offeredDevice = null
         return round
     }
 
@@ -196,6 +203,8 @@ internal class PairingViewModel(
         val sourceConfirmed = sourceConfirmation?.let { it == snapshot.sourceProof } == true
         if (approval != null) return saveLinkedSource(offer, snapshot, approval, sourceConfirmed, progress.consent)
         val terms = trust.checkOffer(snapshot, offer.offer, onPrimary = false) ?: throw PairingRejected()
+        // The Source signs only the device text it sent with this offer.
+        if (terms.sourceDevice != offeredDevice) abandon()
         exchange = keep(snapshot)
         val agreed = compareOnSource(terms, snapshot, offer)
         return state.value.copy(
@@ -231,9 +240,11 @@ internal class PairingViewModel(
         consent: SignedSourceConsent?,
     ): PairingUiState {
         val agreed = compared
+        if (snapshot.sourceDevice != offeredDevice) abandon()
         val confirmed =
             exchange?.takeIf {
                 agreed != null && sourceConfirmed && snapshot.agreesWith(agreed) && it.agreesWith(agreed) &&
+                    snapshot.isSameExchangeAs(it) && trust.hasSourceProof(snapshot) &&
                     trust.verifyLinked(snapshot, approval)
             } ?: throw PairingRejected()
         val verified = trust.verifiedConsent(confirmed, consent) ?: throw PairingRejected()
@@ -284,7 +295,9 @@ internal class PairingViewModel(
         sourceRound = null
         primaryRound = null
         roundChallenge = null
-        throw PairingRejected()
+        sourceConfirmation = null
+        offeredDevice = null
+        throw PairingAbandoned()
     }
 
     private fun keep(latest: PairingExchange): PairingExchange {
@@ -301,8 +314,10 @@ internal class PairingViewModel(
                 val next =
                     try {
                         block()
+                    } catch (_: PairingAbandoned) {
+                        state.value.withoutComparison().copy(error = REJECTED_MESSAGE)
                     } catch (_: PairingRejected) {
-                        state.value.copy(error = "Pairing could not be verified. Check both devices or start again.")
+                        state.value.copy(error = REJECTED_MESSAGE)
                     } catch (_: PairingUnavailable) {
                         state.value.copy(error = "Pairing service unavailable. Try again.")
                     } catch (_: PairingStorageException) {
@@ -316,7 +331,19 @@ internal class PairingViewModel(
 private fun PairingExchange.agreesWith(compared: ComparedPairing): Boolean =
     terms == compared.terms && (nonces == null || nonces == compared.nonces)
 
-private class PairingRejected : Exception()
+private const val REJECTED_MESSAGE = "Pairing could not be verified. Check both devices or start again."
+
+/** A pairing that cannot continue: no code and no button may stay on screen. */
+private fun PairingUiState.withoutComparison() =
+    copy(comparison = null, sourceDevice = null, readyToApprove = false, sourceConfirmed = false)
+
+/** The latest exchange must still be the one this phone kept: same keys and same revision. */
+private fun PairingExchange.isSameExchangeAs(kept: PairingExchange): Boolean =
+    revision == kept.revision && sourcePublicKey == kept.sourcePublicKey && primaryPublicKey == kept.primaryPublicKey
+
+private open class PairingRejected : Exception()
+
+private class PairingAbandoned : PairingRejected()
 
 private class PairingUnavailable : Exception()
 
