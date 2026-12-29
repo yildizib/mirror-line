@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.Lifecycle
+import io.github.yildizib.mirrorline.client.AppLaunch
 import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.MirrorLineApp
 import io.github.yildizib.mirrorline.client.account.application.SessionLifecycle
@@ -25,28 +26,39 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val demoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        val accounts =
-            if (demoEnabled && intent.getBooleanExtra("local_registration", false)) {
-                val api = LocalAccountApi(installationId())
-                val session = SessionLifecycle(api, AndroidSessionStore(applicationContext))
-                LocalAccountConnections(api, api, session, LocalAccountSecurityApi())
-            } else {
-                null
-            }
-        val pairing = accounts?.let { createPairingConnections() }
+        val launch = createLaunch(chooseLaunchMode(isDebuggable(), intent.extras))
         val language = AndroidLanguageSettings(this)
         setContent {
             CompositionLocalProvider(LocalLocaleFormats provides AndroidLocaleFormats()) {
                 MirrorLineApp(
-                    demoEnabled = demoEnabled,
-                    localAccounts = accounts,
-                    pairing = pairing,
+                    launch = launch,
                     language = language,
                 )
             }
         }
     }
+
+    private fun isDebuggable() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    private fun createLaunch(mode: LaunchMode): AppLaunch =
+        when (mode) {
+            LaunchMode.Live -> {
+                val api = LocalAccountApi(installationId())
+                val session = SessionLifecycle(api, AndroidSessionStore(applicationContext))
+                AppLaunch.Live(
+                    LocalAccountConnections(api, api, session, LocalAccountSecurityApi()),
+                    createPairingConnections(),
+                )
+            }
+
+            LaunchMode.Demo -> {
+                AppLaunch.Demo
+            }
+
+            LaunchMode.Unavailable -> {
+                AppLaunch.Unavailable
+            }
+        }
 
     // Keep platform wiring visible at the Android composition root.
     @Suppress("LongMethod")
