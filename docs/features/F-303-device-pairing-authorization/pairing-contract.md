@@ -32,6 +32,16 @@ that access; it never appears in the QR and cannot access account APIs.
    create a record. A duplicate acknowledgement may show the original
    result without creating or granting anything again.
 
+## One Main per Source
+
+The server refuses an approval while the same Source key has a live link,
+whichever Main holds it. A suspended link is live. A removed or expired link,
+or one retired by a new account authority generation, is not. Approval takes
+a transaction lock on the Source key before it checks, so two Mains cannot
+both succeed. The refused Main gets the same response as for any other invalid
+approval. The unauthenticated offer does not report whether a key is linked.
+The Source removes its own link before it pairs with another Main.
+
 ## Encoding, authority and freshness
 
 - Use Ed25519 through platform/library adapters. The signed format uses a

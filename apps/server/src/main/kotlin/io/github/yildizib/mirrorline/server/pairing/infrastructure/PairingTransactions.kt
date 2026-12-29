@@ -160,12 +160,11 @@ internal class PairingTransactions(
             exchange?.let {
                 it.confirmation.confirmSource(it.claimed, checkNotNull(challenge.sourceProof), now.toKotlinInstant())
             }
-        return if (confirmed == null || !exchange.confirmation.authorize(confirmed, approval, now.toKotlinInstant())) {
-            false
-        } else {
-            storeApproval(challenge, primary, approval, now)
-            true
-        }
+        val authorized =
+            confirmed != null && exchange.confirmation.authorize(confirmed, approval, now.toKotlinInstant())
+        val approved = authorized && sources.lockUnlinkedSource(challenge.sourceKey, now)
+        if (approved) storeApproval(challenge, primary, approval, now)
+        return approved
     }
 
     private fun storeApproval(

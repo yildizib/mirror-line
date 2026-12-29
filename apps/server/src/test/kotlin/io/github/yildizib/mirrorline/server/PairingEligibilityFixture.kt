@@ -58,6 +58,8 @@ internal class PairingEligibilityFixture(
 
     fun newPrimaryKey(): KeyPair = keys.generateKeyPair()
 
+    fun newSourceKey(): KeyPair = keys.generateKeyPair()
+
     fun mainSession(alias: String): Pair<String, String> {
         post("/accounts", """{"email":"$alias@example.test","password":"Good-123"}""")
         outbox.dispatch()
@@ -146,8 +148,8 @@ internal class PairingEligibilityFixture(
     fun pendingLink(
         token: String,
         primary: KeyPair,
+        source: KeyPair = newSourceKey(),
     ): PendingLink {
-        val source = keys.generateKeyPair()
         val offer = post("/pairing", """{"publicKey":"${encoder.encodeToString(source.public.encoded)}"}""")
         check(offer.statusCode() == 200) { "offer returned ${offer.statusCode()}" }
         val issued = JsonMapper.shared().readTree(offer.body())
@@ -167,11 +169,18 @@ internal class PairingEligibilityFixture(
     fun link(
         token: String,
         primary: KeyPair,
+        source: KeyPair = newSourceKey(),
     ): PendingLink {
-        val pending = pendingLink(token, primary)
+        val pending = pendingLink(token, primary, source)
         check(submitApproval(token, pending, approvalBody(primary, pending)) == 204) { "approval rejected" }
         return pending
     }
+
+    fun approve(
+        token: String,
+        primary: KeyPair,
+        link: PendingLink,
+    ): Int = submitApproval(token, link, approvalBody(primary, link))
 
     fun approvalBody(
         primary: KeyPair,
