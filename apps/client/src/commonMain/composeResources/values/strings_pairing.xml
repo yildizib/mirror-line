@@ -1,3 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sms_failed_nothing_sent">Android could not send the SMS. Nothing was sent.</string>
+    <string name="sms_outcome_uncertain">The SMS may have been partly or fully sent. Check the recipient before sending again.</string>
+    <string name="sms_send_again_action">Send again anyway</string>
+    <string name="sms_send_again_title">Send this SMS again?</string>
+    <string name="sms_send_again_consequence">The earlier SMS may already have reached the recipient. Sending again can deliver the text twice.</string>
+    <string name="sms_send_again_confirm">Send again</string>
+    <string name="sms_send_again_cancel">Keep waiting</string>
+    <string name="sms_send_again_released">The earlier SMS was set aside. You can send it again.</string>
 </resources>

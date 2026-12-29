@@ -108,3 +108,20 @@ data class SmsAction(
 }
 
 enum class SmsActionStatus { Unknown, Rejected, Pending, Sent, Failed, Uncertain }
+
+/**
+ * Final outcome once every part of a multi-part SMS has reported. Failed means nothing was sent, so a
+ * resend cannot duplicate text. If only some parts failed, the others may already be delivered, so the
+ * outcome is Uncertain and must not be resent without a deliberate user choice.
+ */
+fun smsMultipartOutcome(
+    parts: Int,
+    failedParts: Int,
+): SmsActionStatus {
+    require(parts > 0 && failedParts in 0..parts) { "Invalid SMS part counts" }
+    return when (failedParts) {
+        0 -> SmsActionStatus.Sent
+        parts -> SmsActionStatus.Failed
+        else -> SmsActionStatus.Uncertain
+    }
+}

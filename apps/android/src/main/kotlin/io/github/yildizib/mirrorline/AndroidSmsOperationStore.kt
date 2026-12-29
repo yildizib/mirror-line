@@ -8,6 +8,7 @@ import androidx.core.database.sqlite.transaction
 import io.github.yildizib.mirrorline.sms.application.SmsOperationStore
 import io.github.yildizib.mirrorline.sms.domain.SmsActionStatus
 import io.github.yildizib.mirrorline.sms.domain.SmsOperation
+import io.github.yildizib.mirrorline.sms.domain.smsMultipartOutcome
 import org.json.JSONArray
 import java.security.MessageDigest
 
@@ -132,19 +133,19 @@ private fun SQLiteDatabase.hasParts(key: String): Boolean =
     rawQuery("SELECT 1 FROM sms_operation_part WHERE operation_key = ? LIMIT 1", arrayOf(key)).use { it.moveToFirst() }
 
 private fun SQLiteDatabase.completeMultipart(key: String) {
-    val (remaining, failures) =
+    val (total, remaining, failures) =
         rawQuery(
             """
-            SELECT count(*) - count(sent), count(CASE WHEN sent = 0 THEN 1 END)
+            SELECT count(*), count(*) - count(sent), count(CASE WHEN sent = 0 THEN 1 END)
             FROM sms_operation_part WHERE operation_key = ?
             """.trimIndent(),
             arrayOf(key),
         ).use { rows ->
             check(rows.moveToFirst())
-            rows.getInt(0) to rows.getInt(1)
+            Triple(rows.getInt(0), rows.getInt(1), rows.getInt(2))
         }
     if (remaining == 0) {
-        val status = if (failures == 0) SmsActionStatus.Sent else SmsActionStatus.Failed
+        val status = smsMultipartOutcome(total, failures)
         val values = ContentValues().apply { put("status", status.name) }
         val states = arrayOf(key, SmsActionStatus.Pending.name, SmsActionStatus.Uncertain.name)
         update(OPERATIONS, values, PENDING_OPERATION, states)

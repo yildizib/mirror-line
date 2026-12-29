@@ -61,7 +61,7 @@ private fun NewSmsDialog(
         text = {
             Column {
                 if (showFields) NewSmsFields(editor, outgoing.busy)
-                outgoing.message?.let { Text(it) }
+                OutgoingSmsMessage(outgoing)
             }
         },
         confirmButton = { SendNewSms(editor, outgoing, resolve) },
@@ -117,6 +117,7 @@ private fun SendNewSms(
     val sim = editor.sim
     if (outgoing.awaitingStatus) {
         TextButton(onClick = { outgoing.recover(resolve) }, enabled = !outgoing.busy) { Text("Check SMS status") }
+        ResendAnywayButton(outgoing)
     } else if (!outgoing.sent && destination != null && sim != null) {
         TextButton(
             onClick = { outgoing.send(destination, sim, editor.body, resolve) },

@@ -5,6 +5,9 @@ import io.github.yildizib.mirrorline.client.pairing.application.SmsDraftKey
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
 import io.github.yildizib.mirrorline.client.pairing.application.SmsPendingKey
 import io.github.yildizib.mirrorline.client.pairing.application.SmsPendingOperations
+import io.github.yildizib.mirrorline.client.resources.Res
+import io.github.yildizib.mirrorline.client.resources.sms_failed_nothing_sent
+import io.github.yildizib.mirrorline.client.resources.sms_outcome_uncertain
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.sms.application.SmsActionResult
 import io.github.yildizib.mirrorline.sms.application.SmsOnlineActionTransport
@@ -116,13 +119,12 @@ class SmsReplyResendEvidenceTest {
         }
 
     /**
-     * Observed DEFECT: after a Failed result (some SMS parts unconfirmed, others may already be sent),
-     * the pending reply is released and the same text is sent again with a new operation ID. The Source
-     * does not dedupe across operation IDs, so two physical sends happen. This test records that behavior.
-     * Safe behavior: keep the reply blocked until the outcome is confirmed, or ask the user before resending.
+     * Fixed: the Source now reports Failed only when every part failed, so nothing was sent and a plain
+     * resend with a new operation ID cannot duplicate text. (Before the fix a partial failure also
+     * reported Failed and the same text was sent again.)
      */
     @Test
-    fun failedResultReleasesThePendingReplyAndTheSameTextIsSentAgainWithANewOperation() =
+    fun totalFailureReleasesTheReplyBecauseNothingWasSent() =
         runTest(dispatcher) {
             val composer = SmsComposeViewModel(key, MemoryPendingOperations())
             advanceUntilIdle()
@@ -131,17 +133,70 @@ class SmsReplyResendEvidenceTest {
             composer.send(destination, sim, TEXT) { source.transport }
             advanceUntilIdle()
             assertFalse(composer.awaitingStatus)
+            assertFalse(composer.outcomeUncertain)
             assertTrue(composer.canSend(TEXT))
+            assertEquals(Res.string.sms_failed_nothing_sent, composer.notice)
+        }
 
-            source.platformOutcome = SmsActionStatus.Sent
+    /**
+     * A partial outcome (some parts may be delivered) arrives as Uncertain. It stays pending, is shown as
+     * uncertain, and a normal send is refused.
+     */
+    @Test
+    fun partialOutcomeStaysPendingAndIsShownAsUncertain() =
+        runTest(dispatcher) {
+            val composer = SmsComposeViewModel(key, MemoryPendingOperations())
+            advanceUntilIdle()
+            source.platformOutcome = SmsActionStatus.Uncertain
+
             composer.send(destination, sim, TEXT) { source.transport }
             advanceUntilIdle()
 
-            val sentOperations = source.physicalSends.map { it.operation.operationId }.toSet()
-            val sentBodies = source.physicalSends.map { it.body }.toSet()
-            assertEquals(2, source.physicalSends.size, "physical sends")
-            assertEquals(2, sentOperations.size, "distinct operation IDs")
-            assertEquals(setOf(TEXT), sentBodies)
+            assertTrue(composer.awaitingStatus)
+            assertTrue(composer.outcomeUncertain)
+            assertFalse(composer.canSend(TEXT))
+            assertEquals(Res.string.sms_outcome_uncertain, composer.notice)
+        }
+
+    /** Only a deliberate release after a reported Uncertain outcome allows another send, as a new operation. */
+    @Test
+    fun deliberateReleaseAfterUncertainOutcomeAllowsOneNewSend() =
+        runTest(dispatcher) {
+            val pending = MemoryPendingOperations()
+            val composer = SmsComposeViewModel(key, pending)
+            advanceUntilIdle()
+            source.platformOutcome = SmsActionStatus.Uncertain
+            composer.send(destination, sim, TEXT) { source.transport }
+            advanceUntilIdle()
+
+            composer.allowResendAfterUncertainOutcome()
+            advanceUntilIdle()
+
+            assertFalse(composer.awaitingStatus)
+            assertFalse(composer.outcomeUncertain)
+            assertTrue(composer.canSend(TEXT))
+            assertEquals(null, pending.load(key))
+            source.platformOutcome = SmsActionStatus.Sent
+            composer.send(destination, sim, TEXT) { source.transport }
+            advanceUntilIdle()
+            assertEquals(2, source.physicalSends.size)
+        }
+
+    /** The release is refused while the outcome is only waiting or lost, so it cannot bypass a status check. */
+    @Test
+    fun releaseIsRefusedUnlessTheOutcomeIsKnownUncertain() =
+        runTest(dispatcher) {
+            val composer = SmsComposeViewModel(key, MemoryPendingOperations())
+            advanceUntilIdle()
+            source.responseLost = true
+            composer.send(destination, sim, TEXT) { source.transport }
+            advanceUntilIdle()
+
+            composer.allowResendAfterUncertainOutcome()
+            advanceUntilIdle()
+
+            assertTrue(composer.awaitingStatus)
+            assertFalse(composer.canSend(TEXT))
         }
 
     /**

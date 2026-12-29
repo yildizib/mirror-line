@@ -124,6 +124,17 @@ class AndroidSmsOperationStoreTest {
     }
 
     @Test
+    fun everyPartFailingIsAFailureWithNothingSent() {
+        AndroidSmsOperationStore(context, FIXTURE_DATABASE).use { store ->
+            assertTrue(store.claim(operation))
+            assertTrue(store.prepareParts(operation, 2))
+            store.recordPart(operation.callbackKey(), 0, false)
+            store.recordPart(operation.callbackKey(), 1, false)
+            assertEquals(SmsActionStatus.Failed, store.status(operation))
+        }
+    }
+
+    @Test
     fun aFailedPartCannotBeOverwrittenByALaterDuplicateResult() {
         AndroidSmsOperationStore(context, FIXTURE_DATABASE).use { store ->
             assertTrue(store.claim(operation))
@@ -131,7 +142,7 @@ class AndroidSmsOperationStoreTest {
             store.recordPart(operation.callbackKey(), 0, false)
             store.recordPart(operation.callbackKey(), 1, true)
             store.recordPart(operation.callbackKey(), 0, true)
-            assertEquals(SmsActionStatus.Failed, store.status(operation))
+            assertEquals(SmsActionStatus.Uncertain, store.status(operation))
         }
     }
 }
