@@ -21,6 +21,13 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <service android:name=".AndroidCallScreeningService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
         <receiver android:name=".AndroidSmsSentReceiver" android:exported="false" />
         <receiver android:name=".AndroidSmsNotificationReceiver" android:exported="false" />
         <receiver
