@@ -7,9 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteException
 import android.provider.Telephony
-import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager
-import android.telephony.TelephonyManager
 import android.util.Log
 import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import io.github.yildizib.mirrorline.sms.domain.SmsDirection
@@ -21,7 +19,6 @@ import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
-import java.util.Locale
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -96,7 +93,7 @@ class AndroidSmsReceiver : BroadcastReceiver() {
             null
         } else {
             val raw = sender?.takeIf { it.isNotBlank() }
-            val address = raw?.let { normalizedAddress(context, subscription, it) }
+            val address = raw?.let { context.callerNumber(subscription, it) }
             SmsEvent(
                 SmsEvent.VERSION,
                 sim,
@@ -113,20 +110,6 @@ class AndroidSmsReceiver : BroadcastReceiver() {
         context: Context,
         numbers: List<String>,
     ) = AndroidSourceContacts(context).cardFor(*numbers.toTypedArray())
-
-    private fun normalizedAddress(
-        context: Context,
-        subscription: Int,
-        address: String,
-    ): String {
-        val country =
-            context
-                .getSystemService(TelephonyManager::class.java)
-                ?.createForSubscriptionId(subscription)
-                ?.simCountryIso
-                ?.uppercase(Locale.ROOT)
-        return country?.let { PhoneNumberUtils.formatNumberToE164(address, it) } ?: address
-    }
 
     @Suppress("DEPRECATION")
     private fun broadcastId(
