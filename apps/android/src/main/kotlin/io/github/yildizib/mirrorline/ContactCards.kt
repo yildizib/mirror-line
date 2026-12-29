@@ -61,13 +61,6 @@ internal class ContactCards(
         return sealed?.let { open(scope, key, it) }
     }
 
-    fun deleteScope(
-        database: SQLiteDatabase,
-        scope: String,
-    ) {
-        database.delete(table, "scope = ?", arrayOf(scope))
-    }
-
     /** Removes the cards of numbers that no retained message of this scope mentions any more. */
     fun dropOrphans(
         database: SQLiteDatabase,

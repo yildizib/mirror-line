@@ -135,9 +135,6 @@ internal class AndroidSmsInbox(
     internal var contactLoads = 0
         private set
 
-    /** Removes every received contact card of one link, for example when that link or account is removed. */
-    fun deleteContacts(scope: SmsHistoryScope) = cards.deleteScope(writableDatabase, scope.storageKey)
-
     fun page(
         scopes: List<SmsHistoryScope>,
         query: String = "",

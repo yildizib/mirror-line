@@ -126,24 +126,6 @@ class AndroidCallContactCardTest {
     }
 
     @Test
-    fun deletingTheScopeRemovesItsCardsOnly() {
-        store().use { store ->
-            store.commit(call(ContactCard("Gone", null)))
-            store.commit(call(ContactCard("Kept", null)), on = "scope-b")
-            store.deleteContacts(scope)
-            assertNull(store.history(scope).single().contact)
-            assertEquals(
-                "Kept",
-                store
-                    .history("scope-b")
-                    .single()
-                    .contact
-                    ?.name,
-            )
-        }
-    }
-
-    @Test
     fun theCardGoesWhenTheLastCallOfThatNumberExpires() {
         store().use { store ->
             store.commit(call(ContactCard("Gone", null), now - 1.hours))

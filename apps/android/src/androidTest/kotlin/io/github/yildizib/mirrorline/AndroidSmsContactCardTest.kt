@@ -133,17 +133,6 @@ class AndroidSmsContactCardTest {
     }
 
     @Test
-    fun deletingTheScopeRemovesItsCardsOnly() {
-        inbox().use { inbox ->
-            inbox.commit(sms(ContactCard("Test Person", null)))
-            inbox.commit(sms(ContactCard("Other", null)), scope("account-b"))
-            inbox.deleteContacts(scope)
-            assertNull(inbox.contactFor(scope, number))
-            assertEquals("Other", inbox.contactFor(scope("account-b"), number)?.name)
-        }
-    }
-
-    @Test
     fun theCardGoesWhenTheLastMessageOfThatNumberExpires() {
         inbox().use { inbox ->
             inbox.commit(sms(ContactCard("Gone", null), now - 20.days))

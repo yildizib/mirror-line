@@ -197,9 +197,6 @@ internal class AndroidCallStore(
             retained.map { event -> event.caller?.let { event.copy(contact = cards.find(this, scope, it)) } ?: event }
         }
 
-    /** Removes every received call contact of one link, for example when that link or account is removed. */
-    fun deleteContacts(scope: String) = cards.deleteScope(writableDatabase, scope)
-
     fun clearSource() {
         writableDatabase.transaction {
             delete("call_grant", null, null)
