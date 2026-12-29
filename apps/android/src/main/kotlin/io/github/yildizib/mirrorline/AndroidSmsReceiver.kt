@@ -98,26 +98,12 @@ class AndroidSmsReceiver : BroadcastReceiver() {
             SmsEvent(
                 SmsEvent.VERSION,
                 sim,
-                sender?.takeIf { it.isNotBlank() }?.let { normalizedAddress(context, subscription, it) },
+                sender?.takeIf { it.isNotBlank() }?.let { context.callerNumber(subscription, it) },
                 SmsDirection.Incoming,
                 Instant.fromEpochMilliseconds(first.timestampMillis),
                 parts.joinToString("") { it.messageBody },
             )
         }
-    }
-
-    private fun normalizedAddress(
-        context: Context,
-        subscription: Int,
-        address: String,
-    ): String {
-        val country =
-            context
-                .getSystemService(TelephonyManager::class.java)
-                ?.createForSubscriptionId(subscription)
-                ?.simCountryIso
-                ?.uppercase(Locale.ROOT)
-        return country?.let { PhoneNumberUtils.formatNumberToE164(address, it) } ?: address
     }
 
     @Suppress("DEPRECATION")
