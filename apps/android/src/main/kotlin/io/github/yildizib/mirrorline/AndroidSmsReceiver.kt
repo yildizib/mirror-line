@@ -95,16 +95,24 @@ class AndroidSmsReceiver : BroadcastReceiver() {
         return if (parts.any { it == null || it.originatingAddress != sender || it.messageBody == null }) {
             null
         } else {
+            val raw = sender?.takeIf { it.isNotBlank() }
+            val address = raw?.let { normalizedAddress(context, subscription, it) }
             SmsEvent(
                 SmsEvent.VERSION,
                 sim,
-                sender?.takeIf { it.isNotBlank() }?.let { normalizedAddress(context, subscription, it) },
+                address,
                 SmsDirection.Incoming,
                 Instant.fromEpochMilliseconds(first.timestampMillis),
                 parts.joinToString("") { it.messageBody },
+                raw?.let { contactFor(context, listOfNotNull(it, address).distinct()) },
             )
         }
     }
+
+    private fun contactFor(
+        context: Context,
+        numbers: List<String>,
+    ) = AndroidSourceContacts(context).cardFor(*numbers.toTypedArray())
 
     private fun normalizedAddress(
         context: Context,

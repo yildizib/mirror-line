@@ -43,4 +43,4 @@ internal class AndroidSmsContactNames(
     }
 }
 
-private fun String.looksLikePhoneNumber(): Boolean = any { it.isDigit() } && all { it.isDigit() || it in "+-(). " }
+internal fun String.looksLikePhoneNumber(): Boolean = any { it.isDigit() } && all { it.isDigit() || it in "+-(). " }
