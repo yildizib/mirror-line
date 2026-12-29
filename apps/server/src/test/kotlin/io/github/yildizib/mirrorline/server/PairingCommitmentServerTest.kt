@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.pairing.domain.PairingNonces
 import io.github.yildizib.mirrorline.pairing.domain.PairingPurpose
 import io.github.yildizib.mirrorline.pairing.domain.PairingTranscript
 import io.github.yildizib.mirrorline.server.account.infrastructure.VerificationMailPoller
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingChallengePurge
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PrimaryTransferTransactions
 import org.assertj.core.api.Assertions.assertThat
@@ -40,6 +41,8 @@ import java.util.UUID
 )
 @Testcontainers
 @ExtendWith(OutputCaptureExtension::class)
+// One class shares one database and clock for the whole commitment protocol.
+@Suppress("LargeClass")
 class PairingCommitmentServerTest {
     @LocalServerPort
     private var port: Int = 0
@@ -58,6 +61,9 @@ class PairingCommitmentServerTest {
 
     @Autowired
     private lateinit var progress: PairingProgress
+
+    @Autowired
+    private lateinit var purge: PairingChallengePurge
 
     private lateinit var fixture: PairingEligibilityFixture
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -130,6 +136,38 @@ class PairingCommitmentServerTest {
         val signature = fixture.handshake.sign(source, PairingComparison.agreed(terms, nonces, purpose))
         val body = """{"signature":"$signature"}"""
         return fixture.api("/pairing/$id/source-confirmation", body, credential).statusCode()
+    }
+
+    @Test
+    fun `an offer that expired a day ago and was never consumed is purged and nothing else is`() {
+        clock.advance(Duration.ofDays(2))
+        purge.purgeExpired()
+        val old = started("purge-old")
+        val oldClaimed = started("purge-claimed")
+        assertThat(oldClaimed.claim()).isEqualTo(200)
+        val consumed = started("purge-consumed")
+        assertThat(consumed.claim()).isEqualTo(200)
+        database.update(
+            "update pairing_challenge set source_proof = ?, consumed_at = issued_at where public_id = ?",
+            "p".repeat(88),
+            UUID.fromString(consumed.id),
+        )
+        clock.advance(Duration.ofHours(23))
+        val recent = started("purge-recent")
+        clock.advance(Duration.ofHours(2))
+
+        assertThat(purge.purgeExpired()).isEqualTo(2)
+
+        assertThat(exists(old.id)).isFalse()
+        assertThat(exists(oldClaimed.id)).isFalse()
+        assertThat(exists(consumed.id)).isTrue()
+        assertThat(exists(recent.id)).isTrue()
+        assertThat(purge.purgeExpired()).isZero()
+    }
+
+    private fun exists(id: String): Boolean {
+        val sql = "select count(*) from pairing_challenge where public_id = ?"
+        return database.queryForObject(sql, Int::class.java, UUID.fromString(id)) == 1
     }
 
     @Test
