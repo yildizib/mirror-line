@@ -199,12 +199,7 @@ private fun Notification.excludedFromMirroring(): Boolean =
 private fun Notification.content(id: NotificationId, label: String, canReply: Boolean): NotificationContent {
     val title = extras.getCharSequence(Notification.EXTRA_TITLE).label()
     val conversation = (shortcutId ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: group).label()
-    val messages =
-        extras
-            .getParcelableArray(Notification.EXTRA_MESSAGES)
-            ?.let(Notification.MessagingStyle.Message::getMessagesFromBundleArray)
-            .orEmpty()
-    val details = messages.takeLast(MESSAGE_LIMIT).mapNotNull { message -> message.mirrored(id) }.distinctBy { it.id }
+    val details = mirroredMessages(id)
     val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
     val body = (bigText ?: extras.getCharSequence(Notification.EXTRA_TEXT)).body()
     val text =
@@ -213,6 +208,17 @@ private fun Notification.content(id: NotificationId, label: String, canReply: Bo
         }
     val replyAvailable = canReply && selectReplyAction(id.app) != null
     return NotificationContent(label.ifBlank { id.app.id }, conversation, title, text, replyAvailable)
+}
+
+/** The last messages of a messaging-style notification, as the Source mirrors them. */
+@Suppress("DEPRECATION") // The legacy Bundle overload also supports Android API 26–32.
+internal fun Notification.mirroredMessages(id: NotificationId): List<NotificationMessage> {
+    val messages =
+        extras
+            .getParcelableArray(Notification.EXTRA_MESSAGES)
+            ?.let(Notification.MessagingStyle.Message::getMessagesFromBundleArray)
+            .orEmpty()
+    return messages.takeLast(MESSAGE_LIMIT).mapNotNull { message -> message.mirrored(id) }.distinctBy { it.id }
 }
 
 @Suppress("DEPRECATION") // Older Android versions expose sender as text.
