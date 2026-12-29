@@ -55,4 +55,12 @@ class SmsEventJsonTest {
         assertNull(SmsEventJson.decode(header, byteArrayOf(0xff.toByte())))
         assertNull(SmsEventJson.decode(header, "{".encodeToByteArray()))
     }
+
+    @Test
+    fun currentDecoderIgnoresAnUnknownField() {
+        val json =
+            JSONObject(SmsEventJson.encode(event).decodeToString())
+                .put("futureField", JSONObject().put("name", "x"))
+        assertEquals(event, SmsEventJson.decode(header, json.toString().encodeToByteArray()))
+    }
 }

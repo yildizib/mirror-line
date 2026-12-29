@@ -1,5 +1,6 @@
 package io.github.yildizib.mirrorline.sms.domain
 
+import io.github.yildizib.mirrorline.contacts.domain.ContactCard
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryHeader
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryPurpose
 import kotlin.time.Instant
@@ -32,6 +33,8 @@ data class SmsEvent(
     val direction: SmsDirection,
     val occurredAt: Instant,
     val body: String,
+    /** The saved name and photo for [peerAddress] on the Source, when it shares them. */
+    val contact: ContactCard? = null,
 ) {
     init {
         // The adapter supplies a normalized address, or the preserved original value.

@@ -19,6 +19,7 @@ internal object SmsEventJson {
             .put("direction", event.direction.name.lowercase())
             .put("occurredAt", event.occurredAt.toString())
             .put("body", event.body)
+            .putContact(event.contact)
             .toString()
             .encodeToByteArray()
 
@@ -53,6 +54,7 @@ internal object SmsEventJson {
             requireNotNull(SmsDirection.entries.firstOrNull { it.name.lowercase() == direction }),
             Instant.parse(string("occurredAt")),
             string("body"),
+            contact(),
         )
     }
 
