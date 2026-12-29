@@ -45,7 +45,8 @@ class PairingConnections(
     val mirroredNotificationAccess: (@Composable () -> Unit)? = null,
     val copyCallNumber: ((String) -> Unit)? = null,
     val sourceNotificationControls: (@Composable (SourceNotificationAccess) -> Unit)? = null,
-    val notificationReply: (suspend (VerifiedLiveActionLink, NotificationReply) -> NotificationReplyResult)? = null,
+    val notificationReply: (suspend (VerifiedLiveActionLink, NotificationReply, String) -> NotificationReplyResult)? =
+        null,
     val sourceDeviceStatus: Flow<DeviceStatus>? = null,
     val captureDeviceStatus: (suspend (StatusCaptureScope, DeviceStatus) -> Unit)? = null,
     val readDeviceStatus: (suspend (VerifiedDeliveryLink) -> DeviceStatus?)? = null,

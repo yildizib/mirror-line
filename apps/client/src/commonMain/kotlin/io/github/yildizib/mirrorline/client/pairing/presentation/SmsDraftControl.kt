@@ -137,7 +137,7 @@ private fun DraftFields(
             )
             Text(edits.status)
         }
-        outgoing?.message?.let { Text(it) }
+        outgoing?.let { OutgoingSmsMessage(it) }
     }
 }
 
@@ -153,6 +153,7 @@ private fun SmsReplyButton(
         TextButton(onClick = { outgoing.recover(reply.transport) }, enabled = !outgoing.busy) {
             Text("Check reply status")
         }
+        ResendAnywayButton(outgoing)
     } else {
         val destination = SmsDestination.Reply(reply.originalMessageId)
         TextButton(

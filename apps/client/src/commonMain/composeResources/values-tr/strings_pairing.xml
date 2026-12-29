@@ -1,3 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sms_failed_nothing_sent">Android SMS’i gönderemedi. Hiçbir şey gönderilmedi.</string>
+    <string name="sms_outcome_uncertain">SMS kısmen veya tamamen gönderilmiş olabilir. Tekrar göndermeden önce alıcıyı kontrol edin.</string>
+    <string name="sms_send_again_action">Yine de tekrar gönder</string>
+    <string name="sms_send_again_title">Bu SMS tekrar gönderilsin mi?</string>
+    <string name="sms_send_again_consequence">Önceki SMS alıcıya ulaşmış olabilir. Tekrar göndermek metnin iki kez iletilmesine yol açabilir.</string>
+    <string name="sms_send_again_confirm">Tekrar gönder</string>
+    <string name="sms_send_again_cancel">Beklemeye devam et</string>
+    <string name="sms_send_again_released">Önceki SMS bir kenara bırakıldı. Tekrar gönderebilirsiniz.</string>
 </resources>
