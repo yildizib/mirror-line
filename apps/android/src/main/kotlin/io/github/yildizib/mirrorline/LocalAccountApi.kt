@@ -22,6 +22,7 @@ private const val HTTP_TOO_MANY_REQUESTS = 429
 
 internal class LocalAccountApi(
     private val installationId: String,
+    private val open: (String) -> HttpURLConnection = ::openLocalApi,
 ) : Registration,
     SignIn,
     SessionGateway {
@@ -51,7 +52,8 @@ internal class LocalAccountApi(
         password: String,
     ): SignInOutcome {
         val body = JSONObject().put("email", email).put("password", password).put("installationId", installationId)
-        return sendLocalAccountRequest("/sign-in", SignInOutcome.Unavailable, ApiRequest(body = body)) { connection ->
+        val request = ApiRequest(body = body)
+        return sendLocalAccountRequest("/sign-in", SignInOutcome.Unavailable, request, open) { connection ->
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_OK -> {
                     parseSession(connection)?.let(SignInOutcome::Accepted) ?: SignInOutcome.Unavailable
@@ -77,13 +79,14 @@ internal class LocalAccountApi(
     }
 
     override suspend fun check(accessToken: String): SessionStatus =
-        sendLocalAccountRequest("/session", SessionStatus.Unavailable, ApiRequest("GET", accessToken), ::status)
+        sendLocalAccountRequest("/session", SessionStatus.Unavailable, ApiRequest("GET", accessToken), open, ::status)
 
     override suspend fun refresh(refreshToken: String): RestoreSession =
         sendLocalAccountRequest(
             "/session/refresh",
             RestoreSession.Unavailable,
             ApiRequest(token = refreshToken),
+            open,
         ) { connection ->
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_OK -> {
@@ -102,7 +105,13 @@ internal class LocalAccountApi(
         }
 
     override suspend fun revoke(refreshToken: String): SessionStatus =
-        sendLocalAccountRequest("/session", SessionStatus.Unavailable, ApiRequest("DELETE", refreshToken), ::status)
+        sendLocalAccountRequest(
+            "/session",
+            SessionStatus.Unavailable,
+            ApiRequest("DELETE", refreshToken),
+            open,
+            ::status,
+        )
 
     private fun status(connection: HttpURLConnection): SessionStatus =
         when (connection.responseCode) {
@@ -130,7 +139,7 @@ internal class LocalAccountApi(
         body: JSONObject,
         rejected: RegistrationOutcome,
     ): RegistrationOutcome =
-        sendLocalAccountRequest(path, RegistrationOutcome.Unavailable, ApiRequest(body = body)) { connection ->
+        sendLocalAccountRequest(path, RegistrationOutcome.Unavailable, ApiRequest(body = body), open) { connection ->
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_ACCEPTED, HttpURLConnection.HTTP_NO_CONTENT -> RegistrationOutcome.Accepted
                 HttpURLConnection.HTTP_BAD_REQUEST -> rejected
@@ -144,8 +153,9 @@ internal suspend fun <T> sendLocalAccountRequest(
     path: String,
     unavailable: T,
     request: ApiRequest,
+    open: (String) -> HttpURLConnection,
     respond: (HttpURLConnection) -> T,
-): T = sendLocalRequest("/accounts$path", unavailable, request, respond = respond)
+): T = sendLocalRequest("/accounts$path", unavailable, request, open, respond)
 
 internal suspend fun <T> sendLocalRequest(
     path: String,

@@ -27,8 +27,9 @@ import kotlin.time.Instant
 
 internal class LocalPairingApi(
     private val keys: PairingDeviceKeys,
+    private val open: (String) -> HttpURLConnection = ::openLocalApi,
 ) : PairingGateway {
-    private val transport = PairingHttpTransport()
+    private val transport = PairingHttpTransport(open)
 
     override suspend fun createOffer(sourcePublicKey: String): PairingResult<SourcePairingOffer> =
         transport.read("", ApiRequest(body = JSONObject().put("publicKey", sourcePublicKey))) {
@@ -112,7 +113,7 @@ internal class LocalPairingApi(
     }
 
     override suspend fun sourceEligibility(accessToken: String): SourceEligibilityResult {
-        val eligibility = readSourceEligibility(accessToken)
+        val eligibility = readSourceEligibility(accessToken, open)
         return eligibility
     }
 
@@ -153,7 +154,9 @@ internal class LocalPairingApi(
     }
 }
 
-private class PairingHttpTransport {
+private class PairingHttpTransport(
+    private val open: (String) -> HttpURLConnection,
+) {
     private val cooldown = PairingRequestCooldown(SystemClock::elapsedRealtime)
 
     suspend fun <T> read(
@@ -188,7 +191,7 @@ private class PairingHttpTransport {
     ): PairingResult<T> {
         val bucket = path.substringAfter('/', "").substringBefore('/')
         if (cooldown.isCoolingDown(bucket)) return PairingResult.Unavailable
-        return sendLocalRequest("/pairing$path", PairingResult.Unavailable, request) {
+        return sendLocalRequest("/pairing$path", PairingResult.Unavailable, request, open) {
             if (it.responseCode == HTTP_RATE_LIMITED) {
                 cooldown.record(bucket, it.getHeaderField("Retry-After"))
                 PairingResult.Unavailable

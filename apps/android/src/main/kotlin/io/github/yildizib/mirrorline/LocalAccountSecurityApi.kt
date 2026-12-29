@@ -10,7 +10,9 @@ import java.net.HttpURLConnection
 
 private const val HTTP_RATE_LIMITED = 429
 
-internal class LocalAccountSecurityApi : AccountSecurity {
+internal class LocalAccountSecurityApi(
+    private val open: (String) -> HttpURLConnection = ::openLocalApi,
+) : AccountSecurity {
     override suspend fun requestCode(
         operation: SecurityOperation,
         address: SecurityAddress,
@@ -42,6 +44,7 @@ internal class LocalAccountSecurityApi : AccountSecurity {
             "/security/${operation.path}/$step",
             SecurityOutcome.Unavailable,
             ApiRequest(token = access, body = body),
+            open,
         ) {
             when (it.responseCode) {
                 HttpURLConnection.HTTP_ACCEPTED, HttpURLConnection.HTTP_NO_CONTENT -> SecurityOutcome.Accepted
