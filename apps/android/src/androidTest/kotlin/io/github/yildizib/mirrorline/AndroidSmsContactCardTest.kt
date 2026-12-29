@@ -4,6 +4,7 @@ import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.yildizib.mirrorline.client.pairing.application.SmsHistoryScope
+import io.github.yildizib.mirrorline.client.pairing.application.SmsRecordPage
 import io.github.yildizib.mirrorline.contacts.domain.ContactCard
 import io.github.yildizib.mirrorline.contacts.domain.ContactPhoto
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
@@ -21,6 +22,7 @@ import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /** Synthetic contacts only. The Main keeps one encrypted card per account, Source and number; the latest wins. */
@@ -97,6 +99,27 @@ class AndroidSmsContactCardTest {
             assertEquals("Newer", inbox.contactFor(scope, number)?.name)
             inbox.commit(sms(null, now))
             assertEquals("Newer", inbox.contactFor(scope, number)?.name)
+        }
+    }
+
+    @Test
+    fun aPageLoadsEachDistinctNumberOnce() {
+        inbox().use { inbox ->
+            val other = "+10000000002"
+            inbox.commit(sms(ContactCard("Test Person", photo), now - 3.hours))
+            inbox.commit(sms(null, now - 2.hours))
+            inbox.commit(sms(null, now - 1.hours))
+            inbox.commit(sms(ContactCard("Test Other", null), now - 1.hours, other))
+            inbox.commit(sms(null, now - 30.minutes, other))
+            val loadsBefore = inbox.contactLoads
+            val page = inbox.records(listOf(scope)) as SmsRecordPage.Records
+            assertEquals(5, page.records.size)
+            assertEquals(2, inbox.contactLoads - loadsBefore)
+            assertEquals(
+                setOf("Test Person", "Test Other"),
+                page.records.mapNotNull { it.sourceContact?.name }.toSet(),
+            )
+            assertTrue(page.records.all { it.sourceContact != null })
         }
     }
 

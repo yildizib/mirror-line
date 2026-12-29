@@ -126,7 +126,14 @@ internal class AndroidSmsInbox(
     fun contactFor(
         scope: SmsHistoryScope,
         address: String,
-    ): ContactCard? = cards.find(readableDatabase, scope.storageKey, address)
+    ): ContactCard? {
+        contactLoads++
+        return cards.find(readableDatabase, scope.storageKey, address)
+    }
+
+    /** How many cards were read from storage; lets tests check that a page loads each number once. */
+    internal var contactLoads = 0
+        private set
 
     /** Removes every received contact card of one link, for example when that link or account is removed. */
     fun deleteContacts(scope: SmsHistoryScope) = cards.deleteScope(writableDatabase, scope.storageKey)
@@ -154,10 +161,26 @@ internal class AndroidSmsInbox(
         val entries = scopes.distinct().flatMap { scope -> history(scope, policy, checkedAt).map { scope to it } }
         val newSmsCount = entries.count { (_, entry) -> entry.isUnread }
         if (privacy == SmsPrivacy.NewSmsOnly) return SmsRecordPage.CountOnly(policy, newSmsCount)
+        // One lookup and decryption per distinct number on the page, not one per message.
+        val loaded = mutableMapOf<Pair<SmsHistoryScope, String>, ContactCard?>()
+
+        fun cardOf(
+            scope: SmsHistoryScope,
+            address: String,
+        ): ContactCard? =
+            if ((scope to address) in
+                loaded
+            ) {
+                loaded[scope to address]
+            } else {
+                contactFor(scope, address).also { loaded[scope to address] = it }
+            }
         val records =
             entries
                 .map { (scope, entry) ->
-                    entry.toRecord(scope, privacy, entry.event.peerAddress?.let { contactFor(scope, it) })
+                    val card =
+                        entry.event.peerAddress?.let { cardOf(scope, it) }
+                    entry.toRecord(scope, privacy, card)
                 }.sortedWith(RECORD_ORDER)
         return SmsRecordPage.Records(policy, newSmsCount, privacy, records)
     }
