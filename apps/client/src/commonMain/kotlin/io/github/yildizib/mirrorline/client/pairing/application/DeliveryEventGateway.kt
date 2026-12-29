@@ -1,6 +1,9 @@
 package io.github.yildizib.mirrorline.client.pairing.application
 
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
+import io.github.yildizib.mirrorline.contacts.domain.ContactCard
+import io.github.yildizib.mirrorline.contacts.domain.Identity
+import io.github.yildizib.mirrorline.contacts.domain.resolveIdentity
 import io.github.yildizib.mirrorline.delivery.domain.DeliveryDevice
 import io.github.yildizib.mirrorline.delivery.domain.RecipientKeyBinding
 import io.github.yildizib.mirrorline.notifications.domain.NotificationHistoryItem
@@ -125,7 +128,12 @@ data class SmsRecord(
     val isUnread: Boolean,
     /** Null when the privacy mode withholds message content; never an empty stand-in. */
     val body: String?,
-)
+    /** What the Source saved for [peerAddress]; resolve it with [identity]. */
+    val sourceContact: ContactCard? = null,
+) {
+    /** The Main's own contact wins; otherwise the Source's name and photo; otherwise the number alone. */
+    fun identity(mainContact: ContactCard? = null): Identity = resolveIdentity(peerAddress, mainContact, sourceContact)
+}
 
 data class CallHistoryScope(
     val local: DeliveryDevice,
