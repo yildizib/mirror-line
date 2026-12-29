@@ -179,8 +179,12 @@ private fun NotificationReplyControls(
 ) {
     val key = NotificationReplyKey(item.event.notification, item.event.revision)
     var expanded by remember(item.event) { mutableStateOf(false) }
-    var text by remember(item.event) { mutableStateOf("") }
+    var text by remember(item.event) { mutableStateOf(attempts.pendingText(key).orEmpty()) }
     val outcome = attempts.outcome(key)
+    LaunchedEffect(outcome) {
+        // An offline attempt hands the typed text back; a delivered or refused reply no longer needs it.
+        if (outcome == NotificationReplyResult.Dispatched || outcome == NotificationReplyResult.Rejected) text = ""
+    }
     val sending = attempts.inFlight(key)
     if (outcome == NotificationReplyResult.Uncertain) {
         TextButton(onClick = { attempts.retry(key) { id, same -> send(item, same, id) } }) {
@@ -196,7 +200,6 @@ private fun NotificationReplyControls(
         TextButton(onClick = {
             attempts.send(key, text) { id -> send(item, text, id) }
             expanded = false
-            text = ""
         }, enabled = !sending && text.isNotBlank()) { Text("Send notification reply") }
     } else {
         TextButton(onClick = { expanded = true }, enabled = !sending) { Text("Reply to notification") }

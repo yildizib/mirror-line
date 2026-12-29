@@ -1,6 +1,8 @@
 package io.github.yildizib.mirrorline.client.account.presentation
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
 import io.github.yildizib.mirrorline.client.account.application.RestoreSession
@@ -30,6 +32,17 @@ internal class SessionViewModel(
     val state = mutableState.asStateFlow()
     private var operation: Job? = null
     private var active: PrimarySession? = null
+    private var screenStore = ViewModelStore()
+
+    /**
+     * Holds the screen view models of the signed-in account (reply attempts, New SMS text and so on). It
+     * survives a token refresh and recreation, and is dropped on sign-out and on a new sign-in, so the
+     * next account never sees the previous account's drafts or outcomes.
+     */
+    val screens: ViewModelStoreOwner =
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore get() = screenStore
+        }
 
     init {
         restore()
@@ -47,6 +60,7 @@ internal class SessionViewModel(
 
     fun use(session: PrimarySession) {
         run(SessionScreen.RestoreFailed) {
+            dropScreenState()
             sessions.save(session)
             showSession(session)
         }
@@ -59,11 +73,21 @@ internal class SessionViewModel(
         run(SessionScreen.Active(signOutFailed = true)) {
             if (sessions.signOut(session)) {
                 active = null
+                dropScreenState()
                 SessionScreen.SignedOut
             } else {
                 SessionScreen.Active(signOutFailed = true)
             }
         }
+    }
+
+    private fun dropScreenState() {
+        screenStore.clear()
+        screenStore = ViewModelStore()
+    }
+
+    override fun onCleared() {
+        screenStore.clear()
     }
 
     private fun showSession(session: PrimarySession): SessionScreen {

@@ -136,6 +136,56 @@ class NotificationReplyAttemptsTest {
             assertNotEquals(identifiers[0], identifiers[1])
         }
 
+    @Test
+    fun anOfflineOrLocallyRejectedRetryDoesNotResolveAnUncertainReply() =
+        runTest(dispatcher) {
+            for (inconclusive in listOf(NotificationReplyResult.Offline, NotificationReplyResult.Rejected)) {
+                val local = NotificationReplyAttempts()
+                val seen = mutableListOf<String>()
+                local.send(key, TEXT) { id ->
+                    seen += id
+                    NotificationReplyResult.Uncertain
+                }
+                advanceUntilIdle()
+
+                local.retry(key) { id, _ ->
+                    seen += id
+                    inconclusive
+                }
+                advanceUntilIdle()
+
+                assertEquals(NotificationReplyResult.Uncertain, local.outcome(key), "after $inconclusive")
+                assertEquals(TEXT, local.pendingText(key))
+                local.send(key, "another text") { error("must not transmit a new reply") }
+                local.retry(key) { id, _ ->
+                    seen += id
+                    NotificationReplyResult.Dispatched
+                }
+                advanceUntilIdle()
+
+                assertEquals(1, seen.toSet().size, "one identifier throughout after $inconclusive")
+                assertEquals(NotificationReplyResult.Dispatched, local.outcome(key))
+            }
+        }
+
+    @Test
+    fun aFirstAttemptThatWasOfflineGivesTheTextBackAndAllowsANewSend() =
+        runTest(dispatcher) {
+            attempts.send(key, TEXT) { NotificationReplyResult.Offline }
+            advanceUntilIdle()
+
+            assertEquals(NotificationReplyResult.Offline, attempts.outcome(key))
+            assertEquals(TEXT, attempts.pendingText(key))
+
+            attempts.send(key, "edited") { id ->
+                identifiers += id
+                NotificationReplyResult.Dispatched
+            }
+            advanceUntilIdle()
+            assertEquals(NotificationReplyResult.Dispatched, attempts.outcome(key))
+            assertNull(attempts.pendingText(key))
+        }
+
     private companion object {
         const val TEXT = "synthetic notification reply"
 

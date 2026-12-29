@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.yildizib.mirrorline.client.LocalAccountConnections
 import io.github.yildizib.mirrorline.client.account.application.PrimarySession
@@ -83,7 +85,9 @@ private fun ActiveAccount(
     var screen by rememberSaveable { mutableStateOf(PrimaryAccountScreen.Home) }
     if (pairing != null) PrimaryDeliveryWake(pairing, sessions::accessToken)
     if (pairing != null && screen != PrimaryAccountScreen.Home) {
-        PrimaryPairingScreen(screen, pairing, sessions) { screen = PrimaryAccountScreen.Home }
+        CompositionLocalProvider(LocalViewModelStoreOwner provides sessions.screens) {
+            PrimaryPairingScreen(screen, pairing, sessions) { screen = PrimaryAccountScreen.Home }
+        }
         return
     }
     val operation = security
