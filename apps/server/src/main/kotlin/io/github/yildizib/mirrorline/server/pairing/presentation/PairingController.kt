@@ -14,6 +14,7 @@ import io.github.yildizib.mirrorline.server.account.presentation.bearerToken
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingProgress
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingReveals
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.PairingTransactions
+import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceCancellation
 import io.github.yildizib.mirrorline.server.pairing.infrastructure.SourceConsentTransactions
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.CacheControl
@@ -123,6 +124,30 @@ internal class PairingController(
                 ResponseEntity.noContent().build<Void>()
             } else {
                 rejected()
+            }
+        }
+
+    @PostMapping("/{id}/source-cancellation")
+    fun cancel(
+        @PathVariable id: UUID,
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        servlet: HttpServletRequest,
+    ): ResponseEntity<*> =
+        withPairingToken(id, authorization, servlet) { token ->
+            when (pairing.cancelSource(id, token)) {
+                SourceCancellation.Cancelled -> {
+                    noContent()
+                }
+
+                SourceCancellation.AlreadyLinked -> {
+                    ResponseEntity
+                        .status(HttpStatus.CONFLICT)
+                        .body(accountProblem(HttpStatus.CONFLICT, "PAIRING_ALREADY_LINKED"))
+                }
+
+                SourceCancellation.Rejected -> {
+                    rejected()
+                }
             }
         }
 

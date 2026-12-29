@@ -117,6 +117,8 @@ internal class SourceLinkProgressGateway : PairingGateway {
         signature: String,
     ): PairingResult<Unit> = unexpectedCall("confirmSource")
 
+    override suspend fun cancelSource(offer: SourcePairingOffer) = unexpectedCall("cancelSource")
+
     override suspend fun approve(
         accessToken: String,
         offer: PairingOffer,

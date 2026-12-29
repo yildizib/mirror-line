@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingProgress
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransition
 import io.github.yildizib.mirrorline.client.pairing.application.SignedSourceConsent
+import io.github.yildizib.mirrorline.client.pairing.application.SourceCancellation
 import io.github.yildizib.mirrorline.client.pairing.application.SourceEligibilityResult
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
@@ -122,6 +123,9 @@ internal class LocalPairingApi(
             ApiRequest(token = offer.credential, body = JSONObject().put("signature", signature)),
         )
 
+    override suspend fun cancelSource(offer: SourcePairingOffer): PairingResult<SourceCancellation> =
+        transport.cancel("/${offer.offer.challengeId}/source-cancellation", ApiRequest(token = offer.credential))
+
     override suspend fun approve(
         accessToken: String,
         offer: PairingOffer,
@@ -230,6 +234,19 @@ private class PairingHttpTransport(
         pairingRequest(path, request) { response ->
             when (response.responseCode) {
                 HttpURLConnection.HTTP_NO_CONTENT -> PairingResult.Success(Unit)
+                HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected
+                else -> PairingResult.Unavailable
+            }
+        }
+
+    suspend fun cancel(
+        path: String,
+        request: ApiRequest,
+    ): PairingResult<SourceCancellation> =
+        pairingRequest(path, request) { response ->
+            when (response.responseCode) {
+                HttpURLConnection.HTTP_NO_CONTENT -> PairingResult.Success(SourceCancellation.Cancelled)
+                HttpURLConnection.HTTP_CONFLICT -> PairingResult.Success(SourceCancellation.AlreadyLinked)
                 HttpURLConnection.HTTP_BAD_REQUEST -> PairingResult.Rejected
                 else -> PairingResult.Unavailable
             }

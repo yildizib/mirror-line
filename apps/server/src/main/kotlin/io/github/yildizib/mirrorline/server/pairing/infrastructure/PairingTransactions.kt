@@ -143,6 +143,34 @@ internal class PairingTransactions(
         return confirmed != null
     }
 
+    /**
+     * Withdraws a pairing the Source has not seen approved. The row lock is the one approve takes, so
+     * exactly one of the two wins. An unconsumed challenge is deleted: nothing counts challenge rows
+     * (offers are limited by address, manual codes by account, links by the paired Source rows), so
+     * deleting gives nobody a new attempt, and its manual code stops working with it.
+     */
+    @Transactional
+    fun cancelSource(
+        challengeId: UUID,
+        credential: String,
+    ): SourceCancellation {
+        val challenge = sourceChallenge(challengeId, credential)
+        return when {
+            challenge == null -> {
+                SourceCancellation.Rejected
+            }
+
+            challenge.consumedAt != null -> {
+                SourceCancellation.AlreadyLinked
+            }
+
+            else -> {
+                challenges.delete(challenge)
+                SourceCancellation.Cancelled
+            }
+        }
+    }
+
     @Transactional
     fun approve(
         accessToken: String,
@@ -295,6 +323,8 @@ private class PairingExchange(
 ) {
     fun view(): ClaimedExchange = challenge.exchange(claimed.terms, primary)
 }
+
+internal enum class SourceCancellation { Cancelled, AlreadyLinked, Rejected }
 
 internal class SourceOffer(
     val offer: PairingOffer,

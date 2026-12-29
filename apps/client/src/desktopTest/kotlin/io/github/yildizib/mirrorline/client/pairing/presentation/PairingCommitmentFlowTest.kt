@@ -6,6 +6,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingExchange
 import io.github.yildizib.mirrorline.client.pairing.application.PairingGateway
 import io.github.yildizib.mirrorline.client.pairing.application.PairingProgress
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
+import io.github.yildizib.mirrorline.client.pairing.application.SourceCancellation
 import io.github.yildizib.mirrorline.client.pairing.application.SourceEligibilityResult
 import io.github.yildizib.mirrorline.client.pairing.application.SourceLinkReading
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
@@ -321,6 +322,7 @@ class PairingCommitmentFlowTest {
         var primaryKey: String? = null
         var confirmations = 0
         var approvals = 0
+        var cancellations = 0
         var failNextPrimaryReveal = false
         var unavailable = false
         val primaryNoncesSent = mutableListOf<PairingNonce>()
@@ -420,6 +422,11 @@ class PairingCommitmentFlowTest {
             sourceSignedWith = signature
             sourceProof = signature
             return PairingResult.Success(Unit)
+        }
+
+        override suspend fun cancelSource(offer: SourcePairingOffer): PairingResult<SourceCancellation> {
+            cancellations++
+            return PairingResult.Success(SourceCancellation.Cancelled)
         }
 
         override suspend fun approve(

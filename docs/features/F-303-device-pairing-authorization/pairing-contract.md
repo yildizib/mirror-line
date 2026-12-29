@@ -66,6 +66,27 @@ both succeed. The refused Main gets the same response as for any other invalid
 approval. The unauthenticated offer does not report whether a key is linked.
 The Source removes its own link before it pairs with another Main.
 
+## Cancelling a pairing
+
+`POST /api/v1/pairing/{id}/source-cancellation` lets the Source withdraw a pairing it started, for example
+when its user goes back after confirming the code. Without it the Main could still approve, leaving the Main
+with a link the Source never saw. Because of the one-Main rule above, the Source could then not pair again
+until that link was removed.
+
+- Only the Source's own pairing credential is accepted, as for `source-confirmation`. The Main's token, another
+  Source's credential, an unknown id and a missing credential all get the same 400 `PAIRING_REJECTED`.
+- It takes the same row lock as approval, so exactly one of the two wins.
+- If no approval has been stored, the challenge is deleted and the request answers 204. From then on claim,
+  manual claim, both reveals, the confirmation and the approval are refused. The manual code stops working with
+  the row. Repeating the request answers 400, because the row is gone.
+- If the Main approved first, nothing changes and the answer is 409 `PAIRING_ALREADY_LINKED`. The Source keeps
+  that link and continues with it instead of losing it.
+- Deleting is safe because nothing counts challenge rows: offers are limited by address, manual attempts by
+  account, and links by the paired Source rows. Cancelling gives nobody another attempt.
+- An offer that has expired but was not yet purged can still be cancelled.
+- If the request cannot be sent, the Source keeps the attempt and tries again until the offer expires. It never
+  drops the attempt silently.
+
 ## Encoding, authority and freshness
 
 - Use Ed25519 through platform/library adapters. The signed format uses a

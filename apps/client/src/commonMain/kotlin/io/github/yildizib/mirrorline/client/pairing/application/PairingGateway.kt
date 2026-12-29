@@ -10,6 +10,7 @@ import io.github.yildizib.mirrorline.pairing.domain.SignedPrimaryTransfer
 import io.github.yildizib.mirrorline.pairing.domain.SourceConsent
 import io.github.yildizib.mirrorline.pairing.domain.SourceDevice
 
+@Suppress("TooManyFunctions") // One gateway offers every call of the pairing protocol.
 interface PairingGateway {
     suspend fun createOffer(
         sourcePublicKey: String,
@@ -55,6 +56,13 @@ interface PairingGateway {
         signature: String,
     ): PairingResult<Unit>
 
+    /**
+     * Withdraws a pairing the Source gave up on, so the Main can no longer approve it. Sending it again is
+     * harmless. [PairingResult.Rejected] means nothing is left that could be approved; [PairingResult.Unavailable]
+     * means the outcome is unknown and the Source should keep the attempt and try again.
+     */
+    suspend fun cancelSource(offer: SourcePairingOffer): PairingResult<SourceCancellation>
+
     suspend fun approve(
         accessToken: String,
         offer: PairingOffer,
@@ -68,6 +76,15 @@ interface PairingGateway {
     ): PairingResult<Unit>
 
     suspend fun sourceEligibility(accessToken: String): SourceEligibilityResult
+}
+
+/** What the server did with a cancel request that it understood. */
+enum class SourceCancellation {
+    /** The pairing is withdrawn; the Main can no longer approve it. */
+    Cancelled,
+
+    /** The Main approved first. The Source keeps that link and continues with it. */
+    AlreadyLinked,
 }
 
 interface PairingDeviceKeys {
