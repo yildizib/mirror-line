@@ -36,7 +36,7 @@ Ratios use sRGB relative luminance on opaque color pairs. The API 35 specimen ch
 
 ### UI-02.1 shared controls and locale
 
-**Superseded for UI-02.1c to UI-02.1e: the independent review of `7d9d882` failed, and the reopened leaves need new evidence.** The results below were self-performed on 2026-12-16 with disposable API 30 and API 35 emulators and synthetic content. Changed Compose and Android host lines are unmeasured because Kover does not cover them. `AppLanguageTest`, `DesignSystemTest` and `AccountDemoTest` passed, 13 tests on each. `ktlintCheck` and `detekt` passed.
+**Superseded by the evidence of [PR #357](https://github.com/yildizib/mirror-line/pull/357):** review, independent test and QA passed for `ce87076`, with 43 instrumented tests on API 30 and API 35. The earlier results below were self-performed on 2026-12-16 with disposable API 30 and API 35 emulators and synthetic content. Changed Compose and Android host lines are unmeasured because Kover does not cover them. `AppLanguageTest`, `DesignSystemTest` and `AccountDemoTest` passed, 13 tests on each. `ktlintCheck` and `detekt` passed.
 
 | Behavior | Evidence |
 |---|---|

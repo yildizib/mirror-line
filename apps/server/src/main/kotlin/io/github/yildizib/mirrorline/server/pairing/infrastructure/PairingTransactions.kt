@@ -6,7 +6,6 @@ import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.application.PairingConfirmation
 import io.github.yildizib.mirrorline.pairing.application.PendingPairing
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
-import io.github.yildizib.mirrorline.pairing.domain.LinkStatus
 import io.github.yildizib.mirrorline.pairing.domain.ManualPairingCode
 import io.github.yildizib.mirrorline.pairing.domain.PairingClaimPolicy
 import io.github.yildizib.mirrorline.pairing.domain.PairingLinkPolicy
@@ -151,7 +150,7 @@ internal class PairingTransactions(
     ): Boolean {
         val now = clock.instant()
         val expectedRevision = primary.revision + 1
-        val linkedCount = sources.countByPrimaryIdAndLinkStatusNot(primary.id, LinkStatus.Removed)
+        val linkedCount = sources.quotaLinkCount(primary.id)
         val room = quota.allowsNewLink(DeviceRole.Source, linkedCount)
         if (!room || !challenge.isApprovable(expectedRevision, approval, now)) {
             return false

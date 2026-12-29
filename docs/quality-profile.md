@@ -7,7 +7,7 @@ Source: V1 decision record 001–201, in particular decisions 190–199.
 | Kotlin lint and analysis | Gradle ktlint and Detekt | `./gradlew ktlintCheck detekt` |
 | Architecture | Server ArchUnit and KMP static boundary checks; violations fail the build | Server rule runs with `:apps:server:test`; shared KMP code compiles through the Android build. Add dependency rules with the first core feature modules |
 | Tests | Unit, integration, architecture, selected Cucumber-JVM BDD, critical E2E, and physical-device tests where applicable | `:apps:server:test` runs the bootstrap smoke and architecture checks; product scenarios are pending the relevant features |
-| Coverage | JVM Kover: domain 95%, application 90%, security/crypto integration 95%, infrastructure 80%, presentation 70%, overall 80%; exclude generated code | `tools/qa/verify` runs server, account-core and shared pairing-core checks with separate XML reports. These reports do not measure UI or native targets. |
+| Coverage | JVM Kover: domain 95%, application 90%, security/crypto integration 95%, infrastructure 80%, presentation 80%, overall 80%; exclude generated code | `tools/qa/verify` runs server, account-core and shared pairing-core checks with separate XML reports. These reports do not measure UI or native targets. Client coverage is report-only for now; see [Client coverage exception](#client-coverage-exception-ui-restore). |
 | Builds | Build the active Android client and server and record toolchain and artifact evidence | `:apps:android:assembleDebug :apps:server:bootJar` |
 
 Gherkin and step definitions use English; steps delegate to actual behavior.
@@ -27,6 +27,23 @@ parameters, seven constructor parameters, nesting depth three, cyclomatic
 complexity ten, cognitive complexity fifteen, and 120 characters per line.
 Document justified DTO, data class, Compose, and test exceptions.
 
+## Minimum coverage
+
+User decision, 2026-12-16: where no coverage threshold exists, the minimum is
+80% of lines. This covers the server, the shared modules, the mobile client and
+the Android host. The layer targets in the table above stay and apply to the
+client too: domain 95%, application 90%, security and crypto integration 95%,
+infrastructure 80%. Presentation rises from 70% to 80%, by user decision on
+2026-12-16.
+
+- New and changed code: at least 80% of executable production lines from now
+  on. Where no tool measures a target, list the lines with the test that runs
+  each one, and state that the figure is a hand count.
+- Whole module: the client and the Android host reach 80% before UI-07
+  acceptance. Until then the measured share must not fall.
+- A percentage does not replace tests of security, failure paths and data
+  preservation. Do not add trivial tests or exclude code to reach the number.
+
 ## Client coverage exception (UI-RESTORE)
 This is a temporary exception for UI-RESTORE. No existing threshold changes.
 - Scope: client coverage is reported only. `tools/qa/verify` writes
@@ -42,7 +59,9 @@ This is a temporary exception for UI-RESTORE. No existing threshold changes.
   `*ComposableSingletons*` (compiler-generated wrappers). The generated Compose
   resource accessors under `io.github.yildizib.mirrorline.client.resources.*`
   are excluded as generated code.
-- Thresholds start with UI-07 at the latest, once the wave 1 logic has tests.
+- The 80% minimum for the whole client applies from UI-07 at the latest. The
+  exception then ends. Measurement of Android and Compose code is still to be
+  set up.
 
 ## Local acceptance
 
@@ -87,7 +106,8 @@ No specialist model migration to Pi is assumed. Provider cost is unverified.
 ### UI-RESTORE delegated execution
 
 User instruction, 2026-12-16; it replaces the table above for this work. The
-main agent is Product Owner, with at most three simultaneous subagents.
+main agent is Product Owner, with at most four simultaneous subagents, of
+which at most two are QA.
 
 | Role | Model | Effort |
 | --- | --- | --- |

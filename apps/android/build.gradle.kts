@@ -15,6 +15,13 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    sourceSets {
+        getByName("androidTest") {
+            // Shared API contract files, read by the adapter tests as assets.
+            assets.directories.add("../../contracts")
+        }
+    }
 }
 
 dependencies {

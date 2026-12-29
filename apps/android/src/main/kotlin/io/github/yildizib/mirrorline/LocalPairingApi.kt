@@ -8,6 +8,7 @@ import io.github.yildizib.mirrorline.client.pairing.application.PairingProgress
 import io.github.yildizib.mirrorline.client.pairing.application.PairingResult
 import io.github.yildizib.mirrorline.client.pairing.application.SignedLinkTransition
 import io.github.yildizib.mirrorline.client.pairing.application.SignedSourceConsent
+import io.github.yildizib.mirrorline.client.pairing.application.SourceEligibilityResult
 import io.github.yildizib.mirrorline.client.pairing.application.SourcePairingOffer
 import io.github.yildizib.mirrorline.pairing.application.PairingApproval
 import io.github.yildizib.mirrorline.pairing.domain.DeviceRole
@@ -108,6 +109,11 @@ internal class LocalPairingApi(
             "/${offer.offer.challengeId}/source-consent",
             ApiRequest(token = offer.credential, body = body),
         )
+    }
+
+    override suspend fun sourceEligibility(accessToken: String): SourceEligibilityResult {
+        val eligibility = readSourceEligibility(accessToken)
+        return eligibility
     }
 
     private fun progress(json: JSONObject): PairingProgress =

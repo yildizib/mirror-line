@@ -2,11 +2,13 @@ package io.github.yildizib.mirrorline
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
 import io.github.yildizib.mirrorline.calls.domain.CallSim
 import io.github.yildizib.mirrorline.calls.domain.IncomingCallEvent
+import io.github.yildizib.mirrorline.client.pairing.application.PairingStorageException
 import org.json.JSONArray
 import java.util.UUID
 import kotlin.time.Clock
@@ -113,8 +115,9 @@ internal class AndroidCallStore(
                 buildList {
                     while (rows.moveToNext()) {
                         val id = rows.getString(0)
-                        val event = open("pending", scope.key, id, rows.getString(1))
-                        add(PendingCall(id, event, rows.getLong(2), rows.getString(ENVELOPE_COLUMN)))
+                        val event = open("pending", scope.key, id, rows.requireText(1, "pending payload"))
+                        val expires = if (rows.isNull(2)) EXPIRED_WITHOUT_EXPIRY else rows.getLong(2)
+                        add(PendingCall(id, event, expires, rows.getString(ENVELOPE_COLUMN)))
                     }
                 }
             }
@@ -139,12 +142,17 @@ internal class AndroidCallStore(
         event: IncomingCallEvent,
     ): CallReceipt =
         writableDatabase.transaction {
-            val known = lookup("SELECT fingerprint FROM call_receipt WHERE scope = ? AND id = ?", scope, receipt)
+            val known =
+                storedValue(
+                    "SELECT fingerprint FROM call_receipt WHERE scope = ? AND id = ?",
+                    scope,
+                    receipt,
+                    "receipt fingerprint",
+                )
             if (known != null) return@transaction known.replay(fingerprint)
             val callId = event.historyId()
-            val previous =
-                lookup("SELECT payload FROM call_history WHERE scope = ? AND id = ?", scope, callId)
-                    ?.let { open("history", scope, callId, it) }
+            val storedPayload = lookup("SELECT payload FROM call_history WHERE scope = ? AND id = ?", scope, callId)
+            val previous = storedPayload?.let { open("history", scope, callId, it) }
             if (previous?.revision == event.revision && previous != event) return@transaction CallReceipt.Conflict
             val advances = event.canStoreAfter(previous)
             if (advances) {
@@ -163,11 +171,14 @@ internal class AndroidCallStore(
             val cutoff = now - callHistoryRetention
             val expired = mutableListOf<String>()
             val retained =
-                rawQuery("SELECT id, payload FROM call_history WHERE scope = ?", arrayOf(scope)).use { rows ->
+                rawQuery(
+                    "SELECT id, payload FROM call_history WHERE scope = ?",
+                    arrayOf(scope),
+                ).use { rows ->
                     buildList {
                         while (rows.moveToNext()) {
                             val id = rows.getString(0)
-                            val event = open("history", scope, id, rows.getString(1))
+                            val event = open("history", scope, id, rows.requireText(1, "history payload"))
                             if (event.observedAt < cutoff) expired.add(id) else add(event)
                         }
                     }
@@ -195,7 +206,16 @@ internal class AndroidCallStore(
         scope: String,
         id: String,
         payload: String,
-    ): IncomingCallEvent = checkNotNull(CallEventJson.decode(protection.decrypt(payload, callContext(kind, scope, id))))
+    ): IncomingCallEvent {
+        val plaintext =
+            try {
+                protection.decrypt(payload, callContext(kind, scope, id))
+            } catch (cause: IllegalArgumentException) {
+                throw PairingStorageException(cause)
+            }
+        return CallEventJson.decode(plaintext)
+            ?: throw PairingStorageException(IllegalStateException("Stored call $kind row cannot be decoded."))
+    }
 }
 
 private fun SQLiteDatabase.hasGrant(
@@ -207,6 +227,13 @@ private fun SQLiteDatabase.hasGrant(
 }
 
 private const val CALL_BATCH_SIZE = 32
+
+/**
+ * Expiry given to a pending row whose stored expiry is NULL. Zero is already expired, so upload skips the row
+ * and never sends it. The expiry sweep (`expires <= ?`) does not match NULL, so the row is left unchanged,
+ * as it was on develop, and it does not stop later calls in the same scope.
+ */
+private const val EXPIRED_WITHOUT_EXPIRY = 0L
 private const val ENVELOPE_COLUMN = 3
 private val callHistoryRetention = 90.days
 
@@ -220,6 +247,22 @@ private fun SQLiteDatabase.lookup(
     first: String,
     second: String,
 ): String? = rawQuery(sql, arrayOf(first, second)).use { if (it.moveToFirst()) it.getString(0) else null }
+
+/** Null only when no row matches; a matching row whose value is NULL is corrupt, not absent. */
+private fun SQLiteDatabase.storedValue(
+    sql: String,
+    first: String,
+    second: String,
+    what: String,
+): String? =
+    rawQuery(sql, arrayOf(first, second)).use { rows ->
+        if (rows.moveToFirst()) rows.requireText(0, what) else null
+    }
+
+private fun Cursor.requireText(
+    index: Int,
+    what: String,
+): String = getString(index) ?: throw PairingStorageException(IllegalStateException("Stored call $what is missing."))
 
 private fun callContext(
     kind: String,
